@@ -56,10 +56,10 @@ def calibrate(pool, *, method="monitor", path="reference", scope=None, **kwargs)
     """Calibrate current IQ TX sensors, preserving waveforms and receiver roles.
 
     ``monitor`` needs a bidirectional RF path back to the master controller.
-    ``reciprocity`` measures two-way sensor links; ``path`` can be ``reference``
+    ``reciprocity`` measures two-way sensor links. ``path`` can be ``reference``
     (default), ``antenna_l`` or ``antenna_r``. Both methods require a shared
     reference clock and forward RX reference. Each run uses one frequency.
-    Returns a scoped :class:`Calibration`; corrections are already applied.
+    Returns a scoped :class:`Calibration`. Corrections are already applied.
     """
     if method not in ("monitor", "reciprocity"):
         raise ValueError("method must be monitor or reciprocity")

@@ -25,8 +25,8 @@ TX and RX APIs described on those pages, with no separate radar mode.
 
 Each sensor is half-duplex: it can either transmit or receive. Separate sensors
 can transmit and receive at the same time, on one board or across several
-boards. Combining their measurements requires a shared clock and calibration;
-see :doc:`combined-arrays`.
+boards. Combining their measurements requires a shared clock and calibration.
+See :doc:`combined-arrays`.
 
 The library provides waveform generation, synchronized capture and calibration.
 Your application turns those samples into range, motion and direction estimates.
@@ -130,7 +130,7 @@ two path lengths, not the distance from either array alone.
 
 Changes in phase over successive captures reveal motion through the Doppler
 effect. Phase differences between antennas provide information about direction.
-Both measurements need stable phase references; restarting or retuning sensors
+Both measurements need stable phase references. Restarting or retuning sensors
 can introduce changes unrelated to the target.
 
 Measurements are often arranged by antenna, sample or frequency, and capture
@@ -173,7 +173,7 @@ For an aperture kit::
    ./demos/iq/mimo-radar/main.py -c config/aperture-kit-8x4.yml
 
 Two sensors at opposite corners
-transmit OFDM signals on alternating subcarriers; the other sensors receive.
+transmit OFDM signals on alternating subcarriers. The other sensors receive.
 This lets the demo separate the two transmitted signals and measure each
 TX/RX pair. Combining these pairs gives more spatial measurements than using
 one transmitter alone, forming a *virtual array*.

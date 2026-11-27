@@ -31,9 +31,9 @@ receive streaming and IQ transmit streaming. These features are experimental
 and under development. Their demos are unstable and their APIs will change
 without notice.
 
-For these features, use the following ESPARGOS One firmware revisions together:
-[controller-firmware `0770317`](https://github.com/ESPARGOS/controller-firmware/commit/0770317359a175c21b9fca6eaaa17dae3db6d90f)
-and [sensor-firmware `fd96575`](https://github.com/ESPARGOS/sensor-firmware/commit/fd965752c99a1f442af3e00e764ad202cd46d179).
+For release 0.2.0, the matching ESPARGOS One versions are `0770317` for the
+controller and `fd96575` for the sensors. You can check the installed versions
+on the firmware update page in the controller’s web interface.
 
 ## Installation
 

@@ -106,7 +106,11 @@ from the controller's bundled image.
 
 For looping IQ playback, upload a buffer through ``iq/tx/upload`` and
 prepare the waveform through ``iq/tx/synthesize``. Live sample data and
-scheduled steering updates use the bidirectional sensor stream. On API 6.1, connect to
+interactive steering updates use the bidirectional sensor stream. API 6.2 adds
+``iq/tx/steering`` for binary table upload, start and cancellation. The web interface also
+uses this resource to steer a cyclic beam during playback.
+Read ``iq/tx`` for each sensor’s acknowledged table and playback progress.
+On API 6.1 and later, connect to
 ``/api/v6/stream`` for WebSocket or POST to ``/api/v6/stream/udp``
 to set up UDP. The live modulation settings at ``/api/v6/iq/tx/stream``
 reset to CS8 at 16 kSa/s when the controller restarts. See :doc:`iq-transmit-streaming` and

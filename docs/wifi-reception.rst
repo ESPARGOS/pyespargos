@@ -97,7 +97,7 @@ Call :meth:`pool.start_processing() <espargos.pool.Pool.start_processing>` to ru
 :meth:`pool.run() <espargos.pool.Pool.run>` regularly from your own loop. Backlogs collect data through
 callbacks and do not own a worker thread.
 Each call waits briefly for the first message and then processes one bounded batch of queued messages.
-Use ``timeout=0`` when integrating with a GUI or another event loop that must never block; a dedicated worker may use a longer timeout such as ``timeout=0.5``.
+Use ``timeout=0`` when integrating with a GUI or another event loop that must never block. A dedicated worker may use a longer timeout such as ``timeout=0.5``.
 
 With CSI Backlog
 ----------------

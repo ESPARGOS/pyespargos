@@ -6,19 +6,20 @@ from types import MappingProxyType
 import numpy as np
 from .calibration import Antenna
 from .constants import SPEED_OF_LIGHT
-from .waveforms import CW, _finite
+from .waveforms import _finite
 
 __all__ = ["Beamspace", "Weights"]
 
 
 @dataclass(frozen=True)
 class Beamspace:
-    """Angles in degrees, viewed outward from the array; broadside is zero."""
+    """Azimuth and elevation in degrees. Both are zero at boresight."""
 
     azimuth_deg: float = 0
     elevation_deg: float = 0
 
-    def coefficients(self, position, frequency, waveform):
+    def coefficients(self, position, frequency, waveform=None):
+        """Use the radio center frequency. The optional waveform argument is ignored."""
         az = _finite(self.azimuth_deg, "azimuth_deg")
         el = _finite(self.elevation_deg, "elevation_deg")
         if abs(az) > 90 or abs(el) > 90:
@@ -27,8 +28,6 @@ class Beamspace:
             raise ValueError("Beamspace steering requires antenna geometry; use Pool.from_config()")
         az, el = math.radians(az), math.radians(el)
         delay = (position[0] * math.sin(az) * math.cos(el) + position[1] * math.sin(el)) / SPEED_OF_LIGHT
-        if isinstance(waveform, CW):
-            frequency += waveform.offset_hz
         return np.exp(-2j * np.pi * frequency * delay)
 
 
@@ -48,10 +47,10 @@ class Weights:
                 raise ValueError("Weights must map Antenna objects to finite complex values")
 
 
-def antenna_weight(steering, antenna, position, frequency_hz, waveform):
+def antenna_weight(steering, antenna, position, frequency_hz):
     """Resolve one contribution on the calibrated sample grid."""
     if isinstance(steering, Beamspace):
-        return steering.coefficients(position, frequency_hz, waveform)
+        return steering.coefficients(position, frequency_hz)
     if isinstance(steering, Weights):
         return steering.values.get(antenna, 1)
     return 1

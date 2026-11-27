@@ -184,7 +184,7 @@ WiFi calibration can visit several channels in one call. Selected IQ sensors
 need one center frequency and RX sample rate. TX sensors also need prepared
 waveforms of equal replay length and rate. Reciprocity requires at least two
 selected transmitters at 80 MSa/s. Below 80 MSa/s, use ``tx_method="monitor"``
-and recalibrate after any replay restart; timestamps alone do not resolve
+and recalibrate after any replay restart. Timestamps alone do not resolve
 the replay start ambiguity.
 
 IQ calibration changes modes and tuning only within the selection. Shared
@@ -258,8 +258,7 @@ leave residual offsets.
 WiFi: measure and apply a calibration
 -------------------------------------
 
-Enable transmit authorization for the reference generator first. This example
-uses the board's internal reference.
+Enable transmit authorization before using the board’s internal reference generator.
 
 For WiFi, :meth:`pool.calibrate() <espargos.pool.Pool.calibrate>` measures each
 configured channel without retuning the sensors. ``duration`` is the capture
@@ -335,8 +334,8 @@ For IQ reception, :meth:`pool.calibrate() <espargos.pool.Pool.calibrate>`
 synchronizes the sample grids and measures phase and delay with the broadband
 REF source. It chooses the reference receive gain automatically.
 
-RX corrections are applied in software. This example uses the array-shaped
-model from the latest measurement:
+Apply the receive corrections to the spectrum after checking that the calibration
+matches the capture:
 
 .. code-block:: python
 

@@ -14,7 +14,7 @@ advance contiguously from it.
 Nothing is emitted until every offset contains every sensor, all event metadata
 agrees, and each sensor's raw source indices advance contiguously through the
 event. A missing, conflicting, malformed, or unsynchronised part rejects the
-whole event; this module never publishes a shortened intersection.
+whole event. This module never publishes a shortened intersection.
 """
 
 from collections import OrderedDict
@@ -51,7 +51,7 @@ class IQSignalCapture:
     ``iq`` and ``sample_rx_gain`` have shape
     ``(board, row, column, capture_sample)``. ``source_chunk_start`` and
     ``source_chunk_end`` retain each sensor's raw 24-bit grid range for
-    diagnostics; a published capture always has the same range on every sensor.
+    diagnostics. A published capture always has the same range on every sensor.
     """
 
     capture_id: int

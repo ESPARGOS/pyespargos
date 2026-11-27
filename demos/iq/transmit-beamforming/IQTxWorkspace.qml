@@ -14,7 +14,7 @@ ColumnLayout {
         Layout.fillWidth: true
         RowLayout {
             Label { text: "Beams" }
-            SpinBox { from: 1; to: 4; value: root.state.count; enabled: !root.state.exclusive; onValueModified: root.controller.setSetting("count",value) }
+            SpinBox { from: 1; to: root.state.beams.length; value: root.state.count; enabled: !root.state.exclusive; onValueModified: root.controller.setSetting("count",value) }
             Label { text: "Samples"; leftPadding: 20 }
             ComboBox { model: [256,512,1024,2048,4096,8192]; currentIndex: model.indexOf(root.state.samples); enabled: !root.state.exclusive; onActivated: root.controller.setSetting("samples",Number(currentText)) }
         }

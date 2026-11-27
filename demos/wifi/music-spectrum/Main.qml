@@ -90,7 +90,7 @@ Common.ESPARGOSApplication {
 
 					min: -90
 					max: 90
-					titleText: "<font color=\"#e0e0e0\">Broadside angle &Theta; [degrees]</font>"
+					titleText: "<font color=\"#e0e0e0\">Angle from boresight &Theta; [degrees]</font>"
 					titleFont.bold: false
 					gridLineColor: "#c0c0c0"
 					tickInterval: 30

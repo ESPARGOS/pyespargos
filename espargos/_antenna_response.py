@@ -1,9 +1,9 @@
 """ESPARGOS One, June 2026 production revision: normalized boresight response.
 
-Rows R/L, columns local H/V; exp(+j*omega*t) convention. Derived from the
+Rows R/L, columns local H/V, using the exp(+j*omega*t) convention. Derived from the
 0.5 mm single-element openEMS model with BGS13SN8 loading. This is the selected
-revision model, not measured calibration. Common gain/phase is normalized;
-absolute power/group delay and off-boresight response are not calibrated.
+revision model, not measured calibration. Common gain/phase is normalized.
+Absolute power/group delay and off-boresight response are not calibrated.
 """
 
 import numpy as np

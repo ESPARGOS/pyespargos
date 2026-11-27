@@ -3,8 +3,8 @@
 """Fixed gain-state phase compensation for ESPARGOS.
 
 Each receiver gain index selects a combination of analog gain elements, as
-defined by the gain table. Crossing an element boundary—where a specific gain
-element is turned on, turned off, or bypassed—changes phase as well as
+defined by the gain table. Crossing an element boundary (where a specific gain
+element is turned on, turned off, or bypassed) changes phase as well as
 amplitude. Sensors using different AGC states therefore acquire deterministic
 relative phase errors. The large jumps are common across sensors and are
 corrected here with one fixed, hardcoded table.

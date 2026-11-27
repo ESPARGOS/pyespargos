@@ -42,10 +42,10 @@ def compute_reference_path_delays(boards: list, board_cable_lengths=None, board_
     The reference/calibration signal reaches each sensor through per-board
     distribution cables (if provided) and the distribution traces on the PCB.
     Both are pure propagation delays that exist only on the reference path,
-    independently of the measurement format; the result is meant to be passed
+    independently of the measurement format. The result is meant to be passed
     to :class:`SensorCalibration` as ``reference_path_delays``.
 
-    :param boards: The :class:`.board.Board` objects of the pool; their
+    :param boards: The :class:`.board.Board` objects of the pool. Their
         revisions provide the PCB trace delays.
     :param board_cable_lengths: The lengths of the cables that distribute the
         reference signal to the boards, in meters. Omit if all cables have the
@@ -97,7 +97,7 @@ class SensorCalibration:
         as the sensor's clock offset for time conversions (:meth:`time_to_sensor_time`): both
         are observables of the same per-sensor clock, differing only by nanosecond-scale
         latch-path latencies. For a pool-wide clock reference, offsets are relative to sensor
-        0 of board 0; for per-board references, relative to sensor 0 of the respective board.
+        0 of board 0. Per-board references use sensor 0 of the respective board.
     :param phase_offsets: Per-sensor phase offsets in radians at ``phase_reference_frequency``,
         relative to the reference sensor, as a real-valued array of shape ``sensor_shape``
     :param phase_reference_frequency: The frequency in Hz at which ``phase_offsets`` is defined

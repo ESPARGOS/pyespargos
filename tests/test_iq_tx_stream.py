@@ -7,10 +7,11 @@ from unittest import TestCase
 from unittest.mock import patch
 import numpy as np
 from espargos.calibration import Antenna
-from espargos.iq_stream import IQStream
+from espargos.iq_tx_stream import IQTxStream
 from espargos.iq_tx_control import TXStatus
 from espargos.iq_stream_protocol import Uplink
 from espargos.stream_sources import psk31_bits, GFSK, ble_le1m_packet
+from espargos.steering import Weights
 
 
 class Device:
@@ -47,14 +48,15 @@ class Device:
         self.received = [bytearray(), bytearray()]
         self.frames = []
         self.wire_frames = []
-        self.sensors = [dict(available=True, boot_id=10 + a, session=0, state="closed", error=0, accepted=0, consumed=0, capacity=IQStream.CAPACITY, end=None, missing=0, late=0, table_received=0) for a in range(2)]
+        self.sensors = [dict(available=True, boot_id=10 + a, session=0, state="closed", error=0, accepted=0, consumed=0, capacity=IQTxStream.CAPACITY, end=None, missing=0, late=0, table_received=0) for a in range(2)]
         self.board = SimpleNamespace(host="test", send_stream_data=lambda data: self.send("data", data), subscribe_sensor_messages=self.subscribe, unsubscribe_sensor_messages=lambda sub: None)
 
-        # IQStream keys feedback by Board identity, as real Board objects do.
+        # IQTxStream keys feedback by Board identity, as real Board objects do.
         class Board:
             pass
 
         board = Board()
+        board.api_version = (6, 2)
         board.__dict__.update(self.board.__dict__)
         self.board = board
         sensors = [dict(applied_mode="iq_tx", applied_sample_rate_hz=16000000, samples=1024, boot_id=10 + a, crc32=12345 + a, frequency_hz=2437000000, enabled=True, sync_seq=7, sample_age_ms=0, sample_position=0, epoch=1) for a in range(8)]
@@ -99,7 +101,7 @@ class Device:
 
     def send(self, path, data):
         magic, version, command, mask, reserved, session, offset, count = struct.unpack_from("<IBBBBIII", data)
-        assert magic == 0x31535449 and version == 6 and not reserved
+        assert magic == 0x31535449 and version == 7 and not reserved
         payload = data[20:]
         self.frames.append((path, command, count))
         self.wire_frames.append(bytes(data))
@@ -111,9 +113,12 @@ class Device:
                 self.bits = 8
                 self.format = struct.unpack_from("<I", payload)[0]
                 self.stride = 1 if self.format == 2 else 2
-                s["capacity"] = IQStream.CAPACITY * {1: 1, 2: 8, 3: 8}[self.format]
-            elif command == 2:
+                s["capacity"] = IQTxStream.CAPACITY * {1: 1, 2: 8, 3: 8}[self.format]
+            elif command in (2, 12):
                 decoded = payload
+                if command == 12:
+                    decoded = payload[4 + 4 * mask.bit_count() :]
+                    assert len(decoded) == 2 * count
                 if self.stride == 1:
                     decoded = bytes(sum(((payload[(k * self.bits + j) // 8] >> ((k * self.bits + j) % 8)) & 1) << j for j in range(self.bits)) for k in range(count))
                 if self.drop == (a, offset):
@@ -170,13 +175,38 @@ class Device:
 class StreamTests(TestCase):
     def setUp(self):
         self.device = Device()
-        for target, value in [("espargos.iq_stream._rpc", self.device.rpc), ("espargos.iq_stream.time.monotonic", lambda: self.device.now), ("espargos.iq_stream.time.sleep", self.device.sleep)]:
+        for target, value in [("espargos.iq_tx_stream._rpc", self.device.rpc), ("espargos.iq_tx_stream.time.monotonic", lambda: self.device.now), ("espargos.iq_tx_stream.time.sleep", self.device.sleep)]:
             p = patch(target, value)
             p.start()
             self.addCleanup(p.stop)
 
+    def test_sample_bound_steering_uses_absolute_source_offsets_and_self_contained_frames(self):
+        with IQTxStream(self.device.tx, amplitude=0.5) as stream:
+            antenna = Antenna("test", 1)
+            stream.write(bytes(1000), steering=Weights({antenna: 1j}))
+            self.device.drop = (1, 500)
+            stream.write(bytes([0x71, 0x22]) * 400, steering=Weights({antenna: -1}))
+            with self.assertRaises(ValueError):
+                stream.write(bytes(2), steering=Weights({antenna: 1j}), timeout=-1)
+            stream.write(bytes(2))
+            states = stream.play()
+            frames = [f for f in self.device.wire_frames if f[5] == 12]
+            self.assertEqual([struct.unpack_from("<I", f, 12)[0] for f in frames], [0, 500, 900])
+            self.assertEqual(struct.unpack_from("<I4h", frames[0], 20), (16384, 32767, 0, 0, 32767))
+            self.assertEqual(frames[1][20:32], frames[2][20:32])
+            self.assertEqual(struct.unpack_from("<hh", frames[1], 28), (-32767, 0))
+            self.assertEqual([s["missing"] for s in states], [0, 400])
+
+    def test_plain_first_write_uses_initial_weights_and_can_change_later(self):
+        antenna = Antenna("test", 1)
+        with IQTxStream(self.device.tx, steering=Weights({antenna: 1j})) as stream:
+            stream.write(bytes(128))
+            stream.write(bytes(128), steering=Weights({antenna: -1}))
+            frames = [f for f in self.device.wire_frames if f[5] == 12]
+            self.assertEqual([struct.unpack_from("<hh", f, 28) for f in frames], [(0, 32767), (-32767, 0)])
+
     def test_start_waits_for_the_entire_prefill(self):
-        with IQStream(self.device.tx) as stream:
+        with IQTxStream(self.device.tx) as stream:
             stream.write(bytes(8192))
             self.device.sensors[1]["accepted"] = 1024
             self.device.publish()
@@ -192,12 +222,12 @@ class StreamTests(TestCase):
                 self.device.sleep(seconds)
 
             self.device.board.send_stream_data = send
-            with patch("espargos.iq_stream.time.sleep", deliver):
+            with patch("espargos.iq_tx_stream.time.sleep", deliver):
                 stream.start()
 
     def test_gfsk_atomic_packets_and_loss(self):
         air = ble_le1m_packet(bytes.fromhex("0206475250534502"))
-        with IQStream(self.device.tx, mode="gfsk", modulation=GFSK.le1m()) as stream:
+        with IQTxStream(self.device.tx, mode="gfsk", modulation=GFSK.le1m()) as stream:
             self.assertEqual(stream.capacity, 524288)
             self.device.drop = (1, 0)
             self.assertEqual(stream.write_packet(air, gap_us=1000), len(air) * 8)
@@ -287,7 +317,7 @@ class StreamTests(TestCase):
             GFSK(symbol_rate_hz=2000001)
 
     def test_cs8_uses_raw_signed_byte_pairs(self):
-        with IQStream(self.device.tx, mode="cs8") as stream:
+        with IQTxStream(self.device.tx, mode="cs8") as stream:
             self.assertEqual(stream.stride, 2)
             frame = next(f for f in reversed(self.device.wire_frames) if f[5] == 1)
             self.assertEqual(struct.unpack_from("<I", frame, 20)[0], 1)
@@ -296,29 +326,29 @@ class StreamTests(TestCase):
 
     def test_udp_loss_preserves_offsets_without_retransmission(self):
         d = self.device
-        with IQStream(d.tx) as stream:
-            d.drop = (1, 512)
+        with IQTxStream(d.tx) as stream:
+            d.drop = (1, stream.chunk)
             data = bytes([17]) * 8192
             stream.write(data)
             self.assertEqual(d.received[0], data)
-            self.assertEqual(d.received[1], data[:1024] + bytes(1024) + data[2048:])
-            self.assertEqual(stream.status()[1]["missing"], 512)
+            self.assertEqual(d.received[1], data[: 2 * stream.chunk] + bytes(2 * stream.chunk) + data[4 * stream.chunk :])
+            self.assertEqual(stream.status()[1]["missing"], stream.chunk)
             stream.start()
             stream.finish()
             stream.wait()
 
     def test_missing_final_datagram_is_filled_by_finish(self):
         d = self.device
-        with IQStream(d.tx) as stream:
-            d.drop = (1, 1536)
+        with IQTxStream(d.tx) as stream:
+            d.drop = (1, 2048 // stream.chunk * stream.chunk)
             stream.write(bytes([17]) * 4096)
             stream.finish()
-            self.assertEqual(d.sensors[1]["missing"], 512)
+            self.assertEqual(d.sensors[1]["missing"], 2048 % stream.chunk)
             self.assertEqual(d.sensors[1]["accepted"], 2048)
 
     def test_backpressure_across_fifo_capacity(self):
         d = self.device
-        with IQStream(d.tx) as stream:
+        with IQTxStream(d.tx) as stream:
             stream.write(bytes(8192))
             stream.start()
             stream.write(bytes(100000))
@@ -326,7 +356,7 @@ class StreamTests(TestCase):
 
     def test_stalled_consumption_times_out_and_closes(self):
         d = self.device
-        stream = IQStream(d.tx)
+        stream = IQTxStream(d.tx)
         stream.write(bytes(8192))
         stream.start()
         d.stuck = True
@@ -339,7 +369,7 @@ class StreamTests(TestCase):
 
         d = self.device
         modulation = SingleCarrier.psk31()
-        with IQStream(d.tx, mode="single_carrier", modulation=modulation) as stream:
+        with IQTxStream(d.tx, mode="single_carrier", modulation=modulation) as stream:
             data = psk31_symbols("test")
             stream.write(data)
             self.assertEqual(d.received[0], data)
@@ -351,7 +381,7 @@ class StreamTests(TestCase):
         from espargos.stream_sources import SingleCarrier
 
         mod = SingleCarrier([0.5, 0], [1] * 33, symbol_rate_hz=100000)
-        with IQStream(self.device.tx, mode="single_carrier", modulation=mod) as stream:
+        with IQTxStream(self.device.tx, mode="single_carrier", modulation=mod) as stream:
             stream.write(bytes(2000))
             stream.finish()
         frames = [f for f in self.device.frames if f[1] in (2, 4)]
@@ -367,7 +397,7 @@ class StreamTests(TestCase):
 
         points = [complex(i, q) / 98**0.5 for i in range(-7, 8, 2) for q in range(-7, 8, 2)]
         modulation = SingleCarrier(points, [0.1] * 129, symbol_rate_hz=1000)
-        with IQStream(self.device.tx, mode="single_carrier", modulation=modulation) as stream:
+        with IQTxStream(self.device.tx, mode="single_carrier", modulation=modulation) as stream:
             data = bytes(range(64))
             stream.write(data)
             self.assertEqual(self.device.received[0], data)
@@ -383,7 +413,7 @@ class StreamTests(TestCase):
         from espargos.stream_sources import SingleCarrier
 
         mod = SingleCarrier([-0.5, 0.5], [1] * 33, symbol_rate_hz=250000)
-        with IQStream(self.device.tx, mode="single_carrier", modulation=mod) as stream:
+        with IQTxStream(self.device.tx, mode="single_carrier", modulation=mod) as stream:
             stream.write(bytes([1, 0, 1]))
             stream.write(bytes([0, 1, 1, 0, 1]))
             data = [f for f in self.device.wire_frames if f[5] == 2]
@@ -396,7 +426,7 @@ class StreamTests(TestCase):
 
         d = self.device
         mod = SingleCarrier([-0.5, 0.5], [0.25] * 65, symbol_rate_hz=1234.5)
-        with IQStream(d.tx, mode="single_carrier", modulation=mod) as stream:
+        with IQTxStream(d.tx, mode="single_carrier", modulation=mod) as stream:
             stream.write(bytes(64))
             stream.start()
             old_session, old_origin = stream.session, stream.start_sample * 256
@@ -421,11 +451,23 @@ class StreamTests(TestCase):
             stream.finish()
             stream.wait()
 
+    def test_short_steered_tail_can_finish_after_an_underrun(self):
+        with IQTxStream(self.device.tx) as stream:
+            stream.write(bytes(4096), steering=Weights({}))
+            stream.start()
+            self.device.sensors[0].update(state="starved", missing=23)
+            self.device.publish()
+            stream.write(bytes(1000))
+            stream.write(bytes(800), steering=Weights({Antenna("test", 0): 1j}))
+            end = stream.play()
+            self.assertEqual(stream.resumptions, 1)
+            self.assertTrue(all(s["end"] == 900 and s["state"] == "drained" for s in end))
+
     def test_underrun_mid_write_resumes_from_unsent_samples(self):
         device = self.device
         prefill = bytes(2048)
         payload = np.arange(12000, dtype="<u2").tobytes()
-        with IQStream(device.tx) as stream:
+        with IQTxStream(device.tx) as stream:
             stream.write(prefill)
             stream.start()
             original_session = stream.session
@@ -434,14 +476,14 @@ class StreamTests(TestCase):
             def send_then_starve(frame):
                 stock_send(frame)
                 _, _, command, _, _, session, offset, count = struct.unpack_from("<IBBBBIII", frame)
-                if command == 2 and session == original_session and offset + count == 5120:
+                if command == 12 and session == original_session and offset + count == 1024 + 8 * stream.chunk:
                     device.sensors[0].update(state="starved", missing=12)
                     device.publish()
 
             device.board.send_stream_data = send_then_starve
             self.assertEqual(stream.write(payload), 12000)
             self.assertEqual(stream.resumptions, 1)
-            self.assertEqual(stream.offset, 12000 - 4096)
+            self.assertEqual(stream.offset, 12000 - 8 * stream.chunk)
             self.assertEqual(device.received[0], prefill + payload)
             self.assertEqual(device.received[1], prefill + payload)
             stream.finish()
@@ -452,7 +494,7 @@ class StreamTests(TestCase):
         for sensor in d.sensors:
             sensor["capacity"] = 5000
         d.publish()
-        with IQStream(d.tx) as stream:
+        with IQTxStream(d.tx) as stream:
             stream.write(bytes(4096))
             stream.start()
             stream.write(bytes(60000))
@@ -468,7 +510,7 @@ class StreamTests(TestCase):
         for sensor in d.sensors:
             sensor["capacity"] = 20000
         d.publish()
-        with IQStream(d.tx, mode="single_carrier", modulation=mod) as stream:
+        with IQTxStream(d.tx, mode="single_carrier", modulation=mod) as stream:
             stream.write(bytes([0, 1]) * 8192)
             stream.start()
             stream.write(bytes([1, 0]) * 20000)
@@ -479,7 +521,7 @@ class StreamTests(TestCase):
 
     def test_mode_exit_stops_writes_without_waiting_for_fifo_credit(self):
         d = self.device
-        with IQStream(d.tx) as stream:
+        with IQTxStream(d.tx) as stream:
             stream.write(bytes(4096))
             stream.start()
             for sensor in d.sensors:
@@ -504,13 +546,13 @@ class StreamTests(TestCase):
 
         d.board.send_stream_data = reject_open
         with self.assertRaisesRegex(RuntimeError, "insufficient sensor memory"):
-            IQStream(d.tx)
+            IQTxStream(d.tx)
         self.assertTrue(all(sensor["state"] == "closed" for sensor in d.sensors))
         self.assertFalse(d.muted)
 
     def test_stale_feedback_stops_uploads(self):
         d = self.device
-        stream = IQStream(d.tx)
+        stream = IQTxStream(d.tx)
         d.now += 1
         # No new reports while the clock advances through condition waits.
         with patch.object(stream._reports.changed, "wait", side_effect=lambda seconds: setattr(d, "now", d.now + seconds)):
@@ -521,7 +563,7 @@ class StreamTests(TestCase):
 
     def test_old_feedback_does_not_restore_credit_or_freshness(self):
         d = self.device
-        with IQStream(d.tx) as stream:
+        with IQTxStream(d.tx) as stream:
             stream.write(bytes(4096))
             old = stream._reports.streams[d.board, 0]
             d.sequence -= 2
@@ -534,7 +576,7 @@ class StreamTests(TestCase):
 
     def test_sparse_status_revokes_but_never_refreshes_fifo_credit(self):
         d = self.device
-        with IQStream(d.tx) as stream:
+        with IQTxStream(d.tx) as stream:
             key = (d.board, 0)
             credit = stream._reports.streams[key]
 
@@ -563,14 +605,14 @@ class StreamTests(TestCase):
 
     def test_closed_status_is_last_received_snapshot(self):
         d = self.device
-        stream = IQStream(d.tx)
+        stream = IQTxStream(d.tx)
         stream.close()
         d.now += 10
         self.assertTrue(all(s["state"] == "closed" for s in stream.status()))
 
     def test_reboot_is_detected(self):
         d = self.device
-        stream = IQStream(d.tx)
+        stream = IQTxStream(d.tx)
         d.sensors[0]["boot_id"] += 1
         d.publish()
         with self.assertRaisesRegex(RuntimeError, "restarted"):
@@ -636,7 +678,7 @@ class MultiArrayStreamTests(TestCase):
         self.tx.uplink = Uplink(self.tx.boards)
         self.tx._parallel = MethodType(IQTransmitter._parallel, self.tx)
         self.addCleanup(self.tx.workers.shutdown)
-        for target, value in [("espargos.iq_stream._rpc", self.rpc), ("espargos.iq_stream.time.monotonic", lambda: self.now), ("espargos.iq_stream.time.sleep", self.sleep)]:
+        for target, value in [("espargos.iq_tx_stream._rpc", self.rpc), ("espargos.iq_tx_stream.time.monotonic", lambda: self.now), ("espargos.iq_tx_stream.time.sleep", self.sleep)]:
             p = patch(target, value)
             p.start()
             self.addCleanup(p.stop)
@@ -646,7 +688,7 @@ class MultiArrayStreamTests(TestCase):
         self.now += step
         for d in self.devices:
             for sensor in d.tx_state["sensors"]:
-                sensor["sample_position"] += round(step * IQStream.RATE)
+                sensor["sample_position"] += round(step * IQTxStream.RATE)
             d.sleep(step)
 
     def rpc(self, board, path, data=None):
@@ -672,7 +714,7 @@ class MultiArrayStreamTests(TestCase):
         for settings in modes:
             with self.subTest(mode=settings["mode"]):
                 steering = Beamspace(azimuth_deg=17)
-                with IQStream(self.tx, steering=steering, **settings) as stream:
+                with IQTxStream(self.tx, steering=steering, **settings) as stream:
                     if stream.mode == "gfsk":
                         stream.write_packet(b"abcd", gap_us=20000)
                     else:
@@ -684,7 +726,7 @@ class MultiArrayStreamTests(TestCase):
                     self.assertEqual(arms[0][0], stream.start_sample)
                     self.assertEqual(stream.start_sample % 32, 0)
                     latest = max(s["sample_position"] for d in self.devices for s in d.tx_state["sensors"][:2])
-                    self.assertGreaterEqual(stream.start_sample - latest, 0.55 * IQStream.RATE)
+                    self.assertGreaterEqual(stream.start_sample - latest, 0.55 * IQTxStream.RATE)
                     for d, arm in zip(self.devices, arms):
                         self.assertEqual(arm[2:10], tuple(s["epoch"] for s in d.tx_state["sensors"]))
                         opened = [f for f in d.wire_frames if f[5] == 1][-1]
@@ -706,14 +748,14 @@ class MultiArrayStreamTests(TestCase):
                 return original(data)
 
             d.board.send_stream_data = send
-        with IQStream(self.tx) as stream:
+        with IQTxStream(self.tx) as stream:
             stream.write(bytes(4096))
             stream.start()
         self.assertEqual(self.arms(self.devices[0])[-1][0], self.arms(self.devices[1])[-1][0])
 
     def test_incompatible_grids_are_rejected_before_any_arm(self):
         self.devices[1].tx_state["sensors"][0]["sync_seq"] = 99
-        with IQStream(self.tx) as stream:
+        with IQTxStream(self.tx) as stream:
             stream.write(bytes(4096))
             with self.assertRaisesRegex(ValueError, "synchronization sequence"):
                 stream.start()
@@ -723,7 +765,7 @@ class MultiArrayStreamTests(TestCase):
         from espargos.stream_sources import SingleCarrier
 
         modulation = SingleCarrier([-0.5, 0.5], [0.25] * 65, symbol_rate_hz=1234.5)
-        with IQStream(self.tx, mode="single_carrier", modulation=modulation) as stream:
+        with IQTxStream(self.tx, mode="single_carrier", modulation=modulation) as stream:
             stream.write(bytes(128))
             stream.start()
             origin, session = stream._phase_origin, stream.session
@@ -747,7 +789,7 @@ class MultiArrayStreamTests(TestCase):
         corrections = self.tx.owner.calibrations.groups[0].corrections
         self.tx.owner.calibrations = Calibration(tuple(CalibrationGroup(tuple(c for c in corrections if c.state.antenna.host == d.board.host)) for d in self.devices))
         with self.assertRaisesRegex(ValueError, "independent calibration references"):
-            IQStream(self.tx, steering=Beamspace())
+            IQTxStream(self.tx, steering=Beamspace())
         self.assertFalse(any(d.wire_frames for d in self.devices))
 
     def test_failed_arm_joins_other_arrays_before_closing_them(self):
@@ -765,7 +807,7 @@ class MultiArrayStreamTests(TestCase):
                 return original(data)
 
             d.board.send_stream_data = send
-        with IQStream(self.tx) as stream:
+        with IQTxStream(self.tx) as stream:
             stream.write(bytes(4096))
             with self.assertRaisesRegex(ConnectionError, "disconnected"):
                 stream.start()

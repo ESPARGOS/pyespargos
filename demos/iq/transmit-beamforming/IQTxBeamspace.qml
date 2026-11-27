@@ -8,7 +8,7 @@ ColumnLayout {
     required property var controller
     required property int beamIndex
     signal beamSelected(int index)
-    readonly property var colors: ["#70cf8e", "#60c7ef", "#ffa760", "#db97e5"]
+    readonly property var colors: ["#70cf8e", "#60c7ef", "#ffa760", "#db97e5", "#f5d763", "#84a9ff", "#ff878b", "#89dccd"]
     readonly property var beam: controller.state.beams[beamIndex]
     Canvas {
         id: plot

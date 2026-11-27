@@ -3,9 +3,9 @@
 """Store synchronized IQ chunk clusters in a ring buffer.
 
 The generic ring-buffer and filter-chain mechanics live in
-:mod:`espargos.sensor_backlog`; this module describes the fields available for
+:mod:`espargos.sensor_backlog`. This module describes the fields available for
 IQ snapshots and translates each delivered :class:`.IQCluster` into one
-backlog datapoint — the IQ counterpart of :class:`espargos.CSIBacklog`.
+backlog datapoint, the IQ counterpart of :class:`espargos.CSIBacklog`.
 
 The raw time-domain samples are stored uncalibrated: the receiver's fine
 calibration is a per-frequency correction
@@ -40,7 +40,7 @@ class IQBacklog(SensorBacklog):
     :param fields: Fields to store, or ``None`` for all available fields
     :param callback_predicate: IQ-cluster completion predicate
     :param include_partial: Also store settled incomplete clusters (missing
-        sensors stay NaN); see :meth:`espargos.iq_receiver.IQReceiver.add_callback`
+        sensors stay NaN). See :meth:`espargos.iq_receiver.IQReceiver.add_callback`
     :param size: Number of datapoints retained
     """
 

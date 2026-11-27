@@ -6,7 +6,7 @@ reference-path delays, determine the TX phase and delay corrections.
 
 Unlike ``reciprocity``, this method measures all transmitters
 at one common receiver instead of exchanging pilots between sensors. It needs
-a reverse RF path from every sensor to the master; amplified splitters without
+a reverse RF path from every sensor to the master. Amplified splitters without
 that path are not supported. Reciprocity instead cancels the propagation
 response using two-way sensor links and also supports antenna paths.
 """
@@ -51,9 +51,17 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
     # into the pilots, with phase depending on the ADC's subsample alignment.
     monitor_rate = 80000000
     active = [bi for bi, ants in enumerate(targets) if ants]
-    base = next((bi for bi in active if len(targets[bi]) >= 2), active[0])
+    anchors = [bi for bi in active if len(targets[bi]) >= 2]
+    base = next((bi for bi in anchors if boards[bi] is pool.master_board), (anchors or active)[0])
     if len(active) > 1 and len(targets[base]) < 2:
         raise ValueError("Combined calibration needs at least two TX sensors on one board")
+    # At the live stream's DAC rate the monitor takes five ADC samples per
+    # DAC sample. Concentrate pilot power in fewer bins and average complete
+    # periods so weak inter-board reference paths stay above the noise floor.
+    combined_live = rate == 16_000_000 and len(active) > 1
+    pilot_length = 256 if combined_live else min(length, 1024)
+    pilot_peak = 448 if combined_live else 192
+    iterations = 5 if combined_live else 3
     if any(r["rf_freq_hz"] != center for bi, c in enumerate(saved_rx) for a, r in enumerate(c["receivers"]) if a in scope.ids[bi] and c["modes"][a] == "iq_rx"):
         raise ValueError("Active receivers must use the TX frequency")
     paths = compute_reference_path_delays(boards, cable_lengths, cable_velocity_factors)
@@ -105,7 +113,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
             b = boards[bi]
             for a in targets[bi]:
                 corrections[bi]["phase_deg"][a] = corrections[bi]["delay_samples"][a] = 0
-            _waveform(b, {"type": "calibration", "samples": length, "amplitude": 192 / 511, "antennas": targets[bi]}, timeout, wait=status.wait)
+            _waveform(b, {"type": "calibration", "samples": length, "pilot_samples": pilot_length, "amplitude": pilot_peak / 511, "antennas": targets[bi]}, timeout, wait=status.wait)
             prepared.add(bi)
             _rpc(
                 b,
@@ -134,13 +142,13 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                 "bandwidth_mhz": 60,
                 "gain_mode": "manual",
                 # Resolve the wideband pilots above monitor quantization noise.
-                "gain": 12,
-                "samples": max(4096, min(length, 1024) * monitor_rate // rate),
+                "gain": 32 if combined_live else 12,
+                "samples": 7680 if combined_live else max(4096, pilot_length * monitor_rate // rate),
                 "interval_us": 20000,
                 "offset_us": 0,
             },
         )
-        models = pilots(min(length, 1024))
+        models = pilots(pilot_length, peak=pilot_peak)
         anchor = (base, targets[base][0])
         groups = [([(base, a, slot) for slot, a in enumerate(targets[base])], anchor, set((base, a) for a in targets[base]))]
         for bi in active:
@@ -158,7 +166,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
             index = next(j for j, (bi, a, _) in enumerate(group) if (bi, a) == reference)
             delays = np.array([path((bi, a)) for bi, a, _ in group])
             delays -= delays[index]
-            for iteration in range(3):
+            for iteration in range(iterations):
                 # Dense pilots need enough ADC resolution per tone. Set gain from
                 # the received peak, leaving headroom when several TXs add together.
                 monitor_config = _rpc(pool.master_board, "iq/monitor")
@@ -173,7 +181,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                         break
                     gain = adjusted
                     _rpc(pool.master_board, "iq/monitor", {"gain": gain})
-                phase, delay = measure(monitor, [models[slot] for _, _, slot in group], timeout, monitor_rate / rate)
+                phase, delay = measure(monitor, [models[slot] for _, _, slot in group], timeout, monitor_rate / rate, coherent_captures=12 if combined_live else 1)
                 phase = np.angle(np.exp(1j * (phase - phase[index] + 2 * np.pi * center * delays)))
                 delay = delay - delay[index] - rate * delays
                 indices = [j for j, (bi, a, _) in enumerate(group) if (bi, a) in adjust]
@@ -181,7 +189,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                 de = float(np.max(abs(delay[indices])))
                 if iteration and pe <= 3 and de <= 0.05:
                     break
-                if iteration == 2:
+                if iteration == iterations - 1:
                     if pe > 10 or de > 0.3:
                         raise RuntimeError(f"Controller-monitor calibration did not validate: {pe:.1f} degrees, {de:.3f} samples")
                     break

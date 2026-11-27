@@ -9,10 +9,10 @@ This is an advanced feature intended for research use only.
 
 A phase-coherent system built from several ESPARGOS devices can be arranged in two ways:
 
-* **One large-aperture array** — the devices are mounted close together to synthesize a single, larger antenna array with finer angular resolution than an individual device.
-* **Multiple distributed arrays** — the devices are spread across the environment to observe it from several vantage points, while still being mutually phase-coherent.
+* **One large-aperture array**. The devices are mounted close together to synthesize a single, larger antenna array with finer angular resolution than an individual device.
+* **Multiple distributed arrays**. The devices are spread across the environment to observe it from several vantage points, while still being mutually phase-coherent.
 
-In both cases the wiring and configuration are identical; what differs is only the physical placement of the devices.
+Both arrangements use the same wiring and configuration. Only the placement of the devices differs.
 This page describes how to wire and configure the devices for phase-coherent operation.
 If you don't need phase-coherence *across* devices, there is no need to follow these instructions: individual, unsynchronized ESPARGOS arrays are the normal configuration.
 
@@ -28,7 +28,7 @@ If you don't need phase-coherence *across* devices, there is no need to follow t
    :align: center
    :width: 550
 
-   Distributed star-topology setup: the master's SYNC OUT drives a power amplifier (PA) whose output feeds an RF power splitter. One splitter port returns to the master's own SYNC IN; the rest feed the slaves. For clarity, only the synchronization (SYNC) cabling is shown; the Ethernet cabling is omitted. For up to four devices, the PA and splitter can be combined into a single *ESPARGOS Splitter* unit (dashed box).
+   Distributed star-topology setup: the master's SYNC OUT drives a power amplifier (PA) whose output feeds an RF power splitter. One splitter port returns to the master's own SYNC IN. The rest feed the slaves. The diagram shows only the synchronization (SYNC) cables. For up to four devices, the PA and splitter can be combined into a single *ESPARGOS Splitter* unit (dashed box).
 
 Hardware Setup
 --------------
@@ -63,16 +63,16 @@ Choosing a splitter and amplifier
 The RF power splitter must be sufficiently wideband to pass both the 40 MHz clock signal and the 2.4 GHz phase reference signal cleanly, without significant attenuation, distortion, or phase imbalance between its output ports.
 
 * **For two arrays (one master and one slave):** a simple, low-cost resistive RF splitter is sufficient.
-  No power amplifier is needed; the master's SYNC OUT provides enough signal amplitude for the calibration signal.
+  No power amplifier is needed. The master's SYNC OUT provides enough signal amplitude for the calibration signal.
 * **For more than two arrays:** insert a **wide-band RF power amplifier** between the master's SYNC OUT and the splitter to offset the splitter's insertion loss.
   Both the amplifier and the splitter must operate across the full required range, i.e., they must amplify and split both the 40 MHz clock signal and the 2.4 GHz phase reference signal.
   A **resistive splitter** is recommended, as resistive splitters are inherently wideband.
 
 In any case, make sure that the signal power at the SYNC IN of each ESPARGOS device is sufficient for stable operation.
-The power of the clock signal is the most critical; the phase reference signal is less critical.
+The power of the clock signal is the most critical. The phase reference signal is less critical.
 
 .. note::
-   For up to four devices (one master and up to three slaves), an *ESPARGOS Splitter* — a single unit combining the power amplifier and the RF power splitter — is available from the manufacturer upon request.
+   For up to four devices (one master and up to three slaves), an *ESPARGOS Splitter* (a single unit combining the power amplifier and the RF power splitter) is available from the manufacturer upon request.
 
 .. note::
    If your phase measurements appear noisy or unstable, this may be caused by the amplitude of the clock signal being too low.

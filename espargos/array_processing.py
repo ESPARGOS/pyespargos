@@ -34,7 +34,7 @@ def estimate_signal_count(eigenvalues, *, dynamic_range_db=None):
     """Conservative signal rank from ascending covariance eigenvalues.
 
     Assumes at least half the spatial modes contain receiver noise. Modes
-    must exceed the upper edge of that noise group by 6 dB; the relative
+    must exceed the upper edge of that noise group by 6 dB. The relative
     floor avoids counting numerical residue in noiseless covariances.
     Optional dynamic_range_db excludes weak model-error modes from the signal
     subspace. This cannot separate perfectly coherent paths or a full-rank scene.
@@ -80,7 +80,7 @@ def mdl_source_count(eigenvalues, snapshots):
 
     ``snapshots`` counts the observations used in the covariance, not the
     display pixels. White spatial noise and independent snapshots are the
-    model assumptions; correlated multipath can reduce the observable rank.
+    model assumptions. Correlated multipath can reduce the observable rank.
     """
     values = np.sort(np.maximum(np.real(eigenvalues), 0))[::-1]
     n = len(values)
@@ -142,14 +142,14 @@ def root_music_2d(covariance, rows, columns, *, frequency_hz, snapshots=1024, so
 
     Returns ``(directions[K,2], powers[K], purity)``. Directions are front-view
     right/down cosines. Purely coherent paths need additional diversity to
-    become separately identifiable; two rows cannot resolve two arrivals
+    become separately identifiable. Two rows cannot resolve two arrivals
     sharing the same horizontal cosine. MDL estimates observable signal rank,
     not a guaranteed number of physical transmitters.
 
     Optional ``dynamic_range_db`` limits automatic rank to covariance modes
     within this power range of the strongest noise-subtracted eigenvalue.
-    It guards against high-SNR model errors being treated as weak sources;
-    omit it for the ideal white-noise MDL model. Explicit source_count wins.
+    It guards against high-SNR model errors being treated as weak sources.
+    Omit it for the ideal white-noise MDL model. Explicit source_count wins.
     """
     n = rows * columns
     original = np.asarray(covariance).reshape(n, n)

@@ -32,7 +32,7 @@ class Waveform:
         recipe sent by Python. This method generates their samples locally,
         reproducing the firmware's frequency rounding, Q15 sine table and
         10-bit quantization. For ``IQSamples``, it decodes the samples prepared
-        for upload instead. Values are in full-scale units; no device connection
+        for upload instead. Values are in full-scale units. No device connection
         is required.
         """
         if not isinstance(samples, int) or not 256 <= samples <= 8192 or samples & (samples - 1):

@@ -82,7 +82,7 @@ class AntennaSelection:
         secondary_channel=None,
         boot_sync=None,
     ):
-        """Update only selected antennas; mode changes do not calibrate or start TX.
+        """Update only selected antennas. Mode changes do not calibrate or start TX.
 
         RX sample rate applies to all eight antennas. Select a receive feed
         with input or a transmit feed with output. API 6 supports changing
@@ -301,7 +301,7 @@ class Pool(AntennaSelection):
 
     Construction and from_config() perform no hardware I/O. Use as a context
     manager or call open()/close(). Selection views never close the owner.
-    ``iq`` exposes IQ reception and ``wifi`` combines WiFi reception and transmission; ``tx`` exposes the existing
+    ``iq`` exposes IQ reception and ``wifi`` combines WiFi reception and transmission. ``tx`` exposes the existing
     waveform/beam controls over those same boards. Creating a TX controller
     leaves transmission muted. Operations are blocking.
     """

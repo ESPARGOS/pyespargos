@@ -19,7 +19,7 @@ def channel_frequency(channel):
 
 
 class BLEPacket:
-    """One BLQ5 capture, with packet qualification and CRC verification separated.
+    """One Bluetooth LE packet capture. Packet detection and CRC verification are reported separately.
 
     The retained PDU prefix is at most 32 bytes, so advertising data and names
     can be incomplete. IQ samples keep the native tap's I+jQ convention here.

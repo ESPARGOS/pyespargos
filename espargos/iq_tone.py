@@ -5,13 +5,13 @@
 The controller's reference tone generator has two regimes:
 
 - from 2310 to 2640 MHz the exact tone API places the tone with kHz
-  resolution (``set_reference("cw", ...)``);
+  resolution (``set_reference("cw", ...)``)
 - above that, a forced-VCO-cap path reaches ~2680 MHz (``set_reference(..., cw_tuning=...)``
   with an explicit ``cap``): the VCO free-runs, its frequency set by the coarse
   cap in ~4.7 MHz steps, reproducible to ~1 MHz within the accurate table.
 
 This module holds the measured cap->frequency tables and the pure planning
-functions; the RPC keying lives in :class:`espargos.iq_receiver.IQReceiver`.
+functions. The RPC keying lives in :class:`espargos.iq_receiver.IQReceiver`.
 """
 
 import numpy as np
@@ -99,8 +99,8 @@ HIGHBAND_TONE_CBW = 4
 
 def highband_cap_for_freq(freq_hz):
     """Best VCO cap for a target high-band frequency, from the hardcoded
-    measured tables. Returns (cap, expected_freq_MHz, approximate) —
-    approximate=True above the accurate table's ceiling, where the topmost
+    measured tables. Returns (cap, expected_freq_MHz, approximate).
+    The flag is true above the accurate table's ceiling, where the topmost
     VCO cap band wanders +-5..8 MHz thermally."""
     target = freq_hz / 1e6
     if target <= max(HIGHBAND_CAP_FREQ_MHZ.values()):

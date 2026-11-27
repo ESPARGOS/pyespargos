@@ -5,7 +5,7 @@ known RX response before passing the captured spectra here. Taking the ratio
 of opposite directions cancels the reciprocal propagation channel. This module
 fits the remaining phase and delay differences across connected sensor pairs,
 then checks the corrections against independent captures. It performs numerical
-estimation only; device configuration and capture belong to the caller."""
+estimation only. Device configuration and capture belong to the caller."""
 
 import numpy as np
 
@@ -98,7 +98,7 @@ def fit_links(frequencies, response, valid):
     ``frequencies`` gives pilot offsets in Hz. ``response`` and ``valid`` have
     axes ``(frequency, receiver, transmitter)`` and contain RX-corrected spectra
     and their validity mask. Only tones measured in both directions contribute
-    to a link; accepted links must connect all selected sensors.
+    to a link. Accepted links must connect all selected sensors.
 
     Return phase corrections in degrees, delay corrections in 80 MSa/s samples,
     and fit diagnostics. Sensor zero fixes the common phase and delay reference.

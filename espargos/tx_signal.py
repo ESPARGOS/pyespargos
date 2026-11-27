@@ -38,10 +38,12 @@ class TXSignal:
 
     def update(self, **settings):
         with self._collection.transmitter.update():
-            if self not in self._collection._items:
+            if self is not self._collection._stream_beam and self not in self._collection:
                 raise ValueError("This signal has been removed")
             if "antennas" in settings:
                 settings["antennas"] = self._collection._antennas(settings["antennas"])
+            if "waveform" in settings and isinstance(settings["waveform"], Stream) != isinstance(self.waveform, Stream):
+                raise ValueError("Configure the live stream separately from cyclic beams")
             self._settings = replace(self._settings, **settings)
 
     @property
@@ -59,7 +61,10 @@ class TXSignal:
 
     def remove(self):
         with self._collection.transmitter.update():
-            self._collection._items.remove(self)
+            if self is self._collection._stream_beam:
+                self._collection._stream_beam = None
+            else:
+                self._collection._items.remove(self)
 
     @property
     def antennas(self):
@@ -94,6 +99,7 @@ class TXSignals:
     def __init__(self, transmitter):
         self.transmitter = transmitter
         self._items = []
+        self._stream_beam = None
         self._editing = False
         self._samples = 1024
         self._targets = set()
@@ -107,9 +113,14 @@ class TXSignals:
     def __getitem__(self, index):
         return self._items[index]
 
-    def _assigned_to(self, antenna, *, loops_only=False):
+    def _sources(self):
+        if self._stream_beam is not None:
+            yield self._stream_beam
+        yield from self._items
+
+    def _assigned_to(self, antenna):
         """Return signals in the beam slot order used by this sensor."""
-        return tuple(signal for signal in self._items if antenna in signal.antennas and not (loops_only and isinstance(signal.waveform, Stream)))
+        return tuple(signal for signal in self._sources() if antenna in signal.antennas)
 
     def _antennas(self, antennas):
         tx = self.transmitter
@@ -124,9 +135,17 @@ class TXSignals:
         return result
 
     def add(self, *, waveform, amplitude=0.1, antennas=None, steering=None, delay_samples=None):
+        if isinstance(waveform, Stream):
+            raise ValueError("Configure the live beam with tx.configure_stream()")
+        return self._add(waveform, amplitude, antennas, steering, delay_samples)
+
+    def _add(self, waveform, amplitude, antennas, steering, delay_samples=None):
         with self.transmitter.update():
             signal = TXSignal(self, _SignalSettings(waveform, amplitude, self._antennas(antennas), steering, delay_samples))
-            self._items.append(signal)
+            if isinstance(waveform, Stream):
+                self._stream_beam = signal
+            else:
+                self._items.append(signal)
         return signal
 
     def clear(self):
@@ -147,7 +166,8 @@ class TXSignals:
                     raise ValueError("Set timing and replay length on the outer update")
                 yield tx
                 return
-            old = [(signal, signal._settings) for signal in tx.signals]
+            old_items, old_stream = list(self._items), self._stream_beam
+            old = [(signal, signal._settings) for signal in self._sources()]
             old_samples = self._samples
             self._editing = True
             try:
@@ -159,12 +179,13 @@ class TXSignals:
                     raise ValueError("start_sample must be a nonnegative replay-buffer boundary below 2**53")
                 yield tx
                 plans, targets = self._compile()
-                for schedule in tuple(getattr(tx, "_schedules", ())):
-                    schedule.close()
+                for schedule in set(getattr(tx, "_steering_runs", {}).values()):
+                    schedule.require_finished()
+                tx._steering_uplink = None
                 tx._apply_signals(plans, start_sample)
                 self._targets = targets
             except BaseException:
-                self._items = [signal for signal, _ in old]
+                self._items, self._stream_beam = old_items, old_stream
                 for signal, settings in old:
                     signal._settings = settings
                 self._samples = old_samples
@@ -178,7 +199,7 @@ class TXSignals:
         calibration = tx.owner.calibrations
         sensors = {Antenna(b.host, a): tx.states[bi]["sensors"][a] for bi, b in enumerate(tx.boards) for a in range(8)}
         known = {c.state.antenna for g in calibration.groups for c in g.corrections if c.state.direction == "tx"}
-        for signal in self:
+        for signal in self._sources():
             if not isinstance(signal.steering, Beamspace):
                 continue
             members = set(signal.antennas)
@@ -194,9 +215,7 @@ class TXSignals:
         tx = self.transmitter
         self._check_beam_calibration(preparing=True)
         targets = set()
-        if sum(isinstance(signal.waveform, Stream) for signal in self) > 1:
-            raise ValueError("Only one beam can have a live stream source")
-        for signal in tx.signals:
+        for signal in self._sources():
             s = signal._settings
             if not isinstance(s.waveform, (Waveform, Stream)):
                 raise TypeError("waveform must be a Waveform or Stream")
@@ -219,10 +238,9 @@ class TXSignals:
                     if assigned:
                         raise ValueError(f"{antenna}: sensor must be in IQ TX mode")
                     continue
-                if len(assigned) > 4:
-                    raise ValueError(f"{antenna}: at most four signals can contribute to one sensor")
-                if any(isinstance(signal.waveform, Stream) for signal in assigned[1:]):
-                    raise ValueError(f"{antenna}: only the first assigned signal can use Stream")
+                limit = tx.states[i].get("max_beams", 4)
+                if len(assigned) - (self._stream_beam in assigned) > limit:
+                    raise ValueError(f"{antenna}: at most {limit} cyclic signals can contribute to one sensor")
                 groups.setdefault(assigned, []).append(a)
             board_plan = []
             for assigned, antennas in groups.items():
@@ -239,7 +257,6 @@ class TXSignals:
                             antenna,
                             position,
                             tx.states[i]["sensors"][a]["frequency_hz"],
-                            s.waveform,
                         )
                     weights *= s.amplitude
                     total += np.abs(weights)

@@ -142,7 +142,7 @@ def correct_csi_tx_timestamps(
     The CSI deserialization path already applies the receive-side timestamp/STO
     correction. This helper applies the complementary transmit-side correction
     using the WiFi TX report timestamp. ``tx_timestamps_s`` are sensor-local TX
-    timestamps; they are converted into the calibration reference clock by
+    timestamps. They are converted into the calibration reference clock by
     subtracting the transmitting sensor's clock offset.
 
     ``subcarrier_frequencies_hz`` may be absolute RF frequencies or baseband

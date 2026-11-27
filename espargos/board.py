@@ -107,7 +107,7 @@ class BoardControl:
     def fetch(self, path: str, data: str | bytes | None = None) -> str:
         """Fetch one controller endpoint and return its response as text.
 
-        Supplying ``data`` sends a POST request; otherwise a GET request is
+        Supplying ``data`` sends a POST request. Otherwise a GET request is
         used.
         """
 
@@ -418,7 +418,7 @@ class Board(object):
         - "uart": The controller streams sensor packets over the local serial/UART link. This transport is only available for hosts specified as ``uart:<port>``.
 
         :param transports: Optional list of transports to try, in order of
-            preference. Network boards support ``"udp"`` and ``"websocket"``;
+            preference. Network boards support ``"udp"`` and ``"websocket"``.
             UART boards use ``"uart"``. If omitted, network boards try UDP
             first and then WebSocket, while UART boards use UART.
 
@@ -731,7 +731,7 @@ class Board(object):
         """Release the transport resources of a previous sensor stream, if any.
 
         Idempotent. Caller must hold the lifecycle lock, with the stream loop
-        no longer running (stopped, or died silently — which leaves its
+        no longer running (stopped, or died silently, which leaves its
         socket and keepalive thread behind).
 
         :return: Whether there were transport resources to release.
@@ -773,7 +773,7 @@ class Board(object):
 
         The receiver stops after the current packet has been processed, or
         after a short transport timeout. This affects every consumer of the
-        board's shared stream; see :meth:`start` for the sharing contract.
+        board's shared stream. See :meth:`start` for the sharing contract.
         When a subscriber calls stop, the transport stops accepting frames
         immediately and releases its resources after queued callbacks return.
         Safe to call on an already stopped or silently died stream.
@@ -833,7 +833,7 @@ class Board(object):
         :class:`sensor.SensorMessage` whose payload is still raw ``bytes``.
         Parsing belongs to the consumer, keeping message-specific knowledge out
         of the board transport. Callbacks run serially on the board's dispatch
-        thread; they should return promptly so its bounded burst buffer does not
+        thread. They should return promptly so its bounded burst buffer does not
         fill.
 
         :param type_header: A four-byte logical message type or a tuple of types.

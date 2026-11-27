@@ -9,7 +9,7 @@ from espargos.calibration import Antenna, AntennaCorrection, Calibration, Calibr
 from espargos.waveforms import CW, LFM
 from espargos.steering import Beamspace, Weights
 from espargos._iq_calibration.pilots import pilots
-from espargos._iq_calibration.monitor_fit import estimate
+from espargos._iq_calibration.monitor_fit import _coherent_period, estimate
 from test_tx_signals import transmitter
 
 
@@ -23,7 +23,7 @@ def test_waveform_frequency_and_time_units(rate):
     assert recipe["offset_samples"] == rate // 2_000_000
     with pytest.raises(ValueError):
         CW(rate / 2 + 1).synthesize(sample_rate_hz=rate)
-    phase = Beamspace(30).coefficients(np.array([0.06, 0]), 2.437e9, CW(0))
+    phase = Beamspace(30).coefficients(np.array([0.06, 0]), 2.437e9, CW(1.25e6))
     assert abs(phase - np.exp(-2j * np.pi * 2.437e9 * 0.03 / 299792458)) < 1e-12
 
 
@@ -70,6 +70,30 @@ def test_oversampled_monitor_uses_main_band_without_aliasing(ratio):
     phase, delay = estimate(np.tile(samples, 3), model, ratio)
     np.testing.assert_allclose(phase, np.arange(8) * 0.27, atol=0.02)
     np.testing.assert_allclose(delay, np.arange(8) * 0.21, atol=0.01)
+
+
+def test_coherent_pilot_average_preserves_relative_antenna_phase_and_delay():
+    rng = np.random.default_rng(517)
+    n, ratio = 256, 5
+    models = pilots(n)
+    spectrum = np.zeros(n * ratio, complex)
+    delays = np.arange(8) * 0.1
+    # Positive and negative pilots in slot two distinguish this offset from
+    # the shorter alias obtained from adjacent eight-bin spacings alone.
+    delays[2] = 19.72
+    for a, (k, model, _) in enumerate(models):
+        rotation = a * 0.2 - 2 * np.pi * k * (22 + delays[a]) / n
+        spectrum[k % len(spectrum)] = 0.04 * ratio * model[k % n] * np.exp(1j * rotation)
+    period = np.fft.ifft(spectrum)
+    captures = []
+    for _ in range(12):
+        signal = np.roll(period, rng.integers(len(period))) * np.exp(1j * rng.uniform(-np.pi, np.pi))
+        signal = np.tile(signal, 3)
+        captures.append(signal + 4 * (rng.normal(size=signal.size) + 1j * rng.normal(size=signal.size)))
+    captures[0][0] = 511
+    phase, delay = estimate(_coherent_period(captures, models, ratio), models, ratio)
+    np.testing.assert_allclose(phase, np.arange(8) * 0.2, atol=0.03)
+    np.testing.assert_allclose(delay, delays, atol=0.03)
 
 
 def test_half_rate_calibration_requires_measurement_after_restart():

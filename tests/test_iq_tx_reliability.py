@@ -170,7 +170,7 @@ class ReplayPreparationTests(unittest.TestCase):
             s.closed = False
             s.signals = TXSignals(s)
             s.owner = Mock(_lock=RLock(), calibrations=Calibration())
-            s.states = [{"modes": ["iq_tx"] * 8, "sensors": [{"samples": samples, "enabled": enabled, "frequency_hz": 2.4e9} for _ in range(8)]}]
+            s.states = [{"max_beams": 4, "modes": ["iq_tx"] * 8, "sensors": [{"samples": samples, "enabled": enabled, "frequency_hz": 2.4e9} for _ in range(8)]}]
             s._parallel = lambda fn: [fn(0, b)]
             seen = []
 

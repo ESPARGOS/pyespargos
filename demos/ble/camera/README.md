@@ -59,14 +59,14 @@ settings. If calibration fails, advertiser discovery continues and the
 Trigger Calibration button in RX retries it. No direction overlay is displayed without a
 successful calibration.
 
-The demo requires API 5 controller firmware and BLQ5 sensor captures. Pass `-c config/special-8x4-horizontal-kit.yml` for the combined aperture. Bartlett weights antenna pairs by their shared sample counts. It combines board spectra for each advertiser using a freshness-weighted geometric mean. This favors peaks seen across boards and gives each advertiser one direction marker. BLE packet phase is referenced within each board. Direction estimation supports LE 1M
+The demo needs a controller that supports Bluetooth LE packet IQ capture (API 5 or later). Pass `-c config/special-8x4-horizontal-kit.yml` for the combined aperture. Bartlett weights antenna pairs by their shared sample counts. It combines board spectra for each advertiser using a freshness-weighted geometric mean. This favors peaks seen across boards and gives each advertiser one direction marker. BLE packet phase is referenced within each board. Direction estimation supports LE 1M
 and LE 2M with either automatic or fixed gain. LE Coded is unsupported.
 LE 2M calibration needs
 an external reference because the controller generates LE 1M only. Set its
 advertiser address with `-o 'app.receiver.reference_address="aa:bb:cc:dd:ee:ff"'`.
 Other advertisers are excluded from calibration even if their packets leak into REF. The advertiser list can count a packet heard by a single sensor. Direction
 estimation needs phase measurements from at least two sensors on the same
-packet. Complete events are available immediately; the camera also accepts
+packet. Complete events are available immediately. The camera also accepts
 partial events once they settle. Scan requests and connection requests are excluded because
 their transmitters are not the advertiser named in the request.
 
@@ -91,8 +91,8 @@ Phase fitting does not block packet assembly or the UI, and unselected advertise
 are discovered without computing their directions. All three beamformers use the selected packet history and the full usable
 packet IQ covariance. Independent packet phases are combined incoherently.
 
-Feed and gain changes retain reference calibration. Measured per-packet gain
-corrects phase and amplitude under AGC. Firmware must support BLQ5 gain metadata.
+Feed and gain changes retain reference calibration. With automatic gain control, the demo uses the gain reported for each packet
+to correct its phase and amplitude.
 An observation with a changing/unknown gain is skipped without dropping the
 advertiser or invalidating calibration.
 Channel, PHY and expert gain changes require calibration.

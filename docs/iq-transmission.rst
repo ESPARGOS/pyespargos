@@ -1,6 +1,10 @@
 IQ Transmission
 ===============
 
+This page explains how to transmit arbitrary cyclic IQ waveforms. You choose
+the samples for one period, and the sensors play them in a loop. To stream
+non-repeating data, see :doc:`iq-transmit-streaming`.
+
 .. warning::
 
    IQ transmit streaming is experimental and under development.
@@ -23,22 +27,23 @@ IQ Transmission
    frequency, bandwidth, power and antenna configuration. IQ transmission is
    experimental and can produce high EIRP. Use this feature at your own risk.
 
-We can transmit repeating IQ waveforms from selected ESPARGOS sensors. Each
-sensor replays its buffer continuously at 80, 40, 32 or 16 MSa/s. A **signal** combines a
-waveform, an amplitude, an antenna selection and optional steering. We can
-steer it across an array as a beam, or send unrelated signals from individual
-antennas. Each antenna transmits the sum of the signals assigned to it.
+To configure a **signal**, choose a waveform, set its amplitude and select
+the antennas that will transmit it. You can steer the signal across those
+antennas to form a beam, or assign independent signals to individual antennas.
+Each sensor continuously replays its IQ buffer at 80, 40, 32 or 16 MSa/s.
+If several signals share an antenna, it transmits their sum.
 
-Digital amplitude is a sample scale, not a calibrated output-power setting.
-The Python API does not impose the demo's recommended power limits. Start
-with low digital amplitude and RF gains.
+Depending on the digital amplitude and RF gain settings, each antenna can
+transmit more than 20 dBm (100 mW). High transmit amplitudes and RF gains
+can produce very strong signals and unwanted emissions such as harmonics.
+At these settings, expect the array to draw more current than its power
+supply can deliver, which can cause the array to crash. Driving a sensor
+too hard can also permanently damage its on-chip power amplifier.
 
 Transmit a tone
 ---------------
 
-:class:`Pool <espargos.pool.Pool>` owns the boards and connections. We configure the radios through the
-pool and add signals through :attr:`pool.tx.signals <espargos.iq_transmitter.IQTransmitter.signals>`. This example uses the
-Reference port:
+The tone is available at the Reference port.
 
 .. code-block:: python
 
@@ -177,10 +182,15 @@ the sensor. :meth:`IQSamples.synthesize() <espargos.waveforms.Waveform.synthesiz
    I and Q for the chirp above. The 1 µs sweep starts after a 0.2 µs delay,
    followed by silence until the replay buffer repeats at 3.2 µs.
 
+.. _iq-transmission-beam-direction:
+
 Steer one or more beams
 -----------------------
 
-We create a beam by giving a signal a :class:`Beamspace <espargos.steering.Beamspace>` steering configuration:
+Use ``steering=`` to choose where a beam points when you configure its signal.
+For example, to transmit a tone toward a receiver at 20°, set the direction
+when you add the tone. You can later change that setting with ``beam.steering``.
+The sensors reuse the waveform when you change its direction or amplitude.
 
 .. code-block:: python
 
@@ -194,18 +204,22 @@ We create a beam by giving a signal a :class:`Beamspace <espargos.steering.Beams
    )
    beam.steering = Beamspace(azimuth_deg=-15, elevation_deg=5)
 
-Angles are in degrees, viewed outward from the array. Zero azimuth and
-elevation point straight out from its face (broadside).
+Azimuth and elevation are both 0° at boresight.
 
-The array steers each beam with phase shifts at the transmit frequency. For a CW
-signal, the SDK includes the tone offset when calculating the phase.
+The array calculates steering phases at the radio’s center frequency. Away from
+boresight, a tone offset from that frequency points at a slightly different
+angle. This shift is called beam squint. In the web interface, enable **Beam
+squint compensation** to apply a delay to the waveform at each antenna.
 
-You can change a beam’s direction or amplitude without uploading its waveform again.
+If the direction changes as part of the transmission, use :doc:`iq-beam-steering`.
+For example, a sensor can sweep the same tone through a list of angles, or
+your application can send a new direction each time the receiver moves.
+These changes apply during playback. The signal keeps its configured direction
+for the next time you prepare its waveform.
 
 We can add several signals with different waveforms and directions. The
 library does not divide amplitudes by the number of signals. Each sensor
-supports up to four contributions, including the optional live stream.
-Only the first signal assigned to a sensor can use ``Stream``.
+can mix four cyclic beams and one optional live stream.
 The sum of the amplitude-weight magnitudes must not exceed one. The library
 raises an error if either limit is exceeded.
 
@@ -216,8 +230,6 @@ clock and reference distribution. For a combined aperture, load its layout::
        pool.configure(mode="iq_tx", frequency_hz=2380e6)
        tx = pool.tx
        # Add signals, calibrate and start as above.
-
-For rapid, timed changes of direction, see :doc:`iq-beam-steering`.
 
 Independent antenna signals and custom weights
 -----------------------------------------------

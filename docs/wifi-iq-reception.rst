@@ -100,8 +100,8 @@ Each sensor locates the training field independently. Moving the FFT window
 by one sample adds a phase slope equivalent to 50 ns of delay. The SDK uses
 the ADC ring positions reported by the sensors to put their FFT windows on
 a common timebase. This preserves differences in propagation delay between
-antennas. It requires sensor firmware that reports the ring position.
-The packet timestamps alone have microsecond resolution.
+antennas. On devices that omit the sample positions, packet timestamps alone
+provide only microsecond resolution.
 
 The pool groups reports on each board by transmitter, frame identity and
 training time. A spatially multiplexed frame can have a valid PHY header

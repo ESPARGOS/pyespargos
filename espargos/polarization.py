@@ -8,8 +8,8 @@ def dominant_jones_vector(vectors: np.ndarray) -> np.ndarray:
 
     Average coherency matrices, rather than complex fields, so propagation
     phase differences between antennas cannot cancel a common polarization.
-    The returned amplitude is the RMS amplitude of the dominant component;
-    its largest component is made real and nonnegative to fix common phase.
+    The returned amplitude is the RMS amplitude of the dominant component.
+    Its largest component is made real and nonnegative to fix common phase.
     For mixed polarizations this represents only the dominant component.
     """
     vectors = np.asarray(vectors, dtype=np.complex128)
@@ -28,7 +28,7 @@ def antenna_response(frequencies):
 
     Interpolate complex H/V-to-R/L response samples over 2.400–2.484 GHz.
     The same common gain/phase convention is used for both rows. Frequencies
-    are in Hz; output shape is ``(*frequencies.shape, 2, 2)``. Extrapolation
+    are in Hz. Output shape is ``(*frequencies.shape, 2, 2)``. Extrapolation
     is rejected because this revision model covers only the 2.4 GHz band.
     """
     from ._antenna_response import FREQUENCIES, RESPONSE

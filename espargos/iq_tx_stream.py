@@ -8,11 +8,11 @@ import time
 
 import numpy as np
 
-from .calibration import CalibrationState
+from .calibration import Antenna, CalibrationState
 from .iq_tx_control import _rpc, estimated_playback_sample
 from .iq_stream_protocol import Command
 from .stream_sources import Stream
-from .steering import Beamspace, Weights
+from .steering import Beamspace, Weights, antenna_weight
 
 _PAYLOAD_BYTES = 1024
 _BEST_EFFORT = 1
@@ -23,16 +23,16 @@ _ARM_PREPARE_SECONDS = 0.05  # IQ_TX_STREAM_ARM_LEAD_SAMPLES at 16 MSa/s
 _FORMATS = {"cs8": 1, "single_carrier": 2, "gfsk": 3}
 
 
-class IQStream:
+class IQTxStream:
     """One streamed source, weighted independently on every selected antenna.
 
     Open a live beam with ``beam.open_stream()``. CS8 accepts interleaved signed I8/Q8 bytes,
     an (N, 2) int8 array, or normalized complex samples. Single-carrier mode
-    accepts one byte per constellation index and packs indices on the wire;
-    pulse shaping runs on the sensors. An input underrun becomes silence. A
+    accepts one byte per constellation index and packs indices on the wire.
+    Pulse shaping runs on the sensors. An input underrun becomes silence. A
     subsequent write prefills a new session and rejoins the shared symbol grid.
 
-    Use tx.schedule_steering() to change directions during playback. Keep
+    Use write(..., steering=...) to direct raw I/Q blocks. Keep
     waveforms, RF settings and calibration fixed until close(). Streaming
     currently requires synchronized 16 MSa/s replay and a prepared waveform.
     """
@@ -73,6 +73,7 @@ class IQStream:
         self.bits = max(1, (len(modulation.constellation) - 1).bit_length()) if mode == "single_carrier" else 16
         self.chunk = 8 * _PAYLOAD_BYTES // self.bits
         self._amplitude = amplitude
+        self._block_headers = None
         self._scene = dict(scene or {})
         self._open_session(antennas)
 
@@ -129,6 +130,8 @@ class IQStream:
                 5,
                 opening=True,
             )
+            if self.mode == "cs8" and self._block_headers is None:
+                self._block_steering(self.steering if self.steering is not None else Weights({}))
             for offset in range(0, len(table), _PAYLOAD_BYTES):
                 chunk = table[offset : offset + _PAYLOAD_BYTES]
                 for target in self.targets:
@@ -222,14 +225,36 @@ class IQStream:
             raise ValueError("Invalid sample/index encoding")
         return data
 
-    def write(self, samples, *, timeout=10):
+    def _block_steering(self, direction):
+        if self.mode != "cs8" or not isinstance(direction, (Beamspace, Weights)):
+            raise ValueError("Block steering takes Beamspace or Weights on a raw I/Q stream")
+        tx = self.transmitter
+        if isinstance(direction, Beamspace):
+            states = [CalibrationState.from_tx_status(b.host, tx.states[tx.boards.index(b)]["sensors"][a]) for b, ids, _ in self.targets for a in ids]
+            tx.owner.calibrations.require_coherent(states)
+        headers = {}
+        for board, ids, _ in self.targets:
+            bi = tx.boards.index(board)
+            data = bytearray(struct.pack("<I", round(self._amplitude * 32767)))
+            for a in sorted(ids):
+                position = tx.positions[bi, a] if isinstance(direction, Beamspace) and tx.positions is not None else None
+                weight = antenna_weight(direction, Antenna(board.host, a), position, tx.states[bi]["sensors"][a]["frequency_hz"])
+                if not math.isfinite(abs(weight)) or abs(weight) > 1.000000000001:
+                    raise ValueError("Block steering coefficients must have magnitude at most one")
+                data.extend(struct.pack("<hh", int(weight.real * 32767), int(weight.imag * 32767)))
+            headers[board] = bytes(data)
+        self.chunk = (_PAYLOAD_BYTES - max(map(len, headers.values()))) // 2
+        self._block_headers = headers
+
+    def write(self, samples, *, steering=None, timeout=10):
         """Send samples/indices subject to the slowest sensor's FIFO credit.
 
+        Each raw I/Q write may select a direction or retain the previous one.
         Return after transport submission, not delivery acknowledgement. UDP
         losses become zero-valued source units without retransmission.
         Before start(), prefill at least 1024 IQ samples or four indices.
         After an underrun, new writes buffer a replacement session. Old packets
-        are discarded; resumption is scheduled on a common symbol boundary.
+        are discarded. Resumption is scheduled on a common symbol boundary.
         """
         if self.mode == "gfsk":
             raise ValueError("Use write_packet() for complete GFSK air packets")
@@ -240,12 +265,14 @@ class IQStream:
             count = len(data) // self.stride
             if not count:
                 return 0
+            self._timeout(timeout)
+            if steering is not None:
+                self._block_steering(steering)
             if self.started and any(s["state"] == "starved" for s in self._states()):
                 self._recover()
             end = self.offset + count
             if end > 0x7FFFFFFF:
                 raise ValueError("Stream exceeds the protocol's sample counter range")
-            self._timeout(timeout)
             try:
                 if not self.started and not self._auto_start and end > min(s["capacity"] for s in self._states()):
                     raise ValueError("Prefill exceeds FIFO capacity; start before writing more")
@@ -259,7 +286,7 @@ class IQStream:
         """Submit one complete packet of LSB-first air bits, followed by silence.
 
         Preamble, access address, whitening and CRC belong to the caller.
-        One datagram carries the complete RF packet; loss yields silence.
+        One datagram carries the complete RF packet. Loss yields silence.
         No retransmission or fragmentation is performed.
         """
         if self.mode != "gfsk":
@@ -353,13 +380,16 @@ class IQStream:
                 bits = indices if self.bits == 1 else ((indices[:, None] >> np.arange(self.bits, dtype=np.uint8)) & 1).reshape(-1)
                 payload = np.packbits(bits, bitorder="little").tobytes()
             for target in self.targets:
-                self._send(target, Command.TXSTREAM_DATA, offset, units, payload)
+                if self._block_headers is None:
+                    self._send(target, Command.TXSTREAM_DATA, offset, units, payload)
+                else:
+                    self._send(target, Command.TXSTREAM_WEIGHTED_DATA, offset, units, self._block_headers[target[0]] + payload)
             offset += units
 
     def _recover(self):
         """Discard stale packets and rejoin the original symbol grid together.
 
-        CLOSE keeps cyclic replay running. OPEN resets only the source FIFO;
+        CLOSE keeps cyclic replay running. OPEN resets only the source FIFO.
         ARM is sent after every sensor acknowledges the replacement prefill.
         """
         missing = max((s["missing"] for s in self._states()), default=0)
@@ -380,7 +410,7 @@ class IQStream:
                 raise RuntimeError("Stream is closed or already started")
             if not math.isfinite(lead_time) or lead_time < 0.1:
                 raise ValueError("lead_time must be finite and at least 0.1 seconds")
-            if self.offset < (1024 if self.mode == "cs8" else 4):
+            if self.offset < (1024 if self.mode == "cs8" else 4) and not (self.finished and self.offset):
                 raise ValueError("Prefill at least 1024 IQ samples or four constellation indices")
             # Prepare only after the complete prefill has crossed UART. Table
             # construction can occupy the replay owner long enough to overflow
@@ -446,22 +476,33 @@ class IQStream:
             return self.start_sample
 
     def finish(self):
-        """Mark the exact source end; subsequent output is silence plus static beams."""
+        """Mark the exact source end. Subsequent output is silence plus static beams."""
         with self._lock:
             if self.closed:
                 raise RuntimeError("Stream is closed")
             try:
-                if self._auto_start:
-                    self.start()
                 # Queue after the final DATA on the same transport. Waiting for
                 # all sensor snapshots can exhaust the FIFO at high rates.
                 for target in self.targets:
                     self._send(target, Command.TXSTREAM_FINISH, self.offset)
                 self._wait(lambda s: s["end"] == self.offset, 5)
                 self.finished = True
+                if self._auto_start:
+                    self.start()
             except BaseException as error:
                 self._abort(error)
                 raise
+
+    def play(self):
+        """Play a buffered finite stream and wait for its final sample on every sensor."""
+        with self._lock:
+            if not self.offset:
+                raise ValueError("Write some samples before play()")
+            if not self.finished:
+                self.finish()
+            if not self.started:
+                self.start()
+            return self.wait(timeout=self.offset / self.sample_rate_hz + 10)
 
     def wait(self, *, timeout=10):
         """Wait until a finished stream has drained, retaining the static scene."""
@@ -486,8 +527,8 @@ class IQStream:
 
         If acknowledgement fails, mute the board as a fallback and report the
         failure. A partial write can never be reused for different sample data.
-        After a replay fault, RF remains stopped until explicitly restarted;
-        recalibrate coherent beams before resuming them.
+        After a replay fault, RF remains stopped until explicitly restarted.
+        Recalibrate coherent beams before resuming them.
         """
         with self._lock:
             if self.closed:

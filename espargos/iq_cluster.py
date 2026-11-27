@@ -33,7 +33,7 @@ class IQCluster(SensorCluster):
 
     Sample data is stored at the sensors' logical ``(board, row, column)``
     positions. Positions whose chunk did not arrive (SPI uplink drops) stay
-    NaN; :attr:`completion` reports which positions supplied data.
+    NaN. :attr:`completion` reports which positions supplied data.
     """
 
     def __init__(

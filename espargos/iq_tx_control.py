@@ -35,7 +35,7 @@ def _rpc(board, path, payload=None):
     return None if result == "ok" else board._resources.decode(path, json.loads(result))
 
 
-def _wait(board, predicate, timeout, *, resource="iq/tx"):
+def _wait(board, predicate, timeout, *, resource="iq/tx", poll_interval=0.03):
     deadline = time.monotonic() + timeout
     while True:
         state = _rpc(board, resource)
@@ -43,13 +43,18 @@ def _wait(board, predicate, timeout, *, resource="iq/tx"):
             return state
         if time.monotonic() >= deadline:
             raise TimeoutError(f"{board.host}: sensors did not acknowledge {resource} settings")
-        time.sleep(0.03)
+        time.sleep(min(poll_interval, max(0, deadline - time.monotonic())))
 
 
 def _waveform(board, recipe, timeout, wait=_wait):
     started = time.monotonic()
     retry = recipe.get("start_sample") is None
-    antennas = recipe["beams"][0]["waveform"]["antennas"] if "beams" in recipe else recipe["antennas"]
+    if "stream" in recipe:
+        antennas = recipe["stream"]["waveform"]["antennas"]
+    elif "beams" in recipe:
+        antennas = recipe["beams"][0]["waveform"]["antennas"]
+    else:
+        antennas = recipe["antennas"]
     for attempt in range(2):
         try:
             generation = _rpc(board, "iq/tx/synthesize", recipe)["generation"]

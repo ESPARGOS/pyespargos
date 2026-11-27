@@ -26,7 +26,7 @@ This demo does not apply spatial smoothing or estimate the source count.
 
 Steering uses the 60 mm antenna spacing and the selected channel's center
 frequency. This narrowband approximation can lose accuracy for large apertures
-or signals far from broadside. The plot is normalized to its strongest peak
+or signals far from boresight. The plot is normalized to its strongest peak
 and is not a received-power measurement. Its dB range adjusts gradually over
 a few seconds. Noise alone can also produce peaks.
 

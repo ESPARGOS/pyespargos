@@ -20,7 +20,7 @@ from .tx_signal import TXSignals
 
 
 class IQTransmitter:
-    """Serialized TX operations; independent boards run in parallel.
+    """Serialized TX operations on each board. Independent boards run in parallel.
 
     Obtained through Pool.tx, this capability borrows the owner's connections
     and IQ processor. Closing it mutes TX without closing those connections.
@@ -34,7 +34,8 @@ class IQTransmitter:
         self.receiver = self.capture = None
         self.uploaded = {}
         self._stream = None
-        self._schedules = set()
+        self._steering_runs = {}
+        self._steering_uplink = None
         self._stream_scene = {}
         self.signals = TXSignals(self)
         self.workers = concurrent.futures.ThreadPoolExecutor(max_workers=len(geometry.hosts))
@@ -67,29 +68,57 @@ class IQTransmitter:
 
     def read(self):
         self.states = self._parallel(lambda i, b: _rpc(b, "iq/tx"))
+        if self._steering_uplink is not None:
+            self._steering_uplink.refresh(self.boards, self.states)
         return self.states
 
-    def schedule_steering(self, changes, *, start_sample=None, lead_time=0.5):
-        """Schedule beam directions on the playback clock.
+    def steer(self, changes, *, at_sample=None):
+        """Stream new directions for selected beams, optionally at a shared DAC sample.
 
-        Each change is (sample offset, signal or stream, Beamspace or Weights).
-        Weights maps Antenna identities to complex multipliers of the signal
-        amplitude. Selected antennas omitted from that entry use unit weight.
-        The returned context manager cancels outstanding changes on exit.
+        changes maps TXSignal objects to Beamspace or Weights. Without a timestamp
+        each sensor applies the update at its earliest available bank boundary.
+        Call wait() on the returned receipt when confirmation is needed.
         """
-        from .iq_steering_schedule import SteeringSchedule
+        from .rapid_steering import SteeringUplink
 
         with self.owner._lock:
-            if self.signals._editing:
-                raise RuntimeError("Finish editing the waveforms before scheduling steering")
-            schedule = SteeringSchedule(self, changes, start_sample, lead_time)
-            self._schedules.add(schedule)
-            return schedule
+            if self.closed or self.signals._editing:
+                raise RuntimeError("Finish preparing the transmitter before steering")
+            if self._steering_uplink is None:
+                self._steering_uplink = SteeringUplink()
+            return self._steering_uplink.send(self, changes, at_sample)
+
+    def prepare_steering(self, steps):
+        """Upload (dwell_samples, {signal: steering}) rows to the participating sensors."""
+        from .rapid_steering import SteeringProgram
+
+        with self.owner._lock:
+            return SteeringProgram(self, steps)
+
+    @property
+    def stream(self):
+        """The configured live beam, or None when only cyclic beams are configured."""
+        return self.signals._stream_beam
+
+    def configure_stream(self, source, *, amplitude=0.1, antennas=None, steering=None):
+        """Prepare the separate live input. Pass None to remove it."""
+        if source is not None and not isinstance(source, Stream):
+            raise TypeError("Choose a Stream source or None")
+        with self.owner._lock:
+            live = self.stream
+            if source is None:
+                if live is not None:
+                    live.remove()
+                return None
+            if live is None:
+                return self.signals._add(source, amplitude, antennas, steering)
+            live.update(waveform=source, amplitude=amplitude, antennas=antennas, steering=steering)
+            return live
 
     def open_stream(self, *, signal):
         """Open the live source of a prepared signal."""
         with self.owner._lock:
-            if signal not in self.signals or not isinstance(signal.waveform, Stream):
+            if signal is not self.stream or signal is None:
                 raise ValueError("Select a beam with a Stream source on this transmitter")
             source = signal.waveform
             return self._open_writer(
@@ -105,13 +134,13 @@ class IQTransmitter:
             )
 
     def _open_writer(self, *, signal=None, **settings):
-        from .iq_stream import IQStream
+        from .iq_tx_stream import IQTxStream
 
         if self.closed or self.signals._editing:
             raise RuntimeError("Finish preparing the transmitter before opening a stream")
         if self._stream is not None and not self._stream.closed:
             raise RuntimeError("Close the current stream before opening another")
-        self._stream = IQStream(self, **settings)
+        self._stream = IQTxStream(self, **settings)
         self._stream.signal = signal
         return self._stream
 
@@ -150,14 +179,17 @@ class IQTransmitter:
                     scene[antenna] = (beam["boot_id"][a], beam["crc32"][a])
                     values[antenna] = complex(beam["real"][a], beam["imag"][a])
             modulation = {"single_carrier": SingleCarrier, "gfsk": GFSK}[first["mode"]].from_payload(bytes.fromhex(first["table_hex"])) if first["mode"] != "cs8" else None
+            peak = max(abs(value) for value in values.values())
             stream = self._open_writer(
                 scene=scene,
                 mode=first["mode"],
                 sample_rate_hz=first["sample_rate_hz"],
                 modulation=modulation,
-                amplitude=1,
+                # The controller stores effective weights. Use their peak as
+                # the gain budget when a new direction replaces those weights.
+                amplitude=min(1.0, peak),
                 antennas=antennas,
-                steering=Weights(values),
+                steering=Weights({a: v / peak if peak else 0 for a, v in values.items()}),
                 **({"packet_gap_us": first.get("ui", {}).get("gfsk_gap", 20000)} if first["mode"] == "gfsk" else {}),
             )
             return stream
@@ -172,6 +204,7 @@ class IQTransmitter:
         with self.capture.changed:
             self.capture.status = {b: [None] * 8 for b in self.boards}
 
+        self._steering_uplink = None
         self.owner.reconnect()
         self.uploaded.clear()
         return self.read()
@@ -343,26 +376,28 @@ class IQTransmitter:
                 modes = self.states[i]["modes"]
                 resize = (i, tuple(antennas)) in resize_groups
                 with self._edit_replay(board, antennas, modes, resize):
-                    records = []
+                    payload = {"beams": []}
                     file_slot = 0
                     for source, record in sources:
                         recipe = record["waveform"]
                         if isinstance(source, IQSamples):
                             recipe.update(slot=file_slot, crc32=self._upload(i, file_slot, source._words, antennas))
                             file_slot += 1
-                        records.append(record)
-                    payload = {"beams": records}
+                        if isinstance(source, Stream):
+                            payload["stream"] = record
+                        else:
+                            payload["beams"].append(record)
                     if start_sample is not None:
                         payload.update(start_sample=start_sample, epoch=self.states[i]["schedule_epoch"])
                     if start_sample is None:
                         state = _waveform(board, payload, 10, wait=self.capture.wait)
-                        if any(isinstance(source, Stream) for source, _ in sources):
+                        if "stream" in payload:
                             remember(state, antennas)
                     else:
                         # Queue every disjoint sensor group before waiting for
                         # the shared boundary; waiting here would make later groups late.
                         generation = _rpc(board, "iq/tx/synthesize", payload)["generation"]
-                        scheduled.append((generation, antennas, any(isinstance(source, Stream) for source, _ in sources)))
+                        scheduled.append((generation, antennas, "stream" in payload))
                 if resize:
                     self.capture.wait(board, lambda s: all(s["sensors"][a]["enabled"] and s["sensors"][a]["applied_mode"] == "iq_tx" for a in antennas), 10)
                 for a in antennas:
@@ -404,7 +439,7 @@ class IQTransmitter:
             if self.closed:
                 return
             self.closed = True
-            schedules = tuple(self._schedules)
+            schedules = set(self._steering_runs.values())
         errors = []
         if self.boards:
             try:

@@ -112,10 +112,8 @@ returns when the controller accepts the write. For diagnostics,
 ``board.iq.get_rx_status()`` reports the generation and age in milliseconds
 of each sensor's last acknowledgement, indexed by antenna ID. An unreported
 generation is null. The status also includes per-antenna boot IDs.
-Controller and sensor firmware with IQ configuration format 4 bind each timing
-anchor to its sensor's boot ID. Update both firmware images together. If a
-receiver restarts, it resumes free-running capture and needs a new reference
-measurement before it can rejoin the synchronized array.
+After a receiver restarts, it captures samples on its own clock. Take a new
+reference measurement to synchronize it with the rest of the array.
 
 
 **Downsample** low-pass filters the input and delivers consecutive samples at a lower rate. See :doc:`iq-receive-streaming`
@@ -175,7 +173,7 @@ Accumulate mode
 Accumulation requires coherent repetition: the signal must return with the
 same sample alignment and stable phase on each repetition. There must be no
 significant carrier-frequency offset (CFO) or sampling-frequency offset (SFO)
-between TX and RX over the averaging window. CFO rotates the signal's phase;
+between TX and RX over the averaging window. CFO rotates the signal's phase.
 SFO shifts its samples. Averaging does not compensate for either effect and
 can weaken or blur a signal instead of improving it. Radar with a shared TX/RX
 clock is the main use case. Unrelated transmissions generally do not meet
@@ -199,8 +197,7 @@ the output interval in units of 256 received samples. For example::
 
 This produces 1024-sample vectors at intervals of 32768 chunks.
 :meth:`add_accumulation_callback() <espargos.iq_receiver.IQReceiver.add_accumulation_callback>`
-delivers :class:`IQAccumCluster <espargos.iq_accum_cluster.IQAccumCluster>` objects;
-:attr:`iq <espargos.iq_accum_cluster.IQAccumCluster.iq>` contains the averages.
+delivers :class:`IQAccumCluster <espargos.iq_accum_cluster.IQAccumCluster>` objects. The :attr:`iq <espargos.iq_accum_cluster.IQAccumCluster.iq>` attribute contains the averages.
 By default, a callback receives a window only when all active receivers have
 accumulated matching source chunks. This keeps their measurements comparable
 when packets are lost or acquisition falls behind. At high input rates the

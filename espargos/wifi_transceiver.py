@@ -74,8 +74,8 @@ class WiFiTransceiver(ClusterAssembler):
                                         hardware-characterized phase correction
                                         that is applied whenever CSI is
                                         deserialized. The correction rotates
-                                        phase without changing amplitude;
-                                        disabling it returns CSI without this
+                                        phase without changing amplitude.
+                                        Disabling it returns CSI without this
                                         additional rotation.
         """
         super().__init__(owner)
@@ -381,7 +381,7 @@ class WiFiTransceiver(ClusterAssembler):
 
     def get_tx_config(self) -> dict:
         """
-        Return scheduled WiFi TX configuration; sanity-check all boards report the same value.
+        Return scheduled WiFi TX configuration. Sanity-check all boards report the same value.
         """
         configs = self.get_tx_configs()
         self._common_setting(configs, "WiFi TX config")
@@ -667,7 +667,7 @@ class WiFiTransceiver(ClusterAssembler):
                           common clock.
         :param duration: The duration in seconds for which calibration should be run
         :param cable_lengths: The lengths of the feeder cables that distribute the clock and phase calibration signal to the ESPARGOS boards, in meters.
-                              Only applicable to pool-wide calibration (:code:`per_board=False`) of phase-coherent multi-board setups; omit if all cables
+                              Only applicable to pool-wide calibration (:code:`per_board=False`) of phase-coherent multi-board setups. Omit if all cables
                               have the same length. In per-board mode, the cable delay is common to all sensors of a board and cancels within the board's
                               own reference scope, so cable compensation does not apply.
         :param cable_velocity_factors: The velocity factors of the feeder cables that distribute the clock and phase calibration signal to the ESPARGOS boards

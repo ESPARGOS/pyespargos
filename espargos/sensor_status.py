@@ -29,6 +29,9 @@ _STEERING = {
     42: (struct.Struct("<IIII"), ("steer_id", "steer_received", "steer_applied", "steer_free")),
     43: (struct.Struct("<IIII"), ("steer_late", "steer_full", "steer_missing", "steer_rejected")),
     44: (struct.Struct("<I"), ("steer_error",)),
+    61: (struct.Struct("<I"), ("steer_active_beams",)),
+    59: (struct.Struct("<6I"), ("steer_program", "steer_stored_rows", "steer_program_error", "steer_finished", "steer_last_owner", "steer_last_ordinal")),
+    60: (struct.Struct("<3I"), ("steer_rejected_owner", "steer_rejected_ordinal", "steer_rejected_error")),
     45: (struct.Struct("<I"), ("steer_cancelled",)),
 }
 _PREFIX_BYTES = {
@@ -90,6 +93,9 @@ _PREFIX_BYTES = {
     56: 12,
     57: 8,
     58: 8,
+    59: 24,
+    61: 4,
+    60: 12,
 }
 
 

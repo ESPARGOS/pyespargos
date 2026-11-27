@@ -252,7 +252,7 @@ def get_csi_sto_correction_frequencies(csi_format: str, secondary_channel_relati
     particular :func:`estimate_phase_time_offsets`) must use the exact same
     grid. For L-LTF and HT20 the grid is referenced to the receiver LO center
     (the HT40 mid-frequency in 40 MHz mode) and HT40 is natively LO-centered.
-    HE20 uses a primary-channel-centered grid; since HE20 cannot be received
+    HE20 uses a primary-channel-centered grid. Since HE20 cannot be received
     with channel bonding, that always coincides with the LO center.
 
     :param csi_format: One of ``"lltf"``, ``"ht20"``, ``"ht40"``, ``"he20"``.

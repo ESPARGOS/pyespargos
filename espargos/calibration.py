@@ -1,7 +1,7 @@
 """Phase/delay corrections and the hardware states for which they are valid.
 
 Groups have a common phase reference. Combining groups stores independent
-measurements; it does not establish coherence between their references.
+measurements. It does not establish coherence between their references.
 """
 
 from dataclasses import dataclass, field, replace
@@ -27,7 +27,7 @@ class Antenna:
 
 @dataclass(frozen=True)
 class CalibrationState:
-    """Phase-sensitive state; gain and waveform amplitude are deliberately absent.
+    """Phase-sensitive state. Gain and waveform amplitude are deliberately absent.
 
     ``epoch`` is RX fire_time_ns or TX origin_ns. Reboot IDs distinguish a
     restarted device even when its local timestamp happens to repeat.

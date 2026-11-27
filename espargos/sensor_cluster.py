@@ -12,7 +12,7 @@ keys without changing the common array handling.
 All such clusters need to map firmware antenna IDs to ``(board, row, column)``
 positions, remember which sensors have contributed data, and report their age
 so a pool can discard stale incomplete data. :class:`SensorCluster` provides
-these common parts; subclasses decide what a message contains and whether it is
+these common parts. Subclasses decide what a message contains and whether it is
 consistent with messages already stored in the cluster.
 """
 

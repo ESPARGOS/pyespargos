@@ -64,7 +64,7 @@ class IQCalibrationError(RuntimeError):
 
 
 class _SignalCaptureCallbackHandle:
-    """Returned by :meth:`IQReceiver.add_signal_capture_callback`; accepted by
+    """Returned by :meth:`IQReceiver.add_signal_capture_callback` and accepted by
     :meth:`IQReceiver.remove_signal_capture_callback` and exposes the pool's
     central ``signal_assembler`` for diagnostics."""
 
@@ -134,7 +134,7 @@ class _BoardSignalTransport:
         dropped. Consecutive mismatches, or a settled incomplete sensor set,
         mean the fail-closed capture barrier needs an array-wide generation
         reset. This is the programmatic equivalent of the settings change that
-        used to make a stalled GUI resume; it does not disturb the synchronized
+        used to make a stalled GUI resume. It does not disturb the synchronized
         IQ sample grid.
         """
 
@@ -186,10 +186,10 @@ class _BoardSignalTransport:
         ).start()
 
     def _signal_try_rearm(self, context) -> bool:
-        """Config-checked, retried barrier rearm; True when the rearm was sent.
+        """Config-checked, retried barrier rearm. True when the rearm was sent.
 
         ``set_iq_control {"rearm_signal": true}`` is only valid while the
-        stored configuration is Signal mode; a mode change racing the recovery
+        stored configuration is Signal mode. A mode change racing the recovery
         thread must be a silent skip, not a one-shot failure that leaves a
         genuinely wedged barrier stalled forever.
         """
@@ -316,7 +316,7 @@ class IQReceiver(ClusterAssembler):
         all eight sensors on its board. On expiry the host can retire the
         incomplete event and release its slot in the sensor snapshot queue.
     :param master_index: Index of the master board (the one whose reference TX
-        feeds the shared reference network); autodetected when None
+        feeds the shared reference network). Detected automatically when None
     :param gain_phase_compensation: Correct deterministic phase jumps caused
         by changes between analog gain states (enabled by default)
     """
@@ -389,10 +389,10 @@ class IQReceiver(ClusterAssembler):
 
         By default only clusters containing every antenna currently in IQ RX mode are delivered, immediately on completion. With
         ``include_partial``, settled incomplete clusters are delivered as well
-        (immediately on a local grid, after ``chunk_settle_timeout`` on a shared grid) —
-        such consumers must tolerate out-of-order chunk indices between the
+        (immediately on a local grid, after ``chunk_settle_timeout`` on a shared grid).
+        Such consumers must tolerate out-of-order chunk indices between the
         immediate complete and the delayed partial deliveries. A custom
-        ``callback_predicate`` overrides both behaviors; it can consult
+        ``callback_predicate`` overrides both behaviors. It can consult
         ``cluster.settled`` to recognize the settled-incomplete case.
 
         :param callback: The function to call, gets the :class:`.IQCluster`
@@ -452,8 +452,8 @@ class IQReceiver(ClusterAssembler):
         """Register for complete, contiguous signal-triggered array events.
 
         The callback receives :class:`.IQSignalCapture`. Signal transport
-        maintenance — event assembly, acknowledgement of accepted and
-        rejected events, stall recovery and the liveness watchdog — is a
+        maintenance (event assembly, acknowledgement of accepted and
+        rejected events, stall recovery and the liveness watchdog) is a
         pool-level duty that runs regardless of registered consumers, so
         applications that only consume the raw chunk stream need no
         Signal-specific code at all.
@@ -691,12 +691,12 @@ class IQReceiver(ClusterAssembler):
             self._calibration.phase_offsets[bi, row, col] = np.nan
 
     def apply_config(self, config: dict):
-        """Push (a partial) IQ control config to every board; each controller
+        """Push (a partial) IQ control config to every board. Each controller
         merges it onto its stored config and re-pushes to its sensors.
 
         Demo controls expose a compact array-wide receiver editor. Translate
-        those convenience fields into the canonical eight-receiver API here;
-        callers that need independent receivers can pass ``receivers``
+        those convenience fields into the canonical eight-receiver API here.
+        Callers that need independent receivers can pass ``receivers``
         directly or use :meth:`espargos.board_iq.IQCapability.set_receiver`.
         """
         config = dict(config)
@@ -791,12 +791,12 @@ class IQReceiver(ClusterAssembler):
             self._logger.warning(f"could not restore WiFi mode: {e}")
 
     def enter_iq_mode(self, timeout=3.0):
-        """Enter and synchronize IQ sampling; an already running grid is kept."""
+        """Enter and synchronize IQ sampling. An already running grid is kept."""
         if any(board.iq.get_config()["mode"] != "iq" for board in self.boards):
             self.sync(timeout=timeout)
 
     def _fanout(self, fn, only=None):
-        """Run fn(board) on all (or selected) boards concurrently; returns the
+        """Run fn(board) on all (or selected) boards concurrently and return the
         per-board exceptions (None where fn succeeded)."""
         indices = range(len(self.boards)) if only is None else [i for i, selected in enumerate(only) if selected]
         errors = [None] * len(self.boards)
@@ -818,8 +818,8 @@ class IQReceiver(ClusterAssembler):
 
     @property
     def master_index(self) -> int | None:
-        """Index of the master board — the one whose reference TX may generate
-        the shared reference (wificonf calib-mode != Never); kit slaves are
+        """Index of the master board, the one whose reference TX may generate
+        the shared reference (wificonf calib-mode != Never). Kit slaves are
         Never. A controller outside the aperture has no board index."""
         if self._owner.reference_controller is not None:
             return None
@@ -842,8 +842,8 @@ class IQReceiver(ClusterAssembler):
 
     def set_reference_tone(self, freq_hz=None, enable=True, backoff_qdb=30):
         """Reference CW tone on the cabled distribution network (master
-        controller ESP32). While active, reference packet TX is suppressed;
-        disabling restores the packet-TX WiFi state."""
+        controller ESP32). While active, reference packet TX is suppressed.
+        Disabling restores the packet-TX WiFi state."""
         board = self.master_board
         if enable:
             self._owner._reference_boards.add(board)
@@ -852,9 +852,9 @@ class IQReceiver(ClusterAssembler):
             self._owner._reference_boards.discard(board)
 
     def place_highband_tone(self, freq_hz, backoff_qdb=30):
-        """Place the forced-cap high-band tone at freq_hz — instant, from the
+        """Place the forced-cap high-band tone at freq_hz using the
         hardcoded cap<->frequency tables (no measurement). Returns
-        ``(cap, expected_freq_mhz, approximate)``; in the approximate zone the
+        ``(cap, expected_freq_mhz, approximate)``. In the approximate zone the
         tone wanders thermally (read the exact frequency off a spectrum)."""
         cap, f_expected, approximate = iq_tone.highband_cap_for_freq(freq_hz)
         self._owner._reference_boards.add(self.master_board)

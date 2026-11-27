@@ -54,8 +54,7 @@ Receive a stream
 
 This example tunes all eight sensors to 2437 MHz and prints the RMS amplitude
 of each antenna in ADC counts. Replace the hostname with your controller's
-address. Calibration uses the array's reference signal to align the receivers
-before capture.
+address.
 
 .. code-block:: python
 

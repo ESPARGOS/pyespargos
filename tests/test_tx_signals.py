@@ -22,7 +22,7 @@ def transmitter(boards=1):
     tx._stream_scene = {}
     tx.owner = SimpleNamespace(calibrations=Calibration(()), _lock=RLock())
     tx.boards = [SimpleNamespace(host=f"board{i}") for i in range(boards)]
-    tx.states = [dict(modes=["iq_tx"] * 8, sensors=[dict(frequency_hz=2380e6, samples=1024, enabled=True, boot_id=1) for _ in range(8)], schedule_epoch=42) for _ in range(boards)]
+    tx.states = [dict(max_beams=4, modes=["iq_tx"] * 8, sensors=[dict(frequency_hz=2380e6, samples=1024, enabled=True, boot_id=1) for _ in range(8)], schedule_epoch=42) for _ in range(boards)]
     tx.positions = np.zeros((boards, 8, 2))
     tx.positions[:, :, 0] = np.arange(8) * 0.06
     tx._apply_signals = Mock()
@@ -57,7 +57,7 @@ class SignalTests(unittest.TestCase):
         tx = transmitter()
         signal = tx.signals.add(waveform=CW())
         tx._apply_signals.reset_mock()
-        with self.assertRaisesRegex(ValueError, "at most four"):
+        with self.assertRaisesRegex(ValueError, "at most 4"):
             with tx.update():
                 signal.amplitude = 0.4
                 for _ in range(4):
@@ -84,15 +84,16 @@ class SignalTests(unittest.TestCase):
         selected = (Antenna("board0", 2),)
         source = Stream(sample_rate_hz=8000)
         direction = Beamspace(azimuth_deg=30)
-        beam = tx.signals.add(waveform=source, steering=direction, antennas=selected, amplitude=0.25)
+        beam = tx.configure_stream(source, steering=direction, antennas=selected, amplitude=0.25)
         antennas, records = tx._apply_signals.call_args.args[0][0][0]
         self.assertEqual(antennas, [2])
         self.assertEqual(records[0][1]["waveform"]["type"], "stream")
         self.assertAlmostEqual(abs(complex(records[0][1]["real"][2], records[0][1]["imag"][2])), 0.25)
-        with self.assertRaisesRegex(ValueError, "one beam"):
+        with self.assertRaisesRegex(ValueError, "configure_stream"):
             tx.signals.add(waveform=source)
-        self.assertEqual(list(tx.signals), [beam])
-        with patch("espargos.iq_stream.IQStream") as writer:
+        self.assertEqual(list(tx.signals), [])
+        self.assertIs(tx.stream, beam)
+        with patch("espargos.iq_tx_stream.IQTxStream") as writer:
             self.assertIs(beam.open_stream(), writer.return_value)
             self.assertIs(writer.return_value.signal, beam)
             self.assertEqual(writer.call_args.kwargs["antennas"], selected)
@@ -106,18 +107,18 @@ class SignalTests(unittest.TestCase):
         a, b = Antenna("board0", 0), Antenna("board0", 1)
         with tx.update():
             tx.signals.add(waveform=CW(), antennas=[a])
-            live = tx.signals.add(waveform=Stream(), antennas=[b])
-            for _ in range(3):
+            live = tx.configure_stream(Stream(), antennas=[b])
+            for _ in range(4):
                 tx.signals.add(waveform=CW(), antennas=[b])
 
         tx._apply_signals.reset_mock()
-        with self.assertRaisesRegex(ValueError, "at most four"):
+        with self.assertRaisesRegex(ValueError, "at most 4"):
             tx.signals.add(waveform=CW(), antennas=[b])
-        with self.assertRaisesRegex(ValueError, "first assigned signal"):
-            live.update(antennas=[a, b])
-        self.assertEqual(live.antennas, (b,))
-        self.assertEqual(len(tx.signals), 5)
         tx._apply_signals.assert_not_called()
+        live.update(antennas=[a, b])
+        self.assertIs(tx.signals._assigned_to(a)[0], live)
+        self.assertIs(tx.signals._assigned_to(b)[0], live)
+        self.assertEqual(len(tx.signals), 5)
 
     def test_steering_changes_preserve_source(self):
         tx = transmitter()

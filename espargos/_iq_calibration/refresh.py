@@ -2,7 +2,7 @@
 
 The pool reads the new sample origins and adjusts stored delays without
 remeasuring RF phase. This requires a previously measured correction for each
-direction; retuning or rebooting invalidates it. Capture settings are restored
+direction. Retuning or rebooting invalidates it. Capture settings are restored
 before returning. Radar timing references remain separate from this transfer.
 """
 

@@ -138,7 +138,7 @@ class ClusterAssembler(ABC):
     ) -> _ClusterCallback:
         """Register a callback invoked when a sensor cluster is completed.
 
-        Completion is decided by ``callback_predicate``; without a predicate, a
+        Completion is decided by ``callback_predicate``. Without a predicate, a
         cluster is emitted once every sensor has contributed to it. Each
         callback fires at most once per cluster. The registry only stores the
         callbacks: the pool subclass decides from :meth:`_on_cluster_updated`
@@ -194,7 +194,7 @@ class ClusterAssembler(ABC):
         return replacement
 
     def _try_callbacks(self, cluster_obj: SensorCluster) -> bool:
-        """Offer a cluster to every registered callback; return whether all have fired."""
+        """Offer a cluster to every registered callback. Return whether all have fired."""
 
         all_callbacks_fired = True
         with self._cluster_callbacks_lock:
@@ -475,7 +475,7 @@ class ClusterAssembler(ABC):
         subclass whose consumers also want partial measurements can override
         this and offer the cluster to callbacks via :meth:`_try_callbacks`.
         Return true to retain the same object for one fresh timeout interval,
-        allowing a bounded late repair to add missing positions; false/None
+        allowing a bounded late repair to add missing positions. False/None
         evicts it. Runs on the :meth:`run` caller's thread, like ordinary
         completion callbacks.
         """

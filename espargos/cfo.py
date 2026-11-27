@@ -11,7 +11,7 @@ CORRECTION_MAX_HZ = 4096 * CORRECTION_HZ_PER_UNIT
 
 
 def correction_hz_to_raw(value_hz: float) -> int:
-    """Quantize Hz to the nearest supported correction; reject invalid inputs."""
+    """Quantize Hz to the nearest supported correction. Reject invalid inputs."""
     value_hz = float(value_hz)
     if not math.isfinite(value_hz) or not CORRECTION_MIN_HZ <= value_hz <= CORRECTION_MAX_HZ:
         raise ValueError(f"CFO must be finite and between {CORRECTION_MIN_HZ} and {CORRECTION_MAX_HZ} Hz")

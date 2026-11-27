@@ -188,7 +188,7 @@ def _load_addons():
       ``espargos.addons`` group.
 
     A failing addon import is logged but never prevents pyespargos itself
-    from loading. Safe to call more than once; already-imported addons are
+    from loading. Safe to call more than once. Already-imported addons are
     skipped.
     """
     import importlib

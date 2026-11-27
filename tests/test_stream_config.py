@@ -32,10 +32,10 @@ class StreamConfigTests(TestCase):
         with patch("espargos.iq_transmitter._rpc", return_value=profile):
             result = IQTransmitter.open_configured_stream(tx)
         self.assertEqual([a.antid for a in result["antennas"]], [0, 3])
-        self.assertEqual(result["amplitude"], 1)
+        self.assertEqual(result["amplitude"], abs(0.1 + 0.05j))
         self.assertEqual(result["modulation"].payload.hex(), profile["table_hex"])
         for value in result["steering"].values.values():
-            self.assertEqual(value, 0.1 + 0.05j)
+            self.assertAlmostEqual(result["amplitude"] * value, 0.1 + 0.05j)
 
     def test_only_boards_with_a_stream_source_participate(self):
         tx, profile = self.configured()
@@ -224,8 +224,8 @@ class StreamConfigTests(TestCase):
         values = result["steering"].values
         from espargos.calibration import Antenna
 
-        self.assertEqual(values[Antenna("test", 0)], 0.1 + 0.05j)
-        self.assertEqual(values[Antenna("other-array", 0)], -0.2 + 0.1j)
+        self.assertAlmostEqual(result["amplitude"] * values[Antenna("test", 0)], 0.1 + 0.05j)
+        self.assertAlmostEqual(result["amplitude"] * values[Antenna("other-array", 0)], -0.2 + 0.1j)
         second["table_hex"] = SingleCarrier([-0.5, 0.5], [0.25] * 33, symbol_rate_hz=1000).payload.hex()
         with patch("espargos.iq_transmitter._rpc", side_effect=lambda b, _: profiles[b.host]):
             with self.assertRaisesRegex(ValueError, "matching stream modulation"):

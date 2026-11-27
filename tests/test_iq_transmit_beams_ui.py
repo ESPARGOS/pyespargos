@@ -54,6 +54,7 @@ class TransmitBeamUITests(unittest.TestCase):
         c.all_tx = True
         states = [
             {
+                "max_beams": 4,
                 "modes": ["iq_tx"] * 8,
                 "sensors": [{"frequency_hz": 2380000000, "rf_gain": {"a": 0, "b": 0}, "bandwidth_mhz": 40, "output": "reference", "samples": 1024}],
                 "calibration": {"phase_deg": [0] * 8, "delay_samples": [0] * 8},

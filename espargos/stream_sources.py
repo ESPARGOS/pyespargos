@@ -30,10 +30,10 @@ _VARICODE = (
 def psk31_bits(text, *, preamble=32, postamble=32):
     """Encode ASCII text as differential BPSK31 bits (before index mapping).
 
-    Zero bits reverse phase. The default idle preamble permits acquisition;
-    the steady-carrier postamble lets decoders squelch. For successive pieces
+    Zero bits reverse phase. The default idle preamble permits acquisition.
+    The steady-carrier postamble lets decoders squelch. For successive pieces
     of a conversation, use a preamble only on the first piece and a postamble
-    only on the last; character separators are included in every piece.
+    only on the last. Character separators are included in every piece.
     """
     if not isinstance(preamble, int) or not isinstance(postamble, int) or min(preamble, postamble) < 0:
         raise ValueError("preamble and postamble must be nonnegative bit counts")
@@ -50,7 +50,7 @@ class SSBEncoder:
     Feed normalized, zero-mean real audio at the raw stream's sample rate.
     A 257-tap windowed Hilbert filter suppresses the other sideband without
     discontinuities between calls. The useful voice band starts around
-    300 Hz; allow margin below Nyquist. Group delay is 128 audio samples.
+    300 Hz. Allow margin below Nyquist. Group delay is 128 audio samples.
     The default gain reserves headroom for the quadrature filter's overshoot.
     """
 
@@ -84,7 +84,7 @@ class SSBEncoder:
         return iq
 
     def flush(self):
-        """Return the filter tail; feed it before finishing the IQ stream."""
+        """Return the filter tail. Feed it before finishing the IQ stream."""
         return self.encode(np.zeros(256))
 
 
@@ -172,8 +172,8 @@ class SingleCarrier:
 def psk31_symbols(text, *, preamble=32, postamble=32):
     """Encode one complete PSK31 burst as absolute constellation indices.
 
-    Use with ``SingleCarrier.psk31()``. Differential mapping is host-side;
-    packet loss therefore cannot corrupt the phase of later symbols.
+    Use with ``SingleCarrier.psk31()``. Differential mapping is host-side.
+    Packet loss therefore cannot corrupt the phase of later symbols.
     """
     sign = 1
     result = bytearray([sign])
@@ -184,9 +184,9 @@ def psk31_symbols(text, *, preamble=32, postamble=32):
 
 
 class GFSK:
-    """Packet GFSK synthesized on sensors; LE 1M parameters by default.
+    """Packet GFSK synthesized on sensors with LE 1M parameters by default.
 
-    Supply complete air bits to IQStream.write_packet(). Symbol rates must
+    Supply complete air bits to IQTxStream.write_packet(). Symbol rates must
     divide 16 MSa/s, from 125 kbaud to 2 Mbaud. Modulation index is specified
     in sixteenths. Packets reset phase deterministically and do not share FIR
     history, so dropped packets cannot corrupt their successors.

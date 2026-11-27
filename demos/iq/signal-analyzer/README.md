@@ -10,4 +10,4 @@ View the time trace, spectrum, waterfall and relative antenna phase from one or 
 python demos/iq/signal-analyzer/main.py <host>[,<host>...]
 ```
 
-To follow a narrowband signal continuously, open the RX controls, select **Digital downsampling** as the trigger mode, and choose an **Output rate**. This requires RX streaming firmware on the controller and sensors.
+To follow a narrowband signal continuously, open the RX controls, select **Digital downsampling** as the trigger mode, and choose an **Output rate**. If your device does not support continuous IQ capture, use the controller’s web interface to check for a firmware update for the controller and sensors.

@@ -47,7 +47,7 @@ espargos.pool
    :type: espargos.calibration.Calibration
 
    Stored RX and TX calibration groups. Successful measurements update this
-   collection; use :meth:`select() <espargos.calibration.Calibration.select>`
+   collection. Use :meth:`select() <espargos.calibration.Calibration.select>`
    to obtain corrections for particular antennas.
 
 espargos.wifi_transceiver
@@ -251,10 +251,10 @@ espargos.iq_transmitter
    Signal assignments for this transmitter. Add, edit or remove contributions
    to the selected antennas' replay buffers.
 
-espargos.iq_stream
--------------------
+espargos.iq_tx_stream
+---------------------
 
-.. autoclass:: espargos.iq_stream.IQStream
+.. autoclass:: espargos.iq_tx_stream.IQTxStream
    :members: write, write_packet, start, finish, wait, status, close
 
 espargos.stream_sources

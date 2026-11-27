@@ -6,7 +6,7 @@ from espargos.constants import ANTENNA_SEPARATION, SPEED_OF_LIGHT
 
 
 def steering_vectors(columns, angles, frequency_hz):
-    """Steering vectors for angles in radians, measured from broadside."""
+    """Steering vectors for angles in radians, measured from boresight."""
     positions = np.arange(columns) * ANTENNA_SEPARATION
     return np.exp(-2j * np.pi * frequency_hz / SPEED_OF_LIGHT * np.outer(positions, np.sin(angles)))
 

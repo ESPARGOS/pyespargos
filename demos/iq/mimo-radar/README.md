@@ -42,7 +42,7 @@ override them, and `--help` to list keys and defaults:
 
 Changing frequency, sample rate, or calibration method recalibrates the array.
 Integration time, TX amplitude, RX gain, and antenna feeds update without
-recalibration. Shorter integration times follow faster motion; lower sample
+recalibration. Shorter integration times follow faster motion. Lower sample
 rates extend the range at the cost of range resolution.
 
 See [IQ Radar](../../../docs/iq-radar.rst) for background and API documentation,
@@ -52,7 +52,7 @@ shaders, run `./demos/iq/mimo-radar/compile_shader.sh`.
 Set **Max range (m)** in the right drawer to search farther away. Both plots
 and the range processing grid update without recalibration. `0` keeps the
 sample-rate-dependent default. The requested limit is capped below the pilot's
-unambiguous range (about 240 m at 80 MSa/s or 959 m at 20 MSa/s); lowering the
+unambiguous range (about 240 m at 80 MSa/s or 959 m at 20 MSa/s). Lowering the
 sample rate can extend this limit. The drawer shows the effective range.
 The grid has 121 points, so a wider view has coarser range sampling.
 

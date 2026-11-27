@@ -179,6 +179,9 @@ class ControllerResources:
     def upload(self, data):
         return self.control.fetch("api/v6/iq/tx/upload", data)
 
+    def steering(self, frame):
+        return self.control.fetch("api/v6/iq/tx/steering", frame)
+
     def wifi_field(self, field):
         settings = self.read("wifi/rx")
         if field == "gain" and field not in settings:

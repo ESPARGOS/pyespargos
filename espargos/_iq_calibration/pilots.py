@@ -13,8 +13,8 @@ def pilots(n=1024, peak=192, variant=0, mask=None):
     """Reproduce the calibration pilots generated locally by sensor firmware.
 
     The calibration command asks each sensor to synthesize a periodic waveform
-    in its replay buffer. This function builds the corresponding Python model;
-    it neither uploads samples nor communicates with a device. It mirrors the
+    in its replay buffer. This function builds the corresponding Python model.
+    It neither uploads samples nor communicates with a device. It mirrors the
     firmware's integer inverse FFT and sample rounding so those effects are
     included in the reference spectrum used to estimate phase and delay.
 
@@ -22,7 +22,7 @@ def pilots(n=1024, peak=192, variant=0, mask=None):
     ``n`` is the waveform length and ``peak`` sets the largest integer I or Q
     component. Slots normally occupy disjoint sets of frequency bins, allowing
     simultaneous transmitters to be separated in one monitor capture. ``variant``
-    changes the pilot phases; ``mask`` selects a combination of slots and returns
+    changes the pilot phases. ``mask`` selects a combination of slots and returns
     that same combined waveform for all eight entries.
     """
     quarter = np.minimum(32767, np.floor(32767 * np.sin(np.arange(1025) * 2 * np.pi / 4096) + 0.5)).astype(np.int64)

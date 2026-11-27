@@ -2,7 +2,7 @@
 
 The model deliberately separates two questions:
 
-* ``FrameSignature`` — **What does the observed frame look like?**
+* ``FrameSignature``: **What does the observed frame look like?**
 
   It contains metadata that must agree exactly: MAC addresses, sequence number,
   frame control, channel, PHY format, and related fields. Equal signatures are
@@ -10,18 +10,18 @@ The model deliberately separates two questions:
   they came from the same transmission. ACKs have little identifying metadata,
   and broken transmitters may reuse the same sequence number indefinitely.
 
-* ``FrameIdentity`` — **Which particular transmission could this be?**
+* ``FrameIdentity``: **Which particular transmission could this be?**
 
   It wraps the signature with the association policy for one cluster candidate.
   With a common REFTX calibration, it also contains a calibrated timestamp and
   requires a timestamp match. Its ``instance_id`` merely gives a newly created
-  cluster a unique dictionary key; it is not compared when observations match.
+  cluster a unique dictionary key. It is not compared when observations match.
 
 An observation matches a cluster's first observation only when:
 
-1. their signatures are exactly equal;
-2. they use the same timestamp policy; and
-3. when timestamps are required, they belong to the same calibration epoch and
+1. Their signatures are exactly equal.
+2. They use the same timestamp policy.
+3. When timestamps are required, they belong to the same calibration epoch and
    differ by no more than 1 us.
 
 Without usable timestamp association, ordinary data frames fall back to
@@ -119,7 +119,7 @@ class FrameIdentityMatch:
 class FrameIdentity:
     """One cluster candidate: a signature plus its timestamp-matching policy.
 
-    ``instance_id`` makes newly created cluster keys unique; :meth:`match` does
+    ``instance_id`` makes newly created cluster keys unique. :meth:`match` does
     not compare it. Instead, identities match through their signatures and,
     when ``timestamp_required`` is true, their calibrated timestamps and
     calibration epochs.

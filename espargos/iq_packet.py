@@ -113,7 +113,7 @@ class IQChunkPacket:
 
     def decode_iq(self):
         """Complex baseband samples. Each 32-bit dump word packs I in bits 0-9 and
-        Q in bits 10-19 (both 10-bit signed two's complement); bits 20-31 carry
+        Q in bits 10-19 (both 10-bit signed two's complement). Bits 20-31 carry
         rx_gain / AGC state."""
         words = np.asarray(self.samples, dtype=np.uint32)
         samples = np.empty(words.shape, dtype=np.complex64)
@@ -128,9 +128,9 @@ class IQChunkPacket:
 
         Samples stamped with the DC-offset servo's shadow slot (see
         :data:`RX_GAIN_TABLE_ENTRIES`) were captured at the analog gain of the
-        active forced entry, which every other sample of the chunk carries —
+        active forced entry, which every other sample of the chunk carries,
         so out-of-table indices are replaced by the chunk's prevailing valid
-        index. Raw fields are available via :attr:`samples` (bits 20-27; bit
+        index. Raw fields are available via :attr:`samples` (bits 20-27, bit
         27 marks the alternate gain-memory bank, both banks use the same
         seven-bit gain-table index)."""
 
@@ -227,8 +227,8 @@ class IQAccumPacket:
 
         With ``normalize=True`` (default), divide by the actual number of
         source chunks included in this vector section. A zero-count section
-        decodes to complex NaNs. ``normalize=False`` returns complex128 sums;
-        use :attr:`i_sum`/:attr:`q_sum` when exact integer values are needed.
+        decodes to complex NaNs. ``normalize=False`` returns complex128 sums.
+        Use :attr:`i_sum`/:attr:`q_sum` when exact integer values are needed.
         """
 
         iq = self.i_sum.astype(np.float64) - 1j * self.q_sum.astype(np.float64)

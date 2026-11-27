@@ -1,4 +1,4 @@
-"""Wire format shared by streaming and scheduled steering (iq_tx_stream_protocol.h)."""
+"""Wire format shared by streaming and scheduled steering."""
 
 from dataclasses import dataclass
 from enum import IntEnum
@@ -18,9 +18,13 @@ class Command(IntEnum):
     TXSTREAM_PACKET = 7
     STEER_AT = 8
     STEER_CANCEL = 9
+    STEER_UPLOAD = 10
+    STEER_START = 11
+    TXSTREAM_WEIGHTED_DATA = 12
 
 
-VERSION = 6
+MAGIC = 0x31535449  # ITS1
+VERSION = 7
 HEADER = struct.Struct("<IBBBBIII")
 
 TXSTREAM_STATUS = 0x31535854  # TXS1
@@ -82,7 +86,7 @@ class Uplink:
         self._next = {}
 
     def send(self, board, command, mask, session, offset=0, count=0, payload=b"", *, byte_rate=220_000, min_spacing=0.001):
-        frame = HEADER.pack(0x31535449, VERSION, command, mask, 0, session, offset, count) + payload
+        frame = HEADER.pack(MAGIC, VERSION, command, mask, 0, session, offset, count) + payload
         # Serialize individual frames so a delayed writer cannot be overtaken
         # between reserving its UART bandwidth and sending the frame.
         with self._locks[board]:

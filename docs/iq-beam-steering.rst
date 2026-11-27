@@ -1,271 +1,176 @@
-Scheduled IQ Beam Steering
-==========================
+Rapid IQ Beam Steering
+======================
 
 .. warning::
 
-   IQ transmit streaming is experimental and under development.
-   The associated demos are unstable, and the API will change without notice.
+   Rapid IQ beam steering is experimental and under development.
+   Its API may change without notice.
 
-Suppose a receiver records a tone while the array scans a room. To match
-each part of the recording to a direction, you need to know when the beam
-turned. If a Python loop sets ``beam.steering`` every 10 ms, the timing also
-depends on when the host wakes up and when each controller receives its update.
+Use :ref:`beam.steering <iq-transmission-beam-direction>` to set the initial
+direction of a :doc:`cyclic beam <iq-transmission>` or move it occasionally.
+For faster changes, precise timing or a repeating sweep, choose one of two
+ways to steer the beam while its waveform plays.
 
-With ``tx.schedule_steering()``, you send the directions ahead of time. Each
-sensor applies its phase changes against the transmit sample clock, while the
-waveform keeps playing. Use :doc:`iq-transmission` for occasional direction
-changes and :doc:`iq-transmit-streaming` to send new waveform samples.
+* **Interactive updates.** Call ``tx.steer({beam: direction})`` whenever you
+  have a new direction, for example to follow a moving receiver. Updates
+  travel over the pool's UDP or WebSocket connection. You can give an update
+  a playback timestamp to synchronize it across antennas.
+* **Prepared scans.** Upload directions and dwell times once with
+  ``tx.prepare_steering()``. The sensors can repeat the scan on their own,
+  for example while you measure received power at each angle.
 
-For a looped beam you can set a fractional delay for each antenna, for example
-``beam.delay_samples = {beam.antennas[0]: 0.5}``. This shifts that antenna's
-waveform by half a playback sample. Each scheduled turn applies its complex
-weight to the same delayed waveform. Assigning new delays through the SDK
-closes the current schedule. Start a new schedule to continue the sweep.
-
-A steering schedule works with either source.
-
-Run the examples from the SDK checkout with transmit authorization enabled.
-Replace the example addresses or layout file with those for your hardware.
-Angles are in degrees from broadside, the direction straight out from the array.
+A direction can be a :class:`~espargos.steering.Beamspace` angle or explicit
+per-antenna :class:`~espargos.steering.Weights`. The live stream has its own
+beam. See :ref:`steering the streamed beam <iq-stream-beam-direction>`.
 
 .. _iq-loop-steering-clock:
 
-One combined array
-------------------
+Example: Hold one radar beam on a target while a second scans
+-------------------------------------------------------------
 
-When several boards form one aperture, a beam spans all their antennas.
-Load the geometry of the assembled array and calibrate the boards together
-on a shared clock and reference. A single schedule then sets the direction
-for the whole aperture. See :doc:`combined-arrays` for the wiring.
+The first beam points at the presumed target direction (20° azimuth, 10°
+elevation). The second sweeps left to right across one row, moves up 5°,
+then sweeps right to left across the next. At the top it retraces its path.
+The scan covers 325 directions. At 10 ms per step, a round trip takes 6.48 s.
 
-.. figure:: _static/iq-steering-combined.svg
-   :alt: Four boards side by side form one aperture. One beam points right at the same scheduled sample on all four boards.
-   :width: 430px
-   :align: center
+.. figure:: _static/iq-raster-scan.png
+   :alt: Rows alternate direction across ±60° azimuth and ±30° elevation. The scan starts at the lower left and reverses at the upper right. A star marks the fixed beam.
 
-   One signal uses all four boards. Its direction is measured from the face of the assembled array.
+   Each dot is a commanded direction. The arrows show the outward sweep.
+   The return follows the same rows in reverse. The 5° spacing describes
+   the scan grid, not the width of either beam.
 
-This example sweeps a tone across an 8 × 4 aperture kit. A second tone stays
-at broadside as a pilot. Only the moving signal appears in the schedule.
+Both beams sweep from −35 to +35 MHz relative to the carrier. At 80 MSa/s,
+each chirp lasts 16 samples (0.2 µs). The fixed beam transmits at the start
+of the 256-sample buffer and the scanning beam transmits halfway through,
+1.6 µs later. The buffer repeats every 3.2 µs. Only the scanning beam
+appears in the steering table, so the first beam holds its direction throughout.
 
-.. code-block:: python
+With an open pool configured for 80 MSa/s IQ transmission::
 
-   from espargos import Pool
    from espargos.steering import Beamspace
-   from espargos.waveforms import CW
+   from espargos.waveforms import LFM
 
-   rate = 80_000_000
-   with Pool.from_config("config/aperture-kit-8x4.yml") as pool:
-       pool.configure(mode="iq_tx", frequency_hz=2440e6, sample_rate_hz=rate,
-                      output="antenna_r", rf_gain={"a": 0, "b": 0})
-       tx = pool.tx
-       with tx.update(samples=1024):
-           beam = tx.signals.add(waveform=CW(offset_hz=1.25e6), amplitude=0.05)
-           tx.signals.add(waveform=CW(offset_hz=-1.25e6), amplitude=0.05)
-       pool.calibrate(tx_method="reciprocity", path="antenna_r")
+   tx = pool.tx
+   with tx.update(samples=256):
+       tx.signals.add(waveform=LFM(-35e6, 35e6, duration_s=0.2e-6), amplitude=0.05,
+                      steering=Beamspace(20, 10))
+       scanning = tx.signals.add(waveform=LFM(-35e6, 35e6, duration_s=0.2e-6, delay_s=1.6e-6),
+                                 amplitude=0.05)
+   pool.calibrate(tx_method="reciprocity", path="reference")
 
-       changes = [(i * (rate // 100), beam, Beamspace(azimuth_deg=angle))
-                  for i, angle in enumerate((-30, 0, 30))]
-       pool.start_transmission()
-       with tx.schedule_steering(changes) as sweep:
-           sweep.wait()
+   azimuths = range(-60, 61, 5)
+   sweep = []
+   for row, el in enumerate(range(-30, 31, 5)):
+       angles = azimuths if row % 2 == 0 else reversed(azimuths)
+       sweep.extend(Beamspace(az, el) for az in angles)
+
+   # The outward sweep ends at the far corner. The next pass starts at the first corner.
+   # On the way back, visit only the points between them, in reverse order.
+   return_path = list(reversed(sweep[1:-1]))
+   round_trip = sweep + return_path
+   dwell_samples = 800_000  # 10 ms at 80 MSa/s
+   scan = tx.prepare_steering([(dwell_samples, {scanning: point}) for point in round_trip])
+   pool.start_transmission()
+   try:
+       run = scan.start(passes=None)
+       input("Scanning. Press Enter to stop.")
+       run.stop()
+   finally:
        pool.stop_transmission()
 
-.. figure:: _static/iq-loop-steering-clock.svg
-   :alt: The sweep beam turns at offsets of zero, 800,000 and 1,600,000 samples. The pilot stays at zero degrees.
+Each row is ``(dwell_samples, changes)``. The first row selects the signals
+controlled by the table and gives their initial values. Later rows can omit
+any of those signals to carry its weight forward. An empty mapping holds the
+previous state. Each pass begins with the complete first row. Signals absent
+from the table keep their weights. A dwell is a positive integer measured in
+**DAC playback samples**, including the dwell in the last row.
 
-   At 80 MSa/s, 800,000 playback samples separate the turns by 10 ms.
+``prepare_steering()`` returns once every participating sensor acknowledges the
+complete table. A table can contain up to 16,384 rows if each participating
+sensor has enough free memory. If a table is too large, shorten the scan
+or reduce the number of beams it controls.
+Preparing another table replaces the resident table on its participating
+sensors. Stop an active run before replacing its table.
 
-Each tuple specifies a playback sample offset, a signal and its new steering.
-Offset zero refers to ``sweep.start_sample``. The SDK chooses a future sample
-on the calibrated playback clock and sends
-each turn ahead of its deadline. To set the first sample yourself, pass
-``start_sample``. Give both beams the same offset to turn them together.
+``scan.start()`` plays one pass. ``passes=10`` runs the same stored rows ten
+times. ``passes=None`` repeats until stopped. The sensor advances its cursor
+on the DAC clock and repeats the scan without further commands. The default start leaves a delivery margin
+on the shared clock. The SDK arms the participating boards concurrently and
+checks each sensor's acknowledgement. If one board fails to arm, the SDK
+requests cancellation across the participants and reports the failure.
+Pass ``at_sample=t`` to use a particular future sample.
+``run.start_sample`` records the chosen start. ``run.wait()`` checks
+completion through the final dwell. The last weights stay in effect.
+``run.stop()`` holds the last applied weights and leaves the table available
+for another start. Closing the pool shuts down its transmission.
 
-Each sensor can hold 256 future turns. For longer schedules the SDK waits
-for free slots as it sends. ``wait()`` checks that every selected sensor
-applied all its turns and reports missing updates or missed deadlines.
-If a turn arrives late or its UDP datagram is lost, that sensor keeps its
-previous direction until the next accepted turn. Leaving the schedule early
-cancels future turns. On a live stream, samples already prepared for the
-radio play out before cancellation takes effect. You can then schedule a
-new sweep on the same antennas.
+Interactive changes
+-------------------
+
+``tx.steer({beam: direction})`` sends a single update on the active UDP or
+WebSocket connection. Without a timestamp each sensor applies it at its
+earliest available playback boundary. For a change that should take effect
+on the same sample across an aperture, pass ``at_sample=t`` and allow delivery
+and rendering time. The return value is a receipt. Call ``receipt.wait()`` to
+confirm that specific update before sending another, or omit the wait for a
+continuous stream of updates. UDP delivery is best effort. If a datagram is lost, the next update can still take effect. Once a newer
+update has played, the sensor can only confirm that newer update.
+
+A running sweep controls the cyclic beams named in its table. You can steer
+another cyclic beam on the same antennas while the sweep continues. Stop
+the sweep before steering a beam in its table. For timed interactive updates,
+wait for the receipt before sending another update to the same sensors.
+
+Rapid changes apply during playback. Preparing the waveforms again restores
+the signal’s configured direction and per-antenna delays.
+Prepare a new table after replacing a waveform or changing beam assignments.
+Sequence uploads, starts, stops and completion checks use HTTP. Interactive
+receipts use sensor status from the open connection and recover missing
+reports over HTTP. A prepared sequence needs no host stream during playback.
 
 Per-antenna weights
 -------------------
 
-If you already know the complex coefficient for each antenna, pass
-:class:`~espargos.steering.Weights` as the third item in a schedule entry.
-This works for both a repeating signal and a live stream. Each entry gives
-the complete set of weights for that signal. Selected antennas omitted from
-the mapping use ``1``, so ``Weights({})`` restores uniform weighting. Use
-``0`` to silence one antenna's contribution to that signal.
+An explicit coefficient multiplies the signal's configured amplitude. A
+missing antenna in a ``Weights`` mapping has unit weight. A zero silences that
+antenna's contribution to the signal. Antenna objects identify both board
+and sensor, including when several boards use the same sensor ID.
 
-This example plays a tone on all eight antennas. After 10 ms, antenna 0
-goes silent and antenna 1 transmits at half amplitude with a +90° phase
-shift. After another 10 ms, both return to their original weights::
+.. code-block:: python
 
-   from espargos import Pool
    from espargos.steering import Weights
-   from espargos.waveforms import CW
 
-   rate = 80_000_000
-   with Pool("192.168.1.2") as pool:
-       pool.configure(mode="iq_tx", frequency_hz=2440e6, sample_rate_hz=rate,
-                      output="antenna_r", rf_gain={"a": 0, "b": 0})
-       tx = pool.tx
-       with tx.update(samples=1024):
-           tone = tx.signals.add(waveform=CW(offset_hz=1.25e6), amplitude=0.05)
-       pool.calibrate(tx_method="reciprocity", path="antenna_r")
+   a0, a1 = pool.select(boards="left", antennas=[0, 1]).antennas
+   tx.steer({beam: Weights({a0: 0, a1: 0.5j})}).wait()
+   tx.steer({beam: Weights({})}).wait()
 
-       a0, a1 = pool.select(antennas=[0, 1]).antennas
-       dwell = rate // 100
-       changes = [(dwell, tone, Weights({a0: 0, a1: 0.5j})),
-                  (2 * dwell, tone, Weights({}))]
-       pool.start_transmission()
-       try:
-           with tx.schedule_steering(changes) as sweep:
-               sweep.wait()
-       finally:
-           pool.stop_transmission()
+Prepared weights are stored as signed 16-bit I and Q values. Every addressed
+sensor checks the combined magnitude budget of its beams. Its calibrated
+waveform synthesis and fixed per-antenna delays are shared by the prepared
+and interactive paths.
 
-Offsets are relative to the schedule start. Each coefficient multiplies the
-signal's amplitude. The same antenna IDs occur on different boards, so the
-mapping keys include both the board address and the sensor ID. To change a
-live stream, pass the stream handle in place of ``tone`` and use the playback
-sample grid described below.
-
-Two independent arrays
-----------------------
-
-One pool can steer two beams independently. In this example, two horizontal
-boards sit side by side and share a clock and calibration reference. Each
-transmits its own tone on its own eight antennas. The left board scans from
-−30° to +30° in 10 ms steps. The right scans the other way in 20 ms steps.
+Independent arrays
+------------------
 
 .. figure:: _static/iq-steering-independent.svg
-   :alt: Two boards in one pool form separate beams. The left beam turns every 10 ms and the right beam turns every 20 ms.
+   :alt: Two arrays have their own beams, with different directions and dwell times.
    :width: 430px
    :align: center
 
-   Each board has its own schedule. The left board can finish its scan while the right board is still turning.
+Signals assigned to disjoint antennas can use independent programs. For
+example, after configuring ``left`` and ``right`` on separate boards::
 
-.. code-block:: python
+   left_scan = tx.prepare_steering([
+       (800_000, {left: Beamspace(azimuth_deg=a)}) for a in (-30, 0, 30)
+   ])
+   right_scan = tx.prepare_steering([
+       (1_600_000, {right: Beamspace(azimuth_deg=a)}) for a in (20, 0, -20)
+   ])
+   left_run = left_scan.start(passes=4)
+   right_run = right_scan.start(passes=2)
+   left_run.wait()
+   right_run.wait()
 
-   from espargos import Pool
-   from espargos.steering import Beamspace
-   from espargos.waveforms import CW
-
-   boards = {"left": {"host": "192.168.1.2"}, "right": {"host": "192.168.1.3"}}
-   layout = {"boards": boards,
-             "array": [[f"{board}.{row}.{col}" for board in boards for col in range(4)]
-                       for row in range(2)]}
-   rate = 80_000_000
-
-   def scan(beam, angles, dwell_ms):
-       dwell = rate * dwell_ms // 1000
-       return [(i * dwell, beam, Beamspace(azimuth_deg=angle))
-               for i, angle in enumerate(angles)]
-
-   with Pool.from_config(layout) as pool:
-       pool.configure(mode="iq_tx", frequency_hz=2440e6, sample_rate_hz=rate,
-                      output="antenna_r", rf_gain={"a": 0, "b": 0})
-       tx = pool.tx
-       with tx.update(samples=1024):
-           left = tx.signals.add(antennas=pool.select(boards="left"),
-                                 waveform=CW(offset_hz=1.25e6), amplitude=0.05)
-           right = tx.signals.add(antennas=pool.select(boards="right"),
-                                  waveform=CW(offset_hz=-1.25e6), amplitude=0.05)
-       pool.calibrate(tx_method="reciprocity", path="antenna_r")
-
-       left_changes = scan(left, (-30, 0, 30) * 40, dwell_ms=10)
-       right_changes = scan(right, (20, 0, -20) * 40, dwell_ms=20)
-       pool.start_transmission()
-       try:
-           with tx.schedule_steering(left_changes) as left_scan:
-               with tx.schedule_steering(right_changes) as right_scan:
-                   left_scan.wait()
-                   right_scan.wait()
-       finally:
-           pool.stop_transmission()
-
-Arm both schedules before calling ``wait()``. Each runs on its own sensors
-while Python waits for either one. Offsets are measured from each schedule's
-``start_sample``. If both scans need the same start sample, pass
-``left_changes + right_changes`` to a single ``tx.schedule_steering()`` call.
-The two beams still keep their own directions and dwell times.
-
-Steer a live stream
--------------------
-
-A live stream has two rates. In this example, the host supplies 8,000 IQ
-samples per second and the sensors play 16 million samples per second. To
-turn the beam at a known point in the tone, count from ``stream.start_sample``
-on the **playback** clock. Live changes fall on multiples of 32 playback
-samples, a 2 µs grid. The first stream start is on that grid.
-
-The program sends three seconds of tone to one board before starting playback.
-It turns the beam from −30° to +30° at input sample 16,080, rounding up to
-the next steering boundary if necessary. The single-board setup uses monitor
-calibration, which requires a bidirectional reference path.
-
-.. code-block:: python
-
-   import numpy as np
-
-   from espargos import Pool
-   from espargos.steering import Beamspace
-   from espargos.stream_sources import Stream
-
-   input_rate = 8000
-   playback_rate = 16_000_000
-   tone = 0.5 * np.exp(2j * np.pi * 1000 * np.arange(3 * input_rate) / input_rate)
-   layout = "config/single-espargos-one.yml"
-
-   with Pool.from_config(layout, hosts=["192.168.1.2"]) as pool:
-       pool.configure(mode="iq_tx", frequency_hz=2440e6, sample_rate_hz=playback_rate,
-                      output="antenna_r", rf_gain={"a": 0, "b": 0})
-       tx = pool.tx
-       beam = tx.signals.add(waveform=Stream(sample_rate_hz=input_rate),
-                             amplitude=0.05, steering=Beamspace(azimuth_deg=-30))
-       pool.calibrate(tx_method="monitor")
-
-       with beam.open_stream() as stream:
-           stream.write(tone)
-           pool.start_transmission()
-           try:
-               origin = stream.start()
-               target = origin + 16_080 * (playback_rate // input_rate)
-               boundary = ((target + 31) // 32) * 32
-               changes = [(0, beam, Beamspace(azimuth_deg=30))]
-               with tx.schedule_steering(changes, start_sample=boundary) as sweep:
-                   stream.finish()
-                   sweep.wait()
-                   stream.wait()
-           finally:
-               pool.stop_transmission()
-
-.. figure:: _static/iq-stream-steering-clock.svg
-   :alt: The beam turns 2.010 seconds into a stream, partway through a block of IQ samples.
-
-   The turn falls at the same point in playback if the host splits the tone
-   into smaller writes. At 8 kSa/s, each input sample lasts 2,000 playback samples.
-
-.. figure:: _static/iq-stream-beamspace.svg
-   :alt: Predicted horizontal beam patterns for a single board steered to zero and 25 degrees.
-   :align: center
-
-   Predicted patterns at 2.44 GHz with all eight antennas enabled and zero elevation.
-
-For a longer transmission, keep feeding the stream while the schedule runs.
-If the stream runs dry and restarts, schedule a new sweep for that session.
-The 2 µs grid describes timing resolution. Dwell time also depends on the
-waveform. In an over-the-air test with 80 queued changes, two antennas
-stepped through eight relative phases at 250 µs per turn for streamed Raw IQ
-and 500 µs per turn for a looped tone. The looped tone missed a deadline
-at 250 µs. For a sustained sweep, allow time to send the next set of turns.
-
-During Raw IQ or low-rate Single Carrier streaming you can include a nonzero
-looped signal on the same antennas in the stream's steering schedule. With
-fast digital formats such as GFSK, keep those loops fixed. A loop on separate
-antennas can follow its own schedule.
+For a synchronized change to both beams, include them in the same row on a common calibrated
+clock. For different clocks, start the disjoint programs separately.
