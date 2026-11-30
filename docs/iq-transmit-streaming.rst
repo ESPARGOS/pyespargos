@@ -98,8 +98,10 @@ the end so the last part of the audio can play.
 Stream a file from the command line
 -----------------------------------
 
-In the controller web interface, open **IQ Transmission**, select 16 MSa/s
-playback, enable **Live stream** and calibrate the transmitters.
+On **IQ Transmission**, turn on **TX Streaming**. This adds a separate beam
+and selects 16 MSa/s playback automatically. Set its amplitude and initial
+direction there. For beamforming, calibrate the transmitting antennas if
+they are not already aligned.
 On **TX Streaming**, select **Raw IQ** and **8 kSa/s** for the test file above.
 Run the client on the host computer::
 
