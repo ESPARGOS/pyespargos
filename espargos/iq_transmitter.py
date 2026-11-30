@@ -154,7 +154,7 @@ class IQTransmitter:
             self.read()
             first = next((p for p in profiles if p.get("beam", {}).get("antennas")), None)
             if first is None:
-                raise ValueError("Prepare a Stream beam before connecting")
+                raise ValueError("No antennas are configured for streaming. Turn TX Streaming on in IQ Transmission and prepare the live stream beam.")
             antennas, values, scene = [], {}, {}
             for bi, (board, profile) in enumerate(zip(self.boards, profiles)):
                 beam = profile.get("beam", {})
@@ -163,7 +163,7 @@ class IQTransmitter:
                 if any(profile.get(k) != first.get(k) for k in ("mode", "sample_rate_hz", "table_hex")):
                     raise ValueError("Select matching stream modulation settings on every controller")
                 if not beam.get("ready"):
-                    raise ValueError(f"{board.host}: waiting for the prepared Stream beam")
+                    raise ValueError(f"{board.host}: the Stream beam is configured but is not ready. Check its preparation status on IQ Transmission, then retry.")
                 ids = beam["antennas"]
                 if len(set(ids)) != len(ids) or any(not isinstance(a, int) or not 0 <= a < 8 for a in ids):
                     raise ValueError("Invalid prepared stream antenna selection")
@@ -173,7 +173,7 @@ class IQTransmitter:
                 for a in ids:
                     state = self.states[bi]["sensors"][a]
                     if any(state.get(k) != beam[k][a] for k in ("boot_id", "crc32", "samples")):
-                        raise ValueError(f"{board.host}: stream beam changed since its settings were read")
+                        raise ValueError(f"{board.host}/{a}: the prepared waveform or sensor boot ID changed. Prepare the live stream beam again and retry.")
                     antenna = Antenna(board.host, a)
                     antennas.append(antenna)
                     scene[antenna] = (beam["boot_id"][a], beam["crc32"][a])

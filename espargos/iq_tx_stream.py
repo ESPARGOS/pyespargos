@@ -102,10 +102,19 @@ class IQTxStream:
                 if not ids:
                     continue
                 state = transmitter.states[bi]
-                if any(state["sensors"][a]["applied_mode"] != "iq_tx" or state["sensors"][a]["applied_sample_rate_hz"] != self.RATE or not state["sensors"][a]["samples"] for a in ids):
-                    raise ValueError("Prepare a waveform and configure selected sensors for 16 MSa/s IQ TX first")
-                if any(state["sensors"][a]["samples"] > 2048 for a in ids):
-                    raise ValueError("Streaming requires a replay length of at most 2048 samples")
+                for a in ids:
+                    sensor = state["sensors"][a]
+                    label = f"{board.host}/{a}"
+                    if sensor["applied_mode"] != "iq_tx":
+                        raise ValueError(f"{label}: sensor mode is {sensor['applied_mode']}. Select IQ TX for this sensor before streaming.")
+                    if sensor["applied_sample_rate_hz"] != self.RATE:
+                        rate = sensor["applied_sample_rate_hz"] / 1e6
+                        raise ValueError(f"{label}: replay is at {rate:g} MSa/s. Set Sample rate to 16 MSa/s on IQ Transmission.")
+                    samples = sensor["samples"]
+                    if not samples:
+                        raise ValueError(f"{label}: no replay waveform is prepared. Prepare the live stream beam on IQ Transmission.")
+                    if samples > 2048:
+                        raise ValueError(f"{label}: replay length is {samples} samples. Set Samples to 2048 or fewer on IQ Transmission.")
                 scene_crc = [0] * 8
                 for antenna in self.antennas:
                     if antenna.host != board.host:
@@ -177,7 +186,14 @@ class IQTxStream:
                 if not opening and state["state"] == "closed":
                     raise RuntimeError(f"{board.host}/{a}: stream closed on sensor")
                 if state["session"] == self.session and (state["state"] == "fault" or state["error"]):
-                    detail = {0x101: "insufficient sensor memory", 0x106: "unsupported scene/rate", 0x107: "stream start or refill deadline missed", 0x10C: "input FIFO underrun"}.get(state["error"], "stream configuration/state error")
+                    detail = {0x101: "insufficient sensor memory", 0x107: "stream start or refill deadline missed", 0x10C: "input FIFO underrun"}.get(state["error"], "stream configuration/state error")
+                    if state["error"] == 0x106:
+                        if self.mode == "cs8":
+                            detail = f"Sensor rejected raw I/Q streaming at {self.sample_rate_hz / 1000:g} kSa/s with the prepared waveform."
+                            if self.sample_rate_hz > 8000:
+                                detail += " To play a cyclic waveform alongside the stream, set Sample rate to 8 kSa/s on IQ Transmit Streaming." " To keep this input rate, set Cyclic beams to 0 on IQ Transmission."
+                        else:
+                            detail = f"Sensor rejected the {self.mode} stream at {self.sample_rate_hz:g} symbols/s with the prepared waveform."
                     raise RuntimeError(f"{board.host}/{a}: {detail} ({state['error']:#x})")
                 result.append(dict(state))
         return result
@@ -220,9 +236,12 @@ class IQTxStream:
                 data = (np.column_stack((a.real, a.imag)) * 127).round().astype(np.int8).tobytes()
             else:
                 raise ValueError("Use complex samples, an (N, 2) int8 array, or interleaved CS8 bytes")
-        invalid_index = self.mode == "single_carrier" and data and np.frombuffer(data, dtype=np.uint8).max() >= len(self.modulation.constellation)
-        if len(data) % self.stride or invalid_index:
-            raise ValueError("Invalid sample/index encoding")
+        if len(data) % self.stride:
+            raise ValueError(f"Received {len(data)} bytes of raw I/Q. Each sample needs two bytes, one I and one Q.")
+        if self.mode == "single_carrier" and data:
+            largest = np.frombuffer(data, dtype=np.uint8).max()
+            if largest >= len(self.modulation.constellation):
+                raise ValueError(f"Symbol index {largest} is outside the configured constellation. Use indices from 0 to {len(self.modulation.constellation) - 1}.")
         return data
 
     def _block_steering(self, direction):
@@ -426,8 +445,10 @@ class IQTxStream:
                     raise ValueError("Unmute the prepared TX scene before starting its stream")
                 sensors = state["sensors"]
                 for a in ids:
-                    if not sensors[a]["enabled"] or not sensors[a]["sync_seq"]:
-                        raise ValueError("Streaming requires running TX on a synchronized sample grid")
+                    if not sensors[a]["enabled"]:
+                        raise ValueError(f"{board.host}/{a}: TX replay is stopped. Start playback on IQ Transmission and retry.")
+                    if not sensors[a]["sync_seq"]:
+                        raise ValueError(f"{board.host}/{a}: sensor timing is unsynchronized. Run Calibrate array before streaming.")
                     sequences.add(sensors[a]["sync_seq"])
                     positions.append((estimated_playback_sample(sensors[a]), read_started))
                 plans.append((target, [s["epoch"] for s in sensors]))
@@ -436,7 +457,7 @@ class IQTxStream:
                 states = [CalibrationState.from_tx_status(a.host, self.transmitter.states[bi]["sensors"][a.antid]) for bi, b in enumerate(self.transmitter.boards) for a in self.antennas if a.host == b.host]
                 self.transmitter.owner.calibrations.require_coherent(states)
             if len(sequences) != 1:
-                raise ValueError("Selected sensors do not share a synchronization sequence")
+                raise ValueError("Selected sensors do not share a synchronization sequence. Calibrate the selected arrays together and retry.")
             # Each sensor needs 50 ms after ARM arrives to prepare its banks.
             # Leave the requested delivery time in addition to that interval.
             now = time.monotonic()

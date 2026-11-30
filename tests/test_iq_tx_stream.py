@@ -205,6 +205,13 @@ class StreamTests(TestCase):
             frames = [f for f in self.device.wire_frames if f[5] == 12]
             self.assertEqual([struct.unpack_from("<hh", f, 28) for f in frames], [(0, 32767), (-32767, 0)])
 
+    def test_unsupported_raw_iq_rate_explains_cyclic_beam_limit(self):
+        with IQTxStream(self.device.tx, sample_rate_hz=16000) as stream:
+            self.device.sensors[1].update(state="fault", error=0x106)
+            self.device.publish()
+            with self.assertRaisesRegex(RuntimeError, r"test/1: .*16 kSa/s.*8 kSa/s.*Cyclic beams to 0.*\(0x106\)"):
+                stream.status()
+
     def test_start_waits_for_the_entire_prefill(self):
         with IQTxStream(self.device.tx) as stream:
             stream.write(bytes(8192))

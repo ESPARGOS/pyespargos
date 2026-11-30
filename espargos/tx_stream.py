@@ -19,7 +19,8 @@ def transmit(source, pool):
         prefill = max(minimum, min(stream.capacity // 2, int(stream.sample_rate_hz * 0.1)))
         initial = source.read(prefill * stride)
         if len(initial) < minimum * stride:
-            raise ValueError(f"Input needs at least {minimum} complete samples or indices")
+            unit = "I/Q samples" if stream.mode == "cs8" else "symbol indices"
+            raise ValueError(f"Read {len(initial)} bytes. Starting this stream requires at least {minimum} {unit} ({minimum * stride} bytes).")
         stream.write(initial)
         sent = len(initial) // stride
         tx.mute(False)
@@ -73,7 +74,7 @@ def transmit_packets(source, tx, stream):
             break
         size = struct.unpack("<H", header)[0]
         if size > 1020:
-            raise ValueError("GFSK air packet exceeds 1020 bytes")
+            raise ValueError(f"GFSK packet header specifies {size} bytes. Each packet needs a two-byte little-endian length followed by at most 1020 payload bytes.")
         stream.write_packet(exact(size), gap_us=stream.packet_gap_us)
         packets += 1
         if not stream.started and stream.offset >= stream.capacity // 2:
