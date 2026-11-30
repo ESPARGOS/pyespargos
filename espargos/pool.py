@@ -232,6 +232,8 @@ class AntennaSelection:
             keys = []
             iq_rates = set()
             for bi, (board, config) in enumerate(zip(owner.boards, configs)):
+                if "iq_tx" in config["modes"] and any(a.host == board.host for a in iq_selected) and any(s.get("stream_session") or s.get("steer_active_beams") for s in tx_states[bi]["sensors"]):
+                    raise RuntimeError(f"{board.host}: close the TX stream writer and stop any steering sweep before calibrating")
                 for a in range(8):
                     antenna = Antenna(board.host, a)
                     if antenna in iq_selected:

@@ -305,6 +305,20 @@ class PoolTests(unittest.TestCase):
         self.assertNotIn("iq", a._receivers)
         self.assertFalse(any(b.iq.writes for b in a.boards))
 
+    def test_calibration_preserves_active_tx_playback(self):
+        pool = Pool("a")
+        pool.open()
+        board = pool.boards[0]
+        board.iq.config["modes"] = ["iq_tx"] * 8
+        for key in ("stream_session", "steer_active_beams"):
+            with self.subTest(key=key):
+                self.rpc.return_value = {"sensors": [{key: 1}] * 8}
+                self.rpc.side_effect = None
+                with self.assertRaisesRegex(RuntimeError, "before calibrating"):
+                    pool.calibrate(tx_method="monitor")
+                self.assertFalse(board.iq.writes)
+                self.assertFalse(any(len(c.args) > 2 for c in self.rpc.call_args_list))
+
     def test_subset_start_keeps_other_transmitters_silent(self):
         state = {"muted": True, "sensors": [{"applied_mode": "iq_tx", "samples": 1024} for _ in range(8)]}
         self.rpc.side_effect = lambda b, command, *args: ({"authorized": True} if command == "config/transmit-authorization" else state)
