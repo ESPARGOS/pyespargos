@@ -1,21 +1,24 @@
 pyespargos Documentation
 ========================
 
-.. warning::
+`pyespargos <https://github.com/ESPARGOS/pyespargos>`_ is a Python software
+development kit (SDK) for ESPARGOS antenna arrays. It includes a client
+library and a selection of demo applications built with that library.
 
-   Bluetooth, IQ transmit streaming and continuous IQ receive streaming are experimental and under development.
-   The associated demos are unstable, and the API will change without notice.
+The library runs on your computer and communicates with the array's
+controller over the network. The controller then talks to the
+sensors (= antennas) on the array.
+A :class:`Pool <espargos.pool.Pool>` is the main interface for configuring
+the sensors and collecting measurements, whether you have one board or
+several.
 
-Use `pyespargos <https://github.com/ESPARGOS/pyespargos>`_ to control ESPARGOS
-arrays from Python. The array can measure Wi-Fi channels, receive Bluetooth
-LE packets and capture or transmit radio waveforms.
-
-If this is your first array, start with :doc:`get-started`. Read
-:doc:`pool` when you need to select antennas or work with more than one
-board, and :doc:`calibration` if your measurements depend on phase or timing.
+Start with :doc:`get-started` to connect to your array. Read :doc:`pool`
+to learn how to configure individual sensors. See :doc:`calibration` for
+how to correct for the phase shifts and delays introduced by each sensor.
 
 Table of contents
 -----------------
+
 .. toctree::
    :maxdepth: 2
 
