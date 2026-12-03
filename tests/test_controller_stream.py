@@ -68,6 +68,17 @@ class ControllerStreamTests(unittest.TestCase):
         b._stream_loop_websocket(ws)
         b._enqueue_stream_message.assert_called_once_with(b"sensor data")
 
+    def test_uart_keepalives_do_not_reach_sensor_dispatch(self):
+        board = self.board()
+        board._uart_client = Mock()
+        board.netconf = {"hostname": "test"}
+        board._enqueue_stream_message = Mock()
+        board._try_start_uart()
+        receive = board._uart_client.add_stream_callback.call_args.args[0]
+        receive(b"")
+        receive(b"sensor data")
+        board._enqueue_stream_message.assert_called_once_with(b"sensor data")
+
     def test_uplink_reuses_connected_transport_and_bounds_datagrams(self):
         b = self.board()
         b._stream_connected = True

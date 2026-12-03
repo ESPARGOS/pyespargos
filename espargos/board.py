@@ -490,7 +490,8 @@ class Board(object):
         self._logger.info(f"Trying UART sensor stream for {self.name}")
 
         def _callback(payload: bytes):
-            self._enqueue_stream_message(payload)
+            if payload:  # An empty UART data frame is a keepalive.
+                self._enqueue_stream_message(payload)
 
         self._uart_stream_callback = _callback
         self._uart_client.add_stream_callback(self._uart_stream_callback)
