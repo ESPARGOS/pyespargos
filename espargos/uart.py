@@ -226,7 +226,17 @@ class UARTClient:
             try:
                 self.hello(timeout=min(1.0, self.timeout))
             except (UARTProtocolError, UARTTimeoutError, serial.SerialException):
-                self._activate_transport_mode()
+                try:
+                    self._activate_transport_mode()
+                except UARTTimeoutError:
+                    # The controller may still be booting after
+                    # opening the serial port.
+                    self._logger.warning(
+                        "UART activation timed out. "
+                        "Waiting for controller startup before retrying."
+                    )
+                    time.sleep(12)
+                    self._activate_transport_mode()
         except Exception:
             # Failed activation must not leave an exclusively opened port behind.
             self.close()
