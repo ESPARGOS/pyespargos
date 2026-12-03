@@ -338,8 +338,11 @@ class UARTClient:
         else:
             body_bytes = str(body).encode("utf-8")
 
-        method_id = RPC_METHOD_GET if method.upper() == "GET" else RPC_METHOD_POST
-        path_bytes = path.encode("utf-8")
+        method = method.upper()
+        if method not in {"GET", "POST"}:
+            raise ValueError(f"Unsupported UART RPC method: {method}")
+        method_id = RPC_METHOD_GET if method == "GET" else RPC_METHOD_POST
+        path_bytes = path.partition("?")[0].lstrip("/").encode("utf-8")
         payload = struct.pack("<BHI", method_id, len(path_bytes), len(body_bytes)) + path_bytes + body_bytes
         response = self._request_frame(FRAME_TYPE_RPC_REQ, payload, timeout=timeout)
         if len(response) < 8:

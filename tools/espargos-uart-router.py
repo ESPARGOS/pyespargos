@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import contextlib
+import json
 import logging
 import pathlib
 import sys
@@ -19,6 +20,7 @@ class UARTRouter:
         self.logger = logging.getLogger("pyespargos.router")
         self.uart = UARTClient(uart_host)
         self._stream_clients = set()
+        self._rpc_lock = asyncio.Lock()
         self._loop = None
         self._closing = False
         self._closed = False
@@ -50,10 +52,18 @@ class UARTRouter:
 
     async def handle_http(self, request: web.Request) -> web.StreamResponse:
         path = request.match_info.get("path", "")
-        if request.method.upper() == "GET" and path == "get_transport":
+        if request.method not in {"GET", "HEAD", "POST"}:
+            raise web.HTTPMethodNotAllowed(request.method, ["GET", "HEAD", "POST"])
+        method = "GET" if request.method == "HEAD" else request.method
+        if method == "GET" and path in {"get_transport", "api/v6/device/transport"}:
             return web.json_response({"transport": "uart"})
 
-        if request.method.upper() == "POST" and path in {
+        if method == "POST" and path in {
+            "api/v6/updates/controller",
+            "api/v6/updates/sensors/application",
+            "api/v6/updates/partition",
+            "api/v6/updates/start",
+            "api/v6/updates/sensors/flash",
             "update_firmware",
             "update_sensor_application",
             "upload_partition",
@@ -68,7 +78,8 @@ class UARTRouter:
 
         body = await request.read()
         try:
-            response = self.uart.request(request.method.upper(), path, body)
+            async with self._rpc_lock:
+                response = await asyncio.to_thread(self.uart.request, method, path, body)
         except UARTTimeoutError:
             return web.Response(status=504, text="")
         except (UARTProtocolError, OSError):
@@ -82,23 +93,47 @@ class UARTRouter:
         ws = web.WebSocketResponse()
         await ws.prepare(request)
 
-        queue = asyncio.Queue()
+        owner = None
+        if request.query.get("passive") == "1":
+            try:
+                async with self._rpc_lock:
+                    status = await asyncio.to_thread(self.uart.request, "GET", "api/v6/stream/status")
+                owner = json.loads(status.body).get("transport") if status.status == 200 else None
+            except (OSError, UARTProtocolError, ValueError, AttributeError):
+                owner = None
+            if owner not in ("none", "uart"):
+                await ws.send_json({"type": "stream_busy"})
+                await ws.close()
+                return ws
+
+        queue = asyncio.Queue(maxsize=64)
         client = (queue, ws)
         self._stream_clients.add(client)
         self.logger.info("Local sensor-stream WebSocket client connected")
 
-        try:
-            self.uart.enable_sensor_stream()
+        async def send_frames():
             while True:
                 payload = await queue.get()
                 if payload is None:
-                    break
+                    return
                 await ws.send_bytes(payload)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            pass
+
+        async def read_until_close():
+            async for _ in ws:
+                pass
+
+        tasks = []
+        try:
+            # Switch from synchronous reads to the stream reader between RPCs.
+            if owner != "uart" or len(self._stream_clients) == 1:
+                async with self._rpc_lock:
+                    self.uart.enable_sensor_stream()
+            tasks = [asyncio.create_task(send_frames()), asyncio.create_task(read_until_close())]
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             self._stream_clients.discard(client)
             if not self._closing and not self._stream_clients:
                 with contextlib.suppress(Exception):
@@ -113,16 +148,22 @@ class UARTRouter:
     def _on_stream_frame(self, payload: bytes):
         if self._closing or self._loop is None:
             return
-        for q, _ws in list(self._stream_clients):
-            try:
-                self._loop.call_soon_threadsafe(q.put_nowait, payload)
-            except RuntimeError:
-                return
+        self._loop.call_soon_threadsafe(self._distribute_frame, payload)
+
+    def _distribute_frame(self, payload):
+        for queue, ws in list(self._stream_clients):
+            if queue.full():
+                # End a lagging client's stream rather than silently losing records.
+                self._stream_clients.discard((queue, ws))
+                if not ws.closed:
+                    asyncio.create_task(ws.close(code=1013, message=b"Client cannot keep up"))
+            else:
+                queue.put_nowait(payload)
 
 
 def build_app(router: UARTRouter) -> web.Application:
     app = web.Application()
-    app["router"] = router
+    app.router.add_get("/api/v6/stream", router.handle_stream)
     app.router.add_get("/stream", router.handle_stream)
     app.router.add_get("/csi", router.handle_stream)
     app.router.add_route("*", "/{path:.*}", router.handle_http)
