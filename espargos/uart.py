@@ -231,10 +231,7 @@ class UARTClient:
                 except UARTTimeoutError:
                     # The controller may still be booting after
                     # opening the serial port.
-                    self._logger.warning(
-                        "UART activation timed out. "
-                        "Waiting for controller startup before retrying."
-                    )
+                    self._logger.warning("UART activation timed out. Waiting for controller startup before retrying.")
                     time.sleep(12)
                     self._activate_transport_mode()
         except Exception:
