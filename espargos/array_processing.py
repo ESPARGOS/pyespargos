@@ -255,10 +255,19 @@ def bartlett_fft_2d(covariance, rows, columns, resolution_azimuth, resolution_el
     r, c = r.ravel(), c.ravel()
     # Twice the display grid reduces interpolation error, not angular resolution.
     na, ne = 2 * resolution_azimuth, 2 * resolution_elevation
-    indices = ((r[:, None] - r[None, :]) % ne) * na + (c[:, None] - c[None, :]) % na
+    # Only antenna row differences carry covariance. For a two-row array
+    # these are -1, 0 and +1, regardless of the display resolution.
+    lag_rows = min(2 * rows - 1, ne)
+    row_offset = rows - 1
+    row_index = (r[:, None] - r[None, :] + row_offset) % lag_rows
+    indices = row_index * na + (c[:, None] - c[None, :]) % na
     covariance = np.asarray(covariance).ravel()
-    lags = np.bincount(indices.ravel(), weights=covariance.real, minlength=ne * na) + 1j * np.bincount(indices.ravel(), weights=covariance.imag, minlength=ne * na)
-    power = np.fft.fft2(lags.reshape(ne, na)).real
+    lags = np.bincount(indices.ravel(), weights=covariance.real, minlength=lag_rows * na) + 1j * np.bincount(indices.ravel(), weights=covariance.imag, minlength=lag_rows * na)
+    # Transform these rows before padding vertically. Place negative row
+    # differences at the end of the grid, as required by FFT ordering.
+    horizontal = np.zeros((ne, na), dtype=complex)
+    horizontal[(np.arange(lag_rows) - row_offset) % ne] = np.fft.fft(lags.reshape(lag_rows, na), axis=1)
+    power = np.fft.fft(horizontal, axis=0).real
     scale = constants.ANTENNA_SEPARATION * frequency_hz / constants.SPEED_OF_LIGHT
     u = (2 * np.arange(resolution_azimuth) + 1) / resolution_azimuth - 1
     v = (2 * np.arange(resolution_elevation) + 1) / resolution_elevation - 1
