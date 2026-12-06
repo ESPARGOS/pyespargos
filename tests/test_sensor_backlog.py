@@ -41,3 +41,28 @@ def test_failed_resize_preserves_current_snapshot_and_cursor(monkeypatch):
     assert backlog.size == 2
     assert backlog.total_appended == 1
     assert backlog.get("x").tolist() == [7]
+
+
+@pytest.mark.parametrize("size", [1, 3])
+def test_failed_append_preserves_retained_measurements(size):
+    fields = {"seq": BacklogField((), np.int64, False, -1), "iq": BacklogField((2,), np.complex64, False, np.nan)}
+    backlog = SensorBacklog((1, 2, 4), fields, size=size)
+    for seq in range(2 * size):
+        backlog.append_datapoint({"seq": seq, "iq": [seq, -seq]})
+
+    cursor = backlog.total_appended
+    previous = backlog.get_multiple(fields)
+    notifications = []
+    backlog.add_update_callback(lambda: notifications.append(backlog.total_appended))
+    with pytest.raises(ValueError):
+        backlog.append_datapoint({"seq": cursor, "iq": [1, 2, 3]})
+
+    for actual, expected in zip(backlog.get_multiple(fields), previous):
+        np.testing.assert_array_equal(actual, expected)
+    assert backlog.total_appended == cursor
+    assert not notifications
+
+    backlog.append_datapoint({"seq": cursor})
+    assert notifications == [cursor + 1]
+    assert backlog.get("seq").tolist() == list(range(cursor - size + 1, cursor + 1))
+    assert np.isnan(backlog.get_latest("iq")).all()

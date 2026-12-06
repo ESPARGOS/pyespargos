@@ -135,7 +135,7 @@ class SensorBacklog:
         storage = self._storage[key]
         if count <= self._head:
             return storage[self._head - count : self._head].copy()
-        first = self._size + self._head - count
+        first = len(storage) + self._head - count
         if self._head == 0:
             return storage[first:].copy()
         return np.concatenate((storage[first:], storage[: self._head]), axis=0)
@@ -152,13 +152,14 @@ class SensorBacklog:
             keep_count = min(self._fill_level, size)
             storage = {}
             for key in fields:
-                storage[key] = self._allocate_field(size, self._field_specs[key])
+                # The extra row lets append finish every field before evicting the oldest measurement.
+                storage[key] = self._allocate_field(size + 1, self._field_specs[key])
                 if keep_count and key in self._storage:
                     storage[key][:keep_count] = self._copy_recent(key, keep_count)
 
             self._storage, self._fields, self._size = storage, fields, size
             self._fill_level = keep_count
-            self._head = keep_count % size
+            self._head = keep_count
             self._latest = keep_count - 1 if keep_count else None
 
     def append_datapoint(self, values: Mapping[str, Any]) -> None:
@@ -176,14 +177,11 @@ class SensorBacklog:
         with self._storage_lock:
             destination = self._head
             for key in self._fields:
-                self._storage[key][destination] = self._field_specs[key].fill_value
-            for key, value in values.items():
-                if key in self._fields:
-                    self._storage[key][destination] = value
+                self._storage[key][destination] = values.get(key, self._field_specs[key].fill_value)
 
             self._total_appended += 1
             self._latest = destination
-            self._head = (destination + 1) % self._size
+            self._head = (destination + 1) % (self._size + 1)
             self._fill_level = min(self._fill_level + 1, self._size)
 
         with self._callbacks_lock:
