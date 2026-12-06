@@ -34,11 +34,10 @@ def test_emissions_at_different_times_are_located_separately():
     spectra[:, 25:32, 40:44] += 30 * second[:, np.newaxis, np.newaxis] * np.exp(2j * np.pi * rng.random((7, 4)))
     emissions = detect_emissions(spectra, np.ones(64), 6.0, np.ones(64, dtype=bool))
     assert len(emissions) == 2
-    assert np.flatnonzero(emissions[0].bins).tolist() == list(range(20, 30))
-    assert np.flatnonzero(emissions[1].bins).tolist() == list(range(40, 44))
     steering = direction_grid(2, 4, HALF_WAVELENGTH_HZ, 64, 32)
-    for emission, (u, v) in zip(emissions, ((0.4, 0.0), (-0.5, 0.1))):
-        spectrum, purity = locate(emission.covariance, steering)
+    for (band,), (start, stop), (u, v) in zip(emissions, ((20, 30), (40, 44)), ((0.4, 0.0), (-0.5, 0.1))):
+        assert (band.first_bin, band.last_bin) == (start, stop - 1)
+        spectrum, purity = locate(band.covariance, steering)
         assert purity > 0.95
         np.testing.assert_allclose(peak_directions(spectrum, 0.5)[0], (u, v), atol=0.02)
 

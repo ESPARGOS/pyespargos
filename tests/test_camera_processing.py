@@ -31,7 +31,7 @@ class CameraProcessingTests(unittest.TestCase):
         spectra[:, 5:7, 20:23] = 8
         emissions = detect_emissions(spectra, np.ones(32), 6, np.ones(32, bool))
         self.assertEqual(len(emissions), 2)
-        self.assertTrue(all(e.covariance.shape == (8, 8) for e in emissions))
+        self.assertTrue(all(e.covariance.shape == (8, 8) for emission in emissions for e in emission))
 
     def test_tall_camera_labels_vertically_resolved_arrivals(self):
         from demos.iq.camera.processing import peak_directions, flash_image

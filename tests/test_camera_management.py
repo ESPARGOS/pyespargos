@@ -195,6 +195,7 @@ def test_signal_previews_use_one_grid_and_never_rewind_a_complete_capture():
     from test_iq_signal_capture import _cluster
 
     camera = EspargosIQCamera.__new__(EspargosIQCamera)
+    camera.appconfig = SimpleNamespace(get=lambda section, key: camera.DEFAULT_CONFIG[section][key])
     camera._stop = threading.Event()
     camera._pending = queue.Queue(maxsize=1)
     camera._latest_signal_position = None

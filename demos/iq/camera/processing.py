@@ -2,7 +2,7 @@
 
 Raw IQ is processed per capture event: a short-time spectrum of every antenna,
 a per-bin noise floor that adapts to the receiver (including its spurs), and
-one antenna covariance per detected emission. Summing the covariance over the
+antenna covariance estimates across each detected emission. Summing the covariance over the
 time-frequency cells of a single emission keeps emitters apart that merely
 share a band, which no long-term average can do.
 """
@@ -21,7 +21,7 @@ except ImportError:
 from espargos.array_processing import root_music_2d, bartlett_fft_2d
 from espargos import constants
 
-__all__ = ["Emission", "NoiseFloor", "channelize", "detect_emissions", "direction_grid", "locate", "peak_directions", "flash_image", "spatial_noise_power"]
+__all__ = ["FrequencyBand", "NoiseFloor", "channelize", "detect_emissions", "direction_grid", "locate", "peak_directions", "flash_image", "spatial_noise_power"]
 
 
 def channelize(samples, window, reject_dc=True):
@@ -81,26 +81,47 @@ class NoiseFloor:
 
 
 @dataclass(frozen=True)
-class Emission:
-    """One contiguous burst within an event."""
+class FrequencyBand:
+    first_bin: int
+    last_bin: int
+    covariance: np.ndarray  # Sum of outer products over the active cells.
+    snapshots: int
 
-    covariance: np.ndarray  # (antennas, antennas), summed over the active cells
-    power: float  # mean per-antenna power of the active cells
-    bins: np.ndarray  # active-bin mask
-    snapshots: int = 1024
+    @property
+    def power(self):
+        return self.covariance.trace().real / (len(self.covariance) * self.snapshots)
+
+    def merged(self, other):
+        return FrequencyBand(min(self.first_bin, other.first_bin), max(self.last_bin, other.last_bin), self.covariance + other.covariance, self.snapshots + other.snapshots)
 
 
-def detect_emissions(spectra: np.ndarray, floor: np.ndarray, threshold_db: float, allowed: np.ndarray, min_cells: int = 2, *, power=None) -> list[Emission]:
-    """Split one event into emissions.
+MAX_BIN_GAP = 6
+# Estimate directions locally in frequency. A wide signal can have very
+# different spatial channels a few MHz apart even on a stationary array.
+SPATIAL_BANDWIDTH_HZ = 3e6
 
-    ``spectra`` has shape ``(antennas, segments, bins)``. A time-frequency
-    cell is active when its array-mean power exceeds the per-bin ``floor`` by
-    ``threshold_db``; runs of consecutive segments with active cells form one
-    emission each, so two packets within one capture are located separately.
-    """
 
+def combine_emissions(bands, bins_per_band):
+    """Combine bursts at matching frequencies, keeping distinct emissions apart."""
+    emissions = []
+    end = -MAX_BIN_GAP - 1
+    for band in sorted(bands, key=lambda b: b.first_bin):
+        if band.first_bin - end > MAX_BIN_GAP:
+            emissions.append([band])
+        elif emissions[-1][-1].first_bin // bins_per_band == band.first_bin // bins_per_band:
+            emissions[-1][-1] = emissions[-1][-1].merged(band)
+        else:
+            emissions[-1].append(band)
+        end = max(end, band.last_bin)
+    return emissions
+
+
+def detect_emissions(spectra, floor, threshold_db, allowed, min_cells=2, *, power=None, bins_per_band=None):
+    """Return one list of spatial covariance bands per time-frequency emission."""
     if power is None:
         power = np.mean(np.abs(spectra) ** 2, axis=0)
+    if bins_per_band is None:
+        bins_per_band = spectra.shape[-1]
     cells = (power > floor * 10.0 ** (threshold_db / 10.0)) & allowed
     busy = np.any(cells, axis=1)
     edges = np.flatnonzero(np.diff(np.concatenate(([False], busy, [False])).astype(np.int8)))
@@ -108,19 +129,15 @@ def detect_emissions(spectra: np.ndarray, floor: np.ndarray, threshold_db: float
     for start, stop in zip(edges[::2], edges[1::2]):
         mask = cells[start:stop]
         occupied = np.flatnonzero(np.any(mask, axis=0))
-        # Keep simultaneous, frequency-separated emissions independent. Small
-        # gaps (including rejected DC bins) belong to the same occupied band.
-        groups = np.split(occupied, np.flatnonzero(np.diff(occupied) > 6) + 1)
+        groups = np.split(occupied, np.flatnonzero(np.diff(occupied) > MAX_BIN_GAP) + 1)
         for group in groups:
-            if not group.size:
-                continue
-            selected = np.zeros_like(mask)
-            selected[:, group] = mask[:, group]
-            count = int(np.count_nonzero(selected))
-            if count < min_cells:
-                continue
-            active = spectra[:, start:stop][:, selected]
-            emissions.append(Emission(covariance=active @ np.conj(active.T), power=float(np.sum(power[start:stop][selected]) / count), bins=np.any(selected, axis=0), snapshots=count))
+            bands = []
+            for part in np.split(group, np.flatnonzero(np.diff(group // bins_per_band)) + 1):
+                first, last = int(part[0]), int(part[-1])
+                active = spectra[:, start:stop, first : last + 1][:, mask[:, first : last + 1]]
+                bands.append(FrequencyBand(first, last, active @ active.conj().T, active.shape[1]))
+            if sum(b.snapshots for b in bands) >= min_cells:
+                emissions.append(bands)
     return emissions
 
 

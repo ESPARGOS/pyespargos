@@ -34,12 +34,20 @@ threshold in RX controls when the hardware records a signal capture.
   The camera can already show a direction from synchronized chunks while
   the complete capture is arriving. The receiver adapts the trigger threshold
   to the observed noise. Uncheck **Automatic trigger threshold** in RX to
-  set it manually.
+  set it manually. **App → Backlog** selects 1–16 recent signal triggers.
+  With one trigger (the default), each emission in the completed capture gets
+  its own estimate. With several triggers, the camera combines observations
+  in the same frequency band across completed captures and skips previews.
 * **Interval** is the default on a combined array. It samples all boards on a
   shared grid. Single-board signal triggers cannot form a synchronized event
   across independent controllers. The default interval of 4096 chunks at
   80 MS/s gives one snapshot every 13.1 ms. A shorter interval samples more often and uses
   more bandwidth. Short packets can fall between snapshots.
+  **App → Backlog** selects 1–100 recent bursts (default 16). All processed
+  chunks from the same scheduled burst count as one entry, even if a chunk
+  is missing. A longer backlog gives MUSIC or Bartlett more observations in
+  each occupied band and responds more slowly to changes in direction.
+  Both backlog settings work with the waterfall hidden.
 * **Accumulate** combines observations coherently at the configured period.
   This is useful for periodic signals.
 
@@ -51,15 +59,20 @@ between Signal and Interval at the same receiver settings preserves calibration.
 ## Reading the overlay
 
 Each capture is split into emissions using an adaptive frequency-dependent
-noise floor. The camera estimates a direction for each emission using MUSIC
-or Bartlett, then combines recent spatial estimates. A new arrival updates
-the overlay immediately after processing. With the default persistence, the
+noise floor. For a wideband signal such as LTE, different parts of the
+channel can arrive with different antenna phases. The camera runs MUSIC or
+Bartlett in frequency bands about 3 MHz wide and adds their direction maps,
+weighted by received energy and quality of fit. A narrow signal uses one
+estimate. The frequency readout identifies the band contributing most to
+the overlay.
+
+A new arrival updates the overlay immediately after processing. With the default persistence, the
 last detection stays bright for 0.5 s and fades over the next 0.2 s. This
 keeps short packet gaps from looking like transmitter movement. Video updates
 independently. During overload the camera processes the latest waiting capture.
 Marker width controls the size of the drawing.
 
-The optional waterfall shows the FFT rows from processed captures. At
+The waterfall is on by default and shows the FFT rows from processed captures. At
 80 MS/s each row represents 3.2 µs. Time between captures is omitted.
 Power is digital power at the ADC in dBFS.
 

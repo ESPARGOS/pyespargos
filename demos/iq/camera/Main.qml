@@ -57,6 +57,34 @@ Common.ESPARGOSApplication {
                 ToolTip.text: "Minimum signal power above the receiver noise floor"
             }
 
+            Label {
+                text: "Backlog"
+                Layout.columnSpan: 2
+                color: "#9fb3c8"
+                visible: backend.captureTriggerMode === "interval" || backend.captureTriggerMode === "signal"
+            }
+            component BacklogSlider: Camera.ValueSlider {
+                required property string configKey
+                readonly property string configProp: "value"
+                Layout.fillWidth: true
+                from: 1
+                stepSize: 1
+                Component.onCompleted: drawer.configManager.register(this)
+                onEdited: drawer.configManager.onControlChanged(this)
+            }
+            Label { text: "Recent bursts"; color: "white"; visible: backend.captureTriggerMode === "interval" }
+            BacklogSlider {
+                visible: backend.captureTriggerMode === "interval"
+                configKey: "beamformer.interval_bursts"
+                to: 100
+            }
+            Label { text: "Recent signal triggers"; color: "white"; visible: backend.captureTriggerMode === "signal" }
+            BacklogSlider {
+                visible: backend.captureTriggerMode === "signal"
+                configKey: "beamformer.signal_triggers"
+                to: 16
+            }
+
             Label { text: "Direction labels"; color: "white" }
             Switch {
                 property string configKey: "visualization.markers"

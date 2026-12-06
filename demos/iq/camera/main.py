@@ -63,6 +63,7 @@ def _is_signal_preview(source):
 class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
     """IQ camera for a rectangular ESPARGOS combined array."""
 
+    triggerModeChanged = PyQt6.QtCore.pyqtSignal()
     autoThresholdChanged = PyQt6.QtCore.pyqtSignal()
 
     DEFAULT_CONFIG = {
@@ -83,6 +84,8 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         },
         "beamformer": {
             "type": "MUSIC",
+            "interval_bursts": 16,
+            "signal_triggers": 1,
             "source_dynamic_range_db": 12.0,
             "threshold_db": 6.0,
             "min_purity": 0.3,
@@ -97,7 +100,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         },
         "visualization": {
             "space": "camera",
-            "waterfall": False,
+            "waterfall": True,
             "markers": True,
             "edge_markers": True,
             "dynamic_range_db": 12.0,
@@ -192,6 +195,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             except Exception as cleanup:
                 error.add_note(f"Could not restore WiFi mode: {cleanup}")
             raise
+        self._capture_trigger = capture["trigger"]
         self._initial_capture = capture
         self._display_feed = capture["rf_switch"]
         return receiver
@@ -200,6 +204,8 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
 
     def _on_iq_cluster(self, cluster):
         if _is_signal_preview(cluster):
+            if self.appconfig.get("beamformer", "signal_triggers") > 1:
+                return
             # A 56-chunk event takes about 110 ms to arrive. Sample the live
             # transfer while leaving verification and ACK of the full event to
             # the receiver. A preview must never displace a queued full capture.
@@ -265,6 +271,9 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
     def _locate_emissions(self, source, received_at):
         """Locate the emissions in one capture event and add them to the image."""
 
+        cleared_at = self._cleared_at
+        if received_at < cleared_at:
+            return
         generations = np.asarray(source.config_generation).reshape(len(source.config_generation), -1)
         if self.receiver.calibrating or not np.all(generations == generations[:, :1]):
             return
@@ -293,7 +302,21 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         visualization = dict(self.appconfig.get("visualization"))
         if preview:
             visualization["waterfall"] = False  # The full event supplies every waterfall row once.
-        args = (samples, self._correction, self._window, (self.n_rows, self.n_cols), center, sample_rate, noise_key, dict(beamformer), visualization, now)
+        event_id = None
+        event_count = 1
+        if isinstance(source, espargos.IQCluster) and not preview and self.captureTriggerMode == "interval":
+            trigger = self._capture_trigger
+            event_count = int(beamformer["interval_bursts"])
+            period = max(1, trigger["interval_chunks"])
+            # The firmware schedules bursts on a wrapping 24-bit chunk grid.
+            # Subtract the position within the burst from the SDK's unwrapped index.
+            raw = int(source.source_chunk_index.flat[0]) & 0xFFFFFF
+            event_id = source.chunk_index - (raw - trigger.get("offset_chunks", 0)) % period
+        elif isinstance(source, espargos.IQSignalCapture):
+            event_count = int(beamformer["signal_triggers"])
+            if event_count > 1:
+                event_id = received_at  # Complete captures are delivered in acquisition order.
+        args = (samples, self._correction, self._window, (self.n_rows, self.n_cols), center, sample_rate, noise_key, dict(beamformer), visualization, now, (cleared_at, id(calibration)), event_id, event_count)
         result = self._dsp_executor.submit(process_capture, *args).result()
         self.dsp_ms = result["dsp_ms"]
         with self._lock:
@@ -376,6 +399,17 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             self.clearImage()
 
     # ---- capture management (worker thread) ----
+
+    @PyQt6.QtCore.pyqtProperty(str, notify=triggerModeChanged)
+    def captureTriggerMode(self):
+        return getattr(self, "_capture_trigger", {}).get("mode", "")
+
+    def _update_capture_trigger(self, config):
+        if "trigger" in config:
+            previous = self.captureTriggerMode
+            self._capture_trigger = {**self._capture_trigger, **config["trigger"]}
+            if self.captureTriggerMode != previous:
+                self.triggerModeChanged.emit()
 
     def _capture_config_applied(self, patch):
         feed = patch.get("rf_switch", self._display_feed)
@@ -470,9 +504,11 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         # Qt can deliver the queued initialization signal during shutdown.
         if self._stop.is_set():
             return
+        self.triggerModeChanged.emit()
         self.iqcontrol = self.create_iq_controller(capture_config=self._initial_capture)
         self.iqcontrol.calibrationChanged.connect(self._on_calibration_changed)
         self.iqcontrol.configApplied.connect(self._capture_config_applied)
+        self.iqcontrol.configChanged.connect(self._update_capture_trigger)
         self.engine.rootContext().setContextProperty("iqcontrol", self.iqcontrol)
         self.receiver.add_callback(self._on_iq_cluster)
         self.receiver.add_accumulation_callback(self._on_capture)
