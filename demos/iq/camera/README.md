@@ -49,18 +49,36 @@ including quiet rows before and after the trigger.
 * **Accumulate** combines observations coherently at the configured period.
   For **Accumulate** and **Batched Accumulate**, **Recent windows** selects
   how many completed windows contribute to the covariance (1–100, default 1).
+* **Digital downsampling** continuously receives narrowband IQ on the Bluetooth
+  capture path. Select an output rate of 16, 32, 64, 80 or 100 kSa/s in **RX**.
+  After a rate change, press **Sync + Calibration**. The waterfall shows one
+  128-sample FFT per received array block. **Frames** selects
+  1–512 groups of about 32 ms each (default 16, about half a second).
+  Hover over the slider to see the duration. Missing blocks leave gaps in acquisition time. The camera computes each FFT
+  within a single synchronized block.
 
 Changing the backlog size uses the available capture history on the next estimate.
 The backlog also works with the waterfall hidden.
 
 Use `-o app.capture.trigger.mode=interval` to start a single board in interval
-mode. One antenna feed stays selected until you change it in RX. Switching
+mode. For example, to start continuous reception at 32 kSa/s:
+
+```sh
+./demos/iq/camera/main.py -s 172.16.0.212 -o app.capture.trigger.mode=downsample -o app.capture.trigger.sample_rate_hz=32000
+```
+
+One antenna feed stays selected until you change it in RX. Switching
 feeds can change which direct or reflected arrival is strongest. Switching
 between Signal and Interval at the same receiver settings preserves calibration.
 
-For a weak, persistent source, use **Interval** so the receiver also captures
-quiet bursts. Increase **Recent bursts** to average more observations, and
+For a weak, persistent source, use **Digital downsampling** if the signal fits
+in the stream bandwidth, or **Interval** for wider signals. Increase the backlog and
 enable **Limit search band** if you know the frequencies of interest.
+A continuous stream covers only the selected bandwidth around the tuning
+frequency. For a wideband emitter, try 100 kSa/s first. At lower rates the
+same backlog contains fewer independent observations, and a weak direction
+can take tens of seconds to resolve. The camera checks for correlations
+between receivers even when their independent noise dominates total power.
 
 ## Reading the overlay
 

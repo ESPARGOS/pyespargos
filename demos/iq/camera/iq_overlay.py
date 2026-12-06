@@ -27,7 +27,10 @@ class IQCameraOverlay(CameraOverlayModel):
 
     def publish_emission(self, power_dbfs, low_mhz, high_mhz, purity):
         """Describe the strongest emission since the last update (``low_mhz`` None: nothing detected)."""
-        status = "No direction estimate" if low_mhz is None else f"{low_mhz:.1f}–{high_mhz:.1f} MHz · {power_dbfs:.0f} dBFS · purity {purity:.2f}"
+        status = "No direction estimate"
+        if low_mhz is not None:
+            decimals = 3 if high_mhz - low_mhz < 0.1 else 1
+            status = f"{low_mhz:.{decimals}f}–{high_mhz:.{decimals}f} MHz · {power_dbfs:.0f} dBFS · purity {purity:.2f}"
         if status != self._spectrum_status:
             self._spectrum_status = status
             self.spectrumStatusChanged.emit()

@@ -9,6 +9,7 @@ import argparse
 import multiprocessing
 import os
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
 from types import SimpleNamespace
 import pathlib
 import sys
@@ -58,6 +59,48 @@ def _is_signal_preview(source):
     return isinstance(source, espargos.IQCluster) and source.signal_board_index is not None
 
 
+@dataclass
+class StreamFrame:
+    block: espargos.IQStreamBlock  # Shared calibration and timing metadata.
+    iq: np.ndarray
+
+
+class StreamFrames:
+    """Group synchronized 128-sample blocks for one camera update (~32 ms)."""
+
+    def __init__(self):
+        self.epoch = None
+        self.index = -1
+        self.blocks = {}
+
+    def add(self, block, epoch):
+        length = espargos.IQStreamPacket.SAMPLE_COUNT
+        count = max(1, round(0.032 * block.sample_rate_hz / length))
+        index, slot = divmod(block.first_sample // length, count)
+        if epoch != self.epoch:
+            self.blocks.clear()
+            self.index = -1
+            self.epoch = epoch
+        if index < self.index:
+            return None
+        frame = None
+        if index != self.index:
+            if self.blocks:
+                frame = self._finish()
+            self.index = index
+        self.blocks[slot] = block
+        if len(self.blocks) == count:
+            frame = self._finish()
+            self.index += 1
+        return frame
+
+    def _finish(self):
+        ordered = [self.blocks[i] for i in sorted(self.blocks)]
+        self.blocks.clear()
+        # Each block becomes its own FFT row, including when a block was lost.
+        return StreamFrame(ordered[0], np.concatenate([b.iq for b in ordered], axis=-1))
+
+
 class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
     """IQ camera for a rectangular ESPARGOS combined array."""
 
@@ -83,6 +126,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         "beamformer": {
             "type": "MUSIC",
             "interval_bursts": 16,
+            "stream_frames": 16,
             "accumulation_windows": 1,
             "signal_triggers": 1,
             "source_dynamic_range_db": 12.0,
@@ -123,6 +167,9 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         self.iqcontrol = None
         self._window = (np.hanning(CHUNK_SAMPLES) / (np.sum(np.hanning(CHUNK_SAMPLES)) * ADC_FULL_SCALE)).astype(np.float32)
         self._lock = threading.Lock()
+        self._stream_frames = StreamFrames()
+        stream_window = np.hanning(espargos.IQStreamPacket.SAMPLE_COUNT)
+        self._stream_window = (stream_window / (stream_window.sum() * ADC_FULL_SCALE)).astype(np.float32)
         self._stop = threading.Event()
         self._pending = queue.Queue(maxsize=1)
         self._dsp_executor = ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"))
@@ -167,6 +214,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             "interval": {"interval_chunks": 4096, "burst_chunks": 1, "offset_chunks": 0},
             "accumulate": {"interval_chunks": 4096, "vector_chunks": 4, "offset_chunks": 0},
             "batched_accumulate": {"profile_length_chunks": 1, "profile_period_chunks": 24, "profiles_per_batch": 256, "batch_period_chunks": 0},
+            "downsample": {"sample_rate_hz": 16000},
             "signal": self.DEFAULT_CONFIG["capture"]["trigger"],
         }
 
@@ -182,6 +230,8 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         if mode not in defaults:
             raise ValueError(f"Unknown capture trigger mode: {mode}")
         capture["trigger"] = {"mode": mode, **{key: trigger.get(key, value) for key, value in defaults[mode].items() if key != "mode"}}
+        if mode == "downsample":
+            capture.update(capture_path="bluetooth", bluetooth_sample_rate_hz=1600000, bluetooth_filter_khz=1200)
         if len(owner.boards) > 1 and capture["trigger"]["mode"] == "signal":
             raise ValueError("Signal trigger requires one board; choose capture.trigger.mode=interval or accumulate for a combined array")
         try:
@@ -242,6 +292,11 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
                     self.late_captures += 1
                     return
             self._latest_signal_position = (generation, capture, offset)
+        elif isinstance(source, espargos.IQStreamBlock):
+            epoch = (source.config_generation.tobytes(), source.sync_info, source.center_freq_hz, source.sample_rate_hz, id(self.receiver.calibration), self._backlog_since)
+            source = self._stream_frames.add(source, epoch)
+            if source is None:
+                return
         try:
             self._pending.put_nowait((received_at, source))
         except queue.Full:
@@ -274,6 +329,13 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         backlog_since = self._backlog_since
         if received_at < self._cleared_at:
             return
+        if isinstance(source, StreamFrame):
+            iq, source = source.iq, source.block
+            window = self._stream_window
+        else:
+            iq = source.iq
+            window = self._window
+        bins = len(window)
         generations = np.asarray(source.config_generation).reshape(len(source.config_generation), -1)
         if self.receiver.calibrating or not np.all(generations == generations[:, :1]):
             return
@@ -287,17 +349,19 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         calibration = self.receiver.calibration
         if calibration is None:
             return
-        if calibration is not self._correction_source:
-            correction = self.receiver.cal_correction(CHUNK_SAMPLES)
+        if calibration is not self._correction_source or self._correction.shape[-1] != bins:
+            correction = self.receiver.cal_correction(bins)
             if correction is None:
                 return
-            self._correction = self._combine(correction).astype(np.complex64).reshape(-1, 1, CHUNK_SAMPLES)
+            self._correction = self._combine(correction).astype(np.complex64).reshape(-1, 1, bins)
             self._correction_source = calibration
-        samples = self._combine(source.iq).reshape(self.n_rows * self.n_cols, -1, CHUNK_SAMPLES)
+        samples = self._combine(iq).reshape(self.n_rows * self.n_cols, -1, bins)
         # AGC can choose a new gain on every chunk. Reset the noise estimator
         # for commanded hardware changes, never for one sensor's first sample.
         preview = _is_signal_preview(source)
         kind = "signal" if preview or isinstance(source, espargos.IQSignalCapture) else type(source).__name__
+        if isinstance(source, espargos.IQStreamBlock):
+            kind = "stream"
         noise_key = (kind, sample_rate, center, tuple(generations[:, 0]), id(calibration))
         visualization = dict(self.appconfig.get("visualization"))
         if preview:
@@ -315,10 +379,13 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         elif isinstance(source, espargos.IQSignalCapture):
             event_count = int(beamformer["signal_triggers"])
             event_id = received_at  # Complete captures are delivered in acquisition order.
+        elif isinstance(source, espargos.IQStreamBlock):
+            event_count = int(beamformer["stream_frames"])
+            event_id = source.first_sample
         elif isinstance(source, espargos.IQAccumCluster):
             event_count = int(beamformer["accumulation_windows"])
             event_id = received_at
-        args = (samples, self._correction, self._window, (self.n_rows, self.n_cols), center, sample_rate, noise_key, dict(beamformer), visualization, now, backlog_since, event_id, event_count)
+        args = (samples, self._correction, window, (self.n_rows, self.n_cols), center, sample_rate, noise_key, dict(beamformer), visualization, now, backlog_since, event_id, event_count)
         result = self._dsp_executor.submit(process_capture, *args).result()
         self.dsp_ms = result["dsp_ms"]
         with self._lock:
@@ -328,7 +395,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             if result["rows"] is not None:
                 self.waterfall.add_rows(result["rows"])
                 self._waterfall_dirty = True
-            self._waterfall_row_us = CHUNK_SAMPLES / sample_rate * 1e6
+            self._waterfall_row_us = bins / sample_rate * 1e6
             self._span_mhz = result["span"]
             if result["image"] is not None:
                 self._history.add(result["image"], received_at, max(beamformer["persistence_s"], 1e-3))
@@ -519,6 +586,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         self.engine.rootContext().setContextProperty("iqcontrol", self.iqcontrol)
         self.receiver.add_callback(self._on_iq_cluster)
         self.receiver.add_accumulation_callback(self._on_capture)
+        self.receiver.add_stream_callback(self._on_capture)
         if len(self.pool.boards) == 1:
             self.receiver.add_signal_capture_callback(self._on_capture)
         self._processor.start()

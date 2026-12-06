@@ -87,3 +87,58 @@ def test_wideband_signal_keeps_directions_that_differ_across_frequency():
     for u, v in directions:
         x, y = ((np.array([u, v]) + 1) * np.array(image.shape) / 2).astype(int)
         assert image[x, y] > 0.8 * image.max()
+
+
+def test_stream_frames_keep_fft_rows_separate_across_gaps_and_epochs():
+    from types import SimpleNamespace
+    from demos.iq.camera.main import StreamFrames
+
+    frames = StreamFrames()
+
+    def add(i, epoch=1):
+        block = SimpleNamespace(first_sample=i * 128, sample_rate_hz=16000, iq=np.full((1, 2, 4, 128), i))
+        return frames.add(block, epoch)
+
+    for i in (0, 3, 1):
+        assert add(i) is None
+    frame = add(4)  # The first frame lacked block 2.
+    np.testing.assert_array_equal(frame.iq[0, 0, 0].reshape(-1, 128)[:, 0], [0, 1, 3])
+    assert add(2) is None
+    assert add(5) is None
+    for i in (0, 1, 2):
+        assert add(i, epoch=2) is None
+    complete = add(3, epoch=2)
+    assert complete.block.first_sample == 0
+    np.testing.assert_array_equal(complete.iq[0, 0, 0].reshape(-1, 128)[:, 0], [0, 1, 2, 3])
+
+
+def test_stream_resolves_weak_plane_wave_above_unequal_receiver_noise():
+    from espargos.constants import ANTENNA_SEPARATION, SPEED_OF_LIGHT
+
+    rng = np.random.default_rng(576)
+    rows, cols = np.indices((2, 4))
+    direction = (0.25, -0.375)
+    steering = np.exp(1j * np.pi * (cols.ravel() * direction[0] + rows.ravel() * direction[1]))
+    center = SPEED_OF_LIGHT / (2 * ANTENNA_SEPARATION)
+    bins = 128
+    config = EspargosIQCamera.DEFAULT_CONFIG
+    window = np.hanning(bins).astype(np.float32)
+    window /= window.sum()
+
+    def noise(shape):
+        return (rng.normal(size=shape) + 1j * rng.normal(size=shape)).astype(np.complex64)
+
+    independent = noise((8, 384, bins)) * np.linspace(0.7, 1.3, 8)[:, None, None]
+    shared = 0.23 * steering[:, None, None] * noise((384, bins))
+    for method in ("MUSIC", "Bartlett"):
+        beamformer = dict(config["beamformer"], type=method)
+        processor = CaptureProcessor()
+
+        def image(iq):
+            return processor.process(iq, 1, window, (2, 4), center, 100000, ("stream",), beamformer, config["visualization"], 0)["image"]
+
+        assert image(independent) is None
+        overlay = image(independent + shared)
+        assert overlay is not None
+        peak = (np.array(np.unravel_index(overlay.argmax(), overlay.shape)) + 0.5) * 2 / overlay.shape - 1
+        np.testing.assert_allclose(peak, direction, atol=0.06)

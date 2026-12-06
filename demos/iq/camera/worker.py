@@ -6,11 +6,12 @@ board connections, Qt objects or callbacks in the processor's state.
 
 import time
 import numpy as np
-from demos.iq.camera.processing import SPATIAL_BANDWIDTH_HZ, NoiseFloor, covariance_bands, channelize, direction_grid, locate, flash_image, spatial_noise_power
+from espargos import CHUNK_SAMPLES
+from demos.iq.camera.processing import SPATIAL_BANDWIDTH_HZ, NoiseFloor, covariance_bands, channelize, direction_grid, locate, flash_image, resolved_signal_covariance, spatial_noise_power
 from demos.iq.common.iq_waterfall import power_db_row
 
 
-def render_bands(bands, covariances, segments, shape, frequencies, min_bins, beamformer, visualization):
+def render_bands(bands, covariances, segments, shape, frequencies, min_bins, beamformer, visualization, squared_powers):
     """Estimate directions per band after integrating the entire capture backlog."""
     image = strongest = None
     mode = visualization["display_mode"]
@@ -23,7 +24,7 @@ def render_bands(bands, covariances, segments, shape, frequencies, min_bins, bea
     possible = total_power > 0
     if beamformer["min_purity"] > 0:
         possible &= np.linalg.eigvalsh(covariances)[:, -1] >= beamformer["min_purity"] * total_power
-    for index in np.flatnonzero(possible):
+    for index in np.flatnonzero(total_power > 0 if squared_powers.size else possible):
         first, stop = bands[index]
         covariance = covariances[index]
         snapshots = segments * (stop - first)
@@ -31,13 +32,31 @@ def render_bands(bands, covariances, segments, shape, frequencies, min_bins, bea
             continue
         frequency = (frequencies[first] + frequencies[stop - 1]) / 2
         grid = direction_grid(*shape, frequency, beamformer["resolution_azimuth"], beamformer["resolution_elevation"])
-        spectrum, purity = locate(covariance, grid, beamformer["type"], snapshots=snapshots, dynamic_range_db=beamformer.get("source_dynamic_range_db", 12.0), marker_width_deg=visualization["flash_width_deg"] if render_roots else None)
-        if purity < beamformer["min_purity"] or not np.any(spectrum):
+        options = dict(snapshots=snapshots, dynamic_range_db=beamformer.get("source_dynamic_range_db", 12.0), marker_width_deg=visualization["flash_width_deg"] if render_roots else None)
+        power = total_power[index] / (len(covariance) * snapshots)
+        signal_power = power
+        purity = 0.0
+        if possible[index]:
+            spectrum, purity = locate(covariance, grid, beamformer["type"], **options)
+        if purity <= 0 or purity < beamformer["min_purity"]:
+            if not squared_powers.size:
+                continue
+            # Uneven power across time or frequency reduces the independent
+            # evidence. Adjacent Hann-windowed bins also share noise.
+            effective = total_power[index] ** 2 / max(squared_powers[index], 1e-300) / min(2, stop - first)
+            resolved = resolved_signal_covariance(covariance, effective, len(bands))
+            if resolved is None:
+                continue
+            signal, rank = resolved
+            spectrum, purity = locate(signal, grid, beamformer["type"], source_count=rank, **options)
+            if purity <= 0 or purity < beamformer["min_purity"]:
+                continue
+            signal_power = signal.trace().real / (len(signal) * snapshots)
+        if not np.any(spectrum):
             continue
         if mode in ("flashes", "azimuth") and not render_roots:
             spectrum = flash_image(spectrum, visualization["flash_width_deg"], azimuth_only=mode == "azimuth", array_rows=shape[0])
-        power = total_power[index] / (len(covariance) * snapshots)
-        weight = power * purity**2 * (stop - first)
+        weight = signal_power * purity**2 * (stop - first)
         if not contributions or contributions[-1][-1][1] != first:
             contributions.append([])
         contributions[-1].append((first, stop, weight * spectrum, (weight, power, frequencies[first] / 1e6, frequencies[stop - 1] / 1e6, purity)))
@@ -68,15 +87,16 @@ class CaptureProcessor:
         spectra = channelize(samples, window, beamformer["reject_dc"]) * correction
         # Only the automatic hardware signal trigger needs a noise-floor estimate.
         signal_trigger = noise_key[0] == "signal"
-        power = np.mean(np.abs(spectra) ** 2, axis=0) if visualization["waterfall"] or signal_trigger else None
-        rows = power_db_row(10 * np.log10(np.maximum(power, 1e-12)), bins) if visualization["waterfall"] else None
+        continuous = noise_key[0] == "stream"
+        power = np.mean(np.abs(spectra) ** 2, axis=0) if continuous or visualization["waterfall"] or signal_trigger else None
+        rows = power_db_row(10 * np.log10(np.maximum(power, 1e-12)), CHUNK_SAMPLES) if visualization["waterfall"] else None
         bins_per_band = max(1, round(SPATIAL_BANDWIDTH_HZ * bins / sample_rate))
         if noise_key != self.noise_key:
             self.noise = NoiseFloor(spectra.shape[0]) if signal_trigger else None
             self.noise_key = noise_key
         if self.noise is not None and self.noise.needs_update(now):
             self.noise.update(power, now, spatial_noise=spatial_noise_power(spectra))
-        capacity = 16 if signal_trigger else 100
+        capacity = {"signal": 16, "stream": 512}.get(noise_key[0], 100)
         if not 1 <= event_count <= capacity:
             raise ValueError(f"Beamforming backlog must contain 1 to {capacity} events")
         allowed = np.ones(bins, dtype=bool)
@@ -85,6 +105,10 @@ class CaptureProcessor:
         if beamformer["band_limit"]:
             allowed &= (frequencies >= beamformer["band_low_mhz"] * 1e6) & (frequencies <= beamformer["band_high_mhz"] * 1e6)
         bands, covariances = covariance_bands(spectra, allowed, bins_per_band)
+        squared_powers = np.empty(0)
+        if continuous:
+            bin_power_squared = np.sum(np.square(power, dtype=np.float64), axis=0) * spectra.shape[0] ** 2
+            squared_powers = np.array([bin_power_squared[first:stop].sum() for first, stop in bands])
         segments = spectra.shape[1]
         key = (noise_key, backlog_key, shape, bands, beamformer["reject_dc"])
         if key != self.backlog_key:
@@ -94,24 +118,27 @@ class CaptureProcessor:
             # Chunks of one interval burst share an ID. Weight every FFT row
             # equally even when bursts have different numbers of chunks.
             if event_id in self.events:
-                previous, previous_segments = self.events[event_id]
+                previous, previous_segments, previous_powers = self.events[event_id]
                 covariances += previous
                 segments += previous_segments
-            self.events[event_id] = (covariances, segments)
+                squared_powers += previous_powers
+            self.events[event_id] = (covariances, segments, squared_powers)
             if len(self.events) > capacity:
                 del self.events[min(self.events)]
             # Keep completed measurements when the slider moves. Select by
             # acquisition order because interval chunks can arrive out of order.
             selected = sorted(self.events, reverse=True)[:event_count]
-            covariances, segments = self.events[selected[0]]
+            covariances, segments, squared_powers = self.events[selected[0]]
             if len(selected) > 1:
                 covariances = covariances.copy()
+                squared_powers = squared_powers.copy()
                 for identifier in selected[1:]:
-                    matrix, rows_in_event = self.events[identifier]
+                    matrix, rows_in_event, powers = self.events[identifier]
                     covariances += matrix
                     segments += rows_in_event
+                    squared_powers += powers
         min_bins = beamformer["min_bandwidth_mhz"] * 1e6 * bins / sample_rate
-        image, strongest = render_bands(bands, covariances, segments, shape, frequencies, min_bins, beamformer, visualization)
+        image, strongest = render_bands(bands, covariances, segments, shape, frequencies, min_bins, beamformer, visualization, squared_powers)
         return dict(rows=rows, image=image, strongest=strongest, noise=self.noise.power if self.noise is not None else None, span=(frequencies[0] / 1e6, frequencies[-1] / 1e6), dsp_ms=(time.perf_counter() - started) * 1000)
 
 

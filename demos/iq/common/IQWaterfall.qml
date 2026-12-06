@@ -6,6 +6,7 @@ Rectangle {
 	property var model
 	property string timeDescription: ""
 	property string providerName: "iq-camera-waterfall"
+	readonly property int frequencyDecimals: model && model.frequencyHighMhz - model.frequencyLowMhz < 1 ? 3 : 1
 
 	color: "#dc07090b"
 	border.color: "#708090"
@@ -61,14 +62,14 @@ Rectangle {
 		Text {
 			id: lowLabel
 			anchors.left: parent.left
-			text: root.model ? root.model.frequencyLowMhz.toFixed(1) + " MHz" : ""
+			text: root.model ? root.model.frequencyLowMhz.toFixed(root.frequencyDecimals) + " MHz" : ""
 			color: "#d8e2eb"
 			font.pixelSize: 10
 		}
 
 		Text {
 			anchors.right: parent.right
-			text: root.model ? root.model.frequencyHighMhz.toFixed(1) + " MHz" : ""
+			text: root.model ? root.model.frequencyHighMhz.toFixed(root.frequencyDecimals) + " MHz" : ""
 			color: "#d8e2eb"
 			font.pixelSize: 10
 		}

@@ -91,6 +91,31 @@ def covariance_bands(spectra, allowed, bins_per_band):
     return bands, np.asarray(covariances, dtype=np.complex128)
 
 
+def resolved_signal_covariance(covariance, effective_samples, band_count):
+    """Estimate the coherent part when the received power is dominated by noise."""
+    n = len(covariance)
+    if effective_samples < 2 * n:
+        return None
+    powers = covariance.diagonal().real
+    if np.any(powers <= 0):
+        return None
+    # Receivers have different noise powers. Under uncorrelated noise the
+    # correlation matrix has unit diagonal and an identity population matrix.
+    scale = 1 / np.sqrt(powers)
+    correlation = scale[:, None] * covariance * scale
+    values, vectors = np.linalg.eigh(correlation)
+    # Upper sample eigenvalue under independent Gaussian noise, with a
+    # margin for searching several bands. The effective count is approximate.
+    edge = (1 + (np.sqrt(n) + np.sqrt(np.log(100 * band_count))) / np.sqrt(effective_samples)) ** 2
+    keep = values > edge
+    if not np.any(keep):
+        return None
+    noise = np.mean(values[~keep])
+    signal = (vectors[:, keep] * (values[keep] - noise)) @ vectors[:, keep].conj().T
+    # Return to the original sensor power scale for beamforming and weighting.
+    return signal / (scale[:, None] * scale), int(np.count_nonzero(keep))
+
+
 class DirectionHistory:
     """Average independent power maps and expire the last observation in a quiet scene."""
 
@@ -148,7 +173,7 @@ def direction_grid(rows, columns, frequency_hz, resolution_azimuth, resolution_e
     return DirectionGrid(rows, columns, frequency_hz, resolution_azimuth, resolution_elevation)
 
 
-def locate(covariance, steering, method="MUSIC", *, snapshots=1024, dynamic_range_db=12.0, marker_width_deg=None):
+def locate(covariance, steering, method="MUSIC", *, snapshots=1024, source_count=None, dynamic_range_db=12.0, marker_width_deg=None):
     """Locate using algebraic roots or a spatial FFT, then render the result.
 
     MUSIC pixels are Gaussian markers of estimated roots, not a sampled
@@ -159,7 +184,7 @@ def locate(covariance, steering, method="MUSIC", *, snapshots=1024, dynamic_rang
     u = (2 * np.arange(g.resolution_azimuth) + 1) / g.resolution_azimuth - 1
     v = (2 * np.arange(g.resolution_elevation) + 1) / g.resolution_elevation - 1
     if method == "MUSIC":
-        directions, powers, purity = root_music_2d(covariance, g.rows, g.columns, frequency_hz=g.frequency_hz, snapshots=snapshots, dynamic_range_db=dynamic_range_db)
+        directions, powers, purity = root_music_2d(covariance, g.rows, g.columns, frequency_hz=g.frequency_hz, snapshots=snapshots, source_count=source_count, dynamic_range_db=dynamic_range_db)
         spectrum = np.zeros(g.shape[:2])
         # Render only after solving directions. Width is a display choice.
         sigma = max(2 / min(g.shape[:2]), 0.025)

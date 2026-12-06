@@ -17,6 +17,7 @@ Common.ESPARGOSApplication {
     receiverDrawerComponent: Component {
         IQ.IQRxDrawer {
             controller: iqcontrol
+            allowStreaming: true
             allowSignal: !controller || controller.boardCount === 1
             thresholdControl: backend
             triggerDefaults: backend.triggerDefaults
@@ -76,7 +77,7 @@ Common.ESPARGOSApplication {
                 text: "Covariance backlog"
                 Layout.columnSpan: 2
                 color: "#9fb3c8"
-                visible: backend.captureTriggerMode === "interval" || backend.captureTriggerMode === "signal" || drawer.accumulating
+                visible: backend.captureTriggerMode === "interval" || backend.captureTriggerMode === "signal" || drawer.accumulating || backend.captureTriggerMode === "downsample"
             }
             component BacklogSlider: Camera.ValueSlider {
                 required property string configKey
@@ -105,6 +106,15 @@ Common.ESPARGOSApplication {
                 visible: drawer.accumulating
                 configKey: "beamformer.accumulation_windows"
                 to: 100
+            }
+
+            Label { text: "Frames"; color: "white"; visible: backend.captureTriggerMode === "downsample" }
+            BacklogSlider {
+                visible: backend.captureTriggerMode === "downsample"
+                configKey: "beamformer.stream_frames"
+                to: 512
+                toolTipText: (value * 0.032).toFixed(2) + " s"
+                valueWidthSample: "888"
             }
 
             Label { text: "Direction labels"; color: "white" }

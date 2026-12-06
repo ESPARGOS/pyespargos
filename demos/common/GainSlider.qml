@@ -10,6 +10,7 @@ RowLayout {
     property alias stepSize: slider.stepSize
     readonly property alias pressed: slider.pressed
     property string toolTipText: ""
+    property string valueWidthSample: ""
     property string valueText: Math.round(value).toString()
     readonly property bool hovered: hover.hovered
     signal edited()
@@ -32,8 +33,11 @@ RowLayout {
         onMoved: if (!pressed) root.edited()
     }
     Label {
+        id: readout
         text: root.valueText
-        Layout.minimumWidth: Math.max(28, implicitWidth)
+        TextMetrics { id: sampleMetrics; font: readout.font; text: root.valueWidthSample }
+        Layout.minimumWidth: Math.max(28, implicitWidth, sampleMetrics.advanceWidth)
+        Layout.preferredWidth: Layout.minimumWidth
         horizontalAlignment: Text.AlignRight
         opacity: root.enabled ? 1 : 0.5
     }
