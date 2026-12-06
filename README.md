@@ -1,39 +1,26 @@
-# ESPARGOS Python Client Library + Demos
+# pyespargos: Python Client Library and Demos for ESPARGOS One
 
-<img src="img/espargos-logo.png" width="40%" align="right">
+<img src="img/espargos-logo.png" width="40%" align="right" alt="ESPARGOS logo">
 
 [![Documentation](https://img.shields.io/badge/docs-online-blue)](https://espargos.net/docs/)
 [![Python ≥ 3.11](https://img.shields.io/badge/python-%E2%89%A5%203.11-blue?logo=python&logoColor=white)](#installation)
 [![License: LGPLv3](https://img.shields.io/badge/license-LGPLv3-blue)](LICENSE)
 
-*pyespargos* is the Python library for working with [ESPARGOS](https://espargos.net/), a low-cost digital phased array built from Espressif ESP32 chips.
-An ESPARGOS array contains eight phase-synchronized ESP32 radio front-ends, one per antenna, that are orchestrated by a central controller.
-The current hardware, [ESPARGOS One](https://espargos.net/espargos-one/), is a 4 &times; 2 array of dual-polarized patch antennas for the 2.4 GHz band and is controlled and powered over Ethernet (PoE) or USB-C.
-Multiple arrays can be combined into one larger phase-coherent aperture.
+*pyespargos* is the Python client library for [ESPARGOS One](https://espargos.net/espargos-one/), a low-cost digital phased array for the 2.4 GHz band.
+The array has eight dual-polarized patch antennas in a 4 &times; 2 layout. A central controller coordinates eight phase-synchronized Espressif ESP32 radios, one per antenna.
+You can power and control the array over Ethernet (PoE) or USB-C and combine multiple arrays into a larger phase-coherent aperture.
 
-With *pyespargos*, you can use ESPARGOS to
+With *pyespargos*, you can
 
-* **measure WiFi channels**: ESPARGOS passively extracts channel state information (CSI) from received 802.11g/n/ax packets in real time, phase-coherent across all antennas and arrays. Supported formats are L-LTF, HT-LTF (20 and 40 MHz) and HE-LTF.
-* **receive Bluetooth LE**: discover advertisers, record packet IQ and estimate arrival direction from the same packet received across several antennas. See [BLE reception](docs/ble-reception.rst).
-* **capture raw I/Q samples**: ESPARGOS can record synchronized complex baseband samples from all antennas, bypassing WiFi decoding (see [ESP-SDR](https://espargos.net/espsdr/)). This is useful for non-WiFi signals and radar-like measurements.
-* **transmit** (requires transmit authorization): send WiFi packets on a schedule, replay stored IQ waveforms, or feed live samples and digital symbols into a beam. See [IQ Transmit Streaming](docs/iq-transmit-streaming.rst).
+* **Measure Wi-Fi channels.** Extract phase-coherent channel state information (CSI) across antennas and arrays in real time from received 802.11g/n/ax packets. Supported training fields include L-LTF, HT-LTF (20 and 40 MHz), and HE-LTF.
+* **Receive Bluetooth LE packets.** Discover advertisers, record packet I/Q samples, and estimate the direction of arrival using the same packet received at multiple antennas. See [Bluetooth LE reception](docs/ble-reception.rst).
+* **Capture raw I/Q samples.** Record synchronized complex baseband samples from all antennas for non-Wi-Fi signals and radar measurements. See [ESP-SDR](https://espargos.net/espsdr/).
+* **Transmit waveforms.** With transmit authorization, you can schedule Wi-Fi packets, replay stored I/Q waveforms, or stream live samples and digital symbols for beamforming. See [I/Q transmit streaming](docs/iq-transmit-streaming.rst).
 
-The library handles device communication, clustering of measurements across sensors and boards, and phase/timing calibration, and provides array-processing utilities such as angle-of-arrival estimation.
-It also ships with a collection of demo applications, listed below.
-Full documentation, including runnable examples and the API reference, is available at [espargos.net/docs](https://espargos.net/docs/).
+The library communicates with the controller, groups measurements across sensors and boards, and calibrates phase and timing. It also provides array-processing utilities for tasks such as angle-of-arrival estimation.
+The [documentation](https://espargos.net/docs/) includes runnable examples and the API reference.
 
 <p align="center"><a href="https://espargos.net/espargos-one/"><img src="img/espargos-one-banner.svg" width="900" alt="ESPARGOS One: Digital Phased Array for 2.4 GHz"></a></p>
-
-## Release 0.2.0
-
-This release adds Bluetooth LE packet capture, WiFi IQ reception, continuous IQ
-receive streaming and IQ transmit streaming. These features are experimental
-and under development. Their demos are unstable and their APIs will change
-without notice.
-
-For release 0.2.0, the matching ESPARGOS One versions are `0770317` for the
-controller and `fd96575` for the sensors. You can check the installed versions
-on the firmware update page in the controller’s web interface.
 
 ## Installation
 
@@ -57,7 +44,7 @@ python3 --version
 Install Python and the build tools for the native packet decoder using your package manager:
 
 ```bash
-# Debian / Ubuntu / Raspberry Pi OS (Raspbian)
+# Debian / Ubuntu / Raspberry Pi OS
 sudo apt update && sudo apt install python3 python3-venv python3-pip python3-dev build-essential
 
 # Fedora
@@ -86,7 +73,7 @@ source .venv/bin/activate
 #### 4. Install pyespargos
 
 ```bash
-pip install -e .
+python -m pip install -e .
 ```
 
 #### 5. Install demo dependencies (optional)
@@ -94,25 +81,8 @@ pip install -e .
 If you want to run the demo applications:
 
 ```bash
-pip install -e ".[demos]"
+python -m pip install -e ".[demos]"
 ```
-
-The [3D radiation pattern demo](demos/wifi/radiation-pattern-3d/README.md) also uses Qt Quick 3D and its Assimp asset importer to load the antenna model. The demo README lists the packages for system Qt installations.
-
-Demos such as `camera` and `azimuth-delay` use shaders, which are shipped in pre-compiled form (`.qsb` files) in this repository, so normally no additional steps are required. Only if these demos do not work should you re-compile the shaders yourself using the `compile_shader.sh` scripts, which requires the Qt Shader Baker (`qsb`):
-
-```bash
-# Debian / Ubuntu / Raspberry Pi OS (Raspbian)
-sudo apt install qt6-shader-baker
-
-# Fedora
-sudo dnf install qt6-qtshadertools
-
-# Arch Linux
-sudo pacman -S qt6-shadertools
-```
-
-> **Note:** The `compile_shader.sh` scripts currently expect `qsb` at `/usr/lib/qt6/bin/qsb`. If your distribution installs it elsewhere, update the script accordingly.
 
 </details>
 
@@ -158,7 +128,7 @@ python -m venv .venv
 #### 4. Install pyespargos
 
 ```cmd
-pip install -e .
+python -m pip install -e .
 ```
 
 #### 5. Install demo dependencies (optional)
@@ -166,14 +136,8 @@ pip install -e .
 If you want to run the demo applications:
 
 ```cmd
-pip install -e ".[demos]"
+python -m pip install -e ".[demos]"
 ```
-
-The [3D radiation pattern demo](demos/wifi/radiation-pattern-3d/README.md) also uses Qt Quick 3D and its Assimp asset importer to load the antenna model. The demo README lists the packages for system Qt installations.
-
-Demos such as `camera` and `azimuth-delay` use shaders, which are shipped in pre-compiled form (`.qsb` files) in this repository, so normally no additional steps are required. Only if these demos do not work should you re-compile the shaders yourself using the `.bat` scripts, which requires Qt 6 so that `qsb.exe` (Qt Shader Baker) is available. The simplest option is to use the Qt Online Installer and install a desktop Qt 6 kit.
-
-> **Note:** The shader batch scripts currently default to `C:\Qt\6.10.2\mingw_64\bin\qsb.exe`. If your Qt installation is in a different location, either update the `QSB` path in the `.bat` scripts or add the Qt `bin` directory to `PATH`.
 
 </details>
 
@@ -228,7 +192,7 @@ source .venv/bin/activate
 #### 4. Install pyespargos
 
 ```bash
-pip install -e .
+python -m pip install -e .
 ```
 
 #### 5. Install demo dependencies (optional)
@@ -236,28 +200,17 @@ pip install -e .
 If you want to run the demo applications:
 
 ```bash
-pip install -e ".[demos]"
+python -m pip install -e ".[demos]"
 ```
-
-The [3D radiation pattern demo](demos/wifi/radiation-pattern-3d/README.md) also uses Qt Quick 3D and its Assimp asset importer to load the antenna model. The demo README lists the packages for system Qt installations.
-
-Demos such as `camera` and `azimuth-delay` use shaders, which are shipped in pre-compiled form (`.qsb` files) in this repository, so normally no additional steps are required. Only if these demos do not work should you re-compile the shaders yourself using the `compile_shader.sh` scripts, which requires the Qt Shader Baker (`qsb`). One option is:
-
-```bash
-brew install qt
-```
-
-Then verify that `qsb` is available:
-
-```bash
-qsb --version
-```
-
-> **Note:** If `qsb` is not on your `PATH`, use the full path from your Qt installation when running `compile_shader.sh`.
 
 </details>
 
+The [3D radiation pattern demo](demos/wifi/radiation-pattern-3d/README.md) uses Qt Quick 3D and its Assimp asset importer to load the antenna model. Its README lists the packages for system Qt installations.
+
+The camera and azimuth-delay demos ship with precompiled shaders (`.qsb`). If you need to rebuild them, use the demo’s `compile_shader.sh` script on Linux or macOS, or `compile_shader.bat` on Windows. The camera script accepts the path to the Qt Shader Baker executable in the `QSB` environment variable. The azimuth-delay scripts use a fixed path that you can edit to match your Qt installation.
+
 ## Demo Applications
+
 <table>
   <tr>
     <td align="center" width="33%"><a href="demos/wifi/camera"><b>Camera Overlay</b></a><br><img src="img/demo-gifs/camera.gif" alt="Camera Overlay preview" width="240" height="150"></td>
@@ -272,69 +225,57 @@ qsb --version
   <tr>
     <td align="center" width="33%"><a href="demos/wifi/instantaneous-csi"><b>Instantaneous Time-Domain CSI</b></a><br><img src="img/demo-gifs/instantaneous-tdomain-csi.gif" alt="Instantaneous Time-Domain CSI preview" width="240" height="150"></td>
     <td align="center" width="33%"><a href="demos/wifi/phases-over-time"><b>Received Phases over Time</b></a><br><img src="img/demo-gifs/phases-over-time.gif" alt="Received Phases over Time preview" width="240" height="150"></td>
-    <td align="center" width="33%"><a href="demos/wifi/tdoas-over-time"><b>Time of Arrival</b></a><br><img src="img/demo-gifs/tdoa-over-time.gif" alt="Time of Arrival preview" width="240" height="150"></td>
+    <td align="center" width="33%"><a href="demos/wifi/tdoas-over-time"><b>Time Difference of Arrival</b></a><br><img src="img/demo-gifs/tdoa-over-time.gif" alt="Time Difference of Arrival preview" width="240" height="150"></td>
   </tr>
 </table>
 
-*pyespargos* comes with a selection of demo applications for testing ESPARGOS.
 The demos are organized by radio mode. Each application selects the controller
 profile and sensor roles it needs at startup.
 
-* [WiFi](demos/wifi) measures CSI from the modem.
-* [WiFi IQ](demos/wifi_iq) estimates CSI from captured WiFi packet waveforms.
-* [Bluetooth](demos/ble) uses BLE packet IQ.
-* [IQ](demos/iq) supports raw sampling, transmission, and mixed TX/RX arrays.
+* [Wi-Fi](demos/wifi) measures CSI from the modem.
+* [Wi-Fi I/Q](demos/wifi_iq) estimates CSI from captured Wi-Fi packet waveforms.
+* [Bluetooth LE](demos/ble) processes I/Q samples from received packets.
+* [I/Q](demos/iq) supports raw sampling, transmission, and mixed TX/RX arrays.
 
 The demos share Qt controls, configuration and pool management in `demos/common`.
 See the [application framework guide](docs/application-framework.rst) when adding
 a demo. Use [demos/custom](demos/custom) for local experiments.
 
-Most demos support both single ESPARGOS arrays and combined multi-board setups via command-line arguments or YAML configuration files.
+Most demos support both a single ESPARGOS One array and combined multi-board setups via command-line arguments or YAML configuration files.
 
 ### Running a Demo
 
-After installing *pyespargos* and the demo dependencies (steps above), you can run a demo.
-Make sure the virtual environment is activated, then run the following from the *pyespargos* directory.
+With the demo dependencies installed and your virtual environment active, run the **Instantaneous CSI** demo from the repository root. Replace the example address with your ESPARGOS One controller’s address.
 
-For example, to run the **Instantaneous CSI** demo with an ESPARGOS controller at `192.168.1.2`:
-
-**Linux / macOS:**
-```bash
-./demos/wifi/instantaneous-csi/main.py 192.168.1.2
+```sh
+python demos/wifi/instantaneous-csi/main.py 192.168.1.2
 ```
 
-**Windows (Command Prompt):**
-```cmd
-python demos\wifi\instantaneous-csi\main.py 192.168.1.2
-```
+For multiple arrays, pass their controller addresses separated by commas.
 
-If you have multiple ESPARGOS boards, pass their addresses separated by commas:
-
-```
+```sh
 python demos/wifi/instantaneous-csi/main.py 192.168.1.2,192.168.1.3
 ```
 
-Other demos may ask for different command line arguments.
-Run any demo with `--help` to see the available options.
+Run a demo with `--help` to see its command-line options.
 
+## Connecting over USB
 
-### Connecting over USB / UART tunnelling
+> [!WARNING]
+> Use Ethernet for measurements whenever possible. The USB serial connection is slow and can limit capture throughput, especially in modes other than Wi-Fi CSI, such as Wi-Fi I/Q, Bluetooth LE, and raw I/Q.
 
-ESPARGOS can also tunnel its control and CSI traffic over the USB serial connection.
-This is useful if you do not have Ethernet available, or if you want to configure ESPARGOS network settings through USB before putting it on a network.
+ESPARGOS One can carry control and CSI traffic over USB. You can use this connection to configure the controller’s network settings before connecting it to Ethernet.
 
-There are two ways to use the USB UART connection:
+### Access the web interface over USB
 
-#### Access the web interface over USB
-
-The `tools/espargos-uart-router.py` helper exposes an ESPARGOS USB serial connection as a local HTTP / WebSocket endpoint.
-After connecting ESPARGOS to your computer via USB-C, run:
+The `tools/espargos-uart-router.py` helper exposes the controller’s USB serial connection as a local HTTP / WebSocket endpoint.
+After connecting the controller to your computer via USB-C, run:
 
 ```bash
 python tools/espargos-uart-router.py uart:/dev/ttyUSB0
 ```
 
-Replace `/dev/ttyUSB0` with the serial device used by ESPARGOS on your computer.
+Replace `/dev/ttyUSB0` with the serial device assigned to the controller on your computer.
 Typical examples are:
 
 * Linux: `uart:/dev/ttyUSB0` or `uart:/dev/ttyACM0`
@@ -342,13 +283,13 @@ Typical examples are:
 * Windows: `uart:COM3`
 
 By default, the router listens on `127.0.0.1:8400`.
-Open [http://127.0.0.1:8400](http://127.0.0.1:8400) in your browser to use the ESPARGOS web interface through USB.
+Open [http://127.0.0.1:8400](http://127.0.0.1:8400) in your browser to use the controller’s web interface through USB.
 
 > **Note:** Firmware updates are not supported through the UART router. Use Ethernet for firmware updates.
 
-#### Use USB directly from pyespargos
+### Use USB directly from pyespargos
 
-All pyespargos demos and APIs that accept an ESPARGOS host can also use a UART host specifier instead of an IP address or hostname.
+All pyespargos demos and APIs that accept a controller address can also use a UART host specifier instead of an IP address or hostname.
 Use the format `uart:<serial-device>`.
 
 For example, to run the **Instantaneous CSI** demo over USB on Linux:
@@ -366,6 +307,8 @@ python demos\wifi\instantaneous-csi\main.py uart:COM3
 In your own Python code, pass the same host string to `espargos.Board`:
 
 ```python
+import espargos
+
 board = espargos.Board("uart:/dev/ttyUSB0")
 ```
 
@@ -375,21 +318,21 @@ If you need to override the default UART baud rate, append it after `@`, for exa
 
 ---
 
-### Writing Your Own Application
+## Writing Your Own Application
 
-To build your own ESPARGOS application, either start from one of the demos (they share the application framework in `demos/common`) or use the `espargos` package directly.
-Runnable minimal examples, the API reference and explanations of pools, calibration, WiFi reception/transmission and IQ reception/transmission are in the [pyespargos documentation](https://espargos.net/docs/).
+To build an application for ESPARGOS One, either start from one of the demos (they share the application framework in `demos/common`) or use the `espargos` package directly.
+Runnable minimal examples, the API reference and explanations of pools, calibration, Wi-Fi reception/transmission and I/Q reception/transmission are in the [pyespargos documentation](https://espargos.net/docs/).
 
 ## Older Prototype Hardware
 
-<img src="img/espargosv1.jpg" width="30%" align="right">
+<img src="img/espargosv1.jpg" width="30%" align="right" alt="Older ESPARGOS prototype board">
 
-If your ESPARGOS looks like the board on the right, you have the older prototype generation from before ESPARGOS One.
-These prototypes were never sold, they were only ever distributed as free-of-charge loans to selected research partners.
+The pictured board is a prototype that predates ESPARGOS One. These boards were loaned to selected research partners.
 Please use the [`legacy-prototype`](https://github.com/ESPARGOS/pyespargos/tree/legacy-prototype) branch of this repository.
 This hardware revision is no longer supported.
 
 <br clear="right">
 
 ## License
-`pyespargos` is licensed under the GNU Lesser General Public License version 3 (LGPLv3), see `LICENSE` for details.
+
+`pyespargos` is licensed under the GNU Lesser General Public License version 3 (LGPLv3). See the [license](LICENSE) for details.
