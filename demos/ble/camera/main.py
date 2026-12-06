@@ -250,30 +250,35 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
                 image += intensity
                 directions.extend(paths)
                 labels.extend([source.split(":", 1)[-1]] * len(paths))
-        polarized_sources = []
-        coherency = np.zeros((*image.shape, 2, 2), complex) if self.overlay.polarizationVisible else None
-        for key, (received, power, _) in self._spectra.items():
-            if self.controller.busy:
-                break
-            polarization = self._polarizations.get(key)
-            if coherency is not None and polarization is not None and now - polarization[0] < float(self.appconfig.get("beamformer", "backlog_age")):
-                jones = polarization[1]
-                polarized_sources.append(jones)
-                weight = power * measurement_opacity(now - received, maximum_age)
-                coherency += weight[..., None, None] * jones[..., :, None] * jones.conj()[..., None, :]
         self._polarizations = {key: value for key, value in self._polarizations.items() if key in self._spectra}
         self.overlay.publish_markers(directions, labels=labels)
-        if coherency is not None:
-            if len(polarized_sources) == 1 and self.appconfig.get("beamformer", "type") == "Bartlett":
-                dominant = polarized_sources[0]
+        if self.overlay.polarizationVisible:
+            sources = []
+            if not self.controller.busy:
+                backlog_age = float(self.appconfig.get("beamformer", "backlog_age"))
+                for key, (timestamp, jones) in self._polarizations.items():
+                    if now - timestamp < backlog_age:
+                        received, power, _ = self._spectra[key]
+                        sources.append((jones, power * measurement_opacity(now - received, maximum_age)))
+            if not sources:
+                dominant = np.zeros((*shape, 2), complex)
+                power = np.zeros(shape)
+            elif len(sources) == 1 and self.appconfig.get("beamformer", "type") == "Bartlett":
+                # One field already gives the ellipse. Its weighted squared
+                # length is the trace of the coherency matrix.
+                dominant, weight = sources[0]
+                power = weight * np.sum(np.abs(dominant) ** 2, axis=-1)
                 if self._polarization_field is not None:
-                    overlap = np.sum(self._polarization_field.conj() * dominant)
+                    overlap = np.vdot(self._polarization_field, dominant)
                     dominant = dominant * np.exp(-1j * np.angle(overlap))
             else:
+                coherency = np.zeros((*shape, 2, 2), complex)
+                for jones, weight in sources:
+                    coherency += weight[..., None, None] * jones[..., :, None] * jones.conj()[..., None, :]
                 dominant = polarization_ellipse(coherency, self._polarization_field)
+                power = np.trace(coherency, axis1=-2, axis2=-1).real
             self._polarization_field = dominant
             # Match the WiFi overlay: weak beams have smaller ellipses.
-            power = np.trace(coherency, axis1=-2, axis2=-1).real
             if not self.appconfig.get("beamformer", "normalize_polarization"):
                 dominant = dominant * np.sqrt(power / max(float(power.max()), 1e-30))[..., None]
             self.overlay.publish_polarization(dominant[..., 1], dominant[..., 0])

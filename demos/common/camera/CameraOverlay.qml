@@ -4,7 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 Rectangle {
-    property int updateInterval: 50
+    property int updateInterval: overlayModel.polarizationVisible ? 33 : 50
 	color: "black"
 
 	CaptureSession {
