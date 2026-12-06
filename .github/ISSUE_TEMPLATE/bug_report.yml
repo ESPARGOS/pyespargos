@@ -1,0 +1,55 @@
+name: Bug report
+description: Report a bug in the pyespargos library or its demos.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this tracker for bugs in pyespargos and its demos. For general questions, firmware issues, or dataset discussions, please visit the [ESPARGOS community forum](https://community.espargos.net/).
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and observed behavior
+      description: What did you expect to happen, and what happened instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the demo command or a minimal Python example, along with any relevant settings.
+    validations:
+      required: true
+
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware setup
+      description: Describe the array model, number of boards, and connection type. If the bug occurs without hardware, say so.
+      placeholder: One ESPARGOS One array connected over Ethernet.
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: Controller and sensor firmware versions
+      description: Find both versions on the firmware update page in the controller’s web interface. Enter “unknown” or “N/A” if applicable.
+      placeholder: "Controller: …, sensors: …"
+    validations:
+      required: true
+
+  - type: input
+    id: pyespargos
+    attributes:
+      label: pyespargos version
+      description: Provide the installed version from `python -m pip show pyespargos`. For a source checkout, also include the commit from `git rev-parse --short HEAD`.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or traceback
+      render: text
