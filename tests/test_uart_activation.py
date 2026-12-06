@@ -39,7 +39,7 @@ class UARTActivationTests(unittest.TestCase):
                     client = UARTClient(f"uart:test@{baud}")
                     client._serial = Console(partial)
 
-                    def hello():
+                    def hello(timeout=None):
                         self.assertEqual(client._serial.active_baud, baud)
                         self.assertEqual(client._serial.baudrate, baud)
 

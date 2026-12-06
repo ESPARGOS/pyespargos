@@ -46,7 +46,9 @@ CP2102C_UART_BAUDRATE = 3000000
 CP2102N_UART_BAUDRATE = 3000000
 DEFAULT_BOOT_BAUDRATE = 115200
 DEFAULT_TIMEOUT = 5.0
-DEFAULT_READ_TIMEOUT = 0.001
+DEFAULT_READ_TIMEOUT = 0.05
+# Replies can include a whole file from the 3 MiB web partition plus framing.
+MAX_ENCODED_FRAME = 4 * 1024 * 1024
 DEFAULT_LATENCY_TIMER_MS = 1
 DEFAULT_ACTIVATION_RETRY_INTERVAL = 0.05
 DEFAULT_KEEPALIVE_INTERVAL = 1.0
@@ -131,26 +133,38 @@ def cobs_encode(data: bytes) -> bytes:
     return bytes(out)
 
 
-def cobs_decode(data: bytes) -> bytes:
-    if not data:
+def _decode_cobs_in_place(frame: bytearray) -> memoryview:
+    if not frame:
         raise UARTProtocolError("Received empty COBS frame")
 
-    out = bytearray()
-    idx = 0
-    length = len(data)
-    while idx < length:
-        code = data[idx]
-        if code == 0:
+    # Each length byte becomes the zero between runs. A full 254-byte run
+    # has no following zero, so compact only at these boundaries.
+    view = memoryview(frame)
+    length = len(frame)
+    pos = written = 0
+    start = 1
+    while pos < length:
+        code = frame[pos]
+        if not code:
             raise UARTProtocolError("COBS frame contains zero byte")
-        idx += 1
-        end = idx + code - 1
-        if end > length:
-            raise UARTProtocolError("COBS frame is truncated")
-        out.extend(data[idx:end])
-        idx = end
-        if code != 0xFF and idx < length:
-            out.append(0)
-    return bytes(out)
+        frame[pos] = 0
+        pos += code
+        if code == 255 and pos < length:
+            count = pos - start
+            view[written : written + count] = view[start:pos]
+            written += count
+            start = pos + 1
+    if pos != length:
+        raise UARTProtocolError("COBS frame is truncated")
+    if start == 1:
+        return view[1:]
+    count = length - start
+    view[written : written + count] = view[start:]
+    return view[: written + count]
+
+
+def cobs_decode(data: bytes) -> bytes:
+    return bytes(_decode_cobs_in_place(bytearray(data)))
 
 
 def _build_frame(frame_type: int, request_id: int, payload: bytes) -> bytes:
@@ -158,15 +172,15 @@ def _build_frame(frame_type: int, request_id: int, payload: bytes) -> bytes:
     return cobs_encode(header + payload) + b"\x00"
 
 
-def _parse_frame(frame: bytes) -> tuple[int, int, bytes]:
-    decoded = cobs_decode(frame)
+def _parse_frame(frame: bytearray) -> tuple[int, int, bytes]:
+    decoded = _decode_cobs_in_place(frame)
     if len(decoded) < 8:
         raise UARTProtocolError("Frame too short")
 
     version, frame_type, request_id, payload_len = struct.unpack("<BBHI", decoded[:8])
     if version != UART_PROTOCOL_VERSION:
         raise UARTProtocolError(f"Unsupported UART protocol version {version}")
-    payload = decoded[8:]
+    payload = bytes(decoded[8:])
     if len(payload) != payload_len:
         raise UARTProtocolError("Frame payload length mismatch")
     return frame_type, request_id, payload
@@ -200,40 +214,47 @@ class UARTClient:
         self._reader_thread = None
         self._keepalive_thread = None
         self._stop_event = threading.Event()
+        self._last_rx = 0.0
         self._write_lock = threading.Lock()
         self._request_lock = threading.Lock()
         self._pending: dict[int, queue.Queue] = {}
         self._pending_lock = threading.Lock()
         self._reqid = 1
-        self._reqid_lock = threading.Lock()
         self._stream_callbacks = []
         self._log_callbacks = []
         self._rx_buffer = bytearray()
+        self._rx_scanned = 0
+        self._discarding_frame = False
         self._connected = False
-        self._reader_running = False
         self._latency_timer_restore_path = None
         self._latency_timer_restore_value = None
         self._modem_idle_state = self._detect_modem_idle_state()
 
     def connect(self):
         if self._connected:
-            return
+            if not self._stop_event.is_set():
+                return
+            self.close()
 
-        self._stop_event.clear()
-        self._rx_buffer.clear()
+        self._stop_event = threading.Event()
+        self._reset_receiver()
         try:
             self._serial = self._open_serial(self.baudrate)
+            self._serial.write(b"\0")  # End any partial request from the previous session.
             try:
                 self.hello(timeout=min(1.0, self.timeout))
             except (UARTProtocolError, UARTTimeoutError, serial.SerialException):
-                try:
-                    self._activate_transport_mode()
-                except UARTTimeoutError:
-                    # The controller may still be booting after
-                    # opening the serial port.
-                    self._logger.warning("UART activation timed out. Waiting for controller startup before retrying.")
-                    time.sleep(12)
-                    self._activate_transport_mode()
+                # A reboot may leave the UART console unavailable for a few
+                # seconds. Probe after each activation instead of sleeping
+                # through the rest of the controller's startup.
+                deadline = time.monotonic() + max(20.0, self.timeout)
+                while True:
+                    try:
+                        self._activate_transport_mode()
+                        break
+                    except UARTTimeoutError:
+                        if time.monotonic() >= deadline:
+                            raise
         except Exception:
             # Failed activation must not leave an exclusively opened port behind.
             self.close()
@@ -241,6 +262,8 @@ class UARTClient:
 
         self._logger.info(f"Connected to ESPARGOS UART on {self.device}")
         self._connected = True
+        self._reader_thread = threading.Thread(target=self._reader_loop, name=f"uart-reader-{self.device}", daemon=True)
+        self._reader_thread.start()
         self._start_keepalive_thread()
 
     def _activate_transport_mode(self) -> None:
@@ -248,7 +271,7 @@ class UARTClient:
             raise UARTProtocolError("UART is not connected")
 
         self._serial.baudrate = self.boot_baudrate
-        self._rx_buffer.clear()
+        self._reset_receiver()
         self._serial.reset_input_buffer()
         self._serial.reset_output_buffer()
 
@@ -262,13 +285,14 @@ class UARTClient:
         time.sleep(0.1)
         self._serial.reset_input_buffer()
         self._serial.reset_output_buffer()
-        self.hello()
+        self._serial.write(b"\0")
+        self.hello(timeout=min(1.0, self.timeout))
 
     def close(self):
         if self._serial is None:
             return
 
-        self._stop_event.set()
+        self._stop_requests("UART connection closed")
         if self._keepalive_thread is not None:
             self._keepalive_thread.join(timeout=1.0)
             self._keepalive_thread = None
@@ -282,9 +306,9 @@ class UARTClient:
             pass
 
         if self._reader_thread is not None:
-            self._reader_thread.join(timeout=1.0)
+            if self._reader_thread is not threading.current_thread():
+                self._reader_thread.join(timeout=1.0)
             self._reader_thread = None
-        self._reader_running = False
 
         try:
             try:
@@ -296,6 +320,7 @@ class UARTClient:
             self._restore_latency_timer()
             self._serial = None
             self._connected = False
+            self._reset_receiver()
 
     def add_stream_callback(self, callback):
         self._stream_callbacks.append(callback)
@@ -358,7 +383,6 @@ class UARTClient:
         return UARTControlResponse(status, content_type, body)
 
     def enable_sensor_stream(self):
-        self._ensure_reader_thread()
         self._send_frame(FRAME_TYPE_STREAM_CTRL, 0, struct.pack("<BB", STREAM_ID_SENSOR_DATA, 1))
 
     def disable_sensor_stream(self):
@@ -370,27 +394,42 @@ class UARTClient:
             self._serial.flush()
             time.sleep(0.05)
 
-    def _send_keepalive(self):
-        self._send_frame(FRAME_TYPE_STREAM_CTRL, 0, struct.pack("<BB", STREAM_ID_TRANSPORT, 1))
-
     def _request_frame(self, frame_type: int, payload: bytes, timeout: float | None = None) -> bytes:
-        if self._reader_running:
-            return self._request_frame_async(frame_type, payload, timeout)
+        port = self._serial
+        with self._request_lock:
+            if port is None or port is not self._serial or self._stop_event.is_set():
+                raise UARTProtocolError("UART disconnected. Reconnect to continue.")
+            reqid = self._reqid
+            self._reqid = 1 if reqid == 0xFFFF else reqid + 1
+            if self._reader_thread is None:  # Activation, before the background reader starts
+                return self._request_frame_sync(reqid, frame_type, payload, timeout)
+            return self._request_frame_async(reqid, frame_type, payload, timeout)
 
-        return self._request_frame_sync(frame_type, payload, timeout)
-
-    def _request_frame_async(self, frame_type: int, payload: bytes, timeout: float | None = None) -> bytes:
-        reqid = self._allocate_request_id()
+    def _request_frame_async(self, reqid: int, frame_type: int, payload: bytes, timeout: float | None = None) -> bytes:
         q = queue.Queue(maxsize=1)
         with self._pending_lock:
+            if self._stop_event.is_set():
+                raise UARTProtocolError("UART disconnected. Reconnect to continue.")
             self._pending[reqid] = q
         try:
             self._send_frame(frame_type, reqid, payload)
-            try:
-                response_type, response_payload = q.get(timeout=self.timeout if timeout is None else timeout)
-            except queue.Empty as exc:
-                raise UARTTimeoutError(f"Timed out waiting for UART response to request {reqid}") from exc
+            wait = self.timeout if timeout is None else timeout
+            while True:
+                try:
+                    reply = q.get(timeout=wait)
+                    break
+                except queue.Empty as exc:
+                    # An explicit deadline is absolute. With the default,
+                    # allow a file reply to finish while bytes keep arriving.
+                    if timeout is None and self._partial_reply_id() == reqid:
+                        wait = self._last_rx + self.timeout - time.monotonic()
+                        if wait > 0:
+                            continue
+                    raise UARTTimeoutError(f"Timed out waiting for UART response to request {reqid}") from exc
 
+            if isinstance(reply, UARTProtocolError):
+                raise reply
+            response_type, response_payload = reply
             expected_type = FRAME_TYPE_HELLO_RESP if frame_type == FRAME_TYPE_HELLO_REQ else FRAME_TYPE_RPC_RESP
             if response_type != expected_type:
                 raise UARTProtocolError(f"Unexpected response type 0x{response_type:02x} for request {reqid}")
@@ -399,49 +438,43 @@ class UARTClient:
             with self._pending_lock:
                 self._pending.pop(reqid, None)
 
-    def _request_frame_sync(self, frame_type: int, payload: bytes, timeout: float | None = None) -> bytes:
-        reqid = self._allocate_request_id()
+    def _request_frame_sync(self, reqid: int, frame_type: int, payload: bytes, timeout: float | None = None) -> bytes:
         expected_type = FRAME_TYPE_HELLO_RESP if frame_type == FRAME_TYPE_HELLO_REQ else FRAME_TYPE_RPC_RESP
         timeout = self.timeout if timeout is None else timeout
 
-        with self._request_lock:
-            self._send_frame(frame_type, reqid, payload)
-            end_time = time.monotonic() + timeout
-            while True:
-                remaining = end_time - time.monotonic()
-                if remaining <= 0:
-                    raise UARTTimeoutError(f"Timed out waiting for UART response to request {reqid}")
+        self._send_frame(frame_type, reqid, payload)
+        end_time = time.monotonic() + timeout
+        while True:
+            remaining = end_time - time.monotonic()
+            if remaining <= 0:
+                raise UARTTimeoutError(f"Timed out waiting for UART response to request {reqid}")
 
-                frame_type_rx, request_id_rx, payload_rx = self._read_one_frame(timeout=min(0.5, remaining))
-                if frame_type_rx is None:
-                    continue
+            frame_type_rx, request_id_rx, payload_rx = self._read_one_frame(timeout=min(0.5, remaining))
+            if frame_type_rx is None:
+                continue
 
-                if request_id_rx == reqid and frame_type_rx == expected_type:
-                    return payload_rx
+            if request_id_rx == reqid and frame_type_rx == expected_type:
+                return payload_rx
 
-                self._handle_frame(frame_type_rx, request_id_rx, payload_rx)
-
-    def _allocate_request_id(self) -> int:
-        with self._reqid_lock:
-            reqid = self._reqid
-            self._reqid = 1 if self._reqid == 0xFFFF else self._reqid + 1
-            return reqid
+            self._handle_frame(frame_type_rx, request_id_rx, payload_rx)
 
     def _send_frame(self, frame_type: int, request_id: int, payload: bytes):
-        if self._serial is None:
+        port = self._serial
+        if port is None:
             raise UARTProtocolError("UART is not connected")
         data = _build_frame(frame_type, request_id, payload)
         with self._write_lock:
-            self._serial.write(data)
-            self._serial.flush()
+            if self._serial is not port:
+                raise UARTProtocolError("UART connection closed")
+            port.write(data)
+            port.flush()
 
-    def _ensure_reader_thread(self):
-        if self._reader_running:
-            return
-        self._stop_event.clear()
-        self._reader_thread = threading.Thread(target=self._reader_loop, name=f"uart-reader-{self.device}", daemon=True)
-        self._reader_thread.start()
-        self._reader_running = True
+    def _stop_requests(self, reason):
+        with self._pending_lock:
+            self._stop_event.set()
+            for waiter in self._pending.values():
+                waiter.put_nowait(UARTProtocolError(reason))
+            self._pending.clear()
 
     def _start_keepalive_thread(self):
         if self.keepalive_interval <= 0 or self._keepalive_thread is not None:
@@ -450,11 +483,30 @@ class UARTClient:
         self._keepalive_thread.start()
 
     def _keepalive_loop(self):
-        while not self._stop_event.wait(self.keepalive_interval):
+        # HELLO also refreshes the controller's idle timer. Its reply distinguishes
+        # a quiet array from a reboot behind a still-connected USB adapter.
+        stop = self._stop_event
+        last_reply = self._last_rx
+        quiet_since = None
+        while not stop.wait(self.keepalive_interval):
+            now = time.monotonic()
+            if self._last_rx != last_reply:
+                last_reply = self._last_rx
+                quiet_since = None
+            if quiet_since is None:
+                quiet_since = now
+            elif now - quiet_since >= self.timeout:
+                # The controller services RPCs serially. A slow operation is
+                # allowed its caller's timeout before we declare the link lost.
+                with self._pending_lock:
+                    waiting = bool(self._pending)
+                if not waiting:
+                    self._stop_requests("The controller stopped responding over USB. Reconnect to continue.")
+                    break
             try:
-                self._send_keepalive()
-            except Exception as exc:
-                self._logger.debug(f"Stopping UART keepalive for {self.device}: {exc}")
+                self._send_frame(FRAME_TYPE_HELLO_REQ, 0, b"")
+            except OSError as exc:
+                self._stop_requests(f"UART keepalive failed: {exc}")
                 break
 
     def _open_serial(self, baudrate: int) -> serial.Serial:
@@ -574,52 +626,76 @@ class UARTClient:
             self._latency_timer_restore_path = None
             self._latency_timer_restore_value = None
 
+    def _partial_reply_id(self):
+        # The first four decoded bytes always fit in five wire bytes.
+        prefix = self._rx_buffer[:5]
+        if self._discarding_frame or len(prefix) < 5 or 0 in prefix:
+            return None
+        pos = prefix[0]
+        while pos < len(prefix):
+            code = prefix[pos]
+            prefix[pos] = 0
+            pos += code
+        version, kind, reqid = struct.unpack_from("<BBH", prefix, 1)
+        return reqid if version == UART_PROTOCOL_VERSION and kind == FRAME_TYPE_RPC_RESP else None
+
+    def _reset_receiver(self):
+        self._rx_buffer.clear()
+        self._rx_scanned = 0
+        self._discarding_frame = False
+
     def _read_one_frame(self, timeout: float) -> tuple[int | None, int | None, bytes | None]:
         end_time = time.monotonic() + timeout
-        while True:
-            try:
-                delimiter = self._rx_buffer.index(0)
-            except ValueError:
-                delimiter = -1
-
+        stop = self._stop_event
+        while not stop.is_set():
+            delimiter = self._rx_buffer.find(0, self._rx_scanned)
             if delimiter >= 0:
-                raw_frame = bytes(self._rx_buffer[:delimiter])
+                valid = not self._discarding_frame and 0 < delimiter <= MAX_ENCODED_FRAME
+                raw = self._rx_buffer[:delimiter] if valid else None
                 del self._rx_buffer[: delimiter + 1]
-                if not raw_frame:
-                    continue
-                try:
-                    return _parse_frame(raw_frame)
-                except UARTProtocolError as exc:
-                    self._logger.debug(f"Ignoring invalid UART frame while resynchronizing: {exc}")
-                    continue
-
-            remaining = end_time - time.monotonic()
-            if remaining <= 0:
-                return None, None, None
-
-            chunk = self._serial.read(self._serial.in_waiting or 4096)
-            if not chunk:
+                self._rx_scanned = 0
+                self._discarding_frame = False
+                if raw:
+                    try:
+                        return _parse_frame(raw)
+                    except UARTProtocolError as exc:
+                        self._logger.debug(f"Ignoring invalid UART frame while resynchronizing: {exc}")
                 continue
-            self._rx_buffer.extend(chunk)
+
+            if self._discarding_frame or len(self._rx_buffer) > MAX_ENCODED_FRAME:
+                self._discarding_frame = True
+                self._rx_buffer.clear()
+            self._rx_scanned = len(self._rx_buffer)
+            if time.monotonic() >= end_time:
+                break
+            # A single-byte blocking read wakes as soon as the port receives data.
+            chunk = self._serial.read(min(self._serial.in_waiting, 65536) or 1)
+            if chunk and not stop.is_set():
+                self._last_rx = time.monotonic()
+                self._rx_buffer.extend(chunk)
+        return None, None, None
 
     def _reader_loop(self):
-        while not self._stop_event.is_set():
+        stop = self._stop_event
+        while not stop.is_set():
             try:
                 frame_type, request_id, payload = self._read_one_frame(timeout=0.2)
-            except serial.SerialException as exc:
+            except OSError as exc:
+                if stop.is_set():
+                    break
+                self._stop_requests(f"UART connection lost: {exc}")
                 self._logger.error(f"UART read error on {self.device}: {exc}")
                 break
-            if frame_type is None:
+            if frame_type is None or stop.is_set():
                 continue
             self._handle_frame(frame_type, request_id, payload)
-        self._reader_running = False
 
     def _handle_frame(self, frame_type: int, request_id: int, payload: bytes):
         if frame_type in (FRAME_TYPE_HELLO_RESP, FRAME_TYPE_RPC_RESP):
             with self._pending_lock:
-                q = self._pending.get(request_id)
-            if q is not None:
-                q.put((frame_type, payload))
+                q = self._pending.pop(request_id, None)
+                if q is not None:
+                    q.put_nowait((frame_type, payload))
             return
 
         if frame_type == FRAME_TYPE_SENSOR_DATA:
