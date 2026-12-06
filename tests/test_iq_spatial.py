@@ -1,6 +1,6 @@
 import numpy as np
 
-from demos.iq.camera.processing import NoiseFloor, detect_emissions, direction_grid, locate, peak_directions
+from demos.iq.camera.processing import NoiseFloor, covariance_bands, direction_grid, locate, peak_directions
 
 HALF_WAVELENGTH_HZ = 299792458 / (2 * 0.06)
 
@@ -26,29 +26,17 @@ def test_noise_floor_is_unavailable_until_enough_events_arrived():
     assert floor.power is None
 
 
-def test_emissions_at_different_times_are_located_separately():
+def test_covariance_includes_every_selected_sample_at_its_original_power():
     rng = np.random.default_rng(2)
-    spectra = (rng.normal(size=(8, 40, 64)) + 1j * rng.normal(size=(8, 40, 64))) / np.sqrt(2)
-    first, second = plane_wave(0.4, 0.0), plane_wave(-0.5, 0.1)
-    spectra[:, 5:10, 20:30] += 30 * first[:, np.newaxis, np.newaxis] * np.exp(2j * np.pi * rng.random((5, 10)))
-    spectra[:, 25:32, 40:44] += 30 * second[:, np.newaxis, np.newaxis] * np.exp(2j * np.pi * rng.random((7, 4)))
-    emissions = detect_emissions(spectra, np.ones(64), 6.0, np.ones(64, dtype=bool))
-    assert len(emissions) == 2
-    steering = direction_grid(2, 4, HALF_WAVELENGTH_HZ, 64, 32)
-    for (band,), (start, stop), (u, v) in zip(emissions, ((20, 30), (40, 44)), ((0.4, 0.0), (-0.5, 0.1))):
-        assert (band.first_bin, band.last_bin) == (start, stop - 1)
-        spectrum, purity = locate(band.covariance, steering)
-        assert purity > 0.95
-        np.testing.assert_allclose(peak_directions(spectrum, 0.5)[0], (u, v), atol=0.02)
-
-
-def test_disallowed_bins_and_noise_yield_no_emission():
-    rng = np.random.default_rng(3)
-    spectra = (rng.normal(size=(8, 40, 64)) + 1j * rng.normal(size=(8, 40, 64))) / np.sqrt(2)
-    spectra[:, 5:10, 31:34] += 30.0
-    allowed = np.ones(64, dtype=bool)
-    allowed[30:35] = False
-    assert detect_emissions(spectra, np.ones(64), 6.0, allowed) == []
+    spectra = rng.normal(size=(8, 5, 16)) + 1j * rng.normal(size=(8, 5, 16))
+    spectra[:, 1:] *= 0.001  # Quiet snapshots still contribute to each matrix.
+    allowed = np.ones(16, dtype=bool)
+    allowed[6:10] = False
+    bands, matrices = covariance_bands(spectra, allowed, 4)
+    assert bands == ((0, 4), (4, 6), (10, 12), (12, 16))
+    for (first, stop), matrix in zip(bands, matrices):
+        expected = sum(np.outer(x, x.conj()) for x in spectra[:, :, first:stop].T.reshape(-1, 8))
+        np.testing.assert_allclose(matrix, expected)
 
 
 def test_direction_grid_scales_with_frequency():

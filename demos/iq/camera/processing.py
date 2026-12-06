@@ -1,11 +1,4 @@
-"""Emission detection and rectangular-array direction finding for IQ demos.
-
-Raw IQ is processed per capture event: a short-time spectrum of every antenna,
-a per-bin noise floor that adapts to the receiver (including its spurs), and
-antenna covariance estimates across each detected emission. Summing the covariance over the
-time-frequency cells of a single emission keeps emitters apart that merely
-share a band, which no long-term average can do.
-"""
+"""Calibrated IQ spectra, spatial covariance and direction finding for the IQ camera."""
 
 from __future__ import annotations
 
@@ -21,7 +14,7 @@ except ImportError:
 from espargos.array_processing import root_music_2d, bartlett_fft_2d
 from espargos import constants
 
-__all__ = ["FrequencyBand", "NoiseFloor", "channelize", "detect_emissions", "direction_grid", "locate", "peak_directions", "flash_image", "spatial_noise_power"]
+__all__ = ["NoiseFloor", "channelize", "covariance_bands", "direction_grid", "locate", "peak_directions", "flash_image", "spatial_noise_power"]
 
 
 def channelize(samples, window, reject_dc=True):
@@ -80,65 +73,22 @@ class NoiseFloor:
             self.power = np.minimum(temporal, np.maximum(ceiling, 1e-20))
 
 
-@dataclass(frozen=True)
-class FrequencyBand:
-    first_bin: int
-    last_bin: int
-    covariance: np.ndarray  # Sum of outer products over the active cells.
-    snapshots: int
-
-    @property
-    def power(self):
-        return self.covariance.trace().real / (len(self.covariance) * self.snapshots)
-
-    def merged(self, other):
-        return FrequencyBand(min(self.first_bin, other.first_bin), max(self.last_bin, other.last_bin), self.covariance + other.covariance, self.snapshots + other.snapshots)
-
-
-MAX_BIN_GAP = 6
-# Estimate directions locally in frequency. A wide signal can have very
-# different spatial channels a few MHz apart even on a stationary array.
+# Wideband sources can have different spatial channels a few MHz apart.
 SPATIAL_BANDWIDTH_HZ = 3e6
 
 
-def combine_emissions(bands, bins_per_band):
-    """Combine bursts at matching frequencies, keeping distinct emissions apart."""
-    emissions = []
-    end = -MAX_BIN_GAP - 1
-    for band in sorted(bands, key=lambda b: b.first_bin):
-        if band.first_bin - end > MAX_BIN_GAP:
-            emissions.append([band])
-        elif emissions[-1][-1].first_bin // bins_per_band == band.first_bin // bins_per_band:
-            emissions[-1][-1] = emissions[-1][-1].merged(band)
-        else:
-            emissions[-1].append(band)
-        end = max(end, band.last_bin)
-    return emissions
-
-
-def detect_emissions(spectra, floor, threshold_db, allowed, min_cells=2, *, power=None, bins_per_band=None):
-    """Return one list of spatial covariance bands per time-frequency emission."""
-    if power is None:
-        power = np.mean(np.abs(spectra) ** 2, axis=0)
-    if bins_per_band is None:
-        bins_per_band = spectra.shape[-1]
-    cells = (power > floor * 10.0 ** (threshold_db / 10.0)) & allowed
-    busy = np.any(cells, axis=1)
-    edges = np.flatnonzero(np.diff(np.concatenate(([False], busy, [False])).astype(np.int8)))
-    emissions = []
-    for start, stop in zip(edges[::2], edges[1::2]):
-        mask = cells[start:stop]
-        occupied = np.flatnonzero(np.any(mask, axis=0))
-        groups = np.split(occupied, np.flatnonzero(np.diff(occupied) > MAX_BIN_GAP) + 1)
-        for group in groups:
-            bands = []
-            for part in np.split(group, np.flatnonzero(np.diff(group // bins_per_band)) + 1):
-                first, last = int(part[0]), int(part[-1])
-                active = spectra[:, start:stop, first : last + 1][:, mask[:, first : last + 1]]
-                bands.append(FrequencyBand(first, last, active @ active.conj().T, active.shape[1]))
-            if sum(b.snapshots for b in bands) >= min_cells:
-                emissions.append(bands)
-    return emissions
+def covariance_bands(spectra, allowed, bins_per_band):
+    """Sum every snapshot outer product within each contiguous frequency band."""
+    indices = np.flatnonzero(allowed)
+    if not indices.size:
+        return (), np.empty((0, spectra.shape[0], spectra.shape[0]), np.complex128)
+    splits = np.flatnonzero((np.diff(indices) != 1) | (np.diff(indices // bins_per_band) != 0)) + 1
+    bands = tuple((int(group[0]), int(group[-1]) + 1) for group in np.split(indices, splits))
+    covariances = []
+    for first, stop in bands:
+        data = spectra[:, :, first:stop].reshape(spectra.shape[0], -1)
+        covariances.append(data @ data.conj().T)
+    return bands, np.asarray(covariances, dtype=np.complex128)
 
 
 class DirectionHistory:

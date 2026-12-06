@@ -27,6 +27,7 @@ Common.ESPARGOSApplication {
     appDrawerComponent: Component {
         Common.AppDrawer {
             id: drawer
+            readonly property bool accumulating: backend.captureTriggerMode === "accumulate" || backend.captureTriggerMode === "batched_accumulate"
             title: "IQ Camera"
             endpoint: appconfig
             implicitWidth: 400
@@ -44,24 +45,38 @@ Common.ESPARGOSApplication {
                 onActivated: drawer.configManager.onControlChanged(this)
             }
 
-            Label { text: "Detection threshold"; color: "white" }
-            Camera.ValueSlider {
-                Layout.fillWidth: true
-                property string configKey: "beamformer.threshold_db"
-                property string configProp: "value"
+            Label { text: "Limit search band"; color: "white" }
+            Switch {
+                id: limitBand
+                property string configKey: "beamformer.band_limit"
+                property string configProp: "checked"
                 Component.onCompleted: drawer.configManager.register(this)
-                onEdited: drawer.configManager.onControlChanged(this)
-                from: 3; to: 30; stepSize: 1
-                valueText: Math.round(value) + " dB"
-                ToolTip.visible: hovered
-                ToolTip.text: "Minimum signal power above the receiver noise floor"
+                onToggled: drawer.configManager.onControlChanged(this)
             }
-
+            Label { text: "Search band [MHz]"; color: "white"; visible: limitBand.checked }
+            RowLayout {
+                visible: limitBand.checked
+                Layout.fillWidth: true
+                component FrequencyField: TextField {
+                    required property string configKey
+                    readonly property string configProp: "text"
+                    function encode(v) { return Number(v) }
+                    function decode(v) { return String(v) }
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 75
+                    validator: DoubleValidator { bottom: 0; notation: DoubleValidator.StandardNotation; locale: "C" }
+                    Component.onCompleted: drawer.configManager.register(this)
+                    onEditingFinished: if (acceptableInput) drawer.configManager.onControlChanged(this)
+                }
+                FrequencyField { configKey: "beamformer.band_low_mhz"; Accessible.name: "Lower frequency in MHz" }
+                Label { text: "to" }
+                FrequencyField { configKey: "beamformer.band_high_mhz"; Accessible.name: "Upper frequency in MHz" }
+            }
             Label {
-                text: "Backlog"
+                text: "Covariance backlog"
                 Layout.columnSpan: 2
                 color: "#9fb3c8"
-                visible: backend.captureTriggerMode === "interval" || backend.captureTriggerMode === "signal"
+                visible: backend.captureTriggerMode === "interval" || backend.captureTriggerMode === "signal" || drawer.accumulating
             }
             component BacklogSlider: Camera.ValueSlider {
                 required property string configKey
@@ -83,6 +98,13 @@ Common.ESPARGOSApplication {
                 visible: backend.captureTriggerMode === "signal"
                 configKey: "beamformer.signal_triggers"
                 to: 16
+            }
+
+            Label { text: "Recent windows"; color: "white"; visible: drawer.accumulating }
+            BacklogSlider {
+                visible: drawer.accumulating
+                configKey: "beamformer.accumulation_windows"
+                to: 100
             }
 
             Label { text: "Direction labels"; color: "white" }

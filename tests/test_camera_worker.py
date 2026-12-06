@@ -15,7 +15,7 @@ def test_spawned_processor_matches_local_processor():
     tone = 20 * np.exp(2j * np.pi * 32 * np.arange(8 * 256) / 256)
     samples = (rng.normal(size=(8, 8 * 256)) + 1j * rng.normal(size=(8, 8 * 256)) + wave[:, None] * tone).astype(np.complex64).reshape(8, 8, 256)
     config = EspargosIQCamera.DEFAULT_CONFIG
-    args = (samples, np.ones((8, 1, 256), np.complex64), (np.hanning(256) / np.hanning(256).sum()).astype(np.float32), (2, 4), 299792458 / (2 * 0.06), 80e6, ("test",), config["beamformer"], {**config["visualization"], "waterfall": True}, 1.0)
+    args = (samples, np.ones((8, 1, 256), np.complex64), (np.hanning(256) / np.hanning(256).sum()).astype(np.float32), (2, 4), 299792458 / (2 * 0.06), 80e6, ("signal",), config["beamformer"], {**config["visualization"], "waterfall": True}, 1.0)
     expected = CaptureProcessor().process(*args)
     with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn")) as pool:
         actual = pool.submit(process_capture, *args).result(timeout=20)
@@ -28,37 +28,42 @@ def test_spawned_processor_matches_local_processor():
     np.testing.assert_allclose(peak_directions(actual["image"], actual["image"].max() * 0.5)[0], (0.25, -0.15), atol=0.02)
 
 
-def test_burst_and_trigger_backlogs_combine_only_matching_bands():
-    from unittest.mock import Mock, patch
-    from demos.iq.camera.processing import locate
+def test_burst_and_trigger_backlogs_include_quiet_rows_and_evict_whole_events():
+    from unittest.mock import patch
 
     worker = CaptureProcessor()
-    worker.noise_key = ("rx",)
-    worker.noise = Mock(power=np.ones(256), needs_update=lambda now: False)
     config = EspargosIQCamera.DEFAULT_CONFIG
-    beamformer = {**config["beamformer"], "reject_dc": False, "type": "Bartlett"}
-    visualization = {**config["visualization"], "waterfall": True}
+    beamformer = {**config["beamformer"], "reject_dc": False}
+    window = np.ones(16) / 16
 
-    def process(key, event, bins, count=2):
-        tone = 10 * np.exp(2j * np.pi * np.array(bins)[:, None] * np.arange(256) / 256)
-        samples = np.broadcast_to(tone, (8, *tone.shape)).astype(np.complex64)
-        with patch("demos.iq.camera.worker.locate", wraps=locate) as solve:
-            result = worker.process(samples, 1, np.ones(256) / 256, (2, 4), 2.45e9, 80e6, ("rx",), beamformer, visualization, 1.0, key, event, count)
-            assert result["rows"].shape == (len(bins), 256, 4)
-            return sorted(call.kwargs["snapshots"] for call in solve.call_args_list)
+    def process(key, event, amplitudes, count=2):
+        samples = np.broadcast_to(np.asarray(amplitudes)[None, :, None], (8, len(amplitudes), 16))
+        with patch("demos.iq.camera.worker.render_bands", return_value=(None, None)) as render:
+            worker.process(samples, 1, window, (2, 4), 2.45e9, 16e6, ("rx",), beamformer, config["visualization"], 1.0, key, event, count)
+        bands, matrices, segments = render.call_args.args[:3]
+        matrix = next(m for (first, stop), m in zip(bands, matrices) if first <= 8 < stop)
+        np.testing.assert_allclose(matrix, matrix[0, 0])
+        return segments, matrix[0, 0].real
 
-    assert process("interval", 0, [8]) == []
-    assert process("interval", 0, [8]) == [2]  # Two chunks of one burst.
-    assert process("interval", 32, [8]) == [3]
-    assert process("interval", 64, [8]) == [2]  # Both chunks of burst zero expire.
-    assert process("signal", 1, [8, 8, 8]) == [3]
-    assert process("signal", 2, [40, 40]) == [2, 3]
-    assert process("signal", 3, [40, 40, 40]) == [5]
-    assert process("signal", None, [8, 8], count=1) == [2]
+    assert process("interval", 0, [0.125]) == (1, 1 / 64)
+    assert process("interval", 0, [1]) == (2, 1 + 1 / 64)
+    assert process("interval", 32, [0.5]) == (3, 1.25 + 1 / 64)
+    assert process("interval", 64, [0]) == (2, 0.25)
+    assert process("interval", 96, [2], count=1) == (1, 4)
+    assert process("interval", 128, [1], count=5) == (6, 6.25 + 1 / 64)
+    # A late chunk contributes only when its burst belongs to the selected window.
+    assert process("interval", 0, [8], count=2) == (2, 5)
+    assert process("signal", 1, [1, 0.5, 0], count=1) == (3, 1.25)
+    assert process("signal", 2, [0.25]) == (4, 1.3125)
+    assert process("signal", None, [0, 1], count=1) == (2, 1)
+    assert process("signal", 3, [0], count=3) == (5, 1.3125)  # Preview was never cached.
+    for event in range(101):
+        process("accumulate", event, [1 if event == 0 else 0], count=1)
+    assert process("accumulate", 101, [0], count=100) == (100, 0)
+    assert len(worker.events) == 100
 
 
 def test_wideband_signal_keeps_directions_that_differ_across_frequency():
-    from unittest.mock import Mock
     from espargos.constants import ANTENNA_SEPARATION, SPEED_OF_LIGHT
 
     config = EspargosIQCamera.DEFAULT_CONFIG
@@ -73,8 +78,6 @@ def test_wideband_signal_keeps_directions_that_differ_across_frequency():
         spectra[:, 64 + 16 * i : 80 + 16 * i] = 10 * steering[:, None]
     samples = np.fft.ifft(np.fft.ifftshift(spectra, axes=-1), axis=-1)[:, None, :]
     processor = CaptureProcessor()
-    processor.noise_key = ("fixed",)
-    processor.noise = Mock(power=np.ones(256), needs_update=lambda now: False)
     # The emission meets this bandwidth requirement only as a whole.
     beamformer = {**config["beamformer"], "min_bandwidth_mhz": 10, "reject_dc": False}
     for event in range(2):

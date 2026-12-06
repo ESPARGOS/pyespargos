@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
 from espargos.array_processing import steering_vectors_2d, root_music_2d, bartlett_fft_2d
-from demos.iq.camera.processing import channelize, detect_emissions, direction_grid, locate
+from demos.iq.camera.processing import channelize, direction_grid, locate
 
 
 class CameraProcessingTests(unittest.TestCase):
@@ -22,16 +22,10 @@ class CameraProcessingTests(unittest.TestCase):
         spectrum, _ = locate(covariance, direction_grid(rows, cols, frequency, na, ne), snapshots=200)
         np.testing.assert_allclose(np.unravel_index(np.argmax(spectrum), spectrum.shape), target, atol=1)
 
-    def test_dc_rejection_and_separate_emissions(self):
+    def test_dc_rejection(self):
         samples = np.ones((8, 4, 256), complex)
         self.assertEqual(np.max(abs(channelize(samples, np.ones(256), reject_dc=True))), 0)
         self.assertGreater(np.max(abs(channelize(samples, np.ones(256), reject_dc=False))), 0)
-        spectra = np.zeros((8, 8, 32), complex)
-        spectra[:, 1:3, 4:7] = 10
-        spectra[:, 5:7, 20:23] = 8
-        emissions = detect_emissions(spectra, np.ones(32), 6, np.ones(32, bool))
-        self.assertEqual(len(emissions), 2)
-        self.assertTrue(all(e.covariance.shape == (8, 8) for emission in emissions for e in emission))
 
     def test_tall_camera_labels_vertically_resolved_arrivals(self):
         from demos.iq.camera.processing import peak_directions, flash_image

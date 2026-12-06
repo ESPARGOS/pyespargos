@@ -22,10 +22,10 @@ client switches a board out of IQ mode, **Sync + Calibration** restores the
 last requested settings across the array. Press it to resume direction
 estimates in either case. Exiting the demo returns the sensors to WiFi mode.
 
-**App** controls the detection threshold above the noise floor, beamforming
-method, direction labels, optional waterfall and the shared camera settings.
-The detection threshold selects emissions for display. The separate trigger
-threshold in RX controls when the hardware records a signal capture.
+**App** controls beamforming, direction labels, the waterfall and the camera.
+The signal trigger threshold in **RX** controls when the hardware starts a capture.
+Every FFT row in the processed capture contributes to the direction estimate,
+including quiet rows before and after the trigger.
 
 ## Choosing a trigger
 
@@ -34,36 +34,41 @@ threshold in RX controls when the hardware records a signal capture.
   The camera can already show a direction from synchronized chunks while
   the complete capture is arriving. The receiver adapts the trigger threshold
   to the observed noise. Uncheck **Automatic trigger threshold** in RX to
-  set it manually. **App → Backlog** selects 1–16 recent signal triggers.
-  With one trigger (the default), each emission in the completed capture gets
-  its own estimate. With several triggers, the camera combines observations
-  in the same frequency band across completed captures and skips previews.
+  set it manually. **App → Covariance backlog** selects 1–16 recent signal triggers.
+  With one trigger (the default), the final estimate uses the whole capture.
+  With several triggers, the camera pools the completed captures and skips previews.
 * **Interval** is the default on a combined array. It samples all boards on a
   shared grid. Single-board signal triggers cannot form a synchronized event
   across independent controllers. The default interval of 4096 chunks at
   80 MS/s gives one snapshot every 13.1 ms. A shorter interval samples more often and uses
   more bandwidth. Short packets can fall between snapshots.
-  **App → Backlog** selects 1–100 recent bursts (default 16). All processed
+  **App → Covariance backlog** selects 1–100 recent bursts (default 16). All processed
   chunks from the same scheduled burst count as one entry, even if a chunk
   is missing. A longer backlog gives MUSIC or Bartlett more observations in
-  each occupied band and responds more slowly to changes in direction.
-  Both backlog settings work with the waterfall hidden.
+  each selected band and responds more slowly to changes in direction.
 * **Accumulate** combines observations coherently at the configured period.
-  This is useful for periodic signals.
+  For **Accumulate** and **Batched Accumulate**, **Recent windows** selects
+  how many completed windows contribute to the covariance (1–100, default 1).
+
+Changing the backlog size uses the available capture history on the next estimate.
+The backlog also works with the waterfall hidden.
 
 Use `-o app.capture.trigger.mode=interval` to start a single board in interval
 mode. One antenna feed stays selected until you change it in RX. Switching
 feeds can change which direct or reflected arrival is strongest. Switching
 between Signal and Interval at the same receiver settings preserves calibration.
 
+For a weak, persistent source, use **Interval** so the receiver also captures
+quiet bursts. Increase **Recent bursts** to average more observations, and
+enable **Limit search band** if you know the frequencies of interest.
+
 ## Reading the overlay
 
-Each capture is split into emissions using an adaptive frequency-dependent
-noise floor. For a wideband signal such as LTE, different parts of the
+For a wideband signal such as LTE, different parts of the
 channel can arrive with different antenna phases. The camera runs MUSIC or
 Bartlett in frequency bands about 3 MHz wide and adds their direction maps,
-weighted by received energy and quality of fit. A narrow signal uses one
-estimate. The frequency readout identifies the band contributing most to
+weighted by received energy and quality of fit. Restricting the search band
+lets you isolate a narrow signal. The frequency readout identifies the band contributing most to
 the overlay.
 
 A new arrival updates the overlay immediately after processing. With the default persistence, the
