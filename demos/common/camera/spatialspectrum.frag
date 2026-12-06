@@ -58,6 +58,11 @@ vec2 FFTBeamspaceToCameraPixel(vec2 beamspace) {
 	return 0.5 + 0.5 * slopes / tan(radians(fov) / 2.0);
 }
 
+// Each corner of the current grid cell follows the same local ellipse.
+float distanceToCorner(vec2 position) {
+	return length(min(abs(position), abs(vec2(gridSpacing) - position)));
+}
+
 void main() {
 	// Sample at each displayed pixel. A narrow peak can fall entirely between
 	// mesh vertices when a wide-angle camera projects it into a small area.
@@ -86,60 +91,25 @@ void main() {
     vec4 jones = beamspacePolarization * 2.0 - 1.0;
 	// dot/trace overlay, only visible in polarization "show" mode
 	if (polarizationVisible == 1 && dot(jones, jones) > 0.0001) {
-		// The vertex shader unpacks the two opaque Jones-component tiles.
-		float h_re = beamspacePolarization.r * 2.0 - 1.0;
-		float h_im = beamspacePolarization.g * 2.0 - 1.0;
-		float v_re = beamspacePolarization.b * 2.0 - 1.0;
-		float v_im = beamspacePolarization.a * 2.0 - 1.0;
+		vec2 local = mod(gl_FragCoord.xy, gridSpacing);
+		vec2 re = 0.5 * gridSpacing * jones.xz;
+		vec2 im = 0.5 * gridSpacing * jones.yw;
+		const float turn = 6.28318530718;
+		float currentPhase = mod(pol_oscillation_freq * time, turn);
+		float minDist = distanceToCorner(local - re * cos(currentPhase) + im * sin(currentPhase));
 
-		// Re(E * exp(j*omega*t)) preserves slant linear polarization at
-		// every common phase, as well as genuinely elliptical fields.
-		float ct = cos(pol_oscillation_freq * time);
-		float st = sin(pol_oscillation_freq * time);
-		float ev = v_re * ct - v_im * st;
-		float eh = h_re * ct - h_im * st;
-
-		// Displace each grid point by the polarization ellipse position
-		// Check all 4 neighboring grid centers to handle large displacements crossing cell boundaries
-		float amplitude = gridSpacing * 0.5;
-		vec2 baseCell = floor(gl_FragCoord.xy / gridSpacing);
-		float minDist = 1e6;
-		for (int dy = 0; dy <= 1; dy++) {
-			for (int dx = 0; dx <= 1; dx++) {
-				vec2 gridCenter = (baseCell + vec2(dx, dy)) * gridSpacing;
-				vec2 displacedCenter = gridCenter + vec2(eh, ev) * amplitude;
-				float d = length(gl_FragCoord.xy - displacedCenter);
-				minDist = min(minDist, d);
-			}
-		}
-
-		// Compute polarization ellipse trace:
-		// Sample the full ellipse path and find, for each pixel, the best contribution
-		// considering both spatial proximity and temporal fading (points further "behind"
-		// the current dot position fade out, creating a comet-tail effect).
-		float currentPhase = mod(pol_oscillation_freq * time, 2.0 * 3.14159265);
 		float traceContribution = 0.0;
-		float traceWidth = 0.5 * pointRadius; // width of the trace in pixels
-		int numSamples = 48;
-		for (int i = 0; i < numSamples; i++) {
-			float phase = float(i) / float(numSamples) * 2.0 * 3.14159265;
-
-			// Temporal fade: how far behind the current dot position is this sample?
-			// phaseDist = 0 at current position, increases going backwards
-			float phaseDist = mod(currentPhase - phase, 2.0 * 3.14159265);
-			float timeFade = exp(-phaseDist * 0.6);
-
-			float ct_sample = cos(phase);
-			float st_sample = sin(phase);
-			float ev_sample = v_re * ct_sample - v_im * st_sample;
-			float eh_sample = h_re * ct_sample - h_im * st_sample;
-
-			for (int dy = 0; dy <= 1; dy++) {
-				for (int dx = 0; dx <= 1; dx++) {
-					vec2 gridCenter = (baseCell + vec2(dx, dy)) * gridSpacing;
-					vec2 tracePoint = gridCenter + vec2(eh_sample, ev_sample) * amplitude;
-					float d = length(gl_FragCoord.xy - tracePoint);
-					float spatialFade = smoothstep(traceWidth + 1.0, 0.0, d);
+		float traceRadius = 0.5 * pointRadius + 1.0;
+		// Skip pixels beyond the ellipse's maximum excursion along either axis.
+		vec2 excursion = sqrt(re * re + im * im);
+		if (all(lessThan(min(local, gridSpacing - local), excursion + traceRadius))) {
+			const int numSamples = 48;
+			for (int i = 0; i < numSamples; i++) {
+				float phase = float(i) * (turn / float(numSamples));
+				float d = distanceToCorner(local - re * cos(phase) + im * sin(phase));
+				if (d < traceRadius) {
+					float spatialFade = 1.0 - smoothstep(0.0, traceRadius, d);
+					float timeFade = exp(-0.6 * mod(currentPhase - phase, turn));
 					traceContribution = max(traceContribution, spatialFade * timeFade);
 				}
 			}

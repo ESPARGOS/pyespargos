@@ -207,31 +207,27 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
                         axes=3,
                     )
 
-                    # Here, we only go to DFT beamspace, not directly azimuth / elevation space,
-                    # but the shader can take care of fixing the distortion.
-                    # csi_zeropadded either has shape
-                    # * (azimuth / row, elevation / column, subcarriers) without polarization or
-                    # * (azimuth / row, elevation / column, subcarriers, 2) with polarization
-                    csi_zeropadded = np.zeros(
-                        (self.appconfig.get("beamformer", "resolution_azimuth"), self.appconfig.get("beamformer", "resolution_elevation")) + csi_fdomain_cut.shape[3:],
-                        dtype=csi_fdomain_cut.dtype,
-                    )
-                    real_rows_half = csi_fdomain_cut.shape[1] // 2
-                    real_cols_half = csi_fdomain_cut.shape[2] // 2
-                    zeropadded_rows_half = csi_zeropadded.shape[1] // 2
-                    zeropadded_cols_half = csi_zeropadded.shape[0] // 2
-                    csi_zeropadded[
-                        zeropadded_cols_half - real_cols_half : zeropadded_cols_half + real_cols_half,
-                        zeropadded_rows_half - real_rows_half : zeropadded_rows_half + real_rows_half,
-                        :,
-                    ] = np.swapaxes(csi_fdomain_cut[0, ...], 0, 1)
-                    csi_zeropadded = np.fft.ifftshift(csi_zeropadded, axes=(0, 1))
-                    beam_frequency_space = np.fft.fft2(csi_zeropadded, axes=(0, 1))
-                    beam_frequency_space = np.fft.fftshift(beam_frequency_space, axes=(0, 1))
+                    # A 2-row, 4-column array displayed on a 64-column beam grid
+                    # needs 60 columns of zero padding. The vertical FFT acts on
+                    # each column independently and maps an all-zero column to zero.
+                    # We can therefore transform just the measured columns, then
+                    # pad to the requested width before the horizontal FFT.
+                    aperture = csi_fdomain_cut[0]
+                    rows, cols = aperture.shape[:2]
+                    elevation = self.appconfig.get("beamformer", "resolution_elevation")
+                    azimuth = self.appconfig.get("beamformer", "resolution_azimuth")
+                    row_grid = np.zeros((elevation, cols, *aperture.shape[2:]), dtype=aperture.dtype)
+                    np.add.at(row_grid, (np.arange(rows) - rows // 2) % elevation, aperture)
+                    col_grid = np.zeros((azimuth, elevation, *aperture.shape[2:]), dtype=aperture.dtype)
+                    np.add.at(col_grid, (np.arange(cols) - cols // 2) % azimuth, np.fft.fft(row_grid, axis=0).swapaxes(0, 1))
+                    # The output axes are horizontal and vertical DFT bins, followed
+                    # by subcarrier and, for polarized CSI, an H/V component axis.
+                    # The shader maps viewing angles to this beamspace grid.
+                    beam_frequency_space = np.fft.fftshift(np.fft.fft(col_grid, axis=0), axes=(0, 1))
 
                 # Normalize by number of antenna elements so that beamspace power is
                 # independent of array size and comparable across beamformer types
-                beam_frequency_space = beam_frequency_space / (self.n_rows * self.n_cols)
+                beam_frequency_space /= self.n_rows * self.n_cols
 
                 if self.appconfig.get("beamformer", "polarization_mode") == "ignore":
                     # beam_frequency_space has shape (azimuth, elevation, subcarriers, 2)
@@ -244,7 +240,8 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
                     # so index 0 = H and index 1 = V
 
                     # For power (brightness) of visualization: Use total power over both polarizations
-                    self.beamspace_power = np.mean(np.abs(beam_frequency_space) ** 2, axis=(-2, -1))
+                    power_h, power_v = (np.sum(np.abs(feed) ** 2, axis=-1) for feed in np.moveaxis(beam_frequency_space, -1, 0))
+                    self.beamspace_power = (power_h + power_v) / (2 * beam_frequency_space.shape[-2])
 
                     if self.appconfig.get("beamformer", "polarization_mode") == "show":
                         # Combine polarization information of all subcarriers into a single polarization estimate per beam
@@ -260,14 +257,13 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
                         # beams visible.
 
                         # Find globally dominant polarization component (H=0, V=1) for phase reference
-                        total_power_per_component = np.sum(np.abs(beam_frequency_space) ** 2, axis=(0, 1, 2))
-                        ref_comp = np.argmax(total_power_per_component)
+                        ref_comp = int(power_v.sum() > power_h.sum())
 
                         # Estimate the local Jones vector with a reference-aware rank-one fit:
                         #   eta_ref ~ sum_k b_k b_{k,ref}^*
                         # This fixes the local polarization gauge through the chosen reference component.
                         ref = beam_frequency_space[..., ref_comp]  # (az, el, subcarriers)
-                        polarization_estimate = np.sum(beam_frequency_space * np.conj(ref)[..., np.newaxis], axis=2)  # (az, el, 2)
+                        polarization_estimate = np.einsum("...sf,...s->...f", beam_frequency_space, ref.conj())  # (az, el, 2)
 
                         # Normalize so that total power is 1
                         polarization_estimate = polarization_estimate / (np.linalg.norm(polarization_estimate, axis=-1, keepdims=True) + 1e-12)
