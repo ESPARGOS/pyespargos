@@ -21,6 +21,7 @@ RowLayout {
         id: buttons
         model: root.modes
         delegate: Button {
+            id: button
             required property int modelData
             required property int index
             objectName: "rfSwitch" + modelData
@@ -50,6 +51,13 @@ RowLayout {
                 root.activated(modelData)
             }
             text: modelData === 0 ? "Iso" : modelData === 1 ? "Ref" : ""
+            // Material normally draws checked button text in the accent color.
+            Binding {
+                target: button.contentItem
+                property: "color"
+                value: "white"
+                when: button.enabled && button.checked && button.text.length > 0
+            }
             icon.source: modelData < 2 ? "" : modelData === 4 ? "img/shuffle.svg"
                 : modelData === 3 ? "img/polarization-second.svg" : "img/polarization.svg"
             icon.color: "white"
