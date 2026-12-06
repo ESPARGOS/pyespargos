@@ -73,12 +73,53 @@ def render_bands(bands, covariances, segments, shape, frequencies, min_bins, bea
     return image, strongest
 
 
+class CovarianceBacklog:
+    """Keep per-event totals so changing the display window can reuse past captures."""
+
+    def __init__(self):
+        self.key = None
+        self.events = {}
+
+    def integrate(self, key, event_id, statistics, count, capacity):
+        if not 1 <= count <= capacity:
+            raise ValueError(f"Beamforming backlog must contain 1 to {capacity} events")
+        if key != self.key:
+            self.events.clear()
+            self.key = key
+        if event_id is None:
+            return statistics  # A preview must not also count toward the completed capture.
+
+        matrices, rows, powers = statistics
+        if event_id in self.events:
+            # Chunks of one interval burst share an ID. Weight every FFT row equally.
+            previous, previous_rows, previous_powers = self.events[event_id]
+            matrices += previous
+            rows += previous_rows
+            powers += previous_powers
+        self.events[event_id] = matrices, rows, powers
+        if len(self.events) > capacity:
+            del self.events[min(self.events)]
+
+        # Late interval chunks can arrive out of acquisition order.
+        newest = sorted(self.events, reverse=True)[:count]
+        matrices, rows, powers = self.events[newest[0]]
+        if len(newest) == 1:
+            return matrices, rows, powers
+        matrices = matrices.copy()
+        powers = powers.copy()
+        for identifier in newest[1:]:
+            event_matrices, event_rows, event_powers = self.events[identifier]
+            matrices += event_matrices
+            rows += event_rows
+            powers += event_powers
+        return matrices, rows, powers
+
+
 class CaptureProcessor:
     def __init__(self):
         self.noise_key = None
         self.noise = None
-        self.backlog_key = None
-        self.events = {}
+        self.backlog = CovarianceBacklog()
 
     def process(self, samples, correction, window, shape, center, sample_rate, noise_key, beamformer, visualization, now, backlog_key=None, event_id=None, event_count=1):
         started = time.perf_counter()
@@ -97,8 +138,6 @@ class CaptureProcessor:
         if self.noise is not None and self.noise.needs_update(now):
             self.noise.update(power, now, spatial_noise=spatial_noise_power(spectra))
         capacity = {"signal": 16, "stream": 512}.get(noise_key[0], 100)
-        if not 1 <= event_count <= capacity:
-            raise ValueError(f"Beamforming backlog must contain 1 to {capacity} events")
         allowed = np.ones(bins, dtype=bool)
         if beamformer["reject_dc"]:
             allowed[bins // 2 - 2 : bins // 2 + 3] = False
@@ -111,32 +150,7 @@ class CaptureProcessor:
             squared_powers = np.array([bin_power_squared[first:stop].sum() for first, stop in bands])
         segments = spectra.shape[1]
         key = (noise_key, backlog_key, shape, bands, beamformer["reject_dc"])
-        if key != self.backlog_key:
-            self.events.clear()
-            self.backlog_key = key
-        if event_id is not None:
-            # Chunks of one interval burst share an ID. Weight every FFT row
-            # equally even when bursts have different numbers of chunks.
-            if event_id in self.events:
-                previous, previous_segments, previous_powers = self.events[event_id]
-                covariances += previous
-                segments += previous_segments
-                squared_powers += previous_powers
-            self.events[event_id] = (covariances, segments, squared_powers)
-            if len(self.events) > capacity:
-                del self.events[min(self.events)]
-            # Keep completed measurements when the slider moves. Select by
-            # acquisition order because interval chunks can arrive out of order.
-            selected = sorted(self.events, reverse=True)[:event_count]
-            covariances, segments, squared_powers = self.events[selected[0]]
-            if len(selected) > 1:
-                covariances = covariances.copy()
-                squared_powers = squared_powers.copy()
-                for identifier in selected[1:]:
-                    matrix, rows_in_event, powers = self.events[identifier]
-                    covariances += matrix
-                    segments += rows_in_event
-                    squared_powers += powers
+        covariances, segments, squared_powers = self.backlog.integrate(key, event_id, (covariances, segments, squared_powers), event_count, capacity)
         min_bins = beamformer["min_bandwidth_mhz"] * 1e6 * bins / sample_rate
         image, strongest = render_bands(bands, covariances, segments, shape, frequencies, min_bins, beamformer, visualization, squared_powers)
         return dict(rows=rows, image=image, strongest=strongest, noise=self.noise.power if self.noise is not None else None, span=(frequencies[0] / 1e6, frequencies[-1] / 1e6), dsp_ms=(time.perf_counter() - started) * 1000)
@@ -146,9 +160,7 @@ _processor = None
 
 
 def process_capture(*args):
-    global _processor
-    if _processor is None:
-        _processor = CaptureProcessor()
+    initialize_processor()
     return _processor.process(*args)
 
 

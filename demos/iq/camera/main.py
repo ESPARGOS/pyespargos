@@ -10,7 +10,6 @@ import multiprocessing
 import os
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
-from types import SimpleNamespace
 import pathlib
 import sys
 import threading
@@ -183,7 +182,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         self.capture_to_process_ms = 0.0
         self._manager = threading.Thread(target=self._manage_capture, daemon=True)
         self._status = "Synchronizing"  # overrides the calibration status while set
-        self._noise = None
+        self._noise_power = None
         self._correction = None
         self._correction_source = None
         self._capture_time = 0.0
@@ -391,7 +390,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         with self._lock:
             if received_at < self._cleared_at or calibration is not self.receiver.calibration:
                 return
-            self._noise = SimpleNamespace(power=result["noise"])
+            self._noise_power = result["noise"]
             if result["rows"] is not None:
                 self.waterfall.add_rows(result["rows"])
                 self._waterfall_dirty = True
@@ -550,7 +549,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         if trigger.get("mode") != "signal":
             return
         previous = trigger["threshold"]
-        noise = self._noise.power if self._noise is not None else None
+        noise = self._noise_power
         if time.monotonic() > self._capture_time + 3.0:
             threshold = max(8, previous // 2)
         elif noise is not None:

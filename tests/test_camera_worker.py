@@ -60,7 +60,7 @@ def test_burst_and_trigger_backlogs_include_quiet_rows_and_evict_whole_events():
     for event in range(101):
         process("accumulate", event, [1 if event == 0 else 0], count=1)
     assert process("accumulate", 101, [0], count=100) == (100, 0)
-    assert len(worker.events) == 100
+    assert len(worker.backlog.events) == 100
 
 
 def test_wideband_signal_keeps_directions_that_differ_across_frequency():

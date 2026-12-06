@@ -14,7 +14,7 @@ def test_threshold_update_cannot_restore_a_stale_trigger_mode():
     current = {"mode": "interval", "interval_chunks": 1024, "burst_chunks": 1}
     app = SimpleNamespace(
         autoThreshold=True,
-        _noise=None,
+        _noise_power=None,
         _capture_time=0,
         iqcontrol=SimpleNamespace(referenceBusy=False, _reference_io_lock=threading.Lock(), apply_capture_patch=applied.append),
         receiver=SimpleNamespace(get_config=lambda: {"trigger": current}, apply_config=applied.append),
@@ -31,7 +31,7 @@ def test_threshold_update_preserves_a_new_manual_threshold():
     applied = []
     app = SimpleNamespace(
         autoThreshold=True,
-        _noise=None,
+        _noise_power=None,
         _capture_time=0,
         iqcontrol=SimpleNamespace(referenceBusy=False, _reference_io_lock=threading.Lock(), apply_capture_patch=applied.append),
         receiver=SimpleNamespace(get_config=lambda: {"trigger": {"mode": "signal", "threshold": 128}}, apply_config=applied.append),
@@ -100,7 +100,7 @@ def test_auto_threshold_respects_firmware_limits(power, age, quiet, expected):
     updates = []
     app = SimpleNamespace(
         autoThreshold=True,
-        _noise=SimpleNamespace(power=np.array([power])) if power is not None else None,
+        _noise_power=np.array([power]) if power is not None else None,
         _capture_time=time.monotonic() - age,
         iqcontrol=SimpleNamespace(referenceBusy=False, _reference_io_lock=threading.Lock(), apply_capture_patch=updates.append),
         receiver=SimpleNamespace(get_config=lambda: {"trigger": trigger}, apply_config=updates.append),
