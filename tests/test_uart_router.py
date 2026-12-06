@@ -1,4 +1,5 @@
 import asyncio
+import gzip
 import importlib.util
 import unittest
 from pathlib import Path
@@ -39,6 +40,21 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         self.uart.enable_sensor_stream.assert_called_once()
         await passive.close()
         await first.close()
+
+    async def test_precompressed_assets_and_plain_fallback(self):
+        asset = b"export const value = 42;"
+        self.uart.request.return_value = UARTControlResponse(200, "text/plain", gzip.compress(asset))
+        response = await self.client.get("/bundle.js")
+        self.assertEqual(await response.read(), asset)
+        self.assertEqual(response.content_type, "text/javascript")
+        self.assertEqual(response.headers["Content-Encoding"], "gzip")
+        self.uart.request.assert_called_once_with("GET", "bundle.js.gz", b"")
+
+        self.uart.request.side_effect = [UARTControlResponse(404, "text/plain", b""), UARTControlResponse(200, "text/javascript", asset)]
+        response = await self.client.get("/older.js")
+        self.assertNotIn("Content-Encoding", response.headers)
+        self.assertEqual(await response.read(), asset)
+        self.uart.request.assert_called_with("GET", "older.js", b"")
 
     async def test_head_and_unsupported_methods_never_issue_a_post(self):
         self.uart.request.return_value = UARTControlResponse(200, "text/plain", b"test")

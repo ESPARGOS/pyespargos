@@ -14,6 +14,8 @@ sys.path.append(str(pathlib.Path(__file__).resolve().parents[1]))
 
 from espargos.uart import UARTClient, UARTProtocolError, UARTTimeoutError, is_uart_host
 
+ASSET_TYPES = {".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml"}
+
 
 class UARTRouter:
     def __init__(self, uart_host: str):
@@ -77,16 +79,23 @@ class UARTRouter:
             )
 
         body = await request.read()
+        asset_type = ASSET_TYPES.get(pathlib.PurePosixPath(path).suffix) if method == "GET" and not path.startswith("api/") else None
+        headers = {"Vary": "Accept-Encoding"} if asset_type else {}
         try:
             async with self._rpc_lock:
-                response = await asyncio.to_thread(self.uart.request, method, path, body)
+                response = None
+                if asset_type and "gzip" in (token.strip().lower() for token in request.headers.get("Accept-Encoding", "").split(",")):
+                    response = await asyncio.to_thread(self.uart.request, method, path + ".gz", body)
+                    if response.status == 200:
+                        headers.update({"Content-Type": asset_type, "Content-Encoding": "gzip"})
+                if response is None or response.status == 404:
+                    response = await asyncio.to_thread(self.uart.request, method, path, body)
         except UARTTimeoutError:
             return web.Response(status=504, text="")
         except (UARTProtocolError, OSError):
             return web.Response(status=502, text="")
-        headers = {}
         if response.content_type:
-            headers["Content-Type"] = response.content_type
+            headers.setdefault("Content-Type", response.content_type)
         return web.Response(status=response.status, headers=headers, body=response.body)
 
     async def handle_stream(self, request: web.Request) -> web.WebSocketResponse:
@@ -124,7 +133,6 @@ class UARTRouter:
 
         tasks = []
         try:
-            # Switch from synchronous reads to the stream reader between RPCs.
             if owner != "uart" or len(self._stream_clients) == 1:
                 async with self._rpc_lock:
                     self.uart.enable_sensor_stream()
