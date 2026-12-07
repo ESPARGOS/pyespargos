@@ -162,8 +162,8 @@ gain for each packet.
 To use the built-in LE 1M reference, choose **LE 1M / Coded** and set
 **Reference Generation** to **During Calibration** in **Bluetooth LE
 Settings**. Put all eight sensors on the board in BLE mode and start pool
-processing, then call ``receiver.calibrate(board_index=0)``. The call
-uses the REF input, then restores the original input. Automatic gain switches
+processing, then call ``receiver.calibrate(board_index=0)``. Calibration covers one board at a time. Its :doc:`clock group <clock-groups>`
+master supplies the built-in reference. The call uses the REF input, then restores the original input. Automatic gain switches
 to manual during the measurement. Expert gain keeps the selected gain words.
 Each sensor needs enough advertisements in common with the reference antenna.
 Different sensors can use different advertisements. If calibration times out at
@@ -171,8 +171,7 @@ Different sensors can use different advertisements. If calibration times out at
 
 For LE 2M calibration, feed an external LE 2M advertisement to the
 reference network on the selected channel. Pass its advertiser MAC as
-``reference_address``. See :doc:`calibration` for reference routing and
-broadband or cross-board calibration.
+``reference_address``. See :doc:`combined-arrays` for reference cabling.
 
 Use ``receiver.apply_config()`` for live changes. Ordinary gain changes, RF
 input changes and changes to sample rate preserve a compatible correction.

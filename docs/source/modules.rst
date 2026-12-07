@@ -228,7 +228,6 @@ Common
    :members:
    :undoc-members:
    :show-inheritance:
-   :no-index:
 
 espargos.board_iq
 -----------------

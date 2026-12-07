@@ -1,27 +1,10 @@
-Phase-Coherent Multi-Array Systems
-==================================
+Wiring a shared clock
+=====================
 
-By default, each ESPARGOS device with its 2 × 4 antennas is phase-coherent only *within itself*: the eight antennas of one array share a common reference, but separate arrays each use their own internal reference and are therefore *not* mutually phase-coherent.
-We can operate multiple ESPARGOS devices coherently by sharing a clock and
-calibrating their relative phase and timing offsets. This applies to WiFi
-reception, raw IQ reception and IQ transmission.
-This is an advanced feature intended for research use only.
-
-A phase-coherent system built from several ESPARGOS devices can be arranged in two ways:
-
-* **One large-aperture array**. The devices are mounted close together to synthesize a single, larger antenna array with finer angular resolution than an individual device.
-* **Multiple distributed arrays**. The devices are spread across the environment to observe it from several vantage points, while still being mutually phase-coherent.
-
-Both arrangements use the same wiring and configuration. Only the placement of the devices differs.
-This page describes how to wire and configure the devices for phase-coherent operation.
-If you don't need phase-coherence *across* devices, there is no need to follow these instructions: individual, unsynchronized ESPARGOS arrays are the normal configuration.
-
-.. note::
-   Several independent, unsynchronized arrays are sufficient for many applications.
-   Angle-of-arrival (AoA) localization relies only on the phase coherence *within* a single device and needs no synchronization between devices.
-   Comparing arrival times across devices, combining their received signals
-   coherently, or steering a transmit beam across boards requires a shared
-   timing reference and the appropriate calibration.
+Use this setup to operate several ESPARGOS boards as one coherent array.
+The boards can form a single aperture or be distributed across a room.
+Each receives the same reference signal, including the board that generates it.
+If your boards use independent clocks, go directly to :doc:`clock-groups`.
 
 .. figure:: _static/phase-coherent-topology.png
    :alt: Phase-coherent star-topology setup
@@ -30,15 +13,12 @@ If you don't need phase-coherence *across* devices, there is no need to follow t
 
    Distributed star-topology setup: the master's SYNC OUT drives a power amplifier (PA) whose output feeds an RF power splitter. One splitter port returns to the master's own SYNC IN. The rest feed the slaves. The diagram shows only the synchronization (SYNC) cables. For up to four devices, the PA and splitter can be combined into a single *ESPARGOS Splitter* unit (dashed box).
 
-Hardware Setup
+Hardware setup
 --------------
-Every ESPARGOS array integrates a reference signal generator that produces the frequency-multiplexed 40 MHz clock and 2.4 GHz phase synchronization signals.
-By default, each array uses its own internal reference, so only the eight antennas *within* that array are phase-synchronous, and separate boards are not mutually phase-coherent.
 
-To make multiple ESPARGOS devices phase-coherent with each other, all devices must share the same reference signal.
-Arbitrarily select one of the arrays as the **master**: it generates the shared reference for the whole system.
-All other arrays act as **slaves** that lock onto this reference.
-The reference signal is distributed via the **SYNC OUT** and **SYNC IN** SMA ports on the side panel of each device.
+Choose one board as the master. Its SYNC OUT carries both the 40 MHz clock
+and the 2.4 GHz phase reference. Connect the splitter outputs to the SYNC IN
+ports on all boards. The slaves and the master then receive the same reference.
 
 .. figure:: _static/sync-ports.png
    :alt: SYNC IN and SYNC OUT ports
@@ -85,8 +65,8 @@ The power of the clock signal is the most critical. The phase reference signal i
    An open, unterminated, or poorly shielded SYNC OUT can radiate the 2.4 GHz signal like an antenna, which may interfere with other equipment or violate local regulations.
    Never run a master with SYNC OUT left open: always route it through shielded SMA cabling into a splitter, or terminate the port.
 
-Software Setup
-----------------
+Set the reference source
+------------------------
 
 The reference role describes the wiring. It is independent of whether the
 sensors use WiFi, IQ RX or IQ TX. In the web interface's **Settings**, select
@@ -122,74 +102,23 @@ boards.
    a calibration signal. Calibrate the connected boards together through one
    :class:`Pool <espargos.pool.Pool>` so the library controls both the source and the receivers.
 
-Configure a combined pool
----------------------------
+Check the master
+----------------
 
-An array configuration records board addresses, antenna positions and the
-reference cables from splitter outputs to boards. For example, the supplied
-aperture-kit configuration describes four boards arranged as an 8 × 4 array::
+Open the kit layout and check that Python identifies the board wired to
+the splitter input::
 
    from espargos import Pool
 
-   pool = Pool.from_config("config/aperture-kit-8x4.yml")
-
-Each board's ``cable.length`` is in metres. ``cable.velocity_factor`` gives
-propagation speed relative to the speed of light. Calibration uses these
-values to account for different cable delays. Use the cable manufacturer's
-velocity factor and the measured cable length. Equal cables contribute a
-common delay, so their length differences are zero.
-
-If the master supplies only the reference, give its address as
-the clock group’s ``master`` and leave its antennas out of the layout.
-See :doc:`modes` for a controller-only master example.
-
-The configuration describes geometry and cabling. It does not select sensor
-modes or establish the physical clock connection. See :doc:`pool` for choosing
-sensor subsets and assigning different roles.
-
-Calibrate for the chosen sensor modes
----------------------------------------
-
-:meth:`pool.calibrate() <espargos.pool.Pool.calibrate>` measures the corrections needed for the sensors' current
-roles. To calibrate the receivers of a shared-clock kit together::
-
    with Pool.from_config("config/aperture-kit-8x4.yml") as pool:
-       pool.configure(mode="wifi", channel=6)
-       calibration = pool.calibrate()
+       group, = pool.clock_groups
+       print(pool.master_for(group).host)
 
-For IQ reception, we configure the sample rate and frequency before calibration::
+Each board's ``cable.length`` is in metres. Set ``cable.velocity_factor``
+to the propagation speed specified by the cable manufacturer, expressed as
+a fraction of the speed of light. Calibration uses these values to correct
+for differences in cable delay.
 
-   with Pool.from_config("config/aperture-kit-8x4.yml") as pool:
-       pool.configure(mode="iq_rx", frequency_hz=2437e6,
-                      sample_rate_hz=80e6)
-       calibration = pool.calibrate()
-
-These examples obtain calibration results. :doc:`wifi-reception` and
-:doc:`iq-reception` show how to acquire measurements, and :doc:`calibration`
-explains how to apply corrections and combine calibration groups.
-
-IQ transmit calibration
--------------------------
-
-For IQ TX, prepare the signals before calling :meth:`pool.calibrate() <espargos.pool.Pool.calibrate>`. There are
-two methods:
-
-* ``tx_method="monitor"``: sensors transmit into REF and the controller
-  receives them. This requires a bidirectional RF path through the reference
-  network.
-* ``tx_method="reciprocity"``: sensors receive the controller reference and
-  exchange pilots with each other. The controller-to-sensor path may be
-  unidirectional. Sensor-to-sensor coupling must still be sufficient for the
-  selected antennas to be calibrated together.
-
-.. warning::
-
-   Aperture kits with an amplifying reference splitter cannot use the
-   controller-monitor method through that splitter. Use reciprocity with
-   ``path="reference"``, or an antenna feed if the reference network does not
-   provide sufficient coupling between sensors.
-
-Use the Python library for combined-array TX calibration. The web interface
-supports TX calibration on standalone arrays only. See :doc:`iq-transmission`
-for waveform preparation and beam steering, and :doc:`calibration` for the
-signal paths used by each method.
+See :doc:`calibration` to measure the kit's phase and delay corrections.
+For a dedicated reference controller or additional independent arrays,
+see :doc:`clock-groups`.

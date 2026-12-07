@@ -89,7 +89,7 @@ To send a live waveform or a sequence of symbols from your computer, see
 :doc:`iq-transmit-streaming`.
 
 An individual array can also use ``tx_method="monitor"`` for calibration.
-See :doc:`calibration` for the two methods and their requirements.
+See :doc:`calibration-methods` for the two methods and their requirements.
 
 To transmit through an antenna feed, configure ``output="antenna_r"`` or
 ``"antenna_l"`` instead. ``"isolated"`` disconnects both antennas and Reference.
@@ -223,8 +223,8 @@ can mix four cyclic beams and one optional live stream.
 The sum of the amplitude-weight magnitudes must not exceed one. The library
 raises an error if either limit is exceeded.
 
-Beamspace steering across boards requires their antenna positions, a shared
-clock and reference distribution. For a combined aperture, load its layout::
+Beamspace steering across boards requires their antenna positions, one calibrated
+:doc:`clock group <clock-groups>` and reference distribution. For a combined aperture, load its layout::
 
    with Pool.from_config("config/aperture-kit-8x4.yml") as pool:
        pool.configure(mode="iq_tx", frequency_hz=2380e6)

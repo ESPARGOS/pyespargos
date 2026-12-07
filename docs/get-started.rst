@@ -11,7 +11,7 @@ radio called a sensor. The controller connects the sensors to your
 computer. You can open its IP address in a browser to configure the
 array, or connect to the same address from Python with *pyespargos*.
 
-Follow the `installation instructions <https://github.com/ESPARGOS/pyespargos#installation>`_
+Follow the `installation instructions <https://github.com/ESPARGOS/pyespargos#user-content-installation>`_
 for your operating system. Use your controller's address in place of
 ``192.168.1.2`` in the examples.
 
@@ -54,7 +54,8 @@ each sensor and the controller radio do.
 To use several boards as a single phase-coherent array, connect them to a
 shared clock and load their layout with
 :meth:`Pool.from_config() <espargos.pool.Pool.from_config>`.
-See :doc:`combined-arrays` for the wiring and layout file.
+See :doc:`combined-arrays` for wiring, or :doc:`clock-groups` to use several
+independent arrays in the same pool.
 
 Calibration and demos
 ---------------------

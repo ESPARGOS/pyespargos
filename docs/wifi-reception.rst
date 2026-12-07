@@ -38,7 +38,8 @@ We can tune subsets of sensors to different WiFi channels. For example:
        calibration = pool.calibrate()
 
 Each clock group has a separate RX calibration for each channel in use.
-See :ref:`calibration-clock-groups` for how the receiver matches packets across groups.
+When sensors use different channels, use a :ref:`callback predicate <wifi-packet-matching>`
+that waits for receivers on the packet’s channel.
 
 Minimal Example
 ---------------
@@ -68,9 +69,51 @@ The following code example receives clustered CSI from one ESPARGOS device:
        while True:
            pool.run()
 
+The example requests L-LTF estimates for all supported OFDM packet formats.
+The callback skips packets without L-LTF CSI, such as 802.11b packets.
+
 :class:`Pool <espargos.pool.Pool>` manages connections and cleanup. :attr:`pool.wifi <espargos.pool.Pool.wifi>` supplies a shared
 :class:`WiFiTransceiver <espargos.wifi_transceiver.WiFiTransceiver>` for packet processing. For antenna selections, combined arrays and
 mixed RX/TX operation, see :doc:`pool`.
+
+.. _wifi-packet-matching:
+
+WiFi CSI from independently clocked boards
+------------------------------------------
+
+A WiFi CSI callback can receive observations of one transmission from **any
+of the pool's clock groups**. For example, we can compare received power at
+three locations without first calibrating them. Matching the packet and
+deciding when to call the application are two separate decisions.
+
+The receiver uses WiFi frame information, such as transmitter address and
+sequence number, to associate reports from different groups. Within a group
+it can also use aligned timestamps to distinguish
+repeated transmissions. If an observation could belong to two transmissions, the receiver skips it. This matters for frames such as ACKs that
+can look identical each time. A callback predicate decides when the
+observations already associated with a packet suffice for that application.
+
+Registering a callback
+without a predicate waits for **every sensor configured for WiFi reception
+in the pool to report CSI for the same transmitted packet**, across all
+clock groups. In the :doc:`clock-groups` example, all 48 sensors are in WiFi mode::
+
+   pool.wifi.add_callback(receive_csi)
+
+If one of those receivers misses the packet, the default callback skips it.
+To accept partial coverage, supply a predicate. For the board order in
+:ref:`pool-clock-groups`, this one accepts a packet as soon as at
+least one antenna in each of the three locations has reported CSI::
+
+   def heard_at_all_locations(packet):
+       seen = packet.completion  # axes: board, row, column
+       return seen[:4].any() and seen[4].any() and seen[5].any()
+
+   pool.wifi.add_callback(receive_csi, callback_predicate=heard_at_all_locations)
+
+
+Processing CSI reports
+----------------------
 
 The lower-level classes remain available for custom integrations:
 
@@ -79,17 +122,6 @@ It connects to the controller and receives measurements from its sensors over Et
 WiFi reception settings and individual CSI messages are available through :attr:`~espargos.board.Board.wifi_rx`.
 The optional :attr:`~espargos.board.Board.wifi_tx` interface controls scheduled WiFi transmissions.
 Most CSI applications use :class:`.WiFiTransceiver`, even when working with only one ESPARGOS device.
-
-**The** :class:`.WiFiTransceiver` **class** is responsible for handling the clustering of CSI from one or multiple ESPARGOS boards.
-When the microcontrollers ("sensors") on the ESPARGOS array board receive a WiFi packet, they just forward the CSI estimates to the central controller together with packet metadata like MAC address, timestamp and frame counter.
-The controller then forwards the CSI estimates to the computer running *pyespargos*, which is then responsible for figuring out which CSI estimates belong to the same WiFi packet.
-By default, the callback runs once every sensor configured for WiFi reception
-in the pool has reported CSI for the same transmitted packet. If a receiver
-misses that packet, the callback skips it. To accept fewer receivers, pass a
-``callback_predicate`` to :meth:`~espargos.wifi_transceiver.WiFiTransceiver.add_callback`.
-The example enables ``acquire_csi_force_lltf`` so that every supported OFDM packet is represented by its L-LTF channel estimate, regardless of whether its native format is legacy, HT, or HE.
-This gives applications a consistent 53-subcarrier CSI representation across different transmitters.
-The callback predicate additionally ignores packets without usable L-LTF CSI, such as 802.11b packets.
 
 Obtain receivers through :attr:`pool.wifi <espargos.pool.Pool.wifi>` or :attr:`pool.iq <espargos.pool.Pool.iq>`. They share the connections
 and processing lifecycle owned by the pool.
@@ -101,11 +133,9 @@ Use ``timeout=0`` when integrating with a GUI or another event loop that must ne
 
 With CSI Backlog
 ----------------
-When working with a :class:`.WiFiTransceiver` of ESPARGOS devices, you get a callback whenever there is a new complete CSI cluster.
-However, in many cases, you don't care about the instantaneous CSI at this very moment in time, but instead want to operate on the last couple of channel estimates.
-This is what the :class:`.CSIBacklog` class is for:
-This class collects CSI alongside other data (like timestamps, RSSI) from complete cluster up until a certain predefined size limit is reached.
-The application code can query the backlog whenever it needs recent CSI.
+Use :class:`.CSIBacklog` when you need a window of recent packets. It stores
+the fields you select, such as CSI, timestamps or RSSI, up to the number of
+packets given by ``size``.
 
 .. code-block:: python
 

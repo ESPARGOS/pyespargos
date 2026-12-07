@@ -12,6 +12,9 @@ example, you can follow a carrier as it drifts or demodulate a signal that
 crosses many block boundaries. For short events that need several MHz of
 bandwidth, use the triggered captures in :doc:`iq-reception`.
 
+Streaming uses the same :ref:`per-group callbacks and completion masks <iq-capture-groups>`
+as triggered IQ.
+
 Continuous capture uses the downsample trigger in IQ RX mode. The Bluetooth
 capture path supplies 1.6 MSa/s through the 1.2 MHz analog filter. Each sensor
 digitally low-pass filters those samples before reducing them to the requested
@@ -100,8 +103,7 @@ Choose a fixed gain before calibrating for phase measurements. Each receiver
 is measured at its operating gain. An automatic gain change can shift phase
 during reception. Manual gain edits preserve the capture epoch and stored
 correction. After changing center frequency or sample rate, recalibrate
-and get a new correction. See :doc:`calibration` for reference
-cable settings.
+and get a new correction. See :doc:`combined-arrays` for reference cable settings.
 
 Recording consecutive samples
 -----------------------------

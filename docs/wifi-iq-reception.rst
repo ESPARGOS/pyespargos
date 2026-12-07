@@ -163,8 +163,9 @@ reference measurement have calibrated coefficients.
 Phase calibration
 -----------------
 
-For direction finding, calibrate at the frequency you want to measure. With the board's internal WiFi reference configured
-for generation during calibration, run::
+For direction finding, calibrate at the frequency you want to measure. Calibrate one board at a time, even in a shared-clock kit. Its
+:doc:`clock group <clock-groups>` master supplies the WiFi reference packets.
+With reference generation enabled during calibration, run::
 
    pool.configure(mode="wifi_iq", channel=6, rx_gain=30,
                   output="antenna_r")
@@ -173,7 +174,7 @@ for generation during calibration, run::
    pool.start_processing()
 
 Calibration temporarily routes the sensors to the reference input, measures
-their relative phase at manual gain index 30, then restores each antenna’s input and gain.
+their relative phase at a fixed gain, then restores each antenna’s input and gain.
 During reception, the SDK uses the gain recorded during each packet's training
 field to correct for gain-dependent phase shifts. An antenna whose gain changed
 during training is left out of the calibrated estimate. Use ``pool.wifi_iq.configure(settings)`` to change settings during reception.

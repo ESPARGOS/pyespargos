@@ -1,30 +1,51 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="180" viewBox="0 0 720 180" role="img" aria-labelledby="title desc">
-  <title id="title">Three clock groups in one pool</title>
-  <desc id="desc">The master supplies a clock to three other boards. Two standalone boards each run on their own internal clock.</desc>
-  <rect x="1" y="1" width="718" height="178" rx="8" fill="#fafcfc" stroke="#90a4ae"/>
-  <g font-family="sans-serif" font-size="15" text-anchor="middle" fill="#23363e">
-    <text x="360" y="25" font-weight="bold">Pool · 48 antennas</text>
-    <g fill="#e6f4f0" stroke="#51947d">
-      <rect x="12" y="38" width="348" height="128" rx="6"/>
-      <rect x="371" y="38" width="162" height="128" rx="6"/>
-      <rect x="544" y="38" width="164" height="128" rx="6"/>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="720" height="245" viewBox="0 0 720 245" role="img" aria-labelledby="title desc">
+  <title id="title">Three clock groups in one ESPARGOS pool</title>
+  <desc id="desc">The kit's master sends its clock through a splitter to all four boards, including itself. The two standalone arrays each use their own internal clock.</desc>
+  <defs>
+    <!-- Array face and antenna pads from the combined-arrays wiring illustration. -->
+    <circle id="pad" r="6" fill="#b59024" stroke="#e9d596"/>
+    <g id="array">
+      <rect x="-40" y="-21" width="80" height="42" rx="1.5" fill="#104c1c" stroke="#0a3212"/>
+      <use xlink:href="#pad" x="-28" y="-9"/><use xlink:href="#pad" x="-9" y="-9"/>
+      <use xlink:href="#pad" x="9" y="-9"/><use xlink:href="#pad" x="28" y="-9"/>
+      <use xlink:href="#pad" x="-28" y="9"/><use xlink:href="#pad" x="-9" y="9"/>
+      <use xlink:href="#pad" x="9" y="9"/><use xlink:href="#pad" x="28" y="9"/>
     </g>
-    <text x="186" y="64">Kit · 32 antennas</text>
-    <text x="452" y="64">Array · 8 antennas</text>
-    <text x="626" y="64">Array · 8 antennas</text>
-    <g fill="none" stroke="#447c6c" stroke-width="2">
-      <path d="M186 96v17 M70 126v-13h232v13 M186 113v13"/>
+    <marker id="arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 8 4 0 8Z" fill="#495054"/>
+    </marker>
+  </defs>
+
+  <rect width="720" height="245" fill="white"/>
+  <path d="M364 15v215 M542 15v215" fill="none" stroke="#d4ddd5"/>
+  <g font-family="sans-serif" text-anchor="middle" fill="#283034">
+    <g font-size="16" font-weight="bold">
+      <text x="182" y="29">Four-board kit</text>
+      <text x="453" y="29">Standalone array</text>
+      <text x="631" y="29">Standalone array</text>
     </g>
-    <g fill="#fff" stroke="#759b92">
-      <rect x="139" y="72" width="94" height="27" rx="4"/>
-      <rect x="23" y="126" width="94" height="27" rx="4"/>
-      <rect x="139" y="126" width="94" height="27" rx="4"/>
-      <rect x="255" y="126" width="94" height="27" rx="4"/>
-      <rect x="385" y="98" width="134" height="28" rx="4"/>
-      <rect x="559" y="98" width="134" height="28" rx="4"/>
+
+    <use xlink:href="#array" x="182" y="70"/>
+    <text x="254" y="75" font-size="14">Master</text>
+    <g fill="none" stroke="#495054" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)">
+      <path d="M182 92v18"/>
+      <path d="M138 123H112V70h29"/>
+      <path d="M149 136v17H65v24"/>
+      <path d="M182 136v41"/>
+      <path d="M215 136v17h84v24"/>
     </g>
-    <text x="186" y="91">Master</text>
-    <text x="70" y="145">Slave</text><text x="186" y="145">Slave</text><text x="302" y="145">Slave</text>
-    <text x="452" y="117">Internal clock</text><text x="626" y="117">Internal clock</text>
+    <rect x="138" y="110" width="88" height="26" rx="5" fill="#ecfaf0" stroke="#207b3b" stroke-dasharray="4 3"/>
+    <text x="182" y="128" font-size="14">Splitter</text>
+    <use xlink:href="#array" x="65" y="199"/>
+    <use xlink:href="#array" x="182" y="199"/>
+    <use xlink:href="#array" x="299" y="199"/>
+
+    <use xlink:href="#array" x="453" y="123"/>
+    <use xlink:href="#array" x="631" y="123"/>
+    <g font-size="14">
+      <text x="453" y="167">Internal clock</text>
+      <text x="631" y="167">Internal clock</text>
+    </g>
   </g>
 </svg>

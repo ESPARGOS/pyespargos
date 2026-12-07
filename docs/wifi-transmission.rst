@@ -79,7 +79,7 @@ every board. For different schedules per board, pass an
 :class:`espargos.wifi_tx.WiFiTxConfig <espargos.wifi_tx.WiFiTxConfig>`. :func:`espargos.wifi_tx.build_tx_config() <espargos.wifi_tx.build_tx_config>`
 converts a schedule expressed in common calibrated time into individual
 sensor clock times. This requires the corresponding WiFi clock calibration
-and, for coherent operation across boards, a shared reference.
+within one :doc:`clock group <clock-groups>` for all sensors on the common schedule.
 
 :meth:`get_tx_configs() <espargos.wifi_transceiver.WiFiTransceiver.get_tx_configs>` returns each board's configuration. :meth:`get_tx_config() <espargos.wifi_transceiver.WiFiTransceiver.get_tx_config>`
 returns a single configuration only when the boards agree. For direct

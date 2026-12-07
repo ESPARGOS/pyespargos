@@ -6,8 +6,7 @@ IQ Reception
    The Bluetooth capture path and continuous IQ receive streaming are experimental and under development.
    The associated demos are unstable, and the API will change without notice.
 
-ESPARGOS can capture raw complex (I/Q) samples, synchronized across its
-antennas and boards. This uses an undocumented debug path in the ESP32 modem
+ESPARGOS can capture raw complex (I/Q) samples, synchronized across antennas in the same clock group. This uses an undocumented debug path in the ESP32 modem
 that bypasses WiFi packet processing. Read about our discovery in the `ESP32
 SDR write-up <https://espargos.net/espsdr/>`_.
 
@@ -38,7 +37,7 @@ calibration measures and how to apply the corrections:
        pool.start_processing()
        input("Capturing. Press Enter to stop... ")
 
-The callback receives matching samples from all antennas. :attr:`cluster.iq <espargos.iq_cluster.IQCluster.iq>` is a
+In this example the callback receives matching samples from all eight antennas. :attr:`cluster.iq <espargos.iq_cluster.IQCluster.iq>` is a
 complex NumPy array with shape ``(boards, rows, columns, 256)``. For one board,
 that is ``(1, 2, 4, 256)``.
 
@@ -54,6 +53,35 @@ that is ``(1, 2, 4, 256)``.
 :meth:`pool.start_processing() <espargos.pool.Pool.start_processing>` starts one worker that processes both IQ and CSI
 and invokes their registered callbacks.
 Do not also call :meth:`run() <espargos.pool.Pool.run>` from your own loop while that thread is running.
+
+.. _iq-capture-groups:
+
+Sample-aligned IQ captures
+--------------------------
+
+The clock source determines the rate at which counters advance. Receivers
+also need a measured common time origin before their timestamps or IQ sample
+indices can identify the same instant. Timestamp-based clustering therefore
+uses only receivers with valid timing alignment in the same clock group.
+An IQ stream carries blocks of samples. Receivers on a common sample grid
+can contribute to the same block. Equal sample indices from two independently clocked boards can refer to different instants.
+
+One IQ callback can serve the entire pool. Each synchronized capture
+identifies its ``clock_group``. By default the callback waits for all expected
+receivers *in that group*. A custom ``callback_predicate`` can accept a
+subset. For example, an application can process kit captures as they arrive::
+
+   def receive(capture):
+       if capture.clock_group == kit:
+           process_kit(capture.iq, capture.completion)
+
+   pool.iq.add_callback(receive)
+
+Here ``kit`` is the four-board group from :doc:`clock-groups`. Array-shaped IQ
+results keep the pool's board indexing. The completion mask is false for
+antennas outside the capture's group. An operation that explicitly requires
+one aligned capture or one coherent beam across independent groups raises
+an error identifying the groups involved.
 
 Capture paths
 -------------

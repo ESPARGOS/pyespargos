@@ -1,5 +1,5 @@
-Modes
-=====
+Sensor and controller modes
+===========================
 
 .. warning::
 
@@ -71,27 +71,8 @@ selection with ``board.get_controller_mode()`` and change it with
 ``board.set_controller_mode("wifi_iq")``.
 The other values are ``wifi``, ``ble`` and ``iq``.
 
-A controller-only master
-------------------------
-
-A board can supply the shared reference while the other arrays do all the
-receiving or transmitting. Give its address separately when you open the
-pool. For example, this setup has two receiving boards and 16 antennas::
-
-   from espargos import ClockGroup, Pool
-
-   group = ClockGroup(["192.168.1.3", "192.168.1.4"], master="192.168.1.2")
-   with Pool(clock_groups=[group]) as pool:
-       pool.configure(mode="wifi", channel=6)
-       calibration = pool.calibrate()
-
-Configure the master and slave reference connections as described in
-:doc:`combined-arrays`. The pool applies sensor modes to the two receiving
-boards and waits for their antennas. It uses the master's controller radio
-for the reference. Its eight sensors keep their existing roles. You can
-access the master directly as ``pool.master_for(group)``.
-
-See :ref:`pool-clock-groups` for the equivalent layout file.
+A controller can supply the reference even if none of its sensors participate.
+See :ref:`choosing-the-clock-master` for the pool configuration.
 
 Mixing roles
 ------------
@@ -118,7 +99,7 @@ Here ``handle_iq`` and ``handle_csi`` are your measurement callbacks. By
 default, each receiver waits for the antennas in its own mode. Results keep
 the pool's antenna layout, with gaps for antennas that did not contribute.
 To calibrate both groups across the kit, call ``pool.calibrate()``
-after assigning the modes. See :doc:`calibration` for the reference connections.
+after assigning the modes. See :doc:`calibration` for how the pool calibrates each role.
 
 Each sensor has one role at a time. If two selections overlap, the later
 mode change takes effect on the shared antennas. Some settings apply to the

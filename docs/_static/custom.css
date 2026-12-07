@@ -16,3 +16,11 @@ body {
 .rst-content.style-external-links a.reference.external.image-reference::after {
 	content: none;
 }
+
+.wy-menu-vertical .caption[role="heading"] {
+	color: #72df92;
+}
+
+.rst-content .toctree-wrapper .caption[role="heading"] {
+	color: var(--themecolor);
+}
