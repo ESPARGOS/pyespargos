@@ -27,7 +27,7 @@ class ReferenceControllerTests(unittest.TestCase):
             calls.append("sync")
             synced.set()
 
-        receiver = SimpleNamespace(set_reference_tone=tone, add_callback=lambda cb: None, add_accumulation_callback=lambda cb: None, add_stream_callback=lambda cb: None)
+        receiver = SimpleNamespace(set_reference_tone=tone, chunks=SimpleNamespace(subscribe=lambda cb: None), accumulations=SimpleNamespace(subscribe=lambda cb: None), blocks=SimpleNamespace(subscribe=lambda cb: None))
         controller = IQController(SimpleNamespace(iq=receiver, boards=[], calibrate=sync))
         try:
             controller.reference_apply("cw", 2437, 7.5)
@@ -54,9 +54,9 @@ class ReferenceControllerTests(unittest.TestCase):
 
         callbacks = []
         receiver = SimpleNamespace(
-            add_callback=callbacks.append,
-            add_accumulation_callback=callbacks.append,
-            add_stream_callback=callbacks.append,
+            chunks=SimpleNamespace(subscribe=callbacks.append),
+            accumulations=SimpleNamespace(subscribe=callbacks.append),
+            blocks=SimpleNamespace(subscribe=callbacks.append),
             calibration=SimpleNamespace(phase_offsets=[0.0]),
             calibration_center_frequency=2437e6,
             calibration_sample_rate=80e6,
@@ -115,9 +115,9 @@ class ReferenceControllerTests(unittest.TestCase):
 
         calls = []
         receiver = SimpleNamespace(
-            add_callback=lambda cb: None,
-            add_accumulation_callback=lambda cb: None,
-            add_stream_callback=lambda cb: None,
+            chunks=SimpleNamespace(subscribe=lambda cb: None),
+            accumulations=SimpleNamespace(subscribe=lambda cb: None),
+            blocks=SimpleNamespace(subscribe=lambda cb: None),
             master_board=SimpleNamespace(iq=SimpleNamespace(set_reference=lambda *args: calls.append(args))),
             set_reference_tone=lambda **kwargs: calls.append(kwargs),
         )

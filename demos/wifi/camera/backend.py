@@ -23,7 +23,7 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
     """Display CSI supplied by the receiver selected by the application."""
 
     DEFAULT_CONFIG = {
-        "receiver": {"mac_list_enabled": False, "additional_calibration": "", "csi_completion_timeout": 0.2},
+        "receiver": {"mac_list_enabled": False, "additional_calibration": "", "min_antennas": 2},
         "camera": CameraView.DEFAULT_CONFIG,
         "beamformer": {
             "type": "FFT",
@@ -99,6 +99,9 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
 
     @PyQt6.QtCore.pyqtSlot()
     def updateSpatialSpectrum(self):
+        if not hasattr(self, "backlog"):
+            return
+        backlog_version = self.backlog.version
         result = self.get_backlog_csi("host_timestamp", "mac", "rf_switch_state", *self.level_fields, allow_incomplete=True, remove_global_sto=False, return_format=True)
         if result is None:
             self._clear_measurements()
@@ -111,7 +114,7 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
                 self._clear_measurements()
                 return
             csi, timestamps, macs, receiver_state, *levels = (field[recent] for field in (csi, timestamps, macs, receiver_state, *levels))
-        packets = (csi_format, timestamps.tobytes())
+        packets = (backlog_version, csi_format, timestamps.tobytes())
         if packets == self._rendered_packets:
             return
         rssi = self.received_power(csi, levels)
@@ -300,12 +303,7 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
         self._rendered_packets = packets
 
     def _cb_predicate(self, cluster):
-        csi_completion_state = cluster.completion
-        timeout_condition = False
-        if self.appconfig.get("receiver", "csi_completion_timeout") > 0:
-            timeout_condition = np.sum(csi_completion_state) >= 2 and cluster.age > self.appconfig.get("receiver", "csi_completion_timeout")
-
-        return np.all(csi_completion_state) or timeout_condition
+        return cluster.completion.sum() >= self.appconfig.get("receiver", "min_antennas")
 
     def _update_steering_vectors(self):
         self.steering_vectors_2d = espargos.array_processing.steering_vectors_2d(

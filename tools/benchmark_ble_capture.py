@@ -29,12 +29,12 @@ def capture(host, seconds, rounds, output, routes):
             stage = active
             if stage is None or cluster.packet.generation != stage["generation"] or cluster.is_calibration:
                 return
-            stage["events"][id(cluster)] = [time.monotonic(), None, cluster]
+            stage["events"][cluster.id] = [time.monotonic(), None, cluster]
 
         def complete(cluster):
             stage = current
-            if stage is not None and id(cluster) in stage["events"]:
-                stage["events"][id(cluster)][1] = time.monotonic()
+            if stage is not None and cluster.id in stage["events"]:
+                stage["events"][cluster.id][1:] = [time.monotonic() if cluster.complete else None, cluster]
 
         def packet(message):
             stage = active
@@ -43,8 +43,8 @@ def capture(host, seconds, rounds, output, routes):
                 stage["record_bytes"] += len(bytes(message.payload))
                 stage["crc_records"] += int(message.payload.crc_valid)
 
-        receiver.add_callback(discover, lambda c: True)
-        receiver.add_callback(complete)
+        receiver.packets.subscribe(discover, delivery="first")
+        receiver.packets.subscribe(complete)
         handle = board.ble.subscribe_packets(packet)
         try:
             board.control.post_json("set_controller_mode", {"mode": "ble"})

@@ -25,6 +25,7 @@ from espargos.clustering import ClusterAssembler
 from espargos.sensor_calibration import SensorCalibration, compute_reference_path_delays
 from espargos.calibration import Calibration
 
+from .delivery import ClusterSource, deprecated
 from ._iq_calibration import reference as iq_reference
 from .control_legacy import check_iq_rx_settings
 from . import iq_tone
@@ -65,14 +66,30 @@ class IQCalibrationError(RuntimeError):
 
 
 class _SignalCaptureCallbackHandle:
-    """Returned by :meth:`IQReceiver.add_signal_capture_callback` and accepted by
-    :meth:`IQReceiver.remove_signal_capture_callback` and exposes the pool's
-    central ``signal_assembler`` for diagnostics."""
+    """Subscription to complete signal captures and their transport diagnostics."""
 
-    def __init__(self, callback, assembler, auto_acknowledge):
+    def __init__(self, receiver, callback, assembler, auto_acknowledge):
+        self.receiver = receiver
         self.callback = callback
         self.auto_acknowledge = auto_acknowledge
         self.signal_assembler = assembler
+
+    def close(self):
+        return self.receiver._unsubscribe_capture(self)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
+class _SignalCaptures:
+    def __init__(self, receiver):
+        self.receiver = receiver
+
+    def subscribe(self, callback, *, auto_acknowledge=True):
+        return self.receiver._subscribe_capture(callback, auto_acknowledge)
 
 
 class _BoardSignalTransport:
@@ -343,6 +360,10 @@ class IQReceiver(ClusterAssembler):
         gain_phase_compensation=True,
     ):
         super().__init__(owner)
+        self.chunks = ClusterSource(self, IQCluster)
+        self.blocks = ClusterSource(self, IQStreamBlock)
+        self.accumulations = ClusterSource(self, IQAccumCluster)
+        self.captures = _SignalCaptures(self)
         self._expected = np.ones(self.shape, dtype=bool)
         self._board_clocks = tuple(owner._clock_by_host[b.host] for b in self.boards)
         self._group_rows = {g: np.array([clock == g for clock in self._board_clocks]) for g in owner.clock_groups}
@@ -372,7 +393,7 @@ class IQReceiver(ClusterAssembler):
 
         self._signal_capture_consumers = []
         self._signal_transports = [_BoardSignalTransport(self, board) for board in self.boards]
-        self.add_callback(self._feed_signal, callback_predicate=self._signal_ready)
+
         for transport in self._signal_transports:
             transport.start_watchdog()
 
@@ -387,59 +408,37 @@ class IQReceiver(ClusterAssembler):
 
     # ---- data plane: chunk clustering ----
 
+    def _expected_for(self, cluster):
+        mask = self._expected.copy()
+        mask[~self._group_rows[cluster.clock_group]] = False
+        return mask
+
     def _complete(self, cluster):
         rows = self._group_rows[cluster.clock_group]
         expected = self._expected[rows]
         return bool(np.any(expected) and np.all(cluster.completion[rows][expected]))
 
     def add_callback(self, callback, callback_predicate=None, include_partial=False):
-        """Register a callback for assembled :class:`.IQCluster` objects.
-
-        By default a capture is delivered as soon as every IQ receiver in its
-        clock group has contributed. With
-        ``include_partial``, settled incomplete clusters are delivered as well
-        (immediately on a local grid, after ``chunk_settle_timeout`` on a shared grid).
-        Such consumers must tolerate out-of-order chunk indices between the
-        immediate complete and the delayed partial deliveries. A custom
-        ``callback_predicate`` overrides both behaviors. It can consult
-        ``cluster.settled`` to recognize the settled-incomplete case.
-
-        :param callback: The function to call, gets the :class:`.IQCluster`
-        :param callback_predicate: Cluster completion predicate, see :meth:`espargos.clustering.ClusterAssembler.add_cluster_callback`
-        :param include_partial: Also deliver settled incomplete clusters (ignored if ``callback_predicate`` is given)
-        :return: A callback handle for :meth:`remove_callback`
-        """
-        predicate = callback_predicate
-        if predicate is None:
-            predicate = (lambda cluster: cluster.settled or self._complete(cluster)) if include_partial else self._complete
-
-        # Pool callback completion is tracked globally. Treat clusters of the
-        # other IQ data type as an immediate no-op so a raw callback cannot
-        # keep accumulation clusters cached forever (and vice versa).
-        def typed_callback(cluster):
-            if isinstance(cluster, IQCluster):
-                callback(cluster)
-
-        return self.add_cluster_callback(
-            typed_callback,
-            callback_predicate=lambda cluster: not isinstance(cluster, IQCluster) or predicate(cluster),
-        )
+        return self._legacy_iq_callback(self.chunks, callback, callback_predicate, include_partial)
 
     def add_stream_callback(self, callback, callback_predicate=None, *, include_partial=False):
-        """Receive aligned narrowband blocks. Partial blocks retain NaNs for missing antennas."""
+        return self._legacy_iq_callback(self.blocks, callback, callback_predicate, include_partial)
 
-        def ready(block):
-            if not isinstance(block, IQStreamBlock):
-                return True
-            if callback_predicate is not None:
-                return callback_predicate(block)
-            return self._complete(block) or (include_partial and block.settled)
+    def _legacy_iq_callback(self, source, callback, predicate, include_partial):
+        deprecated("IQ receiver callback registration", "source.subscribe()")
+        if predicate is None:
 
-        def deliver(block):
-            if isinstance(block, IQStreamBlock):
-                callback(block)
+            def predicate(cluster):
+                if include_partial and cluster.settled:
+                    return True
+                if isinstance(cluster, IQAccumCluster):
+                    expected = self._expected_for(cluster)
+                    counts = cluster.counts[expected]
+                    hashes = cluster.coverage_hashes[expected]
+                    return self._complete(cluster) and np.all(counts == counts[0]) and np.all(hashes == hashes[0])
+                return self._complete(cluster)
 
-        return self.add_cluster_callback(deliver, callback_predicate=ready)
+        return self._subscribe(source.cluster_type, callback, predicate, "legacy")
 
     def remove_callback(self, callback) -> bool:
         """Remove a callback previously returned by :meth:`add_callback`."""
@@ -482,14 +481,22 @@ class IQReceiver(ClusterAssembler):
         :meth:`acknowledge_signal_capture` after validating each accepted capture.
         """
 
+        deprecated("add_signal_capture_callback", "captures.subscribe()")
+        return self._subscribe_capture(callback, auto_acknowledge)
+
+    def _subscribe_capture(self, callback, auto_acknowledge):
         if len(self.boards) != 1:
             raise ValueError("Signal capture consensus is local to one board's shared BOOT net; " "use one IQReceiver per board")
-        handle = _SignalCaptureCallbackHandle(callback, self._signal_transports[0].assembler, auto_acknowledge)
+        handle = _SignalCaptureCallbackHandle(self, callback, self._signal_transports[0].assembler, auto_acknowledge)
         self._signal_capture_consumers.append(handle)
         return handle
 
     def remove_signal_capture_callback(self, callback) -> bool:
         """Remove a registration by its handle or by the original callback."""
+        deprecated("remove_signal_capture_callback", "subscription.close()")
+        return self._unsubscribe_capture(callback)
+
+    def _unsubscribe_capture(self, callback):
         for handle in self._signal_capture_consumers:
             if handle is callback or handle.callback == callback:
                 self._signal_capture_consumers.remove(handle)
@@ -499,39 +506,11 @@ class IQReceiver(ClusterAssembler):
     def _close(self):
         for transport in self._signal_transports:
             transport.close()
+        self._signal_capture_consumers.clear()
         super()._close()
 
     def add_accumulation_callback(self, callback, callback_predicate=None, include_partial=False):
-        """Register for coverage-consistent vectors from the IQ receivers in each clock group.
-
-        A custom predicate may opt into deadline-partial or coverage-mismatched
-        windows for diagnostics. ``include_partial`` also delivers settled
-        incomplete array clusters, analogous to :meth:`add_callback`.
-        """
-
-        def complete(cluster):
-            # TX/WiFi sensors have no IQ sections in a mixed-mode array.
-            rows = self._group_rows[cluster.clock_group]
-            expected = self._expected[rows]
-            counts = cluster.counts[rows][expected]
-            hashes = cluster.coverage_hashes[rows][expected]
-            return self._complete(cluster) and bool(np.all(counts == counts[0]) and np.all(hashes == hashes[0]))
-
-        predicate = callback_predicate
-        if predicate is None:
-            if include_partial:
-                predicate = lambda cluster: cluster.settled or complete(cluster)
-            else:
-                predicate = complete
-
-        def typed_callback(cluster):
-            if isinstance(cluster, IQAccumCluster):
-                callback(cluster)
-
-        return self.add_cluster_callback(
-            typed_callback,
-            callback_predicate=lambda cluster: not isinstance(cluster, IQAccumCluster) or predicate(cluster),
-        )
+        return self._legacy_iq_callback(self.accumulations, callback, callback_predicate, include_partial)
 
     def remove_accumulation_callback(self, callback) -> bool:
         return self.remove_cluster_callback(callback)
@@ -668,23 +647,17 @@ class IQReceiver(ClusterAssembler):
         return cluster
 
     def _on_cluster_updated(self, cache_name, cluster_key, sensor_cluster) -> bool:
-        all_callbacks_fired = self._try_callbacks(sensor_cluster)
-        # A free-running antenna is the sole member of its local grid. Holding
-        # its partial record for the array settle timeout cannot add a peer.
-        if sensor_cluster.settled:
-            return True
-        # TX/WiFi antennas cannot complete an IQ cluster in a mixed-mode pool.
-        if cache_name == _CACHE_SIGNAL_CHUNKS:
-            return all_callbacks_fired and self._signal_ready(sensor_cluster)
-        return all_callbacks_fired and self._complete(sensor_cluster)
+        final = sensor_cluster.settled or (self._signal_ready(sensor_cluster) if cache_name == _CACHE_SIGNAL_CHUNKS else self._complete(sensor_cluster))
+        if final and cache_name == _CACHE_SIGNAL_CHUNKS:
+            self._feed_signal(sensor_cluster)
+        self._try_callbacks(sensor_cluster, final=final)
+        return final
 
-    def _on_cluster_expired(self, cache_name, cluster_key, sensor_cluster) -> None:
-        # A settled incomplete cluster: mark it settled and offer it to the
-        # callbacks whose predicates also accept partial snapshots (each
-        # callback fires at most once per cluster, so consumers already
-        # served on completion are not called again).
+    def _on_cluster_expired(self, cache_name, cluster_key, sensor_cluster):
         sensor_cluster.settled = True
-        self._try_callbacks(sensor_cluster)
+        if cache_name == _CACHE_SIGNAL_CHUNKS:
+            self._feed_signal(sensor_cluster)
+        self._try_callbacks(sensor_cluster, final=True, expired=True)
 
     def _get_cluster_cache_timeout(self, cache_name: str) -> float | None:
         if cache_name == _CACHE_STREAM:

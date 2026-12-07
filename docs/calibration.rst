@@ -185,9 +185,10 @@ clock reference. Subset or multi-channel measurements retain separate groups.
            # Missing or unselected antennas contain NaN.
            print(calibrated.shape)
 
-       receiver.add_callback(
+       receiver.frames.subscribe(
            receive,
-           callback_predicate=lambda c: c.has_lltf and c.completion.sum() == 4,
+           antennas=pool.select(antennas=[0, 1, 2, 3]),
+           predicate=lambda c: c.lltf.valid_count == 4,
        )
        for _ in range(100):
            pool.run(timeout=0.05)
@@ -252,7 +253,7 @@ matches the capture:
            spectrum *= receiver.cal_correction(fft_size=cluster.iq.shape[-1], clock_group=cluster.clock_group)
            print(spectrum.shape)
 
-       receiver.add_callback(receive)
+       receiver.chunks.subscribe(receive)
        for _ in range(100):
            pool.run(timeout=0.05)
 

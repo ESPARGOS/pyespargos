@@ -3,7 +3,6 @@
 
 from pathlib import Path
 import sys
-import time
 import numpy as np
 from PyQt6 import QtCore, QtCharts
 
@@ -34,29 +33,27 @@ class BLEChannelApplication(ESPARGOSBluetoothApplication):
         return len(self.get_initial_config("pool", "hosts"))
 
     def process_cluster(self, cluster):
-        started = time.monotonic()
         response = self.controller.receiver.channel_response(cluster, calibrated=self.appconfig.get("calibrated"), correct_timing=self.appconfig.get("correct_timing"), nfft=int(self.appconfig.get("nfft")))
 
         board = cluster.board_index
         valid = self._valid_bins(response)[board].reshape(8, -1)
-        h = response.response[board].reshape(valid.shape)
+        if np.count_nonzero(valid.sum(axis=1) >= 2) < self.appconfig.get("min_antennas"):
+            return None
+        channels = np.where(valid, response.response[board].reshape(valid.shape), np.nan)
+        return board, cluster.rf_switch_state[board].ravel(), response.offsets_hz, channels
+
+    def _display_anchor(self, board, valid, received):
         previous, last_seen = self._plot_references.get(board, (None, -np.inf))
         if last_seen < self._after:
             previous = None
-        # The packet alignment reference can change every packet. Express the
-        # displayed ratios against one antenna while it still has shared bins.
         candidates = np.flatnonzero(valid.sum(axis=1) >= 2)
         if previous is not None:
             candidates = [previous, *(i for i in candidates if i != previous)]
-        minimum = self.appconfig.get("min_antennas")
         for index in candidates:
-            shared = valid & valid[index]
-            if np.count_nonzero(shared.sum(axis=1) >= 2) >= minimum:
-                ratios = np.full_like(h, np.nan)
-                np.divide(h, h[index], out=ratios, where=shared)
-                self._plot_references[board] = index, started
-                return board, index, cluster.rf_switch_state[board].ravel(), response.offsets_hz, ratios
-            if index == previous and started - last_seen < 0.25:
+            if np.count_nonzero((valid & valid[index]).sum(axis=1) >= 2) >= self.appconfig.get("min_antennas"):
+                self._plot_references[board] = index, received
+                return index
+            if index == previous and received - last_seen < 0.25:
                 break
         return None
 
@@ -76,20 +73,26 @@ class BLEChannelApplication(ESPARGOSBluetoothApplication):
             for series in amplitude + phase:
                 series.clear()
             return
-        frequencies = self._history[-1][1][3]
+        frequencies = self._history[-1][1][2]
         shape = (8 * self.boardCount, len(frequencies))
         power_sum = np.zeros(shape)
         phase_sum = np.zeros(shape, complex)
         count = np.zeros(shape, int)
         references = {}
-        for _, (board, anchor, routes, offsets, ratios) in reversed(self._history):
+        for received, (board, routes, offsets, h) in reversed(self._history):
             if not np.array_equal(offsets, frequencies):
                 continue
+            valid_bins = np.isfinite(h)
             if board not in references:
+                anchor = self._display_anchor(board, valid_bins, received)
+                if anchor is None:
+                    continue
                 references[board] = anchor, routes.copy()
-            reference, feeds = references[board]
-            if anchor != reference or routes[anchor] != feeds[reference]:
+            anchor, feeds = references[board]
+            if routes[anchor] != feeds[anchor]:
                 continue
+            ratios = np.full_like(h, np.nan)
+            np.divide(h, h[anchor], out=ratios, where=valid_bins & valid_bins[anchor])
             missing = feeds == 255
             feeds[missing] = routes[missing]
             valid = np.isfinite(ratios) & (routes == feeds)[:, None]

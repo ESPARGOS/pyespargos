@@ -8,6 +8,7 @@ Groups per-sensor CSI into packet clusters and matches them with TX reports.
 from typing import Callable
 import numpy as np
 
+from .delivery import ClusterSource
 from . import cfo
 from . import csi_calibration
 from . import csi_association
@@ -71,6 +72,7 @@ class WiFiTransceiver(ClusterAssembler):
                                         additional rotation.
         """
         super().__init__(owner)
+        self.frames = ClusterSource(self, csi_cluster.CSICluster)
         self._expected = np.ones(self.shape, dtype=bool)
         # Matching timestamps within FRAME_TIMESTAMP_TOLERANCE_NS is not transitive, so it cannot define dictionary-key equality.
         # Group candidates by exact Wi-Fi frame key, then check signatures and timestamp tolerance within that group.
@@ -409,6 +411,13 @@ class WiFiTransceiver(ClusterAssembler):
         _ = self.get_wifi_config()
         self._invalidate_association_timebase("Wi-Fi configuration changed")
 
+    def _expected_for(self, cluster):
+        if cluster.tx_index < 0:
+            return self._expected
+        expected = self._expected.copy()
+        expected.flat[cluster.tx_index] = False
+        return expected
+
     def _complete(self, cluster):
         expected = self._expected
         return bool(np.any(expected) and np.all(cluster.completion[expected]))
@@ -739,13 +748,13 @@ class WiFiTransceiver(ClusterAssembler):
 
         if cache_name == _CACHE_CALIBRATION:
             if self._emit_calibration_csi:
-                self._try_callbacks(sensor_cluster)
+                self._try_callbacks(sensor_cluster, final=self._complete(sensor_cluster))
             return False
 
-        fired = self._try_callbacks(sensor_cluster)
-        # Keep collecting the packet after a partial callback. Late reports
-        # should fill the same cluster, even across independent clocks.
-        return fired and self._complete(sensor_cluster)
+        expected = self._expected_for(sensor_cluster)
+        complete = expected.any() and sensor_cluster.completion[expected].all() and (sensor_cluster.has_tx_report or not sensor_cluster.is_scheduled_tx)
+        self._try_callbacks(sensor_cluster, final=complete)
+        return complete
 
     def _get_cluster_cache_timeout(self, cache_name: str) -> float | None:
         return self._ota_cache_timeout
@@ -755,4 +764,6 @@ class WiFiTransceiver(ClusterAssembler):
         # incomplete one must go: sequence numbers wrap every 4096 packets,
         # and the next reference packet with the same number would complete
         # it with observations taken 41 s apart.
+        if cache_name == _CACHE_OTA:
+            self._try_callbacks(sensor_cluster, final=True, expired=True, legacy=False)
         return cache_name == _CACHE_CALIBRATION and sensor_cluster.is_complete

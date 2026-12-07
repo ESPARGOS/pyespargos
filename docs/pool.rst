@@ -132,12 +132,33 @@ mistaken for part of the next.
    Reports for two events arrive interleaved. The pool groups them by
    event and keeps a gap for the sensor that missed event B.
 
-Keep callbacks short because receivers share a worker. If a callback accepts
-an incomplete measurement early, copy the fields you want to keep. More
-antenna reports may still arrive. The receiver backlogs keep selected fields
-from delivered measurements. If your recorder falls behind, inspect
-``buffer_stats.dropped`` and ``buffer_stats.expired`` and adjust its receiver's
-``configure_buffering(BufferPolicy(...))`` settings.
+Choose a source for the data you want. WiFi and WiFi IQ each expose
+``frames``, BLE exposes ``packets``, and IQ reception exposes ``chunks``,
+``blocks`` (continuous samples), and ``accumulations``. IQ also exposes
+``captures`` for complete signal-triggered events on a single board.
+
+For example, to display CSI as soon as four antennas hear a packet::
+
+    with pool.wifi.frames.subscribe(display, predicate=lambda p: p.completion.sum() >= 4,
+                                    delivery="updates"):
+        pool.start_processing()
+        input("Press Enter to stop. ")
+
+The callback receives a CSI cluster. Its first snapshot can contain four antennas.
+Treat it as read-only. When more reports arrive,
+the callback receives another snapshot with the same ``id`` and a higher
+``revision``. The earlier snapshot retains its original measurements.
+Choose ``delivery="first"`` for a single early notification or use the
+default, ``"final"``, for one measurement when assembly finishes or times
+out. A final snapshot can have missing antennas. Pass ``antennas=pool.select(...)``
+to restrict the measurement and its completion check to a selection.
+Selection preserves the pool's board, row and column indices.
+
+A subscription works without a backlog. A backlog using updates replaces
+the existing packet's row while it remains in the buffer. Its ``version``
+changes on replacement and its ``total_appended`` counts distinct rows.
+Keep callbacks short because receivers share a worker. For a slow recorder,
+inspect ``buffer_stats.dropped`` and ``buffer_stats.expired`` on its receiver.
 
 Connection ownership
 --------------------

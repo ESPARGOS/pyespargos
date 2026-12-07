@@ -28,7 +28,7 @@ calibration measures and how to apply the corrections:
            "offset_chunks": 0, "burst_chunks": 4,
        }})
        pool.calibrate()
-       receiver.add_callback(handle_iq)
+       receiver.chunks.subscribe(handle_iq)
        pool.start_processing()
        input("Capturing. Press Enter to stop... ")
 
@@ -62,15 +62,13 @@ An IQ stream carries blocks of samples. Receivers on a common sample grid
 can contribute to the same block. Equal sample indices from two independently clocked boards can refer to different instants.
 
 One IQ callback can serve the entire pool. Each synchronized capture
-identifies its ``clock_group``. By default the callback waits for all expected
-receivers *in that group*. A custom ``callback_predicate`` can accept a
-subset. For example, an application can process kit captures as they arrive::
+identifies its ``clock_group``. Use ``predicate=lambda c: c.complete`` to require every active receiver in that group. For example, an application can process kit captures as they arrive::
 
    def receive(capture):
        if capture.clock_group == kit:
            process_kit(capture.iq, capture.completion)
 
-   pool.iq.add_callback(receive)
+   pool.iq.chunks.subscribe(receive)
 
 Here ``kit`` is the four-board group from :doc:`clock-groups`. Array-shaped IQ
 results keep the pool's board indexing. The completion mask is false for
@@ -152,7 +150,7 @@ for the supported sample rates and callback.
 
 **Interval** captures short bursts at regular intervals. Start here for general
 signal inspection. The example above captures four 256-sample chunks every
-16384 chunks, with no offset. Receive the samples with :meth:`add_callback() <espargos.iq_receiver.IQReceiver.add_callback>`.
+16384 chunks, with no offset. Receive the samples with ``receiver.chunks.subscribe()``.
 
 **Accumulate** averages matching complex IQ samples from repeated waveforms
 on each sensor before transfer. Its main application is :doc:`iq-radar`, where
@@ -164,7 +162,7 @@ on a common grid. See :ref:`iq-batched-accumulate` for the schedule and callback
 
 **Signal** waits for a signal to cross a threshold, then captures the same
 event on all sensors in IQ RX mode. This is useful for short bursts such as WiFi
-traffic. Use :meth:`add_signal_capture_callback() <espargos.iq_receiver.IQReceiver.add_signal_capture_callback>` to receive complete captures.
+traffic. Use ``receiver.captures.subscribe()`` to receive complete captures.
 
 .. note::
 
@@ -226,12 +224,12 @@ the output interval in units of 256 received samples. For example::
        "interval_chunks": 32768,
        "offset_chunks": 0,
    }})
-   receiver.add_accumulation_callback(handle_average)
+   receiver.accumulations.subscribe(handle_average, predicate=lambda w: w.coverage_consistent)
 
 This produces 1024-sample vectors at intervals of 32768 chunks.
-:meth:`add_accumulation_callback() <espargos.iq_receiver.IQReceiver.add_accumulation_callback>`
+``receiver.accumulations``
 delivers :class:`IQAccumCluster <espargos.iq_accum_cluster.IQAccumCluster>` objects. The :attr:`iq <espargos.iq_accum_cluster.IQAccumCluster.iq>` attribute contains the averages.
-By default, a callback receives a window only when all active receivers have
+With this predicate, the callback receives a window only when all active receivers have
 accumulated matching source chunks. This keeps their measurements comparable
 when packets are lost or acquisition falls behind. At high input rates the
 firmware selects a common stride between repetitions so all sensors can drain
@@ -258,7 +256,7 @@ batches for readout. For example::
        "profiles_per_batch": 256,
        "batch_period_chunks": 24000,
    }})
-   receiver.add_accumulation_callback(handle_average)
+   receiver.accumulations.subscribe(handle_average, predicate=lambda w: w.coverage_consistent)
 
 This captures 256 profiles spaced 24 source chunks apart in each batch. Each
 callback delivers one profile of 1024 averaged complex samples per antenna.

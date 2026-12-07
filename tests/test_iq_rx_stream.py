@@ -224,13 +224,13 @@ def test_pilot_ignores_other_grid_even_when_generation_matches():
         frames.append(block)
     board = SimpleNamespace(iq=SimpleNamespace(get_config=lambda: dict(config_generation=7, sync_seq=65543)))
 
-    def subscribe(callback, callback_predicate):
+    def subscribe(callback, *, predicate, delivery):
         for block in frames:
-            assert callback_predicate(block)
+            assert predicate(block)
             callback(block)
-        return callback
+        return SimpleNamespace(close=lambda: None)
 
-    receiver = SimpleNamespace(boards=[board], add_cluster_callback=subscribe, remove_callback=lambda h: None)
+    receiver = SimpleNamespace(boards=[board], blocks=SimpleNamespace(subscribe=subscribe))
     _, epoch, _ = _observe(receiver, SimpleNamespace(active=[0], mask=mask), 2437000000, 16000, 0.1, 1, lambda x: x, "test")
     assert (epoch == 107).all()
 

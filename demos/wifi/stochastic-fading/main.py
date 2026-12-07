@@ -36,6 +36,8 @@ class EspargosDemoStochasticFading(CSIBacklogMixin, CombinedArrayMixin, SingleCS
         "fit_model": "rayleigh",
     }
 
+    backlog_delivery = "final"
+
     def __init__(self, argv):
         parser = argparse.ArgumentParser(
             description="ESPARGOS Demo: Accumulate the magnitude distribution of a single CSI coefficient",

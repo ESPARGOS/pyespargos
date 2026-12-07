@@ -139,6 +139,7 @@ def test_camera_expires_last_packet_and_clears_power_display_only_once():
     now = 500
     app = SimpleNamespace(
         get_backlog_csi=Mock(return_value=("lltf", np.ones((1, 1, 2, 4, 53)), np.array([now - 2.0]), np.zeros((1, 6)), np.full((1, 1, 2, 4), 2))),
+        backlog=SimpleNamespace(version=1),
         _rendered_packets=("lltf", b"previous"),
         overlay=Mock(),
         power_unit="dBFS",
@@ -194,6 +195,7 @@ def test_bartlett_renders_known_wifi_iq_polarization_with_missing_feed(offset):
         steering_vectors_2d=grid,
         n_rows=rows,
         n_cols=cols,
+        backlog=SimpleNamespace(version=1),
         _rendered_packets=None,
         overlay=Mock(),
         level_fields=("rx_gain",),

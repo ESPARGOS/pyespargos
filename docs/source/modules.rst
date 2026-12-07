@@ -420,6 +420,12 @@ espargos.ble_calibration
    :members:
    :show-inheritance:
 
+espargos.delivery module
+------------------------
+
+.. automodule:: espargos.delivery
+   :members: ClusterSource, Subscription
+
 espargos.ble_phase_history module
 ------------------------------------
 

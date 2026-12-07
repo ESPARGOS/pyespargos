@@ -72,9 +72,9 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
         self.sensor_count = int(np.prod(self.receiver.shape))
         self._update_link_indices()
         self.sensorCountChanged.emit()
-        self.receiver.add_callback(
+        self.receiver.frames.subscribe(
             self._queueCSI,
-            callback_predicate=lambda cluster: cluster.is_scheduled_tx and cluster.has_tx_report and np.any(cluster.completion),
+            predicate=lambda cluster: cluster.is_scheduled_tx and cluster.has_tx_report and np.any(cluster.completion),
         )
 
     def onInitComplete(self):

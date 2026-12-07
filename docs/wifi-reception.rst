@@ -62,9 +62,9 @@ The following code example receives clustered CSI from one ESPARGOS device:
                                                    calibration=calibration, states=states)
            print("Got channel coefficients with shape:", calibrated.shape)
 
-       receiver.add_callback(
+       receiver.frames.subscribe(
            handle_csi,
-           callback_predicate=lambda c: c.is_complete and c.has_lltf,
+           predicate=lambda c: c.complete and c.has_lltf,
        )
        while True:
            pool.run()
@@ -93,23 +93,15 @@ repeated transmissions. If an observation could belong to two transmissions, the
 can look identical each time. A callback predicate decides when the
 observations already associated with a packet suffice for that application.
 
-Registering a callback
-without a predicate waits for **every sensor configured for WiFi reception
-in the pool to report CSI for the same transmitted packet**, across all
-clock groups. In the :doc:`clock-groups` example, all 48 sensors are in WiFi mode::
-
-   pool.wifi.add_callback(receive_csi)
-
-If one of those receivers misses the packet, the default callback skips it.
-To accept partial coverage, supply a predicate. For the board order in
-:ref:`pool-clock-groups`, this one accepts a packet as soon as at
+To require all configured WiFi receivers across the pool, subscribe with
+``predicate=lambda packet: packet.complete``. To accept a packet as soon as at
 least one antenna in each of the three locations has reported CSI::
 
    def heard_at_all_locations(packet):
        seen = packet.completion  # axes: board, row, column
        return seen[:4].any() and seen[4].any() and seen[5].any()
 
-   pool.wifi.add_callback(receive_csi, callback_predicate=heard_at_all_locations)
+   pool.wifi.frames.subscribe(receive_csi, predicate=heard_at_all_locations, delivery="first")
 
 
 Processing CSI reports
@@ -148,7 +140,7 @@ packets given by ``size``.
       receiver.set_csi_acquisition_config({"acquire_csi_force_lltf": True})
       pool.calibrate(duration=2)
       backlog = espargos.CSIBacklog(
-          receiver,
+          receiver.frames,
           fields=["lltf"],
           size=20,
       )

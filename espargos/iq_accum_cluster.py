@@ -51,6 +51,8 @@ class IQAccumCluster(SensorCluster):
         self._fire_time_ns = np.zeros(self.shape, dtype=np.uint64)
         self._section_completion = np.zeros(section_shape, dtype=np.bool_)
 
+    _missing_values = {"_counts": -1}
+
     def add_message(self, board_index, sensor_message):
         payload = sensor_message.payload
         if (
@@ -177,10 +179,11 @@ class IQAccumCluster(SensorCluster):
     def coverage_consistent(self):
         """Whether every sensor accumulated the same source chunks per lane."""
 
-        if not self.is_complete:
+        if not self.complete:
             return False
-        flat_counts = self._counts.reshape((-1, self.vector_chunks))
-        flat_hashes = self._coverage_hashes.reshape((-1, self.vector_chunks))
+        expected = getattr(self, "expected", self.completion)
+        flat_counts = self._counts[expected]
+        flat_hashes = self._coverage_hashes[expected]
         return bool(np.all(flat_counts == flat_counts[0:1]) and np.all(flat_hashes == flat_hashes[0:1]))
 
     @property

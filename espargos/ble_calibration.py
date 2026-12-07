@@ -121,7 +121,7 @@ def calibrate(receiver, board_index, samples, timeout, reference_address):
         if gain_mode == "manual" and config["reference_source"] in (1, 2):
             # A cabled master drives the splitter well above typical antenna levels.
             probe["rx_gain"] = 24
-        handle = receiver.add_callback(collect, include_partial=True)
+        handle = receiver.packets.subscribe(collect)
         try:
             with receiver._state_lock:
                 receiver._invalidate_board(board_index)
@@ -139,7 +139,7 @@ def calibrate(receiver, board_index, samples, timeout, reference_address):
                     raise BLECalibrationError(f"BLE reference phase is unstable on {board.host}. Check the reference path and receiver gain")
                 timing, phases = fit_reference_response(responses, board_index)
         finally:
-            receiver.remove_callback(handle)
+            handle.close()
             with receiver._state_lock:
                 receiver._invalidate_board(board_index)
                 restored = board.ble.set_config({key: config[key] for key in probe})

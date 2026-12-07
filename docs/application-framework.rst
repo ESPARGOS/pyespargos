@@ -52,6 +52,9 @@ WiFi storage and format filters appear below these controls.
 Use ``common/BacklogWindowSettings.qml`` to bind these controls to a demo's
 existing settings. CSI demos use ``wifi/common/CSIBacklogSettings.qml``,
 which binds the packet count and storage filters to the CSI backlog.
+Both WiFi demos subscribe to ``receiver.frames``. When another antenna
+reports a displayed packet, its existing backlog row gains that CSI.
+Use ``backlog.version`` to detect such changes between redraws.
 
 A pool for the whole application
 --------------------------------

@@ -67,9 +67,12 @@ for callbacks, calibration and backlogs.
 
 The transceiver associates received packets with sensor TX reports. This
 allows applications to compare receive and transmit timestamps using their
-clock calibration. When processing packets from sensors in the pool, choose
-a callback predicate that accepts the expected receiving antennas rather
-than requiring CSI from the transmitting sensor too.
+clock calibration. To receive the report together with CSI from all expected receivers::
+
+    pool.wifi.frames.subscribe(record, predicate=lambda f: f.has_tx_report and f.complete)
+
+Once the transmit report identifies the transmitting antenna, the completion
+check excludes it. The CSI array retains an empty position for that antenna.
 
 Schedules across boards
 -------------------------

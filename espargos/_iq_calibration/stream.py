@@ -5,7 +5,6 @@ import time
 
 import numpy as np
 
-from ..iq_cluster import IQCluster
 from ..iq_packet import IQ_CHUNK_SAMPLE_WORDS, IQ_SYNC_INFO_GRID_SYNCED, IQ_SYNC_INFO_FIRE_TIME_VALID, IQ_SYNC_INFO_SEQ_MASK
 from ..iq_rx_stream import IQStreamBlock, IQStreamPacket
 from ..iq_tone import TONE_MAX_HZ, TONE_MIN_HZ
@@ -51,7 +50,7 @@ def _observe(receiver, scope, center, rate, timeout, count, extract, description
             if len(frames) == count:
                 wake.set()
 
-    handle = receiver.add_cluster_callback(collect, callback_predicate=lambda c: isinstance(c, (IQStreamBlock, IQCluster)) and np.all(c.completion[scope.mask]))
+    handle = (receiver.blocks if rate <= 100000 else receiver.chunks).subscribe(collect, predicate=lambda c: np.all(c.completion[scope.mask]), delivery="first")
     try:
         deadline = time.monotonic() + timeout
         while not wake.is_set():
@@ -63,7 +62,7 @@ def _observe(receiver, scope, center, rate, timeout, count, extract, description
             else:
                 receiver._run(timeout=min(remaining, 0.05))
     finally:
-        receiver.remove_callback(handle)
+        handle.close()
     return frames, epoch, origin
 
 

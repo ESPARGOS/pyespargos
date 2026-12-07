@@ -397,7 +397,7 @@ def collect(pool, count=16, timeout=3.0, seqs=None, mask=None):
         if len(clusters) >= count:
             event.set()
 
-    handle = pool.add_callback(cb, callback_predicate=lambda c: np.all(c.completion[mask]))
+    handle = pool.chunks.subscribe(cb, predicate=lambda c: np.all(c.completion[mask]), delivery="first")
     try:
         deadline = time.monotonic() + timeout
         while not event.is_set():
@@ -412,7 +412,7 @@ def collect(pool, count=16, timeout=3.0, seqs=None, mask=None):
                 pool._run(timeout=min(0.05, remaining))
         return clusters[:count]
     finally:
-        pool.remove_callback(handle)
+        handle.close()
 
 
 def fit(clusters, ref_flat, mask=None):

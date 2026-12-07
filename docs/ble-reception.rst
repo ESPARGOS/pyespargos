@@ -83,16 +83,13 @@ on channel 37 and prints the address and name of each advertiser it sees.
        pool.configure(mode="ble", channel=37, output="antenna_r")
        receiver = pool.ble
        receiver.apply_config({"phy": "LE1M", "decimation": 0})  # Auto
-       receiver.add_callback(
-           show_advertiser, callback_predicate=lambda cluster: True
+       receiver.packets.subscribe(
+           show_advertiser, delivery="first"
        )
        pool.start_processing()
        input("Listening for BLE advertisements. Press Enter to stop. ")
 
-The predicate delivers the first qualified report for each event. The default
-callback waits for all selected BLE sensors on the originating board. Pass
-``include_partial=True`` to also receive incomplete events once they have had
-time to collect more reports. Closing the pool ends the subscription. The
+Discovery receives the first report for each event. Use the default final delivery to collect the other antennas that heard it. Closing the pool ends the subscription. The
 configured radio settings remain in place.
 
 Packet reports and CRCs
@@ -125,8 +122,8 @@ For a bounded recording, create a ``BLEBacklog`` before processing starts::
 
    from espargos import BLEBacklog
 
-   backlog = BLEBacklog(receiver, fields=["packets", "completion"],
-                        include_partial=True, size=100)
+   backlog = BLEBacklog(receiver.packets, fields=["packets", "completion"],
+                        delivery="updates", size=100)
 
 Then run pool processing as in the discovery example.
 ``backlog.get("packets")`` returns a snapshot, with ``None`` for missing

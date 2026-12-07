@@ -19,6 +19,7 @@ import numpy as np
 
 from espargos.sensor_backlog import BacklogField, BacklogFilter, SensorBacklog
 
+from .delivery import ClusterSource
 from .iq_cluster import CHUNK_SAMPLES
 
 __all__ = ["IQBacklog", "IQBacklogFilter"]
@@ -38,9 +39,7 @@ class IQBacklog(SensorBacklog):
 
     :param receiver: IQ receiver from which clusters are collected
     :param fields: Fields to store, or ``None`` for all available fields
-    :param callback_predicate: IQ-cluster completion predicate
-    :param include_partial: Also store settled incomplete clusters (missing
-        sensors stay NaN). See :meth:`espargos.iq_receiver.IQReceiver.add_callback`
+    :param predicate: Select which IQ clusters enter the backlog.
     :param size: Number of datapoints retained
     """
 
@@ -63,20 +62,20 @@ class IQBacklog(SensorBacklog):
         callback_predicate=None,
         include_partial=False,
         size=100,
+        *,
+        predicate=None,
+        antennas=None,
+        delivery=None,
     ):
-        self._receiver = receiver
+        source = receiver if isinstance(receiver, ClusterSource) else receiver.chunks
         super().__init__(
-            sensor_shape=receiver.shape,
+            sensor_shape=source.receiver.shape,
             field_specs=self.FIELD_SPECS,
             fields=fields,
             size=size,
             logger=logging.getLogger("pyespargos.iq_backlog"),
         )
-        self._callback_handle = receiver.add_callback(
-            self._on_new_cluster,
-            callback_predicate=callback_predicate,
-            include_partial=include_partial,
-        )
+        self._attach(source, self._on_new_cluster, receiver_argument=source is not receiver, predicate=predicate, antennas=antennas, delivery=delivery, callback_predicate=callback_predicate, include_partial=include_partial)
 
     def _on_new_cluster(self, iq_cluster):
         """Translate one delivered IQ cluster into a backlog datapoint."""
@@ -94,11 +93,4 @@ class IQBacklog(SensorBacklog):
             values["host_timestamp"] = iq_cluster.host_timestamp
         if "sample_rx_gain" in fields:
             values["sample_rx_gain"] = iq_cluster.sample_rx_gain
-        self.append_datapoint(values)
-
-    def close(self):
-        """Detach this backlog without stopping other consumers."""
-
-        if self._callback_handle is not None:
-            self._receiver.remove_callback(self._callback_handle)
-            self._callback_handle = None
+        self.append_datapoint(values, cluster=iq_cluster)

@@ -14,12 +14,13 @@ class _FakePool:
 
     def __init__(self):
         self.callback = None
+        self.chunks = SimpleNamespace(receiver=self, subscribe=self.subscribe)
 
-    def add_callback(self, callback, **kwargs):
+    def subscribe(self, callback, **kwargs):
         self.callback = callback
-        return callback
+        return SimpleNamespace(close=self.close)
 
-    def remove_callback(self, callback):
+    def close(self):
         self.callback = None
         return True
 
@@ -74,7 +75,9 @@ class IQGainPhaseTests(unittest.TestCase):
         pool = _FakePool()
         backlog = IQBacklog(pool, fields={"iq"}, size=2)
         iq = np.ones((1, 2, 4, CHUNK_SAMPLES), dtype=np.complex64)
-        pool.callback(SimpleNamespace(iq=iq, chunk_index=1, host_timestamp=0.0))
+        from espargos.sensor_cluster import ClusterID
+
+        pool.callback(SimpleNamespace(id=ClusterID(), iq=iq, chunk_index=1, host_timestamp=0.0))
         np.testing.assert_array_equal(backlog.get("iq")[-1], iq)
 
 

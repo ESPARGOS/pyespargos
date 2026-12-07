@@ -73,7 +73,7 @@ address.
        pool.configure(mode="iq_rx", frequency_hz=2437e6,
                       sample_rate_hz=16000, rx_gain=30, output="antenna_r")
        pool.calibrate()
-       pool.iq.add_stream_callback(report)
+       pool.iq.blocks.subscribe(report)
        pool.start_processing()
        input("Receiving. Press Enter to stop. ")
 
@@ -97,7 +97,7 @@ the callback registration in the example above:
            phase = np.angle(calibrated * calibrated[0, 0, 0].conj())
            print(phase[..., 80])  # +2 kHz at 16 kSa/s
 
-   receiver.add_stream_callback(compare_phase)
+   receiver.blocks.subscribe(compare_phase)
 
 Choose a fixed gain before calibrating for phase measurements. Each receiver
 is measured at its operating gain. An automatic gain change can shift phase
@@ -122,9 +122,7 @@ the samples across a gap introduces a false phase or frequency change.
 Start a new recording segment after synchronization or a change of sample
 rate or center frequency.
 
-By default the callback receives a block when all active IQ receivers have
-contributed. Pass ``include_partial=True`` to keep blocks with missing
-antennas. Inspect ``block.completion`` to see which antennas contributed.
+Use ``predicate=lambda block: block.complete`` to require all active receivers in the group. Otherwise inspect ``block.completion`` for missing antennas.
 Missing samples are NaNs. Partial blocks may arrive after more recent
 complete blocks, so use the sample index when assembling a recording.
 

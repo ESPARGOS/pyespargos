@@ -433,8 +433,8 @@ def test_radar_shutdown_closes_pool_even_if_callback_removal_fails():
         calls.append(("remove", callback))
         raise RuntimeError("callback cleanup failed")
 
-    pool = SimpleNamespace(iq=SimpleNamespace(remove_accumulation_callback=remove_callback), close=lambda: calls.append("close"))
-    state = SimpleNamespace(_pool=pool, _callback=7, _capturing=True)
+    pool = SimpleNamespace(close=lambda: calls.append("close"))
+    state = SimpleNamespace(_pool=pool, _callback=SimpleNamespace(close=lambda: remove_callback(7)), _capturing=True)
     with pytest.raises(RuntimeError, match="callback cleanup"):
         app._close_radar(state)
     assert calls == [("remove", 7), "close"]

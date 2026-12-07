@@ -141,6 +141,8 @@ class ESPARGOSWiFiApplication(CSIApplication):
 class CSIBacklogMixin:
     """Create the CSI backlog and expose its settings to the demo."""
 
+    backlog_delivery = "updates"
+
     def _extend_default_config(self, config):
         super()._extend_default_config(config)
         config["backlog"] = {
@@ -163,10 +165,11 @@ class CSIBacklogMixin:
         available = espargos.CSIBacklog.fields_for(self.receiver)
         defaults = espargos.CSIBacklog.default_fields_for(self.receiver)
         self.backlog = espargos.CSIBacklog(
-            self.receiver,
+            self.receiver.frames,
+            delivery=self.backlog_delivery,
             fields={field for field in available if config["fields"].get(field, field in defaults)},
             size=config["size"],
-            callback_predicate=backlog_cb_predicate,
+            predicate=backlog_cb_predicate,
             apply_calibration=calibrate,
         )
         self.backlog_settings.set_backlog(self.backlog)

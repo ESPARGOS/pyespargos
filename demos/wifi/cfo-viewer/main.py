@@ -110,7 +110,7 @@ class EspargosDemoCFOViewer(CSIBacklogMixin, ESPARGOSWiFiApplication):
         if not hasattr(self, "pool") or not hasattr(self, "backlog"):
             return
 
-        self.backlog.set_callback_predicate(self._make_predicate())
+        self.backlog.predicate = self._make_predicate()
 
     @PyQt6.QtCore.pyqtProperty(float, constant=False, notify=maxAgeChanged)
     def maxCSIAge(self):

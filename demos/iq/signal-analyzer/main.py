@@ -90,7 +90,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
         # clusters delivered by the pool's processing worker, drained by the
         # render thread (bounded so a stalled render cannot grow it unboundedly)
         self._pending_lock = threading.Lock()
-        self._pending_clusters = []
+        self._pending_clusters = {}
         self._display_config = {}
         self._display_schedule = None
         self._display_epoch = None
@@ -342,16 +342,13 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
             print(f"spectrum config refresh error: {e}", file=sys.stderr)
 
     def _on_iq_cluster(self, cluster):
-        """Keep the live cluster until the short display deadline.
-
-        The pool continues filling it as other sensors arrive. Registering
-        on first arrival avoids waiting for the library's much longer timeout
-        before seeing a partial cluster.
-        """
+        """Keep the newest snapshot for each pending display row."""
+        now = time.monotonic()
         with self._pending_lock:
-            self._pending_clusters.append((time.monotonic(), cluster))
+            received = self._pending_clusters.get(cluster.id, (now,))[0]
+            self._pending_clusters[cluster.id] = received, cluster
             if len(self._pending_clusters) > 2048:
-                del self._pending_clusters[:1024]
+                del self._pending_clusters[next(iter(self._pending_clusters))]
 
     def _drain_sets(self):
         """Drain raw or accumulated clusters into 256-sample display sets.
@@ -363,11 +360,12 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
         """
         with self._pending_lock:
             cutoff = time.monotonic() - DISPLAY_SETTLE_SECONDS
-            count = 0
-            while count < len(self._pending_clusters) and self._pending_clusters[count][0] <= cutoff:
-                count += 1
-            clusters = self._pending_clusters[:count]
-            del self._pending_clusters[:count]
+            ready = []
+            for key, (received, _) in self._pending_clusters.items():
+                if received > cutoff:
+                    break
+                ready.append(key)
+            clusters = [self._pending_clusters.pop(key) for key in ready]
         board = self.active_board
         if not clusters or board >= len(self.receiver.boards):
             return []
@@ -599,9 +597,9 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
         self.engine.rootContext().setContextProperty("iqcontrol", self.iqcontrol)
         # Observe each cluster from its first arrival; the display has its own
         # bounded settling window, independent of calibration/library consumers.
-        self.receiver.add_callback(self._on_iq_cluster, callback_predicate=lambda cluster: True)
-        self.receiver.add_accumulation_callback(self._on_iq_cluster, callback_predicate=lambda cluster: True)
-        self.receiver.add_stream_callback(self._on_iq_cluster, include_partial=True)
+        self.receiver.chunks.subscribe(self._on_iq_cluster, delivery="updates")
+        self.receiver.accumulations.subscribe(self._on_iq_cluster, delivery="updates")
+        self.receiver.blocks.subscribe(self._on_iq_cluster)
 
         self.iqcontrol.sync_async()
         self.start_render()

@@ -68,7 +68,7 @@ def test_signal_analyzer_splits_accumulation_into_display_sections():
     module = _load_demo("iq_signal_analyzer_test", "demos/iq/signal-analyzer/main.py")
     fake = SimpleNamespace(
         _pending_lock=threading.Lock(),
-        _pending_clusters=[(0.0, _cluster())],
+        _pending_clusters={0: (0.0, _cluster())},
         _display_epoch=None,
         _display_epoch_time=0.0,
         active_board=0,
@@ -105,7 +105,7 @@ def test_delayed_stream_block_keeps_the_current_spectrum_axis():
         )
         cluster = IQStreamBlock(packet, [_Revision()])
         cluster.add_message(0, SimpleNamespace(antenna_id=0, payload=packet))
-        demo._pending_clusters = [(0.0, cluster)]
+        demo._pending_clusters = {cluster.id: (0.0, cluster)}
         sets = module.EspargosSignalAnalyzer._drain_sets(demo)
 
     assert not sets

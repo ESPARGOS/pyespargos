@@ -31,6 +31,9 @@ from dataclasses import dataclass
 from typing import Any
 import logging
 import threading
+from weakref import WeakKeyDictionary
+
+from .delivery import deprecated
 
 import numpy as np
 
@@ -102,9 +105,33 @@ class SensorBacklog:
         self._latest: int | None = None
         self._fill_level = 0
 
+        self._cluster_rows = WeakKeyDictionary()
+        self.version = 0
         self._total_appended = 0
         selected_fields = set(self._field_specs) if fields is None else set(fields)
         self._initialize_storage(size=size, fields=selected_fields)
+
+    def _attach(self, source, callback, *, receiver_argument, predicate, antennas, delivery, callback_predicate, include_partial=False):
+        legacy = receiver_argument and predicate is None and antennas is None and delivery is None
+        if legacy or callback_predicate is not None or include_partial:
+            deprecated("Receiver-based backlog registration or legacy predicate", "a measurement source with predicate and delivery")
+            if predicate is not None:
+                raise ValueError("Supply only one predicate")
+            predicate = callback_predicate if callback_predicate is not None or include_partial else lambda c: c.complete
+            delivery = "final" if include_partial and callback_predicate is None else "first"
+        self._callback_handle = source.subscribe(callback, predicate=predicate, antennas=antennas, delivery=delivery or "updates")
+
+    def close(self):
+        """Detach this consumer from the receiver."""
+        if self._callback_handle is not None:
+            self._callback_handle.close()
+            self._callback_handle = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
 
     def _validate_size(self, size: int) -> int:
         if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
@@ -159,10 +186,11 @@ class SensorBacklog:
 
             self._storage, self._fields, self._size = storage, fields, size
             self._fill_level = keep_count
+            self.version += 1
             self._head = keep_count
             self._latest = keep_count - 1 if keep_count else None
 
-    def append_datapoint(self, values: Mapping[str, Any]) -> None:
+    def append_datapoint(self, values: Mapping[str, Any], *, cluster=None) -> None:
         """Atomically append one datapoint.
 
         Values may be supplied for any known field. Disabled fields are
@@ -175,14 +203,26 @@ class SensorBacklog:
             raise ValueError(f"Unknown backlog field(s): {unknown}")
 
         with self._storage_lock:
+            serial = self._cluster_rows.get(cluster.id) if cluster is not None else None
+            if serial is not None and serial <= self._total_appended - self._fill_level:
+                return
             destination = self._head
             for key in self._fields:
                 self._storage[key][destination] = values.get(key, self._field_specs[key].fill_value)
 
-            self._total_appended += 1
-            self._latest = destination
-            self._head = (destination + 1) % (self._size + 1)
-            self._fill_level = min(self._fill_level + 1, self._size)
+            if serial is None:
+                self._total_appended += 1
+                if cluster is not None:
+                    self._cluster_rows[cluster.id] = self._total_appended
+                self._latest = destination
+                self._head = (destination + 1) % (self._size + 1)
+                self._fill_level = min(self._fill_level + 1, self._size)
+            else:
+                # The spare row stages all fields before replacing a visible row.
+                slot = (self._head - 1 - (self._total_appended - serial)) % (self._size + 1)
+                for storage in self._storage.values():
+                    storage[slot] = storage[destination]
+            self.version += 1
 
         with self._callbacks_lock:
             callbacks = tuple(self._callbacks)
@@ -291,6 +331,7 @@ class SensorBacklog:
         """Discard every stored datapoint."""
 
         with self._storage_lock:
+            self.version += 1
             self._head = 0
             self._latest = None
             self._fill_level = 0

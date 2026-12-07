@@ -8,7 +8,7 @@ and caches, such as separate CSI caches for ordinary and reference packets.
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Hashable
-from weakref import WeakKeyDictionary
+from .delivery import Subscription, deprecated
 import logging
 import threading
 import time
@@ -23,38 +23,6 @@ __all__ = ["ClusterAssembler"]
 
 _DEFAULT_RUN_TIMEOUT = 0.005
 _CLUSTER_COLLISION_WARNING_INTERVAL = 5.0
-
-
-class _ClusterCallback(object):
-    """One registered cluster-completion callback and its fired-state tracking."""
-
-    def __init__(
-        self,
-        callback: Callable[[SensorCluster], None],
-        callback_predicate: Callable[[SensorCluster], bool] = None,
-    ):
-        self._callback_predicate = callback_predicate
-        self._callback = callback
-
-        self._fired = WeakKeyDictionary()
-
-    def _try_call(self, cluster_obj: SensorCluster):
-        if self._fired.get(cluster_obj, False):
-            return True
-
-        callback_required = False
-        if self._callback_predicate is not None:
-            callback_required = self._callback_predicate(cluster_obj)
-        else:
-            callback_required = cluster_obj.is_complete
-
-        if callback_required:
-            self._callback(cluster_obj)
-
-            self._fired[cluster_obj] = True
-            return True
-
-        return False
 
 
 class ClusterAssembler(ABC):
@@ -79,7 +47,7 @@ class ClusterAssembler(ABC):
         self._sensor_message_subscriptions: list[tuple[board.BoardCapability, board.SensorMessageSubscription]] = []
         self._cluster_collisions_since_warning = 0
         self._last_cluster_collision_warning: float | None = None
-        self._cluster_callbacks: list[_ClusterCallback] = []
+        self._cluster_callbacks: list[Subscription] = []
         self._cluster_callbacks_lock = threading.Lock()
         self._logger.info(f"Created new {type(self).__name__} with {len(self.boards)} board(s)")
 
@@ -101,6 +69,8 @@ class ClusterAssembler(ABC):
         """Detach this receiver from its boards without stopping the boards."""
 
         self._input_queue.close()
+        with self._cluster_callbacks_lock:
+            self._cluster_callbacks.clear()
         subscriptions = self._sensor_message_subscriptions
         self._sensor_message_subscriptions = []
         for capability, subscription in subscriptions:
@@ -131,78 +101,45 @@ class ClusterAssembler(ABC):
         """Whether the owning pool is processing incoming data."""
         return self._owner.processing
 
-    def add_cluster_callback(
-        self,
-        callback: Callable[[SensorCluster], None],
-        callback_predicate: Callable[[SensorCluster], bool] = None,
-    ) -> _ClusterCallback:
-        """Register a callback invoked when a sensor cluster is completed.
-
-        Completion is decided by ``callback_predicate``. Without a predicate, a
-        cluster is emitted once every sensor has contributed to it. Each
-        callback fires at most once per cluster. The registry only stores the
-        callbacks: the pool subclass decides from :meth:`_on_cluster_updated`
-        which updated clusters are offered to them via :meth:`_try_callbacks`.
-
-        :param callback: The function to call, gets the completed :class:`.SensorCluster`
-        :param callback_predicate: A function with signature :code:`(sensor_cluster)` that defines the conditions under which
-            a cluster is regarded as completed and thus provided to the callback.
-        :return: A callback handle that can be passed to :meth:`remove_cluster_callback`
-        """
-
-        callback_handle = _ClusterCallback(callback, callback_predicate)
+    def _subscribe(self, cluster_type, callback, predicate, delivery, mask=None):
+        handle = Subscription(self, cluster_type, callback, predicate, delivery, mask)
         with self._cluster_callbacks_lock:
-            self._cluster_callbacks.append(callback_handle)
-        return callback_handle
+            self._cluster_callbacks.append(handle)
+        return handle
 
-    def remove_cluster_callback(self, callback: _ClusterCallback) -> bool:
-        """Remove a callback previously returned by :meth:`add_cluster_callback`.
-
-        :param callback: Callback handle returned by :meth:`add_cluster_callback`
-        :return: True if the callback was registered and removed, False otherwise
-        """
-
+    def _unsubscribe(self, handle):
         with self._cluster_callbacks_lock:
-            try:
-                self._cluster_callbacks.remove(callback)
-                return True
-            except ValueError:
+            if handle not in self._cluster_callbacks:
                 return False
+            self._cluster_callbacks.remove(handle)
+            return True
 
-    def replace_cluster_callback(
-        self,
-        callback: _ClusterCallback,
-        callback_function: Callable[[SensorCluster], None],
-        callback_predicate: Callable[[SensorCluster], bool] = None,
-    ) -> _ClusterCallback:
-        """Atomically replace a registered cluster callback.
+    def add_cluster_callback(self, callback, callback_predicate=None):
+        deprecated("add_callback", "source.subscribe()")
+        return self._subscribe(SensorCluster, callback, callback_predicate or (lambda c: c.is_complete), "legacy")
 
-        :param callback: Existing handle returned by :meth:`add_cluster_callback`
-        :param callback_function: Replacement callback function
-        :param callback_predicate: Replacement completion predicate
-        :return: New callback handle
-        :raises ValueError: If ``callback`` is no longer registered
-        """
+    def remove_cluster_callback(self, callback):
+        deprecated("remove_callback", "subscription.close()")
+        return self._unsubscribe(callback)
 
-        replacement = _ClusterCallback(callback_function, callback_predicate)
+    def replace_cluster_callback(self, callback, callback_function, callback_predicate=None):
+        deprecated("replace_callback", "subscription.predicate")
+        replacement = Subscription(self, SensorCluster, callback_function, callback_predicate or (lambda c: c.is_complete), "legacy", None)
         with self._cluster_callbacks_lock:
-            try:
-                index = self._cluster_callbacks.index(callback)
-            except ValueError:
-                raise ValueError("Cluster callback is not registered") from None
-            self._cluster_callbacks[index] = replacement
+            self._cluster_callbacks[self._cluster_callbacks.index(callback)] = replacement
         return replacement
 
-    def _try_callbacks(self, cluster_obj: SensorCluster) -> bool:
-        """Offer a cluster to every registered callback. Return whether all have fired."""
+    def _expected_for(self, cluster):
+        return self._expected
 
-        all_callbacks_fired = True
+    def _try_callbacks(self, cluster, *, final=False, expired=False, legacy=True):
+        if not expired:
+            cluster.revision += 1
+        snapshots = {}
         with self._cluster_callbacks_lock:
             callbacks = tuple(self._cluster_callbacks)
         for callback in callbacks:
-            callback_fired = callback._try_call(cluster_obj)
-            all_callbacks_fired = callback_fired and all_callbacks_fired
-        return all_callbacks_fired
+            callback._offer(cluster, final, snapshots, legacy=legacy)
 
     @property
     def shape(self) -> tuple[int, int, int]:

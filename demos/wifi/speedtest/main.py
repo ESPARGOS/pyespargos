@@ -59,23 +59,18 @@ class EspargosDemoSpeedtest(ESPARGOSWiFiApplication):
         min_antennas = self.appconfig.get("min_antennas")
 
         def predicate(cluster):
-            # Minimum age so that we don't count packets that are still being acquired (and thus have incomplete CSI data)
-            return np.sum(cluster.completion) >= min_antennas and cluster.age > 0.5
+            return np.sum(cluster.completion) >= min_antennas
 
         return predicate
 
     def _register_callback(self):
         if self._callback_handle is None:
-            self._callback_handle = self.receiver.add_callback(
+            self._callback_handle = self.receiver.frames.subscribe(
                 self._on_csi,
-                callback_predicate=self._make_predicate(),
+                predicate=self._make_predicate(),
             )
         else:
-            self._callback_handle = self.receiver.replace_callback(
-                self._callback_handle,
-                self._on_csi,
-                callback_predicate=self._make_predicate(),
-            )
+            self._callback_handle.predicate = self._make_predicate()
 
     def _on_csi(self, clustered_csi):
         with self._lock:
@@ -119,7 +114,7 @@ class EspargosDemoSpeedtest(ESPARGOSWiFiApplication):
     def onAboutToQuit(self):
         self.pool.stop_processing()
         if self._callback_handle is not None:
-            self.receiver.remove_callback(self._callback_handle)
+            self._callback_handle.close()
             self._callback_handle = None
         super().onAboutToQuit()
 

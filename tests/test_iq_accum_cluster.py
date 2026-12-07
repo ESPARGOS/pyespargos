@@ -77,14 +77,14 @@ def test_raw_and_accumulation_callbacks_do_not_block_each_other():
     raw = IQCluster(1, [_Revision()], gain_phase_compensation=False)
     raw.clock_group = pool._board_clocks[0]
     raw._completion[:] = True
-    assert pool._try_callbacks(raw)
+    pool._try_callbacks(raw)
 
     accum = IQAccumCluster(_packet(0), [_Revision()])
     accum.clock_group = pool._board_clocks[0]
     accum._completion[:] = True
     accum._counts[:] = 7
     accum._coverage_hashes[:] = np.asarray([1000, 1001], dtype=np.uint32)
-    assert pool._try_callbacks(accum)
+    pool._try_callbacks(accum)
     assert [kind for kind, _cluster in seen] == ["raw", "accum"]
 
 
@@ -116,7 +116,7 @@ def test_mixed_accumulation_rejects_mismatched_coverage():
     for antid in (0, 1):
         for lane in range(2):
             cluster.add_message(0, _message(antid, _packet(lane, antid, coverage_hash=antid)))
-    assert not receiver._try_callbacks(cluster)
+    receiver._try_callbacks(cluster)
     assert not seen
 
 

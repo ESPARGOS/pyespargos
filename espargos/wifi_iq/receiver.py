@@ -9,6 +9,8 @@ import time
 
 import numpy as np
 
+from ..csi_cluster import LLTFMeasurement
+from ..delivery import ClusterSource
 from .. import gain_phase_calibration
 from . import estimator
 from ..clustering import ClusterAssembler
@@ -152,6 +154,15 @@ class WiFiIQCluster(SensorCluster):
         self.window_shifts = np.zeros(self.shape, dtype=int)
         self._channel = np.full((*self.shape, 35 if self.is_11b else 53), np.nan, np.complex64)
 
+    _missing_values = {"rf_switch_state": 255, "ring_positions": -1}
+
+    def snapshot(self, mask, expected):
+        view = super().snapshot(mask, expected)
+        if mask is not None:
+            view._packets = {pos: p for pos, p in view._packets.items() if mask[pos]}
+            view._spatial = view._refined = None
+        return view
+
     def add_message(self, board_index, message):
         pos = self.get_sensor_position(board_index, message.antenna_id)
         if self.completion[pos]:
@@ -215,6 +226,10 @@ class WiFiIQCluster(SensorCluster):
 
     def deserialize_csi_dsss(self):
         return self._channel * _WINDOW_ROTATION[self.window_shifts % 64, 9:-9]
+
+    @property
+    def lltf(self):
+        return LLTFMeasurement(self, self.completion & self.has_lltf & np.isfinite(self._channel).any(axis=-1))
 
     def deserialize_csi_lltf(self):
         if self.estimator != "training" and self._packets and self._refined is None:
@@ -289,6 +304,7 @@ class WiFiIQReceiver(ClusterAssembler):
 
     def __init__(self, owner):
         super().__init__(owner)
+        self.frames = ClusterSource(self, WiFiIQCluster)
         self._estimator = "training"
         self._expected = np.ones(self.shape, bool)
         self._corrections = {}
@@ -304,6 +320,11 @@ class WiFiIQReceiver(ClusterAssembler):
         except Exception:
             self._close()
             raise
+
+    def _expected_for(self, cluster):
+        mask = np.zeros(self.shape, bool)
+        mask[cluster.board_index] = self._expected[cluster.board_index]
+        return mask
 
     def _complete(self, cluster):
         expected = self._expected[cluster.board_index]
@@ -483,12 +504,12 @@ class WiFiIQReceiver(ClusterAssembler):
             if np.any(cluster.completion & np.isfinite(correction.gains) & (cluster.epochs != correction.epochs)):
                 correction.epochs_valid = False
         cluster.window_shifts = cluster.timing.shifts(cluster.ring_positions, cluster.epochs, cluster._channel)
-        self._try_callbacks(cluster)
+        self._try_callbacks(cluster, final=self._complete(cluster))
         return False
 
     def _on_cluster_expired(self, name, key, cluster):
         if not self._superseded(cluster.board_index, cluster.frame.clock_epoch, cluster.frame.generation):
-            self._try_callbacks(cluster)
+            self._try_callbacks(cluster, final=True, expired=True)
         return False
 
     def _get_cluster_cache_timeout(self, name):
@@ -645,8 +666,8 @@ class WiFiIQReceiver(ClusterAssembler):
             result.append(_PhaseCorrection(cluster, weights, epochs=epochs, gains=gains))
             done.set()
 
-        handle = self.add_callback(observe, lambda c: self._complete(c) or c.age >= 0.05)
-        restore.callback(self.remove_callback, handle)
+        handle = self.frames.subscribe(observe)
+        restore.callback(handle.close)
         deadline = time.monotonic() + timeout
         while not done.is_set():
             if time.monotonic() >= deadline:

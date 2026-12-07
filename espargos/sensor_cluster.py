@@ -18,6 +18,7 @@ consistent with messages already stored in the cluster.
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
+from copy import copy
 import time
 
 import numpy as np
@@ -33,10 +34,16 @@ class ClusterCollisionError(RuntimeError):
     """Raised when a cluster already contains different data for a message."""
 
 
+class ClusterID:
+    """Opaque identity shared by snapshots of the same acquisition."""
+
+
 class SensorCluster(ABC):
     """Related sensor messages assembled into one array-wide measurement."""
 
     def __init__(self, board_revisions: Sequence[revisions.BoardRevision]):
+        self.id = ClusterID()
+        self.revision = 0
         self.board_revisions = tuple(board_revisions)
         self._shape = (
             len(self.board_revisions),
@@ -51,6 +58,37 @@ class SensorCluster(ABC):
         """Return the logical ``(board, row, column)`` sensor-array shape."""
 
         return self._shape
+
+    _missing_values = {}
+
+    def snapshot(self, mask, expected):
+        """Detach mutable array storage while sharing decoded sensor packets."""
+        view = copy(self)
+        excluded = None if mask is None else ~mask
+        for name, value in vars(self).items():
+            if name == "expected":
+                continue
+            if isinstance(value, np.ndarray):
+                data = value.copy()
+                if excluded is not None and data.shape[:3] == self.shape:
+                    if data.dtype.kind in "fc":
+                        data[excluded] = np.nan
+                    elif data.dtype.kind == "O":
+                        data[excluded] = None
+                    else:
+                        data[excluded] = self._missing_values.get(name, 0)
+                setattr(view, name, data)
+            elif isinstance(value, dict):
+                setattr(view, name, value.copy())
+        view.expected = expected.copy() if mask is None else expected & mask
+        return view
+
+    @property
+    def complete(self):
+        """Whether every expected antenna in this snapshot has contributed."""
+        if not hasattr(self, "expected"):
+            return self.is_complete
+        return bool(self.expected.any() and self.completion[self.expected].all())
 
     def get_sensor_position(self, board_index: int, antenna_id: int) -> tuple[int, int, int]:
         """Map a firmware antenna ID to ``(board, row, column)``."""

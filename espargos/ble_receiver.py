@@ -4,6 +4,7 @@ from dataclasses import replace
 import threading
 import numpy as np
 
+from .delivery import ClusterSource
 from .clustering import ClusterAssembler
 from .ble_cluster import BLECluster
 from .ble_association import packet_candidates
@@ -33,6 +34,7 @@ class BLEReceiver(ClusterAssembler):
         if settle_timeout <= 0 or max_clusters < 1:
             raise ValueError("Require positive settle timeout and cache limit")
         super().__init__(owner)
+        self.packets = ClusterSource(self, BLECluster)
         self.settle_timeout = float(settle_timeout)
         self.max_clusters = int(max_clusters)
         self._expected = np.ones(self.shape, bool)
@@ -50,6 +52,11 @@ class BLEReceiver(ClusterAssembler):
         except Exception:
             self._close()
             raise
+
+    def _expected_for(self, cluster):
+        mask = np.zeros(self.shape, bool)
+        mask[cluster.board_index] = self._expected[cluster.board_index]
+        return mask
 
     def _complete(self, cluster):
         b = cluster.board_index
@@ -142,7 +149,7 @@ class BLEReceiver(ClusterAssembler):
             return None
 
     def _on_cluster_updated(self, cache_name, cluster_key, cluster):
-        self._try_callbacks(cluster)
+        self._try_callbacks(cluster, final=self._complete(cluster))
         # Retain even delivered events until expiry so late peer captures still
         # see all candidates and cannot contaminate a different repeated PDU.
         return False
@@ -152,7 +159,7 @@ class BLEReceiver(ClusterAssembler):
 
     def _on_cluster_expired(self, cache_name, cluster_key, cluster):
         cluster.settled = True
-        self._try_callbacks(cluster)
+        self._try_callbacks(cluster, final=True, expired=True)
         return False
 
     def _invalidate_board(self, board_index):

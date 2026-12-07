@@ -68,6 +68,8 @@ class IQCluster(SensorCluster):
         self._capture_chunk_offset = np.full(self.shape, 0xFFFFFFFF, dtype=np.uint32)
         self._capture_chunk_count = np.zeros(self.shape, dtype=np.uint32)
 
+    _missing_values = {"_sample_rx_gain": 255, "_capture_id": 0xFFFFFFFF, "_capture_chunk_offset": 0xFFFFFFFF}
+
     def _signal_board_view(self):
         """Expose only the triggering board to its eight-sensor event assembler."""
         if len(self.board_revisions) == 1:

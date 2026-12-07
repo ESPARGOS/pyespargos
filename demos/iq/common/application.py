@@ -77,9 +77,9 @@ class IQController(PyQt6.QtCore.QObject):
         self._reading_config = False
         self._io_workers = []
         self._closing = False
-        self.receiver.add_stream_callback(self._observe_capture)
-        self.receiver.add_callback(self._observe_capture)
-        self.receiver.add_accumulation_callback(self._observe_capture)
+        self.receiver.blocks.subscribe(self._observe_capture)
+        self.receiver.chunks.subscribe(self._observe_capture)
+        self.receiver.accumulations.subscribe(self._observe_capture)
 
     @PyQt6.QtCore.pyqtProperty(int, constant=True)
     def boardCount(self):

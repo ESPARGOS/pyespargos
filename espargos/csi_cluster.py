@@ -23,6 +23,28 @@ __all__ = ["CSICluster"]
 _RAW_HE20_BYTES = csi_packet.HE20_COEFFICIENTS_PER_CHANNEL * 2
 
 
+class LLTFMeasurement:
+    """L-LTF availability and coefficients in pool antenna order."""
+
+    def __init__(self, frame, valid):
+        self._frame = frame
+        self.valid = valid
+
+    @property
+    def valid_count(self):
+        return int(self.valid.sum())
+
+    @property
+    def coefficients(self):
+        """Complex channel estimates, with NaN for unavailable antennas."""
+        if not self.valid.any():
+            return np.full((*self._frame.shape, csi_packet.LEGACY_COEFFICIENTS_PER_CHANNEL), np.nan, np.complex64)
+        frame = self._frame
+        if not np.array_equal(self.valid, frame.completion):
+            frame = frame.snapshot(self.valid, frame.completion)
+        return frame.deserialize_csi_lltf()
+
+
 class CSICluster(SensorCluster):
     """
     CSI reported by the sensor array for one Wi-Fi packet.
@@ -77,6 +99,13 @@ class CSICluster(SensorCluster):
         self._lltf_8bit_mode = np.full(self.shape, fill_value=False, dtype=np.bool_)
         self._gain_table_entry_raw = np.zeros(self.shape + (12,), dtype=np.uint8)
         self._gain_table_entry_valid = np.full(self.shape, fill_value=False)
+
+    _missing_values = {"_rf_switch_state": 255}
+
+    def snapshot(self, mask, expected):
+        view = super().snapshot(mask, expected)
+        view._csi_packets = [[[packet if mask is None or mask[b, r, a] else None for a, packet in enumerate(row)] for r, row in enumerate(board)] for b, board in enumerate(self._csi_packets)]
+        return view
 
     def _compensate_gain_phase(self, values):
         if not self._gain_phase_enabled:
@@ -392,22 +421,18 @@ class CSICluster(SensorCluster):
 
         :return: True if there is L-LTF CSI data for all complete sensors, False otherwise
         """
-        have_lltf_all = True
+        valid = self.lltf.valid
+        return bool(valid.any() and np.array_equal(valid, self.completion))
 
-        def check_lltf(b, r, a, serialized_csi):
-            nonlocal have_lltf_all
-            if serialized_csi.csi_len == 0:
-                have_lltf_all = False
-                return
-            # We only need to check this if acquire_force_lltf is false (otherwise, sensor always provides L-LTF)
-            if not serialized_csi.acquire_force_lltf:
-                # If force lltf is false, sensor module is configured to only provide L-LTF if frame is 802.11g
-                if not csi_packet.WiFiPacketRxControlV3(serialized_csi.rx_ctrl).cur_bb_format == csi_packet.WiFiRxBasebandFormat.RX_BB_FORMAT_11G:
-                    have_lltf_all = False
+    @property
+    def lltf(self):
+        valid = np.zeros(self.shape, bool)
 
-        self._foreach_complete_sensor(check_lltf)
+        def check(b, r, a, packet):
+            valid[b, r, a] = packet.csi_len and (packet.acquire_force_lltf or csi_packet.WiFiPacketRxControlV3(packet.rx_ctrl).cur_bb_format == csi_packet.WiFiRxBasebandFormat.RX_BB_FORMAT_11G)
 
-        return have_lltf_all
+        self._foreach_complete_sensor(check)
+        return LLTFMeasurement(self, valid)
 
     @property
     def has_ht20ltf(self) -> bool:

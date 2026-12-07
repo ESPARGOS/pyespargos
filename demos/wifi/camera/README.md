@@ -16,7 +16,7 @@ Camera options use the standard configuration overrides:
 
 ```sh
 -o app.camera.enable=false
--o app.receiver.csi_completion_timeout=0.2
+-o app.receiver.min_antennas=2
 -o 'app.receiver.additional_calibration="calibration.npy"'
 ```
 

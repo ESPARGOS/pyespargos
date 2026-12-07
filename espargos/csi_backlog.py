@@ -14,6 +14,7 @@ import re
 
 import numpy as np
 
+from .delivery import ClusterSource, deprecated
 from . import csi_packet
 from .sensor_backlog import BacklogField, BacklogFilter, SensorBacklog
 
@@ -56,7 +57,7 @@ class CSIBacklog(SensorBacklog):
     :param receiver: CSI receiver from which clusters are collected
     :param fields: Fields to store, or ``None`` for all available fields
     :param apply_calibration: Whether to apply the receiver's CSI calibration
-    :param callback_predicate: CSI-cluster completion predicate
+    :param predicate: Select which frames enter the backlog.
     :param size: Number of datapoints retained
     """
 
@@ -162,20 +163,25 @@ class CSIBacklog(SensorBacklog):
         apply_calibration=True,
         callback_predicate=None,
         size=100,
+        *,
+        predicate=None,
+        antennas=None,
+        delivery=None,
     ):
-        self._receiver = receiver
+        source = receiver if isinstance(receiver, ClusterSource) else receiver.frames
+        self._receiver = source.receiver
         self._apply_calibration = bool(apply_calibration)
         self._missing_calibration_warned = False
         self._callback_handle = None
 
         super().__init__(
-            sensor_shape=receiver.shape,
-            field_specs=self.fields_for(receiver),
-            fields=self.default_fields_for(receiver) if fields is None else fields,
+            sensor_shape=source.receiver.shape,
+            field_specs=self.fields_for(source.receiver),
+            fields=self.default_fields_for(source.receiver) if fields is None else fields,
             size=size,
             logger=logging.getLogger("pyespargos.csi_backlog"),
         )
-        self.set_callback_predicate(callback_predicate)
+        self._attach(source, self._on_new_csi, receiver_argument=source is not receiver, predicate=predicate, antennas=antennas, delivery=delivery, callback_predicate=callback_predicate)
 
     @property
     def apply_calibration(self) -> bool:
@@ -192,19 +198,16 @@ class CSIBacklog(SensorBacklog):
             self._missing_calibration_warned = False
 
     def set_callback_predicate(self, callback_predicate=None) -> None:
-        """Replace the CSI completion predicate used by this backlog."""
+        deprecated("set_callback_predicate", "backlog.predicate")
+        self.predicate = callback_predicate or (lambda c: c.complete)
 
-        if self._callback_handle is None:
-            self._callback_handle = self._receiver.add_callback(
-                self._on_new_csi,
-                callback_predicate=callback_predicate,
-            )
-        else:
-            self._callback_handle = self._receiver.replace_callback(
-                self._callback_handle,
-                self._on_new_csi,
-                callback_predicate=callback_predicate,
-            )
+    @property
+    def predicate(self):
+        return self._callback_handle.predicate
+
+    @predicate.setter
+    def predicate(self, value):
+        self._callback_handle.predicate = value
 
     def _deserialize_csi_field(
         self,
@@ -244,7 +247,7 @@ class CSIBacklog(SensorBacklog):
     def _on_new_csi(self, clustered_csi):
         """Translate one accepted CSI cluster into a backlog datapoint."""
 
-        if not self._passes_filters(clustered_csi):
+        if not clustered_csi.completion.any() or not self._passes_filters(clustered_csi):
             return
 
         calibration = None
@@ -270,16 +273,9 @@ class CSIBacklog(SensorBacklog):
         if "host_timestamp" in fields:
             values["host_timestamp"] = clustered_csi.host_timestamp
 
-        self._deserialize_csi_field(
-            clustered_csi,
-            "lltf",
-            fields,
-            "has_lltf",
-            "deserialize_csi_lltf",
-            "apply_lltf",
-            calibration,
-            values,
-        )
+        if "lltf" in fields and (lltf := clustered_csi.lltf).valid_count:
+            coefficients = lltf.coefficients
+            values["lltf"] = calibration.apply_lltf(coefficients) if calibration is not None else coefficients
         self._deserialize_csi_field(
             clustered_csi,
             "ht20",
@@ -358,11 +354,4 @@ class CSIBacklog(SensorBacklog):
         if "iq_packets" in fields:
             values["iq_packets"] = clustered_csi.iq_packets
 
-        self.append_datapoint(values)
-
-    def close(self):
-        """Detach this backlog without stopping other consumers."""
-
-        if self._callback_handle is not None:
-            self._receiver.remove_callback(self._callback_handle)
-            self._callback_handle = None
+        self.append_datapoint(values, cluster=clustered_csi)

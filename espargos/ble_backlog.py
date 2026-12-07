@@ -2,6 +2,7 @@
 
 import logging
 import numpy as np
+from .delivery import ClusterSource
 from .sensor_backlog import SensorBacklog, BacklogField
 
 
@@ -26,10 +27,10 @@ class BLEBacklog(SensorBacklog):
         "board_index": BacklogField((), np.int64, per_sensor=False, fill_value=-1),
     }
 
-    def __init__(self, receiver, fields=None, callback_predicate=None, include_partial=False, size=100):
-        self._receiver = receiver
-        super().__init__(sensor_shape=receiver.shape, field_specs=self.FIELD_SPECS, fields=fields, size=size, logger=logging.getLogger("pyespargos.ble_backlog"))
-        self._callback_handle = receiver.add_callback(self._on_cluster, callback_predicate=callback_predicate, include_partial=include_partial)
+    def __init__(self, receiver, fields=None, callback_predicate=None, include_partial=False, size=100, *, predicate=None, antennas=None, delivery=None):
+        source = receiver if isinstance(receiver, ClusterSource) else receiver.packets
+        super().__init__(sensor_shape=source.receiver.shape, field_specs=self.FIELD_SPECS, fields=fields, size=size, logger=logging.getLogger("pyespargos.ble_backlog"))
+        self._attach(source, self._on_cluster, receiver_argument=source is not receiver, predicate=predicate, antennas=antennas, delivery=delivery, callback_predicate=callback_predicate, include_partial=include_partial)
 
     def _on_cluster(self, cluster):
         if not self._passes_filters(cluster):
@@ -42,10 +43,4 @@ class BLEBacklog(SensorBacklog):
                 position = cluster.get_sensor_position(cluster.board_index, antenna)
                 packets[position] = cluster.get_packet(cluster.board_index, antenna)
             values["packets"] = packets
-        self.append_datapoint(values)
-
-    def close(self):
-        """Detach this consumer without stopping the receiver or other backlogs."""
-        if self._callback_handle is not None:
-            self._receiver.remove_callback(self._callback_handle)
-            self._callback_handle = None
+        self.append_datapoint(values, cluster=cluster)

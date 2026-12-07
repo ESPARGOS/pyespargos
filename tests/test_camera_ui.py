@@ -237,11 +237,12 @@ def test_instantaneous_csi_rejects_reference_only_and_expires_curves():
     app._history = deque()
     app._trim_history = lambda: demo._trim_history(app)
     result = demo.process_cluster(app, cluster)
-    board, reference, routes, frequencies, ratios = result
+    app._display_anchor = lambda *args: demo._display_anchor(app, *args)
+    board, routes, frequencies, ratios = result
     second = ratios.copy()
     second[5] *= 3j
     now = time.monotonic()
-    app._history.extend([(now - 0.1, result), (now, (board, reference, routes, frequencies, second))])
+    app._history.extend([(now - 0.1, result), (now, (board, routes, frequencies, second))])
     power, phase = ([QtCharts.QLineSeries() for _ in range(8 * app.boardCount)] for _ in range(2))
     axis = QtCharts.QValueAxis()
     demo.updateCurves(app, power, phase, axis)
@@ -251,11 +252,11 @@ def test_instantaneous_csi_rejects_reference_only_and_expires_curves():
     # Measurements on the opposite feed must not pull the displayed ratio.
     other_routes = routes.copy()
     other_routes[5] = 3
-    app._history.appendleft((now - 0.2, (board, reference, other_routes, frequencies, second * 10)))
+    app._history.appendleft((now - 0.2, (board, other_routes, frequencies, second * 10)))
     demo.updateCurves(app, power, phase, axis)
     assert power[5].at(0).y() == pytest.approx(10 * np.log10(5))
     # An independent reference on board two contributes its own eight curves.
-    app._history.append((now + 0.001, (1, reference, routes, frequencies, ratios)))
+    app._history.append((now + 0.001, (1, routes, frequencies, ratios)))
     demo.updateCurves(app, power, phase, axis)
     assert power[13].at(0).y() == pytest.approx(0)
     assert power[5].at(0).y() == pytest.approx(10 * np.log10(5))
@@ -289,9 +290,13 @@ def test_ble_chart_reference_survives_alignment_changes_and_temporary_loss():
             values[sensor] = np.nan
         response = values.reshape(1, 2, 4, 3)
         receiver.channel_response.return_value = BLEChannelResponse(np.arange(3), response, np.ones(response.shape), np.ones((1, 2, 4)))
-        with patch.object(module.time, "monotonic", return_value=stamp):
-            result = demo.process_cluster(app, SimpleNamespace(board_index=0, rf_switch_state=np.full((1, 2, 4), 2)))
-            return None if result is None else result[-1]
+        result = demo.process_cluster(app, SimpleNamespace(board_index=0, rf_switch_state=np.full((1, 2, 4), 2)))
+        channels = result[-1]
+        np.testing.assert_allclose(channels, values)
+        # Re-referencing belongs to the plot. The retained channel measurement
+        # can be displayed again with a different reference.
+        index = demo._display_anchor(app, 0, np.isfinite(channels), stamp)
+        return None if index is None else channels / channels[index]
 
     first = packet(1.0, 0)
     changed = packet(1.1, 1)

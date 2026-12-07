@@ -89,20 +89,21 @@ class WaterfallTests(unittest.TestCase):
         self.assertFalse(pixels[:2].any())
         self.assertTrue(pixels[2].any())
 
-    def test_first_arrival_keeps_live_cluster_until_deadline(self):
+    def test_first_arrival_keeps_latest_revision_until_deadline(self):
         app = self.app
         app._pending_lock = threading.Lock()
-        app._pending_clusters = []
+        app._pending_clusters = {}
         app._display_epoch = None
         app._display_epoch_time = -1
         app.active_board = 0
         app.receiver = SimpleNamespace(boards=[SimpleNamespace(revision=SimpleNamespace(antenna_id_to_row_col=lambda a: (0, a)))])
-        cluster = SimpleNamespace(completion=np.zeros((1, 1, 8), bool), iq=np.ones((1, 1, 8, 256)), flags=np.zeros((1, 1, 8), int), sync_info=np.ones((1, 1, 8), int), sample_rate_hz=np.full((1, 1, 8), 80000000), chunk_index=0)
+        cluster = SimpleNamespace(id=object(), completion=np.zeros((1, 1, 8), bool), iq=np.ones((1, 1, 8, 256)), flags=np.zeros((1, 1, 8), int), sync_info=np.ones((1, 1, 8), int), sample_rate_hz=np.full((1, 1, 8), 80000000), chunk_index=0)
         cls = self.module.EspargosSignalAnalyzer
         with patch.object(self.module.time, "monotonic", return_value=0):
             cls._on_iq_cluster(app, cluster)
-        cluster.completion[:] = True
+        cluster = SimpleNamespace(**(vars(cluster) | {"completion": np.ones_like(cluster.completion)}))
         with patch.object(self.module.time, "monotonic", return_value=0.1):
+            cls._on_iq_cluster(app, cluster)
             self.assertEqual(cls._drain_sets(app), [])
         with patch.object(self.module.time, "monotonic", return_value=0.21):
             sets = cls._drain_sets(app)

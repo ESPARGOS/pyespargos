@@ -72,6 +72,14 @@ class BLECluster(SensorCluster):
         """Return one sensor capture, preserving its variable-length native IQ."""
         return self._packets[self.get_sensor_position(board_index, antenna_id)]
 
+    _missing_values = {"_rf_switch_state": 255}
+
+    def snapshot(self, mask, expected):
+        view = super().snapshot(mask, expected)
+        if mask is not None:
+            view.packet = view._packets[view.completion][0]
+        return view
+
     def add_message(self, board_index, sensor_message):
         """Add a qualified packet with the same decoded identity and timing."""
         message = sensor_message

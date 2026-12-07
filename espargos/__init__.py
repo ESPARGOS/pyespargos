@@ -105,6 +105,7 @@ from .board_ble import BLECapability
 from .ble_packet import BLEPacket
 from .ble_cluster import BLECluster
 from .ble_backlog import BLEBacklog
+from .delivery import ClusterSource, Subscription
 from .ble_phase_history import BLEPhaseHistory
 from .ble_receiver import BLEReceiver, BLECalibrationError
 from .ble_calibration import BLECalibration
