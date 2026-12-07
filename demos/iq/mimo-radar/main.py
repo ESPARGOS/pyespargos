@@ -380,6 +380,7 @@ class MIMORadar(ESPARGOSIQApplication):
         self._transmitters.configure(
             mode="iq_tx",
             frequency_hz=self._frequency,
+            sample_rate_hz=int(RATE),
             rf_gain={"a": 2, "b": 0},
             bandwidth_mhz=0,
             output=("antenna_l", "antenna_r")[self._tx_feed],
