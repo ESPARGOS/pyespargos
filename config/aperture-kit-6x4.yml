@@ -6,10 +6,6 @@ boards:
 clock_groups:
   - boards: [ba1, ba2, ba3]
     master: ba2
-    reference_cables:
-      ba1: {length_m: 0.0, velocity_factor: 0.76}
-      ba2: {length_m: 0.0, velocity_factor: 0.76}
-      ba3: {length_m: 0.0, velocity_factor: 0.76}
 
 apertures:
   panel:

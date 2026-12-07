@@ -33,10 +33,10 @@ Wire the devices in a **star topology** (see schematic above):
   Crucially, the master must also receive the reference back on its own **SYNC IN** port, so that it locks onto the same distributed signal as its slaves.
 * Each **slave** receives the reference on its **SYNC IN** port only.
 * Because the master must also receive the reference back, the SYNC OUT signal is **always** routed through an RF power splitter, with one output port per node, *including the master itself*.
-* **All cables from the splitter outputs to the devices must be identical in length and type.**
-  Any difference in electrical length introduces a fixed phase offset between the devices.
-  (Alternatively, describe known cable lengths in the array configuration
-  so calibration can account for them.)
+* Use matched cables from the splitter outputs to the boards so the reference
+  reaches each board with the same delay. For unequal cables, enter their
+  lengths and velocity factors under the clock group's ``reference_cables``
+  in the :doc:`array layout file <array-layouts>`.
 
 Choosing a splitter and amplifier
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
