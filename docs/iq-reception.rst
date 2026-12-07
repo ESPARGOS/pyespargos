@@ -87,7 +87,15 @@ analog filter.
 
 Set ``bluetooth_filter_mode="low_if"`` to select the band below the local
 oscillator. It appears at negative frequencies in the IQ samples.
-Continuous downsampling still selects frequencies around DC.
+For continuous downsampling, use the centered filter to measure a signal at
+the tuned frequency. The downsampler takes its input at 1.6 MSa/s. With the
+below-LO filter, a strong signal 1.6 MHz below the tuned frequency can fold
+into the stream before digital filtering.
+
+A weak, narrow signal at the exact tuning frequency can overlap the
+receiver's drifting DC offset. For example, with a 64 kSa/s stream, tuning
+10 kHz above a 1 kHz-wide signal keeps it in the passband and separates it
+from DC. Shift the wanted signal back to baseband when demodulating it.
 
 For phase-coherent capture, select the rate and filter first,
 then call ``pool.calibrate()``. The SDK can reuse a live Bluetooth sample grid on a
