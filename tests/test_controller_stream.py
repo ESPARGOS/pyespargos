@@ -14,6 +14,7 @@ class ControllerStreamTests(unittest.TestCase):
         b._controller_message_subscriptions = {}
         b._sensor_message_subscriptions = {}
         b._logger = logging.getLogger("test")
+        b._stream_transport = None
         b._uart_client = None
         b._http_lock = threading.Lock()
         b._http_connection = None
@@ -58,6 +59,24 @@ class ControllerStreamTests(unittest.TestCase):
         self.assertTrue(drained.wait(2))
         board.stop()
         self.assertIsNone(board._stream_dispatch_thread)
+
+    def test_network_stream_resumes_after_dispatch_queue_fills(self):
+        import queue
+
+        board = self.board()
+        board._stream_transport = "udp"
+        board._stream_connected = True
+        board._stream_dispatch_queue = queue.Queue(1)
+        board._enqueue_stream_message(b"first")
+        producer = threading.Thread(target=board._enqueue_stream_message, args=(b"second",))
+        producer.start()
+        producer.join(0.2)
+        self.assertTrue(producer.is_alive())
+        self.assertEqual(board._stream_dispatch_queue.get_nowait(), b"first")
+        producer.join(2)
+        self.assertFalse(producer.is_alive())
+        self.assertEqual(board._stream_dispatch_queue.get_nowait(), b"second")
+        self.assertTrue(board._stream_connected)
 
     def test_websocket_keepalives_and_text_do_not_reach_sensor_dispatch(self):
         b = self.board()

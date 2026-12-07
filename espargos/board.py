@@ -662,7 +662,7 @@ class Board(object):
         self._stream_dispatch_thread.start()
 
     def _enqueue_stream_message(self, message) -> bool:
-        """Queue one transport frame, failing the stream rather than dropping."""
+        """Queue a frame while the stream is active, allowing network readers to wait."""
 
         dispatch_queue = getattr(self, "_stream_dispatch_queue", None)
         if dispatch_queue is None or not self._stream_connected:
@@ -671,9 +671,19 @@ class Board(object):
             dispatch_queue.put_nowait(message)
             return True
         except queue.Full:
-            self._logger.error("Sensor stream dispatch queue full, disconnecting instead of " "silently dropping transport frames")
-            self._stream_connected = False
-            return False
+            # The UART reader also delivers RPC replies. Waiting for a
+            # subscriber that needs such a reply would deadlock it.
+            if self._stream_transport == "uart":
+                self._logger.error("UART stream dispatch queue full, disconnecting")
+                self._stream_connected = False
+                return False
+        while self._stream_connected:
+            try:
+                dispatch_queue.put(message, timeout=0.1)
+                return True
+            except queue.Full:
+                continue
+        return False
 
     def _stream_dispatch_loop(self, dispatch_queue, sentinel):
         while True:
