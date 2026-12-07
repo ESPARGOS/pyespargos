@@ -1,11 +1,6 @@
 Shared packet decoders
 ======================
 
-.. warning::
-
-   Bluetooth packet decoding is experimental and under development.
-   The associated demos are unstable, and the API will change without notice.
-
 A sensor can record the waveform of a Wi-Fi or Bluetooth LE packet. The
 decoder reads that waveform and looks for the packet's timing, header and
 identity. Use it when you have a saved IQ capture, for example to find the
@@ -41,7 +36,7 @@ on channel 37:
 Give the decoder ESPARGOS packed IQ words as a NumPy ``uint32`` array or
 native-endian bytes. Each word holds signed 10-bit I in bits 0–9 and Q in
 bits 10–19. For Wi-Fi, use the native 20 MSa/s capture and its original Q
-polarity. BLE expects the raw samples at the ESPARGOS +2 MHz intermediate
+polarity. The experimental BLE decoder expects raw samples at the ESPARGOS +2 MHz intermediate
 frequency. Pass the capture rate, channel and radio setting: ``phy=0`` for
 LE 1M at 4, 8 or 16 MSa/s, or ``phy=1`` for LE 2M at 8 or 16 MSa/s. Use
 :doc:`ble-reception` for full LE Coded decoding in the Python receiver.

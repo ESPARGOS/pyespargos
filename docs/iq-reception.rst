@@ -1,11 +1,6 @@
 IQ Reception
 ============
 
-.. warning::
-
-   The Bluetooth capture path and continuous IQ receive streaming are experimental and under development.
-   The associated demos are unstable, and the API will change without notice.
-
 ESPARGOS can capture raw complex (I/Q) samples, synchronized across antennas in the same clock group. This uses an undocumented debug path in the ESP32 modem
 that bypasses WiFi packet processing. Read about our discovery in the `ESP32
 SDR write-up <https://espargos.net/espsdr/>`_.
@@ -108,7 +103,7 @@ For example, to capture a signal near 2467 MHz on all antennas::
    pool.configure(mode="iq_rx", frequency_hz=2467e6, capture_path="bluetooth",
                   sample_rate_hz=4e6, bandwidth_mhz=2.1)
 
-The Bluetooth filter uses the nearest available bandwidth setting. In the
+The Bluetooth capture path is experimental. Its filter uses the nearest available bandwidth setting. In the
 default centered mode, the setting is the approximate full width around
 the tuned frequency. Changing the capture rate alone does not narrow the
 analog filter.

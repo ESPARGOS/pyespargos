@@ -5,11 +5,6 @@ This page explains how to transmit arbitrary cyclic IQ waveforms. You choose
 the samples for one period, and the sensors play them in a loop. To stream
 non-repeating data, see :doc:`iq-transmit-streaming`.
 
-.. warning::
-
-   IQ transmit streaming is experimental and under development.
-   The associated demos are unstable, and the API will change without notice.
-
 .. figure:: _static/iq-beams.svg
    :alt: One ESPARGOS array steering a sensing chirp left and a communications waveform right
    :align: center
