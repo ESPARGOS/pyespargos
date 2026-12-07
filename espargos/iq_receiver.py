@@ -68,8 +68,9 @@ class _SignalCaptureCallbackHandle:
     :meth:`IQReceiver.remove_signal_capture_callback` and exposes the pool's
     central ``signal_assembler`` for diagnostics."""
 
-    def __init__(self, callback, assembler):
+    def __init__(self, callback, assembler, auto_acknowledge):
         self.callback = callback
+        self.auto_acknowledge = auto_acknowledge
         self.signal_assembler = assembler
 
 
@@ -84,12 +85,17 @@ class _BoardSignalTransport:
         self._signal_epoch_mismatch_streak = 0
         self._signal_recovery_running = False
         self._signal_recovery_not_before = 0.0
-        self.last_chunk_at = None
+        # A previous client may have left the shared trigger waiting for an
+        # acknowledgement. In that case even the first chunk cannot arrive.
+        self.last_chunk_at = time.monotonic()
         self._signal_watchdog_stop = threading.Event()
         self._signal_watchdog_thread = None
-        self.auto_maintenance = True
         self._signal_pending_ack = None
         self.assembler = IQSignalAssembler(on_rejected_event=self._signal_event_rejected)
+
+    @property
+    def auto_maintenance(self):
+        return all(handle.auto_acknowledge for handle in self.receiver._signal_capture_consumers)
 
     def acknowledge(self, generation, capture_id, context):
         """Best-effort automatic retirement without killing pool processing."""
@@ -289,15 +295,15 @@ class _BoardSignalTransport:
         if self.auto_maintenance:
             self._signal_capture_rejected(reason)
 
-    def feed(self, cluster):
+    def feed(self, cluster, receivers=None):
         """Validate one board-local chunk and retire completed captures."""
-        for capture in self.assembler.add_cluster(cluster):
-            if self.auto_maintenance:
+        for capture in self.assembler.add_cluster(cluster, receivers):
+            consumers = self.receiver._signal_capture_consumers.copy()
+            if all(handle.auto_acknowledge for handle in consumers):
                 self._signal_capture_accepted()
-                generations = np.unique(np.asarray(capture.config_generation, dtype=np.uint32))
-                self.acknowledge(int(generations[0]), int(capture.capture_id), "acceptance")
-            for consumer in list(self.receiver._signal_capture_consumers):
-                consumer(capture)
+                self.acknowledge(int(capture.config_generation.flat[0]), int(capture.capture_id), "acceptance")
+            for handle in consumers:
+                handle.callback(capture)
 
     def close(self):
         self._signal_watchdog_stop.set()
@@ -313,7 +319,7 @@ class IQReceiver(ClusterAssembler):
         stragglers before it is offered to ordinary raw-IQ partial-snapshot
         consumers.
     :param signal_settle_timeout: Seconds a Signal chunk offset may wait for
-        all eight sensors on its board. On expiry the host can retire the
+        all active IQ receivers on its board. On expiry the host can retire the
         incomplete event and release its slot in the sensor snapshot queue.
     :param master_index: Index of the master board (the one whose reference TX
         feeds the shared reference network). Detected automatically when None
@@ -368,15 +374,14 @@ class IQReceiver(ClusterAssembler):
         for transport in self._signal_transports:
             transport.start_watchdog()
 
-    @staticmethod
-    def _signal_ready(cluster):
+    def _signal_ready(self, cluster):
         board = cluster.signal_board_index
-        return board is None or cluster.settled or np.all(cluster.completion[board])
+        return board is None or cluster.settled or np.all(cluster.completion[board][self._expected[board]])
 
     def _feed_signal(self, cluster):
         board = cluster.signal_board_index
         if board is not None:
-            self._signal_transports[board].feed(cluster._signal_board_view())
+            self._signal_transports[board].feed(cluster._signal_board_view(), self._expected[board : board + 1])
 
     # ---- data plane: chunk clustering ----
 
@@ -458,33 +463,30 @@ class IQReceiver(ClusterAssembler):
         applications that only consume the raw chunk stream need no
         Signal-specific code at all.
 
-        This callback requires a single-board pool. The eight antennas on
-        that array capture together, but separate arrays trigger independently.
+        This callback requires a single-board pool. Its IQ receivers capture
+        together, while separate arrays trigger independently.
         A shared clock and reference do not synchronize their Signal events.
         Use Interval or Accumulate for synchronized multi-array capture.
 
         Set ``auto_acknowledge=False`` to manage accepted captures yourself.
         Rejected events are still retired, but automatic stall recovery is
-        disabled. Call :meth:`acknowledge_signal_capture` after validating each
-        accepted capture. This option does not coordinate triggers across arrays.
+        disabled while a manual subscriber is registered. Call
+        :meth:`acknowledge_signal_capture` after validating each accepted capture.
         """
 
         if len(self.boards) != 1:
             raise ValueError("Signal capture consensus is local to one board's shared BOOT net; " "use one IQReceiver per board")
-        transport = self._signal_transports[0]
-        if not auto_acknowledge:
-            transport.auto_maintenance = False
-        self._signal_capture_consumers.append(callback)
-        return _SignalCaptureCallbackHandle(callback, transport.assembler)
+        handle = _SignalCaptureCallbackHandle(callback, self._signal_transports[0].assembler, auto_acknowledge)
+        self._signal_capture_consumers.append(handle)
+        return handle
 
     def remove_signal_capture_callback(self, callback) -> bool:
-        """Remove a consumer by its handle or by the original callback."""
-        target = getattr(callback, "callback", callback)
-        try:
-            self._signal_capture_consumers.remove(target)
-            return True
-        except ValueError:
-            return False
+        """Remove a registration by its handle or by the original callback."""
+        for handle in self._signal_capture_consumers:
+            if handle is callback or handle.callback == callback:
+                self._signal_capture_consumers.remove(handle)
+                return True
+        return False
 
     def _close(self):
         for transport in self._signal_transports:
@@ -572,7 +574,7 @@ class IQReceiver(ClusterAssembler):
             # Signal association is defined by the wired-BOOT consensus event,
             # so a bad source epoch cannot split one event into misleading
             # partial chunk clusters. IQSignalAssembler independently requires
-            # all eight source epochs to agree before it publishes the event;
+            # all participating source epochs to agree before it publishes the event;
             # this synthetic, contiguous key is association-only.
             return (1 << 128) | (int(board_index) << 96) | (int(payload.config_generation) << 64) | (int(payload.capture_id) << 32) | int(payload.capture_chunk_offset)
         raw = int(payload.source_chunk_index) & 0x00FFFFFF

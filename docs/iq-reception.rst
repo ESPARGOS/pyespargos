@@ -132,12 +132,12 @@ data traffic. See :ref:`iq-accumulate` below for its requirements and settings.
 on a common grid. See :ref:`iq-batched-accumulate` for the schedule and callback.
 
 **Signal** waits for a signal to cross a threshold, then captures the same
-event across all eight antennas. This is useful for short bursts such as WiFi
+event on all sensors in IQ RX mode. This is useful for short bursts such as WiFi
 traffic. Use :meth:`add_signal_capture_callback() <espargos.iq_receiver.IQReceiver.add_signal_capture_callback>` to receive complete captures.
 
 .. note::
 
-   Signal triggering coordinates the eight antennas within one ESPARGOS board.
+   Signal triggering coordinates the IQ receivers on one ESPARGOS board.
    In a combined multi-array setup, each array triggers independently, even
    with a shared clock and reference connection. Their captures may therefore
    cover different events or different parts of the same signal.
@@ -161,7 +161,9 @@ For example:
    }})
 
 These are also the Signal defaults. ``antennas`` lists which antennas may
-request a capture. A threshold is measured in ADC counts (I or Q). Set
+request a capture. Every active IQ receiver records the event, including those
+outside the trigger mask. Other sensor positions contain NaN in the SDK capture.
+A threshold is measured in ADC counts (I or Q). Set
 ``quiet_threshold`` above zero to require a quiet period before a new onset.
 Unknown fields and settings for a different mode are rejected.
 

@@ -17,6 +17,23 @@ def receiver(send):
     return rx
 
 
+def test_manual_acknowledgement_lasts_only_for_its_registration():
+    rx = receiver(Mock())
+    rx._signal_capture_consumers = []
+    consumer = Mock()
+    first = rx.add_signal_capture_callback(consumer, auto_acknowledge=False)
+    rx.add_signal_capture_callback(consumer, auto_acknowledge=False)
+    automatic = rx.add_signal_capture_callback(consumer)
+    transport = rx._signal_transports[0]
+    assert not transport.auto_maintenance
+    assert rx.remove_signal_capture_callback(first)
+    assert not rx.remove_signal_capture_callback(first)
+    assert not transport.auto_maintenance
+    assert rx.remove_signal_capture_callback(consumer)
+    assert transport.auto_maintenance
+    assert rx.remove_signal_capture_callback(automatic)
+
+
 def test_final_failed_ack_is_retried_while_no_more_samples_arrive():
     send = Mock(side_effect=[TimeoutError(), TimeoutError(), TimeoutError(), None])
     rx = receiver(send)

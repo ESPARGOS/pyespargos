@@ -288,3 +288,22 @@ def test_event_length_mismatch_is_rejected_fail_closed():
     assert not assembler.add_cluster(_cluster(82, 1, chunk_count=IQ_SIGNAL_MAX_CAPTURE_CHUNKS))
     assert assembler.dropped_captures == 1
     assert "changed length" in assembler.last_drop_reason
+
+
+def test_mixed_roles_only_require_receivers_but_reject_a_missing_receiver():
+    assembler = IQSignalAssembler()
+    receivers = np.zeros((1, 2, 4), dtype=bool)
+    receivers.flat[[2, 7]] = True
+    inactive = (0, 1, 3, 4, 5, 6)
+    for offset in range(IQ_SIGNAL_BANK_CHUNKS):
+        cluster = _cluster(11, offset, missing=inactive, chunk_count=IQ_SIGNAL_BANK_CHUNKS)
+        captures = assembler.add_cluster(cluster, receivers)
+    (capture,) = captures
+    assert np.all(capture.config_generation == 7)
+    assert np.isfinite(capture.iq[receivers]).all()
+    assert np.isnan(capture.iq[~receivers]).all()
+
+    cluster = _cluster(12, 0, missing=inactive + (2,), chunk_count=IQ_SIGNAL_BANK_CHUNKS)
+    cluster.settled = True
+    assert not assembler.add_cluster(cluster, receivers)
+    assert assembler.dropped_captures == 1

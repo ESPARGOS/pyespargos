@@ -1,6 +1,6 @@
 """Assemble complete Signal IQ captures from one ESPARGOS array.
 
-Signal mode captures an event across the eight antennas of one array. Separate
+Signal mode captures an event across the active IQ receivers on one array. Separate
 arrays trigger independently, so their events cannot be assumed to match even
 when they share a clock and reference. The firmware always exports
 the complete 56-chunk bank in which threshold detection ran and may append a
@@ -8,10 +8,10 @@ configured prefix of the next bank. Every chunk repeats the event's total
 length and carries a common ``capture_id`` plus its offset. Those fields are
 the association key used while collecting the event. The synchronized raw SRAM
 ``source_chunk_index`` is then an independent correctness check: offset 0 must
-name the same global chunk on all eight sensors and every later offset must
+name the same global chunk on each receiver and every later offset must
 advance contiguously from it.
 
-Nothing is emitted until every offset contains every sensor, all event metadata
+Nothing is emitted until every offset contains every active IQ receiver, all event metadata
 agrees, and each sensor's raw source indices advance contiguously through the
 event. A missing, conflicting, malformed, or unsynchronised part rejects the
 whole event. This module never publishes a shortened intersection.
@@ -46,12 +46,12 @@ _SIGNAL_FLAG_MASK = IQ_CHUNK_FLAG_SIGNAL_CAPTURE | IQ_CHUNK_FLAG_SIGNAL_FIRST | 
 
 @dataclass(frozen=True)
 class IQSignalCapture:
-    """One complete configurable-length capture from every sensor in one array.
+    """One complete capture from all active IQ receivers on one array.
 
     ``iq`` and ``sample_rx_gain`` have shape
     ``(board, row, column, capture_sample)``. ``source_chunk_start`` and
     ``source_chunk_end`` retain each sensor's raw 24-bit grid range for
-    diagnostics. A published capture always has the same range on every sensor.
+    diagnostics. Active receivers share the same source range. Inactive antennas have NaN IQ.
     """
 
     capture_id: int
@@ -80,6 +80,7 @@ class _PendingEvent:
     capture_id: int
     chunk_count: int
     serial: int
+    receivers: np.ndarray
     chunks: dict = field(default_factory=dict)
 
 
@@ -213,7 +214,7 @@ class IQSignalAssembler:
         self._active_generation = generation
         return True
 
-    def add_cluster(self, cluster):
+    def add_cluster(self, cluster, receivers=None):
         """Consume one IQ chunk cluster and return zero or one full capture."""
 
         identity = self._identity(cluster)
@@ -234,7 +235,12 @@ class IQSignalAssembler:
         event = self._events.get(key)
         if event is None:
             self._serial += 1
-            event = _PendingEvent(generation, capture_id, chunk_count, self._serial)
+            # Membership belongs to the event even when roles change while
+            # the last chunks of an earlier capture are still in flight.
+            expected = np.ones_like(cluster.completion) if receivers is None else receivers.copy()
+            if not expected.any():
+                return []
+            event = _PendingEvent(generation, capture_id, chunk_count, self._serial, expected)
             self._events[key] = event
         elif event.chunk_count != chunk_count:
             self._drop_event(
@@ -250,11 +256,11 @@ class IQSignalAssembler:
             return []
 
         # A settled partial chunk cluster has exhausted the pool's straggler
-        # window. It can never become an 8/8 event. Retire it now (and
+        # window. It can never acquire its missing receivers. Retire it now (and
         # acknowledge this exact generation/capture ID) instead of waiting
         # for a later complete event: the firmware cannot acquire that later
         # event while the shared BOOT backpressure barrier remains low.
-        if cluster.settled and not cluster.is_complete:
+        if cluster.settled and not event.chunks[offset].completion[event.receivers].all():
             self._drop_event(
                 key,
                 f"settled incomplete sensor set in Signal event " f"{capture_id}, offset {offset}",
@@ -280,20 +286,22 @@ class IQSignalAssembler:
         event = self._events[key]
         if len(event.chunks) != event.chunk_count:
             return None
-        if any(offset not in event.chunks or not event.chunks[offset].is_complete for offset in range(event.chunk_count)):
+        if any(offset not in event.chunks or not event.chunks[offset].completion[event.receivers].all() for offset in range(event.chunk_count)):
             return None
 
         run = [event.chunks[offset] for offset in range(event.chunk_count)]
         first = run[0]
         sensor_shape = first.completion.shape
         offsets = np.arange(event.chunk_count, dtype=np.uint32).reshape((-1,) + (1,) * len(sensor_shape))
-        sample_rate = int(first.sample_rate_hz.flat[0])
-        center_freq = int(first.center_freq_hz.flat[0])
-        sync_info = int(first.sync_info.flat[0])
+        receivers = event.receivers
+        first_receiver = np.flatnonzero(receivers)[0]
+        sample_rate = int(first.sample_rate_hz.flat[first_receiver])
+        center_freq = int(first.center_freq_hz.flat[first_receiver])
+        sync_info = int(first.sync_info.flat[first_receiver])
         fire_times = first.fire_time_ns.copy()
         source_start = first.source_chunk_index & _SOURCE_INDEX_MASK
 
-        if not np.all(source_start == source_start.flat[0]):
+        if not np.all(source_start[receivers] == source_start.flat[first_receiver]):
             self._drop_event(key, f"array source epoch mismatch in Signal event {event.capture_id}")
             return None
         if not (sync_info & IQ_SYNC_INFO_GRID_SYNCED):
@@ -307,7 +315,7 @@ class IQSignalAssembler:
             return np.stack([getattr(chunk, name) for chunk in run])
 
         def mismatch(actual, expected, reason):
-            wrong = actual != expected
+            wrong = (actual != expected) & receivers
             if wrong.any():
                 offset = int(np.nonzero(wrong)[0][0])
                 self._drop_event(key, f"{reason} in Signal event {event.capture_id}, offset {offset}")
@@ -339,11 +347,12 @@ class IQSignalAssembler:
             capture_id=event.capture_id,
             sample_rate_hz=sample_rate,
             center_freq_hz=center_freq,
-            config_generation=first.config_generation.copy(),
+            # Generation identifies the whole board event, including for its ACK.
+            config_generation=np.full(sensor_shape, event.generation, dtype=np.uint32),
             fire_time_ns=fire_times,
             sync_info=sync_info,
             source_chunk_start=source_start.copy().reshape(sensor_shape),
-            source_chunk_end=((source_start + event.chunk_count - 1) & _SOURCE_INDEX_MASK).astype(np.uint32).reshape(sensor_shape),
+            source_chunk_end=np.where(receivers, (source_start + event.chunk_count - 1) & _SOURCE_INDEX_MASK, 0).astype(np.uint32),
             iq=np.concatenate([part.iq for part in run], axis=-1),
             sample_rx_gain=np.concatenate([part.sample_rx_gain for part in run], axis=-1),
         )
