@@ -39,6 +39,17 @@ remaining sensors receive only:
        input("Transmitting. Press Enter to stop... ")
        pool.wifi.stop_transmission()
 
+Set the channel on each transmitting sensor. HT40 needs a secondary channel.
+For HE20, set ``secondary_channel=0`` on the transmitter. Other sensors can
+receive on a bonded channel at the same time. Legacy and HT20 packets use
+the primary channel in either configuration. If you change the width of
+an active transmitter, its schedule pauses while the format and channel
+width are incompatible and resumes when they match again.
+
+For HE20, the long-guard rates use a 3.2 µs guard and a 4× HE-LTF.
+Choose these for radar measurements that need training on every active
+subcarrier. The short-guard rates use a 0.8 µs guard and a 2× HE-LTF.
+
 The schedule arrays use hardware antenna IDs 0–7. Start times and periods
 are expressed in microseconds on the sensor clock. This example does not
 align transmissions across sensors or boards.
