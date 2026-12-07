@@ -91,8 +91,10 @@ class Uplink:
         # between reserving its UART bandwidth and sending the frame.
         with self._locks[board]:
             now = time.monotonic()
-            delay = self._next.get(board, now) - now
-            if delay > 0:
-                time.sleep(delay)
-            self._next[board] = time.monotonic() + max(min_spacing, (len(frame) + 32) / byte_rate)
+            slot = max(now, self._next.get(board, now))
+            if slot > now:
+                time.sleep(slot - now)
+            # Charge the reserved slot. Charging the actual wake-up time adds
+            # the OS scheduling delay to every frame in a continuous stream.
+            self._next[board] = slot + max(min_spacing, (len(frame) + 32) / byte_rate)
             board.send_stream_data(frame)

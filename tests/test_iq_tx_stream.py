@@ -458,6 +458,20 @@ class StreamTests(TestCase):
             stream.finish()
             stream.wait()
 
+    def test_short_iq_writes_can_feed_the_fastest_sample_rate(self):
+        device = self.device
+        with IQTxStream(device.tx, sample_rate_hz=50000) as stream:
+            block = bytes(32 * 2)
+            stream.write(block)
+
+            # Model a scheduler that wakes the writer 150 µs late on each
+            # sleep. Byte pacing must still sustain 32-sample writes.
+            with patch("espargos.iq_tx_stream.time.sleep", lambda dt: setattr(device, "now", device.now + dt + 0.00015)):
+                start = device.now
+                for _ in range(50):
+                    stream.write(block)
+                self.assertLess(device.now - start, 50 * 32 / 50000)
+
     def test_short_steered_tail_can_finish_after_an_underrun(self):
         with IQTxStream(self.device.tx) as stream:
             stream.write(bytes(4096), steering=Weights({}))

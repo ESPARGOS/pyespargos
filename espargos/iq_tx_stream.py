@@ -157,10 +157,14 @@ class IQTxStream:
         bit_rate = self.sample_rate_hz * (self.bits if self.mode == "single_carrier" else 1)
         fast = digital and (self.sample_rate_hz > 1_000_000 or bit_rate > 1_600_000)
         spacing = 0.001 if fast else 0.002
-        if digital and command in (Command.TXSTREAM_DATA, Command.TXSTREAM_PACKET):
-            # Unpacking packed indices and GFSK records also costs sensor CPU.
-            symbols = _PACKET_HEADER.unpack_from(payload)[0] if command == Command.TXSTREAM_PACKET else units
-            spacing = max(spacing, symbols / max(1_100_000, self.sample_rate_hz * 1.1))
+        # Uplink accounts for UART bytes, including framing. A fixed delay per
+        # data frame starves playback when the producer writes short blocks.
+        if command in (Command.TXSTREAM_DATA, Command.TXSTREAM_WEIGHTED_DATA, Command.TXSTREAM_PACKET):
+            spacing = 0
+            if digital:
+                # The sensor also needs time to expand packed symbols or air bits.
+                symbols = _PACKET_HEADER.unpack_from(payload)[0] if command == Command.TXSTREAM_PACKET else units
+                spacing = symbols / max(1_100_000, self.sample_rate_hz * 1.1)
         self.transmitter.uplink.send(board, command, mask, self.session, offset, units, payload, byte_rate=280_000 if fast else 220_000, min_spacing=spacing)
 
     def _states(self, *, opening=False):
