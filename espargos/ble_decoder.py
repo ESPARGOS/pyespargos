@@ -3,6 +3,9 @@
 from dataclasses import dataclass
 import numpy as np
 
+_ADVERTISING_ADDRESS = 0x8E89BED6
+_ADDRESS_ONES = ((_ADVERTISING_ADDRESS >> np.arange(32)) & 1).astype(bool)
+
 
 @dataclass(frozen=True)
 class DecodedPacket:
@@ -15,9 +18,9 @@ class DecodedPacket:
 
 
 def _valid_address(aa):
-    if aa == 0x8E89BED6:
+    if aa == _ADVERTISING_ADDRESS:
         return True
-    difference = aa ^ 0x8E89BED6
+    difference = aa ^ _ADVERTISING_ADDRESS
     if not difference & (difference - 1):
         return False
     transitions = upper = 0
@@ -88,14 +91,24 @@ def decode(raw, divider, channel, phy):
     amplitude = np.trunc((windows * np.tile([-1, 1], preamble // 2)).mean(axis=1)).astype(np.int64)
     variance = (windows * windows).sum(axis=1) // preamble - center * center
     candidates = (abs(center) <= 400) & (abs(amplitude) <= 600) & (abs(amplitude) >= 80) & (variance > 0) & (amplitude * amplitude * 100 >= variance * 90)
+    # When gain settles during the preamble, fit the known advertising address
+    # instead. All 32 bits must agree, and the PDU must pass its advertising CRC.
+    addresses = work[(starts + preamble * 4)[:, None] + np.arange(32) * 4]
+    low_max = addresses[:, ~_ADDRESS_ONES].max(axis=1)
+    high_min = addresses[:, _ADDRESS_ONES].min(axis=1)
+    address_center = np.trunc((low_max + high_min) / 2).astype(np.int64)
+    address_only = ~candidates & (low_max < high_min) & (abs(address_center) <= 400)
     found = None
-    for index in np.flatnonzero(candidates):
+    for index in np.flatnonzero(candidates | address_only):
         begin = int(starts[index]) + preamble * 4
-        threshold = int(center[index])
+        threshold = int(address_center[index] if address_only[index] else center[index])
         bits = work[begin::4] > threshold
-        aa = sum(int(bits[b]) << b for b in range(32))
-        if (aa & 1) != (amplitude[index] < 0) or not _valid_address(aa):
-            continue
+        if address_only[index]:
+            aa = _ADVERTISING_ADDRESS
+        else:
+            aa = sum(int(bits[b]) << b for b in range(32))
+            if (aa & 1) != (amplitude[index] < 0) or not _valid_address(aa):
+                continue
         whitening, size, pdu = channel | 64, 2, bytearray()
         while len(pdu) < size + 3:
             byte = len(pdu)
@@ -107,8 +120,8 @@ def decode(raw, divider, channel, phy):
                 whitening = (whitening >> 1) ^ (0x44 if whitening & 1 else 0)
             pdu.append(value)
             if byte == 1:
-                size = value + 2 + int(aa != 0x8E89BED6 and bool(pdu[0] & 0x20))
-                if aa == 0x8E89BED6:
+                size = value + 2 + int(aa != _ADVERTISING_ADDRESS and bool(pdu[0] & 0x20))
+                if aa == _ADVERTISING_ADDRESS:
                     kind = pdu[0] & 15
                     if kind > 7 or pdu[0] & 16 or (kind != 7 and not 6 <= value <= 37):
                         break
@@ -117,7 +130,7 @@ def decode(raw, divider, channel, phy):
         if len(pdu) != size + 3:
             continue
         crc = int.from_bytes(pdu[size : size + 3], "little")
-        advertising = aa == 0x8E89BED6
+        advertising = aa == _ADVERTISING_ADDRESS
         if advertising:
             if _crc(pdu[:size]) != crc:
                 continue
@@ -205,7 +218,7 @@ def _decode_coded(work, channel):
             continue
         header = _dewhiten(header[:16], channel)
         size = header[1] + 2
-        if aa == 0x8E89BED6:
+        if aa == _ADVERTISING_ADDRESS:
             if header[0] & 15 != 7 or header[0] & 16:
                 continue
         elif not header[0] & 3 or header[0] & 0xE0:
@@ -218,7 +231,7 @@ def _decode_coded(work, channel):
         if pdu[:2] != header:
             continue
         crc = int.from_bytes(pdu[size : size + 3], "little")
-        advertising = aa == 0x8E89BED6
+        advertising = aa == _ADVERTISING_ADDRESS
         if advertising and _crc(pdu[:size]) != crc:
             continue
         if not advertising:
