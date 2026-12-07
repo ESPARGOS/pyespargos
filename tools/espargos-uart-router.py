@@ -65,12 +65,10 @@ class UARTRouter:
             "api/v6/updates/sensors/application",
             "api/v6/updates/partition",
             "api/v6/updates/start",
-            "api/v6/updates/sensors/flash",
             "update_firmware",
             "update_sensor_application",
             "upload_partition",
             "trigger_webupdate",
-            "flash_sensor_firmware",
         }:
             return web.Response(
                 status=501,

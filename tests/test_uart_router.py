@@ -41,6 +41,16 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         await passive.close()
         await first.close()
 
+    async def test_sensor_provisioning_uses_the_onboard_image(self):
+        path = "api/v6/updates/sensors/flash"
+        selection = b'{"sensor":"all"}'
+        self.uart.request.return_value = UARTControlResponse(202, "application/json", b'{"state":"running"}')
+        response = await self.client.post("/" + path, data=selection)
+        self.assertEqual(response.status, 202)
+        self.uart.request.assert_called_once_with("POST", path, selection)
+        self.assertEqual((await self.client.post("/api/v6/updates/sensors/application", data=b"image")).status, 501)
+        self.assertEqual(self.uart.request.call_count, 1)
+
     async def test_precompressed_assets_and_plain_fallback(self):
         asset = b"export const value = 42;"
         self.uart.request.return_value = UARTControlResponse(200, "text/plain", gzip.compress(asset))
