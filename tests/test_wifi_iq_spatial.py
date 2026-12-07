@@ -173,3 +173,31 @@ def test_he_constellation_recovers_both_payload_streams(generators):
     data = np.asarray(symbol_constellation(packets)["Data"]).reshape(expected.shape)
     assert np.linalg.norm(data - expected) / np.linalg.norm(expected) < 0.05
     assert not symbol_constellation([packets[0], packets[0]])["Data"]
+
+
+@pytest.mark.parametrize("wide", [False, True])
+def test_one_stream_training_without_mac_on_a_20mhz_receiver(generators, monkeypatch, wide):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from espargos import SensorMessage, WiFiIQReceiver
+    from espargos.revisions import BoardRevisionDensiflorus
+
+    ht, _ = generators
+    make_sig = ht._ht_sig_bits
+
+    def signal_bits(length, stbc):
+        bits = make_sig(length, stbc)
+        bits[7] = wide
+        bits[34:42] = ht.ht_sig_crc(bits[:34])
+        return bits
+
+    monkeypatch.setattr(ht, "_ht_sig_bits", signal_bits)
+    # Both 20 MHz halves carry the legacy preamble and HT-SIG. Stop there
+    # so the receiver has no MAC header or spatial training to identify.
+    packet = candidate(ht.synthesize_ht20(bytes(64))[:560])
+    board = SimpleNamespace(revision=BoardRevisionDensiflorus(), wifi_iq=Mock())
+    receiver = WiFiIQReceiver(SimpleNamespace(boards=[board]))
+    key = receiver._get_cluster_key(0, SensorMessage(0, 0, packet))
+    assert (key is not None) == wide
+    assert packet.source_mac is None

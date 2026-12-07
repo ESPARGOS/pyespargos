@@ -26,7 +26,9 @@ with the training signal itself. Three cases are particularly useful:
   CSI backlog, an antenna contributes only when the receiver can associate
   its capture with the frame and validate the training.
 
-For modem-reported CSI, see :doc:`wifi-reception`.
+On HT40 packets, the transmitter repeats the legacy preamble and HT header
+in both 20 MHz halves. Tune to either half to measure its common channel.
+For CSI across the full 40 MHz, use :doc:`wifi-reception`.
 
 Capture packets
 ---------------

@@ -392,13 +392,16 @@ class WiFiIQReceiver(ClusterAssembler):
                 p.crc_valid = True
         identified = p.source_mac and p.crc_valid
         if not identified:
-            # A single modem cannot decode a spatially multiplexed MAC header.
-            # Its independently CRC-checked PHY header still identifies training.
+            # One 20 MHz receiver can see the common training of a wider or
+            # spatially multiplexed packet even when it cannot read the MAC.
             header = p.phy_header
             if header is None:
                 return None
-            paths = header["mcs"] // 8 + 1 + header["stbc"] if header["phy"] == 2 else header["he"]["space_time_streams"]
-            if paths < 2 or (p.training_words and abs(header["training_start"] - p.training) > 4):
+            if header["phy"] == 2:
+                needs_wider_or_spatial_rx = bool(header["prefix"][0] & 0x80 or header["mcs"] >= 8 or header["stbc"])
+            else:
+                needs_wider_or_spatial_rx = header["he"]["bandwidth_mhz"] > 20 or header["he"]["space_time_streams"] > 1
+            if not needs_wider_or_spatial_rx or (p.training_words and abs(header["training_start"] - p.training) > 4):
                 return None
             if not p.training_words:
                 p.training, p.training_words = header["training_start"], header["training_words"]
