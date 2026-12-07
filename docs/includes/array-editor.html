@@ -1,0 +1,91 @@
+<section id="array-editor" aria-label="Array layout editor" hidden>
+  <div class="ae-toolbar ae-file">
+    <select aria-label="Load layout preset" data-action="preset">
+      <option value="">Load preset…</option>
+      <option value="6x4">Aperture kit 6 × 4</option>
+      <option value="8x4">Aperture kit 8 × 4</option>
+    </select>
+    <button type="button" data-action="download">Download layout.yml</button>
+  </div>
+  <div class="ae-tabs" role="tablist" aria-label="Layout editor">
+    <button type="button" role="tab" data-tab="placement">Placement</button>
+    <button type="button" role="tab" data-tab="clocks">Clock groups</button>
+    <button type="button" role="tab" data-tab="preview">3D preview</button>
+    <button type="button" role="tab" data-tab="yaml">YAML</button>
+  </div>
+  <div role="tabpanel" data-pane="placement">
+    <div class="ae-toolbar">
+      <label>Aperture <select data-action="panel"></select></label>
+      <button type="button" data-action="new-panel">Add aperture</button>
+      <button type="button" data-action="remove-panel">Remove aperture</button>
+      <label class="ae-zoom">Zoom
+        <select>
+          <option value="0.25">25%</option><option value="0.5">50%</option>
+          <option value="0.75">75%</option><option value="1" selected>100%</option>
+          <option value="1.5">150%</option><option value="2">200%</option>
+        </select>
+      </label>
+    </div>
+    <div class="ae-viewport" aria-label="Antenna grid"><div class="ae-grid"></div></div>
+    <div class="ae-toolbar ae-board-tools">
+      <label>Selected board <select data-action="board"></select></label>
+      <button type="button" data-action="add">Add board</button>
+      <button type="button" data-action="rotate">Rotate 90°</button>
+      <button type="button" data-action="remove">Remove board</button>
+    </div>
+    <div class="ae-fields">
+      <label>Board name <input data-field="name" required></label>
+      <label>Address <input data-field="host" required spellcheck="false"></label>
+      <label>Place in <select data-field="panel"></select></label>
+      <label>Row <input data-field="row" type="number" min="0" step="1" required></label>
+      <label>Column <input data-field="col" type="number" min="0" step="1" required></label>
+    </div>
+    <details>
+      <summary>Aperture settings</summary>
+      <div class="ae-fields">
+        <label>Aperture name <input data-action="panel-name"></label>
+        <label class="ae-inline"><input type="checkbox" data-action="pose"> Set world pose</label>
+      </div>
+      <div class="ae-fields ae-axes" hidden>
+        <label>Position (m) <input data-axis="position"></label>
+        <label>Column direction <input data-axis="column_direction"></label>
+        <label>Row direction <input data-axis="row_direction"></label>
+      </div>
+    </details>
+  </div>
+  <div role="tabpanel" data-pane="clocks" hidden>
+    <div class="ae-wiring">
+      <nav class="ae-tree" aria-label="Boards by clock group"><ul></ul></nav>
+      <div>
+        <strong data-action="clock-board"></strong>
+        <div class="ae-fields">
+          <label>Clock group <select data-field="group"></select></label>
+          <label>Group master <select data-field="master"></select></label>
+        </div>
+        <details>
+          <summary>Reference cable</summary>
+          <p>Enter the cable length from the splitter to this board. The velocity factor is the signal speed in the cable divided by the speed of light. For identical cables, leave the lengths at zero.</p>
+          <div class="ae-fields">
+            <label>Length (m) <input data-field="length" type="number" min="0" step="any" required></label>
+            <label>Velocity factor <input data-field="factor" type="number" min="0" max="1" step="any" required></label>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+  <div role="tabpanel" data-pane="preview" class="ae-preview" hidden>
+    <div class="ae-toolbar">
+      <label>View <select data-action="preview-frame">
+        <option value="local">Current aperture</option>
+        <option value="world">Apertures with a world pose</option>
+      </select></label>
+      <button type="button" data-action="zoom-out" aria-label="Zoom out">−</button>
+      <button type="button" data-action="zoom-in" aria-label="Zoom in">+</button>
+      <button type="button" data-action="reset-view">Reset view</button>
+    </div>
+    <canvas tabindex="0" aria-label="3D view. Drag or use arrow keys to orbit. Scroll, pinch or use plus and minus to zoom."></canvas>
+    <p class="ae-caption"></p>
+  </div>
+  <div role="tabpanel" data-pane="yaml" class="ae-output" hidden><pre></pre></div>
+  <p class="ae-status" role="status" aria-live="polite"></p>
+</section>

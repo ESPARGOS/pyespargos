@@ -21,6 +21,10 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 
 import os
 import sys
+import json
+from pathlib import Path
+
+import yaml
 
 sys.path.insert(0, os.path.abspath(".."))
 
@@ -41,3 +45,26 @@ html_theme_options = {
 
 sys.path.insert(0, os.path.abspath("_ext"))
 extensions.append("controller_api")
+
+
+kit_files = {size: Path(__file__).resolve().parents[1] / "config" / f"aperture-kit-{size}.yml" for size in ("6x4", "8x4")}
+
+
+def track_layout_presets(app, docname, source):
+    if docname == "array-layouts":
+        for path in kit_files.values():
+            app.env.note_dependency(path)
+
+
+def add_layout_editor_assets(app, pagename, templatename, context, doctree):
+    if pagename == "array-layouts":
+        presets = {size: yaml.safe_load(path.read_text()) for size, path in kit_files.items()}
+        app.add_js_file(None, type="application/json", id="array-presets", body=json.dumps(presets).replace("<", "\\u003c"))
+        app.add_css_file("array-editor.css")
+        app.add_js_file("array-preview.js", defer="defer")
+        app.add_js_file("array-editor.js", defer="defer")
+
+
+def setup(app):
+    app.connect("source-read", track_layout_presets)
+    app.connect("html-page-context", add_layout_editor_assets)

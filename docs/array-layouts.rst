@@ -6,6 +6,23 @@ A layout file answers these questions separately. Its board list sets the order
 of incoming measurements. Clock groups describe the reference wiring. Apertures
 describe the physical arrangement, with a separate antenna grid for each panel.
 
+Layout editor
+-------------
+
+Start with a kit preset or add boards to the placement grid. Drag a board to
+move it, or select it and use the arrow keys. Select a board in the clock group
+tree to edit its address, wiring or aperture. Choose **Unplaced** if its
+position is unknown. Removing an aperture keeps its boards in the pool.
+
+In **3D preview**, drag to orbit and scroll or pinch to zoom. The arrow keys
+and plus and minus keys work when the preview has keyboard focus. To see several
+panels together, give each a world pose under **Aperture settings**, then choose
+**Apertures with a world pose** in the preview. Download the YAML to load it
+with Python or pass it to a demo with ``-c layout.yml``.
+
+.. raw:: html
+   :file: includes/array-editor.html
+
 Board inventory and clock wiring
 --------------------------------
 

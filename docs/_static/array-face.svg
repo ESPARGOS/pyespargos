@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-40 -20 80 40">
+  <defs>
+    <circle id="pad" r="6" fill="#b59024" stroke="#e9d596"/>
+    <g id="array">
+      <rect x="-39.5" y="-19.5" width="79" height="39" rx="1.5" fill="#104c1c" stroke="#0a3212"/>
+      <use xlink:href="#pad" x="-30" y="-10"/><use xlink:href="#pad" x="-10" y="-10"/>
+      <use xlink:href="#pad" x="10" y="-10"/><use xlink:href="#pad" x="30" y="-10"/>
+      <use xlink:href="#pad" x="-30" y="10"/><use xlink:href="#pad" x="-10" y="10"/>
+      <use xlink:href="#pad" x="10" y="10"/><use xlink:href="#pad" x="30" y="10"/>
+    </g>
+  </defs>
+  <use xlink:href="#array"/>
+  <path d="M-38 -19h5l-5 5z" fill="#fff"/>
+</svg>
