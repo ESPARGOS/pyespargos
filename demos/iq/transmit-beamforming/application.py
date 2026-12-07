@@ -28,7 +28,7 @@ class ESPARGOSTxApplication(CombinedArrayMixin, ESPARGOSIQApplication):
     def __init__(self, argv):
         super().__init__(argv)
         hosts = self.get_initial_config("pool", "hosts") or None
-        config = self.get_initial_config("combined-array") or None
+        config = self.initial_config if self.get_initial_config("boards") else None
         self.pool = self._make_pool(layout=config, hosts=hosts)
         self.txcontrol = IQTxController(self.pool, self, all_tx=True, calibration_method=self.args.tx_calibration or self._default_tx_calibration(self.pool), calibration_path=self.args.calibration_path)
         self.txcontrol.closed.connect(self.quit)

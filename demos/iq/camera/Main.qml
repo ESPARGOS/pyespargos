@@ -41,7 +41,8 @@ Common.ESPARGOSApplication {
                 property string configProp: "currentValue"
                 textRole: "text"
                 valueRole: "value"
-                model: [{text: "MUSIC", value: "MUSIC"}, {text: "Bartlett", value: "Bartlett"}]
+                model: rootMusicAvailable ? [{text: "MUSIC", value: "MUSIC"}, {text: "Bartlett", value: "Bartlett"}]
+                                          : [{text: "Bartlett", value: "Bartlett"}]
                 Component.onCompleted: drawer.configManager.register(this)
                 onActivated: drawer.configManager.onControlChanged(this)
             }

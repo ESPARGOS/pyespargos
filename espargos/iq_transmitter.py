@@ -29,7 +29,7 @@ class IQTransmitter:
     def __init__(self, owner):
         self.closed = False
         self.owner = owner
-        self.geometry = geometry = owner._geometry
+        self.geometry = geometry = owner.geometry if len(owner.apertures) <= 1 else None
         self.boards = []
         self.receiver = self.capture = None
         self.uploaded = {}
@@ -38,10 +38,10 @@ class IQTransmitter:
         self._steering_uplink = None
         self._stream_scene = {}
         self.signals = TXSignals(self)
-        self.workers = concurrent.futures.ThreadPoolExecutor(max_workers=len(geometry.hosts))
+        self.workers = concurrent.futures.ThreadPoolExecutor(max_workers=len(owner.hosts))
         try:
             self.boards = list(owner.boards)
-            self.positions = geometry.positions(self.boards) if geometry.indices is not None else None
+            self.positions = geometry.positions(self.boards) if geometry is not None and geometry.indices is not None else None
             self.capture = TXStatus(self.boards)
             self.uplink = Uplink(self.boards)
             self.receiver = owner.iq

@@ -144,7 +144,7 @@ def test_timing_failure_restores_every_board_and_keeps_tx_muted(restore_failure)
     boards[1].iq.get_config.return_value = dict(config, modes=["wifi"] * 8)
     if restore_failure:
         boards[0].iq.set_config.side_effect = RuntimeError("restore failed")
-    owner = Mock(boards=boards)
+    owner = Mock(boards=boards, reference_cables={"cable_lengths": None, "cable_velocity_factors": None})
     owner.refresh_calibration.return_value = calibration()
     state = {"muted": False, "steering": {}, "sensors": [dict(antid=i, samples=256, output="antenna_r", amplitude=1, rf_gain={"a": 0, "b": 0}) for i in range(8)]}
     calls = []

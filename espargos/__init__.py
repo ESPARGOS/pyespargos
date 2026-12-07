@@ -15,7 +15,7 @@ from . import sensor
 from . import sensor_backlog
 from . import sensor_cluster
 from . import array_processing
-from . import combined_array
+from .array_geometry import AperturePose, ArrayGeometry, AntennaOrientation
 from . import polarization
 from . import csi_processing
 from . import delay_estimation
@@ -92,7 +92,7 @@ from .iq_signal_capture import (
 from .iq_receiver import DECIM_TO_FS, SENSOR_COUNT, IQCalibrationError, IQReceiver, iq_receiver_config
 from .iq_transmitter import IQTransmitter
 from .clock_group import ClockGroup
-from .pool import Pool, AntennaSelection
+from .pool import Pool, Aperture, AntennaSelection
 import logging as _logging
 import sys as _sys
 

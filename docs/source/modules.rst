@@ -213,10 +213,10 @@ espargos.array_processing
    :undoc-members:
    :show-inheritance:
 
-espargos.combined_array
------------------------
+espargos.array_geometry
+------------------------
 
-.. automodule:: espargos.combined_array
+.. automodule:: espargos.array_geometry
    :members:
    :undoc-members:
    :show-inheritance:

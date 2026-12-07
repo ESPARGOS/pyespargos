@@ -48,8 +48,8 @@ class EspargosDemoMusicSpectrum(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
 
     def _prepare_pool_init(self, additional_calibrate_args):
         result = super()._prepare_pool_init(additional_calibrate_args)
-        if not 1 <= int(self.appconfig.get("sources")) < self.n_cols:
-            raise ValueError("Source count must be at least one and smaller than the number of array columns")
+        if not 1 <= int(self.appconfig.get("sources")) <= self.maximumSources:
+            raise ValueError("Source count must be at least one and smaller than the number of occupied columns in the widest row")
         return result
 
     @PyQt6.QtCore.pyqtSlot(PyQt6.QtCharts.QLineSeries, PyQt6.QtCharts.QValueAxis)
@@ -59,7 +59,7 @@ class EspargosDemoMusicSpectrum(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
             return
         preamble, csi, rx_gain, fft_gain = result
         csi = espargos.csi_processing.scale_csi_by_reported_gain(csi, rx_gain, fft_gain)
-        csi = espargos.combined_array.build_combined_array_data(self.indexing_matrix, csi)
+        csi = self.pool.geometry.to_grid(csi)
 
         config = self.pooldrawer.configManager()
         primary = int(config.get("channel"))
@@ -69,7 +69,7 @@ class EspargosDemoMusicSpectrum(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
         if frequency != self._steering_frequency:
             self.steering_vectors = steering_vectors(self.n_cols, self.scanning_angles, frequency)
             self._steering_frequency = frequency
-        spectrum = music_spectrum_db(csi, self.steering_vectors, int(self.appconfig.get("sources")))
+        spectrum = music_spectrum_db(csi, self.steering_vectors, int(self.appconfig.get("sources")), occupied=self.pool.geometry.occupancy_mask)
         if spectrum is None:
             series.clear()
             return
@@ -85,7 +85,7 @@ class EspargosDemoMusicSpectrum(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
 
     @PyQt6.QtCore.pyqtProperty(int, constant=True)
     def maximumSources(self):
-        return self.n_cols - 1
+        return int(self.pool.geometry.occupancy_mask.sum(axis=1).max()) - 1
 
     @PyQt6.QtCore.pyqtProperty(list, constant=True)
     def scanningAngles(self):

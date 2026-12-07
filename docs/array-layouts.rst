@@ -1,0 +1,119 @@
+Array layout files
+==================
+
+Which boards are connected? Which share a clock? Where are their antennas?
+A layout file answers these questions separately. Its board list sets the order
+of incoming measurements. Clock groups describe the reference wiring. Apertures
+describe the physical arrangement, with a separate antenna grid for each panel.
+
+Board inventory and clock wiring
+--------------------------------
+
+Suppose two panels face different parts of a room. Both receive their reference
+clock from a third board. All three belong to the pool and share a clock.
+Only the two panels need placements:
+
+.. code-block:: yaml
+
+   boards:
+     reference: {host: 192.168.1.2}
+     front: {host: 192.168.1.3}
+     side: {host: 192.168.1.4}
+
+   clock_groups:
+     - boards: [reference, front, side]
+       master: reference
+       reference_cables:
+         front: {length_m: 1.0, velocity_factor: 0.76}
+         side: {length_m: 2.0, velocity_factor: 0.76}
+
+   apertures:
+     front_wall:
+       boards:
+         front: {top_left: [0, 0]}
+       pose:
+         position: [0, 0, 1.5]
+         column_direction: [1, 0, 0]
+         row_direction: [0, 0, -1]
+     side_wall:
+       boards:
+         side: {top_left: [0, 0], rotation_deg: 180}
+       pose:
+         position: [2, 1, 1.5]
+         column_direction: [0, 1, 0]
+         row_direction: [0, 0, -1]
+
+Each board belongs to one clock group. With no ``clock_groups`` entry the
+pool assumes a shared clock. The optional ``master`` names a member whose
+reference setting the pool should check. Otherwise the pool discovers the
+master from the boards' settings. See :doc:`clock-groups`.
+
+Reference cable lengths are measured in metres from the splitter to each board.
+The velocity factor is the signal speed in the cable divided by the speed of
+light. Calibration uses these values to correct relative delays. Equal cables
+can all use the default length of zero.
+
+A board can transmit, receive or supply a reference regardless of placement.
+For example, to calibrate the front panel using the reference board::
+
+   from espargos import Pool
+
+   with Pool.from_config("layout.yml") as pool:
+       front = pool.apertures["front_wall"]
+       front.calibrate()
+
+Calling ``pool.calibrate()`` selects all pool antennas. A panel can contain
+boards from several clock groups, in which case each group has its own phase
+and time reference. See :doc:`calibration`.
+
+Placing and rotating boards
+---------------------------
+
+Viewed from the antenna face, grid rows increase downwards and columns to the
+right. Adjacent cells are 6 cm apart. Set ``top_left: [row, column]`` to the
+upper-left cell of a board's footprint after rotation, counting from zero.
+``rotation_deg`` is a clockwise quarter turn in degrees, with zero as the
+default. A board covers two rows and four columns at 0 or 180 degrees, and
+four rows and two columns at 90 or 270 degrees.
+
+Leave gaps by skipping grid cells. Board footprints must fit without overlap
+within an aperture. Each board can have one placement. Rotating a board moves
+its antennas and their feed axes together. Here is the full 6 × 4 kit layout:
+
+.. literalinclude:: ../config/aperture-kit-6x4.yml
+   :language: yaml
+
+Locating apertures in 3D
+------------------------
+
+Choose a common right-handed coordinate system for the room. In that system,
+``position`` is the centre of grid cell ``[0, 0]`` in metres, even if the
+cell is empty. The two direction vectors point along increasing columns and
+increasing rows. Supply any two nonzero perpendicular vectors. The editor and Python
+normalize each direction, so ``[0, 0, -3]`` points the same way as ``[0, 0, -1]``.
+Boresight points along the cross product of the row and column directions.
+Omit the pose if you only know the local layout.
+
+Use ``front.geometry.world_positions()`` for the 3D antenna centres and
+``front.geometry.world_axes()`` for each antenna's board-local column axis,
+row axis and boresight in world coordinates. Both results are indexed by
+aperture row and column, with NaN at empty cells.
+
+Mapping measurements to an aperture
+-----------------------------------
+
+Raw measurements retain their pool-wide board, row and column axes. Select a
+grid to display one panel from a capture::
+
+   geometry = pool.apertures["front_wall"].geometry
+   grid = geometry.to_grid(csi)
+   occupied = geometry.occupancy_mask
+
+With a single aperture, ``pool.geometry`` accesses that grid directly.
+``to_grid()`` masks gaps by default. Pass ``fill=0`` to preserve the antenna
+spacing in a spatial FFT. For per-antenna statistics,
+``geometry.in_grid_order(csi)`` returns the occupied cells in row-major order.
+
+Instantaneous CSI displays all boards in pool order. Camera demos use one
+aperture on a shared clock. The IQ camera supports gaps with Bartlett
+beamforming. Its 2D root-MUSIC estimator needs a filled rectangle.

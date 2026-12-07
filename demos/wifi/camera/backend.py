@@ -132,15 +132,8 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
         csi = self.normalize_channel(csi, levels)
         csi = np.nan_to_num(csi, nan=0.0)
 
-        csi_combined = espargos.combined_array.build_combined_array_data(self.indexing_matrix, csi)
-        csi_combined = csi_combined[:, np.newaxis]
-        receiver_state_combined = espargos.combined_array.build_combined_array_data(self.indexing_matrix, receiver_state)
-        receiver_state_combined = receiver_state_combined[:, np.newaxis]
-        csi_combined = espargos.csi_processing.shift_to_firstpeak_sync(
-            csi_combined,
-            peak_threshold=(0.4 if csi_format == "lltf" else 0.1),
-        )
-
+        csi = espargos.csi_processing.shift_to_firstpeak_sync(csi, peak_threshold=0.4 if csi_format == "lltf" else 0.1)
+        occupied = self.pool.geometry.occupancy_mask
         beam_frequency_space = None
         beamformer_type = self.appconfig.get("beamformer", "type")
         match beamformer_type:
@@ -149,32 +142,29 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
                 # Multipath can be resolved due to multiple subcarriers, which pfrovide sufficient decorelation
                 # between different paths if delay spread is sufficiently large.
                 # Compute array covariance matrix R. Flatten CSI over horizontal and vertical dimensions of array.
-                csi_flat = csi_combined.reshape(
-                    csi_combined.shape[0],
-                    csi_combined.shape[1],
-                    csi_combined.shape[2] * csi_combined.shape[3],
-                    csi_combined.shape[4],
-                )
-                R = np.einsum("dbis,dbjs->ij", csi_flat, np.conj(csi_flat)) / (csi_flat.shape[0] * csi_flat.shape[1] * csi_flat.shape[3])
-                self.beamspace_power = espargos.array_processing.music_spectrum(R, self.steering_vectors_2d) if beamformer_type == "MUSIC" else espargos.array_processing.mvdr_spectrum(R, self.steering_vectors_2d)
+                samples = self.pool.geometry.in_grid_order(csi)
+                steering = self.steering_vectors_2d[occupied]
+                R = np.einsum("dis,djs->ij", samples, samples.conj()) / (len(samples) * samples.shape[-1])
+                self.beamspace_power = espargos.array_processing.music_spectrum(R, steering) if beamformer_type == "MUSIC" else espargos.array_processing.mvdr_spectrum(R, steering)
 
             # Option 2: Beamspace via FFT
             case "FFT" | "Bartlett":
                 # csi_combined has shape (datapoints, boards, row, column, subcarriers)
                 if self.appconfig.get("beamformer", "polarization_mode") != "ignore":
-                    if receiver_state_combined is None:
+                    if receiver_state is None:
                         self._clear_measurements()
                         self.logger.warning("Receiver-state metadata is required for polarization visualization")
                         return
                     # Separate CSI by feed
-                    csi_combined = espargos.csi_processing.separate_feeds(csi_combined, receiver_state_combined, allow_partial=beamformer_type == "Bartlett")
-                    if csi_combined is None:
+                    csi = espargos.csi_processing.separate_feeds(csi, receiver_state, allow_partial=beamformer_type == "Bartlett")
+                    if csi is None:
                         self._clear_measurements()
                         return
 
                 # For computational efficiency reasons, reduce number of datapoints to one by interpolating over all datapoints
                 # This assumes a constant channel except for CFO-induced phase rotations and noise
-                csi_combined = espargos.csi_processing.csi_interp_iterative(csi_combined, iterations=5)
+                averaged = espargos.csi_processing.csi_interp_iterative(csi, iterations=5)
+                csi_combined = self.pool.geometry.to_grid(averaged[None], fill=0)
 
                 # Estimate packet-wide phase from observations of the same
                 # physical feed, then convert the combined field to global H/V.
@@ -227,7 +217,7 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
 
                 # Normalize by number of antenna elements so that beamspace power is
                 # independent of array size and comparable across beamformer types
-                beam_frequency_space /= self.n_rows * self.n_cols
+                beam_frequency_space /= occupied.sum()
 
                 if self.appconfig.get("beamformer", "polarization_mode") == "ignore":
                     # beam_frequency_space has shape (azimuth, elevation, subcarriers, 2)

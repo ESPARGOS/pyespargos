@@ -1,17 +1,12 @@
-combined-array:
-  boards:
-    ba1:
-      host: 192.168.4.1
-      cable:
-        length: 0.0
-        velocity_factor: 0.76
+boards:
+  ba1: {host: 192.168.4.1}
 
-  array:
-    - - "ba1.0.0"
-      - "ba1.0.1"
-      - "ba1.0.2"
-      - "ba1.0.3"
-    - - "ba1.1.0"
-      - "ba1.1.1"
-      - "ba1.1.2"
-      - "ba1.1.3"
+clock_groups:
+  - boards: [ba1]
+    reference_cables:
+      ba1: {length_m: 0.0, velocity_factor: 0.76}
+
+apertures:
+  panel:
+    boards:
+      ba1: {top_left: [0, 0]}

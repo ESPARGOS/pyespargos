@@ -46,10 +46,13 @@ not align them.
 
 .. _calibration-clock-groups:
 
-Calibration across clock groups
--------------------------------
+Calibration within a clock group
+--------------------------------
 
-See :ref:`pool-clock-groups` to declare the wiring and identify the master.
+Phase and timing can only be calibrated between antennas that share a clock.
+If your pool contains several :ref:`clock groups <pool-clock-groups>`,
+``pool.calibrate()`` measures each group independently. The relative phase
+and time offsets between groups remain unknown.
 
 A **clock group** describes a physical connection. A **calibration group**
 records a measurement of particular antennas at particular settings. One
@@ -58,12 +61,21 @@ WiFi channels, or for antenna subsets calibrated separately. Sharing a clock
 makes a joint measurement possible. The antennas still need a usable
 reference signal to measure their relative phase and delay.
 
-``pool.calibrate()`` uses the master of each selected
-clock group. It returns one ``Calibration`` and saves the measured corrections
-in ``pool.calibrations``. In the six-board example in :doc:`clock-groups`, tuning all 48 antennas
-to the same WiFi channel gives three calibration groups of 32, 8 and 8 antennas. Each measured group's ``clock_group``
-identifies the wiring it belongs to. Two measurements in the same clock group
-can still have independent phase references.
+The ``Calibration`` returned by ``pool.calibrate()`` is a collection.
+In the six-board example in :doc:`clock-groups`, all receivers use the same
+WiFi channel, so ``result.groups`` contains three independent calibration
+groups. One holds corrections for the 32 antennas in the kit. Each of the
+other two holds corrections for the eight antennas on one standalone board.
+You can see which boards and how many antennas each measurement covers::
+
+   result = pool.calibrate()
+   for group in result.groups:
+       print(group.clock_group.hosts, len(group.corrections))
+
+Each measurement uses its clock group's master as the reference source.
+To select the antennas mounted on one panel, use
+``pool.apertures["panel"].calibrate()``.
+The pool also saves the corrections in ``pool.calibrations``.
 
 On a fresh pool you can also calibrate just two boards from the kit::
 
@@ -76,8 +88,8 @@ result. If all 32 kit antennas already share a calibration, use a subset of
 that result or recalibrate the whole measured group. See
 :ref:`calibration-antenna-selection`.
 
-A calibration covering several clock groups checks their reference roles before starting
-any measurement. If a reference measurement fails, the call raises an error
+When you select several clock groups, the pool checks their reference roles
+before starting any measurement. If a reference measurement fails, the call raises an error
 identifying the affected group and antennas. To handle groups
 independently, call ``pool.select(boards=group.boards).calibrate()`` for each
 group. A lost timing reference invalidates measurements that depend on it.

@@ -84,7 +84,7 @@ def measure(owner, antennas, path, reference_delays_s, timeout, *, method="per_t
         if any(a.host == b.host for a in rx) and configs[bi]["adc_decimation"] != 1 and any(mode == "iq_rx" and Antenna(b.host, a) not in rx for a, mode in enumerate(configs[bi]["modes"])):
             raise ValueError("Full-rate timing probes require all active receivers on each affected board")
     ids = [8 * board_index[a.host] + a.antid for a in rx]
-    paths = compute_reference_path_delays(boards, owner._geometry.cables, owner._geometry.velocity_factors) if reference_delays_s is None else None
+    paths = compute_reference_path_delays(boards, owner.reference_cables["cable_lengths"], owner.reference_cables["cable_velocity_factors"]) if reference_delays_s is None else None
 
     def propagation(transmitter, receiver):
         if reference_delays_s is not None:

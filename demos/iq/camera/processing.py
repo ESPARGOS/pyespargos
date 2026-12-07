@@ -173,7 +173,7 @@ def direction_grid(rows, columns, frequency_hz, resolution_azimuth, resolution_e
     return DirectionGrid(rows, columns, frequency_hz, resolution_azimuth, resolution_elevation)
 
 
-def locate(covariance, steering, method="MUSIC", *, snapshots=1024, source_count=None, dynamic_range_db=12.0, marker_width_deg=None):
+def locate(covariance, steering, method="MUSIC", *, snapshots=1024, source_count=None, dynamic_range_db=12.0, marker_width_deg=None, cells=None):
     """Locate using algebraic roots or a spatial FFT, then render the result.
 
     MUSIC pixels are Gaussian markers of estimated roots, not a sampled
@@ -184,6 +184,8 @@ def locate(covariance, steering, method="MUSIC", *, snapshots=1024, source_count
     u = (2 * np.arange(g.resolution_azimuth) + 1) / g.resolution_azimuth - 1
     v = (2 * np.arange(g.resolution_elevation) + 1) / g.resolution_elevation - 1
     if method == "MUSIC":
+        if cells is not None:
+            raise ValueError("2-D root-MUSIC requires a filled rectangle. Select Bartlett for this layout.")
         directions, powers, purity = root_music_2d(covariance, g.rows, g.columns, frequency_hz=g.frequency_hz, snapshots=snapshots, source_count=source_count, dynamic_range_db=dynamic_range_db)
         spectrum = np.zeros(g.shape[:2])
         # Render only after solving directions. Width is a display choice.
@@ -195,11 +197,13 @@ def locate(covariance, steering, method="MUSIC", *, snapshots=1024, source_count
             vertical = np.exp(-0.5 * ((v - y) / sigma) ** 2)
             np.maximum(spectrum, power * horizontal[:, None] * vertical, out=spectrum)
     else:
-        spectrum = bartlett_fft_2d(covariance, g.rows, g.columns, *g.shape[:2], frequency_hz=g.frequency_hz)
+        spectrum = bartlett_fft_2d(covariance, g.rows, g.columns, *g.shape[:2], frequency_hz=g.frequency_hz, cells=cells)
         i, j = np.unravel_index(np.argmax(spectrum), spectrum.shape)
         r, c = np.indices((g.rows, g.columns))
         scale = 2 * np.pi * constants.ANTENNA_SEPARATION * g.frequency_hz / constants.SPEED_OF_LIGHT
         a = np.exp(1j * scale * (c.ravel() * u[i] + r.ravel() * v[j]))
+        if cells is not None:
+            a = a[list(cells)]
         values, vectors = np.linalg.eigh(covariance)
         purity = float(abs(a.conj() @ vectors[:, -1]) ** 2 / len(a) * values[-1] / max(values.sum(), 1e-30))
     spectrum[u[:, None] ** 2 + v[None, :] ** 2 > 1] = 0

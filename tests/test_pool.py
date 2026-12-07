@@ -142,15 +142,15 @@ class PoolTests(unittest.TestCase):
         self.boards.assert_not_called()
 
     def test_named_config_and_host_override(self):
-        config = {"boards": {"front": {"host": "a"}, "rear": {"host": "b"}}, "array": [[f"{name}.{r}.{c}" for name in ("front", "rear") for c in range(4)] for r in range(2)]}
-        a = Pool.from_config({"combined-array": config}, hosts=["x", "y"])
+        config = {"boards": {"front": {"host": "a"}, "rear": {"host": "b"}}, "apertures": {"panel": {"boards": {name: {"top_left": [0, 4 * i]} for i, name in enumerate(("front", "rear"))}}}}
+        a = Pool.from_config(config, hosts=["x", "y"])
         self.assertEqual(a.names, ["front", "rear"])
         self.assertEqual(a.select(boards="rear").antennas[0], Antenna("y", 0))
         self.assertEqual(a.indexing_matrix.shape, (2, 8))
         self.boards.assert_not_called()
 
     def test_failed_lookup_names_the_board_and_closes_previous_connections(self):
-        config = {"boards": {"front": {"host": "a"}, "rear": {"host": "b"}}, "array": [[f"{name}.{r}.{c}" for name in ("front", "rear") for c in range(4)] for r in range(2)]}
+        config = {"boards": {"front": {"host": "a"}, "rear": {"host": "b"}}, "apertures": {"panel": {"boards": {name: {"top_left": [0, 4 * i]} for i, name in enumerate(("front", "rear"))}}}}
         pool = Pool.from_config(config, hosts=["first.local", "second.local"])
         first = FakeBoard("first.local")
         failure = socket.gaierror(socket.EAI_NONAME, "Name or service not known")
@@ -162,8 +162,8 @@ class PoolTests(unittest.TestCase):
 
     def test_reference_timeout_identifies_the_reference_controller(self):
         self.boards.side_effect = [FakeBoard("a"), TimeoutError("timed out")]
-        with self.assertRaisesRegex(TimeoutError, "reference controller ref.local: timed out"):
-            Pool(clock_groups=[ClockGroup("a", master="ref.local")]).open()
+        with self.assertRaisesRegex(TimeoutError, "ref.local.*timed out"):
+            Pool(clock_groups=[ClockGroup(["a", "ref.local"], master="ref.local")]).open()
 
     def test_mixed_board_can_set_the_rate_of_its_only_iq_receiver(self):
         with Pool("a") as pool:
@@ -230,7 +230,7 @@ class PoolTests(unittest.TestCase):
     def test_reference_scope_is_explicit_not_inferred_from_geometry(self):
         from espargos import Calibration
 
-        config = {"boards": {"one": {"host": "a"}, "two": {"host": "b"}}, "array": [[f"{name}.{r}.{c}" for name in ("one", "two") for c in range(4)] for r in range(2)]}
+        config = {"boards": {"one": {"host": "a"}, "two": {"host": "b"}}, "apertures": {"panel": {"boards": {name: {"top_left": [0, 4 * i]} for i, name in enumerate(("one", "two"))}}}}
         with patch("espargos.csi_scoped_calibration.calibrate", return_value=Calibration()) as calibrate:
             with Pool.from_config(config) as owner:
                 owner.calibrate()

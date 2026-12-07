@@ -114,11 +114,9 @@ the splitter input::
        group, = pool.clock_groups
        print(pool.master_for(group).host)
 
-Each board's ``cable.length`` is in metres. Set ``cable.velocity_factor``
-to the propagation speed specified by the cable manufacturer, expressed as
-a fraction of the speed of light. Calibration uses these values to correct
-for differences in cable delay.
+If the reference cables have different lengths, enter them in the
+:doc:`array layout file <array-layouts>` so calibration can correct their relative delays.
 
 See :doc:`calibration` to measure the kit's phase and delay corrections.
-For a dedicated reference controller or additional independent arrays,
+For clock discovery or additional independently clocked arrays,
 see :doc:`clock-groups`.

@@ -13,6 +13,7 @@ from demos.common.phase_arrays import phase_arrays
 
 
 class BLEPhaseApplication(CombinedArrayMixin, ESPARGOSBluetoothApplication):
+
     DEFAULT_CONFIG = {**ESPARGOSBluetoothApplication.DEFAULT_CONFIG, "backlog": {"size": 32, "max_age": 1.0}}
     QML_FILE = Path(__file__).with_name("Main.qml")
     updatePhases = QtCore.pyqtSignal(list)

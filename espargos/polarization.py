@@ -50,7 +50,10 @@ def inverse_jones_response(orientations, frequencies):
     matrices = antenna_response(frequencies)
     if orientations.ndim != 2 or matrices.ndim != 3 or matrices.shape[-2:] != (2, 2):
         raise ValueError("Expected 2D antenna orientations and a 1D subcarrier frequency grid")
-    rotations = np.stack([orientation.rotation_matrix() for orientation in orientations.flat]).reshape(*orientations.shape, 2, 2)
+    rotations = np.zeros((*orientations.shape, 2, 2))
+    for index, orientation in np.ndenumerate(orientations):
+        if orientation is not None:
+            rotations[index] = orientation.rotation_matrix()
     return np.einsum("mnpo,sof->mnspf", rotations, np.linalg.inv(matrices))
 
 

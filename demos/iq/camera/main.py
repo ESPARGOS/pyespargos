@@ -354,7 +354,8 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
                 return
             self._correction = self._combine(correction).astype(np.complex64).reshape(-1, 1, bins)
             self._correction_source = calibration
-        samples = self._combine(iq).reshape(self.n_rows * self.n_cols, -1, bins)
+        antennas = self._combine(iq)
+        samples = antennas.reshape(len(antennas), -1, bins)
         # AGC can choose a new gain on every chunk. Reset the noise estimator
         # for commanded hardware changes, never for one sensor's first sample.
         preview = _is_signal_preview(source)
@@ -384,7 +385,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         elif isinstance(source, espargos.IQAccumCluster):
             event_count = int(beamformer["accumulation_windows"])
             event_id = received_at
-        args = (samples, self._correction, window, (self.n_rows, self.n_cols), center, sample_rate, noise_key, dict(beamformer), visualization, now, backlog_since, event_id, event_count)
+        args = (samples, self._correction, window, (self.n_rows, self.n_cols), center, sample_rate, noise_key, dict(beamformer), visualization, now, backlog_since, event_id, event_count, self._occupied_cells)
         result = self._dsp_executor.submit(process_capture, *args).result()
         self.dsp_ms = result["dsp_ms"]
         with self._lock:
@@ -404,8 +405,8 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         return True
 
     def _combine(self, data):
-        """Map board-local sensor data into the configured rectangular array."""
-        return espargos.combined_array.build_combined_array_data(self.indexing_matrix, np.asarray(data)[np.newaxis, ...])[0]
+        """Return measured antennas in row-major order across the aperture."""
+        return self.pool.geometry.in_grid_order(np.asarray(data)[None])[0]
 
     # ---- display (GUI thread) ----
 
@@ -614,12 +615,17 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
     def _exec_camera(self):
         self.initComplete.connect(self._start_iq_camera)
         self.initialize_pool(calibrate=False)
+        occupied = self.pool.geometry.occupancy_mask
+        self._occupied_cells = None if occupied.all() else tuple(np.flatnonzero(occupied))
+        if self._occupied_cells is not None:
+            self.appconfig.set({"beamformer": {"type": "Bartlett"}})
         self.overlay = IQCameraOverlay(self.appconfig, parent=self, update_signal=self.appConfigChanged)
         self.overlay.attach_to_engine(self.engine)
         self.initialize_qml(
             pathlib.Path(__file__).resolve().parent / "Main.qml",
             context_props={
                 "iqcontrol": None,
+                "rootMusicAvailable": self._occupied_cells is None,
                 "CameraView": self.camera_view,
                 "overlayModel": self.overlay,
                 "WebCam": self.video_camera,

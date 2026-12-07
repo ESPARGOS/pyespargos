@@ -77,7 +77,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
     def _process_args(self):
         super()._process_args()
         settings = self.initial_config["app"]
-        if len(self.get_initial_config("combined-array", "boards", default={})) > 1:
+        if len(self.get_initial_config("boards", default={})) > 1:
             # Gain changes within a packet can leave too few same-feed pairs
             # to locate it. Use a common fixed gain on a combined aperture.
             explicit = self.get_explicit_initial_config("app", "receiver", default={})

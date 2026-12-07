@@ -90,10 +90,8 @@ class AzimuthDelayApp(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin,
         subcarriers = csi.shape[-1]
 
         # Build combined array CSI
-        csi_largearray = espargos.combined_array.build_combined_array_data(self.indexing_matrix, csi)
-        rx_gain_largearray = espargos.combined_array.build_combined_array_data(self.indexing_matrix, rx_gain)
-        fft_gain_largearray = espargos.combined_array.build_combined_array_data(self.indexing_matrix, fft_gain)
-        csi_largearray = espargos.csi_processing.scale_csi_by_reported_gain(csi_largearray, rx_gain_largearray, fft_gain_largearray)
+        scaled = espargos.csi_processing.scale_csi_by_reported_gain(csi, rx_gain, fft_gain)
+        csi_largearray = self.pool.geometry.to_grid(scaled, fill=0)
         # csi_largearray shape: (backlog_depth, n_rows, n_cols, subcarriers)
 
         # Sum over rows (beamform vertically)

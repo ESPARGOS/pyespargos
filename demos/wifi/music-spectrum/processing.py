@@ -11,7 +11,7 @@ def steering_vectors(columns, angles, frequency_hz):
     return np.exp(-2j * np.pi * frequency_hz / SPEED_OF_LIGHT * np.outer(positions, np.sin(angles)))
 
 
-def music_spectrum_db(csi, steering, source_count=1):
+def music_spectrum_db(csi, steering, source_count=1, *, occupied=None):
     """Return a peak-normalized spectrum, or None for empty/invalid input.
 
     CSI has shape (packets, rows, columns, subcarriers). Each row and subcarrier
@@ -19,6 +19,24 @@ def music_spectrum_db(csi, steering, source_count=1):
     cannot cancel the signal. Steering uses the channel's center frequency:
     this is a narrowband approximation, not a joint angle/delay estimator.
     """
+    if occupied is not None and not np.all(occupied):
+        # Rows with the same physical columns supply snapshots for one covariance.
+        patterns, group = np.unique(occupied, axis=0, return_inverse=True)
+        spectra = []
+        weights = []
+        for i, columns_used in enumerate(patterns):
+            if columns_used.sum() <= source_count:
+                continue
+            rows = group == i
+            samples = np.asarray(csi[:, rows][:, :, columns_used])
+            spectrum = music_spectrum_db(samples, steering[columns_used], source_count)
+            if spectrum is not None:
+                spectra.append(10 ** (spectrum / 10))
+                weights.append(rows.sum())
+        if not spectra:
+            return None
+        power = np.average(spectra, axis=0, weights=weights)
+        return 10 * np.log10(power / power.max())
     columns = csi.shape[2]
     if not 1 <= source_count < columns:
         raise ValueError("Source count must be at least one and smaller than the number of array columns")

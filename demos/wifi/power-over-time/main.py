@@ -17,6 +17,7 @@ from demos.common.application import CombinedArrayMixin
 
 
 class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
+    REQUIRES_LAYOUT = False
     updatePowers = PyQt6.QtCore.pyqtSignal(float, list, float, float)
     maxAgeChanged = PyQt6.QtCore.pyqtSignal()
     modeChanged = PyQt6.QtCore.pyqtSignal()
@@ -51,13 +52,6 @@ class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
             description="ESPARGOS Demo: Show received power over time",
             add_help=False,
         )
-        parser.add_argument(
-            "hosts",
-            nargs="?",
-            type=str,
-            default="",
-            help="Comma-separated list of host addresses (IP or hostname) of ESPARGOS devices",
-        )
         parser.add_argument("--no-calib", default=False, help="Do not calibrate", action="store_true")
         super().__init__(argv, argparse_parent=parser)
 
@@ -74,10 +68,7 @@ class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
         super()._process_args()
         self.initial_config["backlog"]["fields"]["rx_gain"] = True
         self.initial_config["backlog"]["fields"]["fft_gain"] = True
-        self._use_combined_array = bool(self.args.single_array) or self.get_initial_config("combined-array") not in (None, {})
-
-        if not self._use_combined_array and self.args.hosts:
-            self.initial_config["pool"]["hosts"] = self.args.hosts.split(",")
+        self._use_combined_array = bool(self.args.single_array) or bool(self.get_initial_config("boards"))
 
     def _prepare_pool_init(self, additional_calibrate_args):
         if self._use_combined_array:
@@ -123,7 +114,7 @@ class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
     @PyQt6.QtCore.pyqtProperty(int, constant=True)
     def sensorCount(self):
         if getattr(self, "_use_combined_array", False):
-            return int(self.n_rows * self.n_cols)
+            return int(self.pool.geometry.occupancy_mask.sum())
         return int(np.prod(self.receiver.shape))
 
     @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=requiredAntennasChanged)
@@ -194,7 +185,7 @@ class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
         csi = espargos.csi_processing.scale_csi_by_reported_gain(csi, rx_gain_backlog, fft_gain_backlog)
 
         if getattr(self, "_use_combined_array", False):
-            csi = espargos.combined_array.build_combined_array_data(self.indexing_matrix, csi)
+            csi = self.pool.geometry.in_grid_order(csi)
 
         if self.mode == "subcarrier":
             power = np.abs(csi[..., self._subcarrier_array_index(preamble_format)]) ** 2

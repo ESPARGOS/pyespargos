@@ -336,9 +336,10 @@ class MIMORadar(ESPARGOSIQApplication):
             self.workerState.emit(text, False, True)
 
         if self.args.config:
-            self._pool = self._make_pool(layout=self.initial_config["combined-array"])
+            self._pool = self._make_pool(layout=self.initial_config)
         else:
             self._pool = self._make_pool(hosts=self.args.single_array)
+        self._require_aperture(self._pool)
         self._pool.open()
 
         # Keep reading packets during setup so they do not build up.

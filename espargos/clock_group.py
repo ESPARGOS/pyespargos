@@ -16,7 +16,7 @@ def _address(board):
 class ClockGroup:
     """Measurement boards sharing one clock, with an optional expected master.
 
-    A master outside the measurement boards contributes only its controller.
+    The expected master, when specified, must belong to this group.
     The ordering of boards is preserved.
     """
 
@@ -28,8 +28,8 @@ class ClockGroup:
         hosts = [_address(b) for b in items]
         if not hosts or len(hosts) != len(set(hosts)):
             raise ValueError("A clock group needs distinct measurement boards")
-        if master is not None:
-            _address(master)
+        if master is not None and _address(master) not in hosts:
+            raise ValueError("The clock master must be a board in the group")
         object.__setattr__(self, "boards", items)
         object.__setattr__(self, "master", master)
 
@@ -43,8 +43,6 @@ class ClockGroup:
 
     def _resolve_master(self, sources):
         hosts = self.hosts
-        if self.master_host is not None and self.master_host not in hosts:
-            hosts += (self.master_host,)
         masters = [h for h in hosts if sources[h] == 1 or (len(hosts) == 1 and sources[h] == 0)]
         if len(masters) == 1:
             master = masters[0]

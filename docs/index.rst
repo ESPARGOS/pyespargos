@@ -29,6 +29,7 @@ how to correct for the phase shifts and delays introduced by each sensor.
    :maxdepth: 1
 
    clock-groups
+   array-layouts
    combined-arrays
 
 .. toctree::

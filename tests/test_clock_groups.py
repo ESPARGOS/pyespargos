@@ -32,7 +32,7 @@ from clock_group_helpers import connected_pool
     ],
 )
 def test_clock_source(sources, expected, master):
-    group = ClockGroup([h for h in sources if h != "external"], master=master)
+    group = ClockGroup(list(sources), master=master)
     if expected is None:
         with pytest.raises(ValueError, match="exactly one clock source"):
             group._resolve_master(sources)
@@ -47,15 +47,16 @@ def test_invalid_declarations_fail_offline():
         ClockGroup(["a", "a"])
     with pytest.raises(ValueError):
         Pool(["a"], clock_groups=[ClockGroup("a")])
-    for groups in ([ClockGroup("a"), ClockGroup("a")], [ClockGroup("a", master="b"), ClockGroup("b")], [ClockGroup("a", master="ref"), ClockGroup("b", master="ref")]):
-        with pytest.raises(ValueError):
-            Pool(clock_groups=groups)
+    with pytest.raises(ValueError):
+        Pool(clock_groups=[ClockGroup("a"), ClockGroup("a")])
+    with pytest.raises(ValueError):
+        ClockGroup("a", master="b")
 
 
 def test_layout_order_is_independent_of_clock_group_order():
     layout = {
         "boards": {"first": {"host": "a"}, "second": {"host": "b"}, "third": {"host": "c"}},
-        "array": [[f"{name}.{row}.{col}" for name in ("third", "second", "first") for col in range(4)] for row in range(2)],
+        "apertures": {"panel": {"boards": {name: {"top_left": [0, 4 * i]} for i, name in enumerate(("third", "second", "first"))}}},
         "clock_groups": [{"boards": ["third", "first"], "master": "third"}, {"boards": ["second"]}],
     }
     pool = Pool.from_config(layout, hosts=["x", "y", "z"])

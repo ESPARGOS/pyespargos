@@ -159,26 +159,26 @@ def test_camera_expires_last_packet_and_clears_power_display_only_once():
     app.overlay.publish_image.assert_called_once()
 
 
-def test_bartlett_renders_known_wifi_iq_polarization_with_missing_feed():
+@pytest.mark.parametrize("offset", [0, 1])
+def test_bartlett_renders_known_wifi_iq_polarization_with_missing_feed(offset):
     import numpy as np
     from espargos.array_processing import steering_vectors_2d
+    from espargos import Pool
     from espargos.csi_processing import get_frequencies_lltf
     from espargos.polarization import antenna_response
     from demos.wifi_iq.camera.main import WiFiIQCamera
     from demos.common.config_manager import ConfigManager
 
-    class Orientation:
-        def rotation_matrix(self):
-            return np.eye(2)
-
+    pool = Pool.from_config({"boards": {"a": {"host": "test"}}, "apertures": {"panel": {"boards": {"a": {"top_left": [offset, offset]}}}}})
+    rows, cols = pool.indexing_matrix.shape
     qt_app = QApplication.instance() or QApplication([])
     cfg = ConfigManager(WiFiIQCamera.DEFAULT_CONFIG)
     cfg.set({"beamformer": {"type": "Bartlett", "polarization_mode": "show"}})
     frequencies = get_frequencies_lltf(6)
-    grid = steering_vectors_2d(2, 4, 32, 24, frequency_hz=frequencies[26], pixel_centers=True)
+    grid = steering_vectors_2d(rows, cols, 32, 24, frequency_hz=frequencies[26], pixel_centers=True)
     target = (18, 9)
     incident = np.array([1, 0.5j])
-    feeds = grid[:, :, target[0], target[1], None, None] * (antenna_response(frequencies) @ incident)
+    feeds = grid[offset:, offset:, target[0], target[1], None, None] * (antenna_response(frequencies) @ incident)
     patterns = np.indices((2, 4)).sum(axis=0) % 2
     routes = np.stack([patterns, 1 - patterns, np.zeros_like(patterns), np.ones_like(patterns)])
     routes[:, 1, 3] = 0
@@ -188,12 +188,12 @@ def test_bartlett_renders_known_wifi_iq_polarization_with_missing_feed():
     app = SimpleNamespace(
         appconfig=cfg,
         controls=SimpleNamespace(settings={"channel": 6, "gain_mode": "auto"}),
-        antenna_orientations=np.full((2, 4), Orientation(), object),
+        antenna_orientations=pool.antenna_orientations,
         additional_calibration=None,
-        indexing_matrix=np.arange(8).reshape(2, 4),
+        pool=pool,
         steering_vectors_2d=grid,
-        n_rows=2,
-        n_cols=4,
+        n_rows=rows,
+        n_cols=cols,
         _rendered_packets=None,
         overlay=Mock(),
         level_fields=("rx_gain",),

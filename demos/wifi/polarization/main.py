@@ -10,7 +10,6 @@ from demos.common.application import CombinedArrayMixin
 
 from demos.wifi.common.polarization import PolarizationMixin
 
-import espargos.combined_array
 import espargos.csi_processing
 import espargos.polarization
 import numpy as np
@@ -59,33 +58,27 @@ class EspargosDemoPolarization(PolarizationMixin, CSIBacklogMixin, CombinedArray
         csi_format, csi_backlog, rx_gain_backlog, fft_gain_backlog, rfswitch_state = result
         csi_backlog = espargos.csi_processing.scale_csi_by_reported_gain(csi_backlog, rx_gain_backlog, fft_gain_backlog)
 
-        # Build combined array CSI data
-        csi_combined = espargos.combined_array.build_combined_array_data(self.indexing_matrix, csi_backlog)
-        csi_combined = csi_combined[:, np.newaxis]  # add fake board dimension: (D, B=1, M, N, S)
-        rfswitch_combined = espargos.combined_array.build_combined_array_data(self.indexing_matrix, rfswitch_state)
-        rfswitch_combined = rfswitch_combined[:, np.newaxis]
-
-        # Separate CSI by feeds
-        csi_by_feed = espargos.csi_processing.separate_feeds(csi_combined, rfswitch_combined)  # (D, B=1, M, N, S, 2)
-
-        if csi_by_feed is None:
+        separated = espargos.csi_processing.separate_feeds(csi_backlog, rfswitch_state)
+        if separated is None:
             self.logger.warning("Must have measurements for both R and L feeds to compute polarization (is RF switch in random mode?)")
             return
+        csi_by_feed = self.pool.geometry.to_grid(separated, fill=0)
+        occupied = self.pool.geometry.occupancy_mask
 
         # Apply per-antenna Jones correction to convert R/L feeds to global H/V polarization,
         # accounting for the physical rotation of each sub-array in the combined array.
         # csi_by_feed: (D, B=1, M, N, S, 2) where last dim is R/L
         # The inverse response maps R/L to global H/V, per subcarrier.
         # Keep actual feed measurements for the R/L constellation display.
-        raw = np.moveaxis(csi_by_feed, -2, 0)
+        raw = np.moveaxis(csi_by_feed[:, occupied], -2, 0)
         raw = raw.reshape(raw.shape[0], raw.shape[1], -1)
         raw_covariance = np.einsum("sdi,sdj->ij", raw, raw.conj())
         _, raw_vectors = np.linalg.eigh(raw_covariance)
-        feed_csi = raw_vectors[:, -1].reshape(1, self.n_rows, self.n_cols, 2)
+        feed_csi = raw_vectors[:, -1].reshape(-1, 2)
         csi_by_feed = self.correct_polarization(csi_by_feed, csi_format)
 
         # Move subcarrier axis to the very front for covariance computation
-        csi_by_feed = np.moveaxis(csi_by_feed, -2, 0)  # (S, D, B, M, N, 2)
+        csi_by_feed = np.moveaxis(csi_by_feed[:, occupied], -2, 0)  # (S, D, B, M, N, 2)
 
         # Flatten over all axes (including feeds) except subcarriers and datapoints (the first two)
         csi_by_feed = np.reshape(
@@ -98,9 +91,9 @@ class EspargosDemoPolarization(PolarizationMixin, CSIBacklogMixin, CombinedArray
         w, v = np.linalg.eigh(R)
         dominant_eigenvector = v[:, np.argmax(np.abs(w))]
 
-        # Reshape dominant eigenvector to (B=1, M, N, 2)
+        # Each measured antenna contributes one H/V pair.
         # Data is already in global H/V basis (per-antenna Jones correction applied before covariance)
-        dominant_eigenvector = np.reshape(dominant_eigenvector, (1, self.n_rows, self.n_cols, 2))
+        dominant_eigenvector = dominant_eigenvector.reshape(-1, 2)
 
         mean_jones = espargos.polarization.dominant_jones_vector(dominant_eigenvector)
 

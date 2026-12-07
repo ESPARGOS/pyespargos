@@ -11,7 +11,7 @@ from demos.iq.camera.processing import SPATIAL_BANDWIDTH_HZ, NoiseFloor, covaria
 from demos.iq.common.iq_waterfall import power_db_row
 
 
-def render_bands(bands, covariances, segments, shape, frequencies, min_bins, beamformer, visualization, squared_powers):
+def render_bands(bands, covariances, segments, shape, frequencies, min_bins, beamformer, visualization, squared_powers, cells=None):
     """Estimate directions per band after integrating the entire capture backlog."""
     image = strongest = None
     mode = visualization["display_mode"]
@@ -32,7 +32,7 @@ def render_bands(bands, covariances, segments, shape, frequencies, min_bins, bea
             continue
         frequency = (frequencies[first] + frequencies[stop - 1]) / 2
         grid = direction_grid(*shape, frequency, beamformer["resolution_azimuth"], beamformer["resolution_elevation"])
-        options = dict(snapshots=snapshots, dynamic_range_db=beamformer.get("source_dynamic_range_db", 12.0), marker_width_deg=visualization["flash_width_deg"] if render_roots else None)
+        options = dict(cells=cells, snapshots=snapshots, dynamic_range_db=beamformer.get("source_dynamic_range_db", 12.0), marker_width_deg=visualization["flash_width_deg"] if render_roots else None)
         power = total_power[index] / (len(covariance) * snapshots)
         signal_power = power
         purity = 0.0
@@ -121,7 +121,7 @@ class CaptureProcessor:
         self.noise = None
         self.backlog = CovarianceBacklog()
 
-    def process(self, samples, correction, window, shape, center, sample_rate, noise_key, beamformer, visualization, now, backlog_key=None, event_id=None, event_count=1):
+    def process(self, samples, correction, window, shape, center, sample_rate, noise_key, beamformer, visualization, now, backlog_key=None, event_id=None, event_count=1, cells=None):
         started = time.perf_counter()
         bins = samples.shape[-1]
         frequencies = center + np.fft.fftshift(np.fft.fftfreq(bins, d=1 / sample_rate))
@@ -149,10 +149,10 @@ class CaptureProcessor:
             bin_power_squared = np.sum(np.square(power, dtype=np.float64), axis=0) * spectra.shape[0] ** 2
             squared_powers = np.array([bin_power_squared[first:stop].sum() for first, stop in bands])
         segments = spectra.shape[1]
-        key = (noise_key, backlog_key, shape, bands, beamformer["reject_dc"])
+        key = (noise_key, backlog_key, shape, cells, bands, beamformer["reject_dc"])
         covariances, segments, squared_powers = self.backlog.integrate(key, event_id, (covariances, segments, squared_powers), event_count, capacity)
         min_bins = beamformer["min_bandwidth_mhz"] * 1e6 * bins / sample_rate
-        image, strongest = render_bands(bands, covariances, segments, shape, frequencies, min_bins, beamformer, visualization, squared_powers)
+        image, strongest = render_bands(bands, covariances, segments, shape, frequencies, min_bins, beamformer, visualization, squared_powers, cells)
         return dict(rows=rows, image=image, strongest=strongest, noise=self.noise.power if self.noise is not None else None, span=(frequencies[0] / 1e6, frequencies[-1] / 1e6), dsp_ms=(time.perf_counter() - started) * 1000)
 
 

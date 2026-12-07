@@ -34,8 +34,8 @@ For an aperture kit, load the existing configuration file instead:
 
    pool = Pool.from_config("config/aperture-kit-8x4.yml")
 
-The file supplies board names, addresses, antenna geometry and reference-cable
-information. Loading it does not connect to hardware, change modes or enable
+:doc:`array-layouts` describes board inventory, clock wiring and named apertures.
+Select a panel with ``pool.apertures["panel"]``. Loading it does not connect to hardware, change modes or enable
 transmission. Entering ``with pool:`` opens the connections. For a GUI, call
 :meth:`pool.open() <espargos.pool.Pool.open>` and :meth:`pool.close() <espargos.pool.Pool.close>` explicitly from its hardware worker.
 A pool cannot be reopened after closing it.
@@ -96,7 +96,7 @@ WiFi packet transmission also uses :attr:`pool.wifi <espargos.pool.Pool.wifi>`, 
 :doc:`iq-transmission`. For live sources, see :doc:`iq-transmit-streaming`.
 Both use the pool's connections and IQ receiver.
 Beamspace steering across boards requires geometry from :meth:`from_config() <espargos.pool.Pool.from_config>`.
-A :class:`Pool <espargos.pool.Pool>` built from addresses alone can still use explicit per-antenna
+A :class:`Pool <espargos.pool.Pool>` built from addresses alone supports explicit per-antenna
 complex weights.
 Creating these TX controls mutes transmission. Preparing a waveform does not
 start it. Use :meth:`selection.start_transmission() <espargos.pool.AntennaSelection.start_transmission>` and

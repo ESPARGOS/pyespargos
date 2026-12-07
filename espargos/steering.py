@@ -24,7 +24,7 @@ class Beamspace:
         el = _finite(self.elevation_deg, "elevation_deg")
         if abs(az) > 90 or abs(el) > 90:
             raise ValueError("Beamspace angles must lie within ±90 degrees")
-        if position is None:
+        if position is None or not np.isfinite(position).all():
             raise ValueError("Beamspace steering requires antenna geometry; use Pool.from_config()")
         az, el = math.radians(az), math.radians(el)
         delay = (position[0] * math.sin(az) * math.cos(el) + position[1] * math.sin(el)) / SPEED_OF_LIGHT

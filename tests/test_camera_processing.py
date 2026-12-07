@@ -22,6 +22,22 @@ class CameraProcessingTests(unittest.TestCase):
         spectrum, _ = locate(covariance, direction_grid(rows, cols, frequency, na, ne), snapshots=200)
         np.testing.assert_allclose(np.unravel_index(np.argmax(spectrum), spectrum.shape), target, atol=1)
 
+    def test_sparse_bartlett_keeps_physical_spacing_and_full_purity(self):
+        rows, cols, na, ne, frequency = 4, 9, 64, 48, 2437e6
+        occupied = np.zeros((rows, cols), bool)
+        occupied[:2, :4] = occupied[:2, 5:] = occupied[2:, :4] = True
+        cells = tuple(np.flatnonzero(occupied))
+        target = (38, 19)
+        steering = steering_vectors_2d(rows, cols, na, ne, frequency_hz=frequency, pixel_centers=True)
+        a = steering[occupied][:, *target]
+        covariance = np.outer(a, a.conj())
+        grid = direction_grid(rows, cols, frequency, na, ne)
+        spectrum, purity = locate(covariance, grid, "Bartlett", cells=cells)
+        np.testing.assert_array_equal(np.unravel_index(spectrum.argmax(), spectrum.shape), target)
+        self.assertAlmostEqual(purity, 1)
+        with self.assertRaisesRegex(ValueError, "filled rectangle"):
+            locate(covariance, grid, "MUSIC", cells=cells)
+
     def test_dc_rejection(self):
         samples = np.ones((8, 4, 256), complex)
         self.assertEqual(np.max(abs(channelize(samples, np.ones(256), reject_dc=True))), 0)

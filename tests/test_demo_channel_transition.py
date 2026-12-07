@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import numpy as np
 from demos.wifi.common.application import ESPARGOSWiFiApplication, SingleCSIFormatMixin
 from demos.wifi.common.polarization import PolarizationMixin
-from espargos.combined_array import AntennaOrientation
+from espargos.array_geometry import AntennaOrientation
 
 
 class Demo(SingleCSIFormatMixin, PolarizationMixin):

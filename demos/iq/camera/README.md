@@ -135,6 +135,8 @@ because this demo does not decode WiFi.
 `demos/common/camera` owns video capture, camera settings, camera/beamspace
 projection, marker projection, texture delivery, overlay shaders and common
 Qt properties. This demo, `demos/wifi/camera` and `demos/ble/camera` use those components.
+Layouts with gaps use Bartlett. The 2-D root-MUSIC method requires a filled rectangle.
+
 MUSIC estimates directions from polynomial roots and Bartlett uses a spatial
 FFT. Both use physical antenna spacing and the selected frequency. IQ capture controls and
 waterfall rendering come from `demos/iq/common`. Only IQ emission detection,

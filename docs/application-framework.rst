@@ -45,7 +45,6 @@ startup. WiFi, WiFi IQ and Bluetooth demos also request the corresponding
 sensor mode. IQ demos share the ``iq`` controller profile and assign sensor
 roles for the measurement. For example, the MIMO radar assigns its two corner
 transmitters to ``iq_tx`` and its receiving antennas to ``iq_rx``.
-A dedicated reference controller is managed separately during calibration.
 
 Packet backlog controls
 -----------------------
@@ -69,13 +68,10 @@ board connections. When a demo needs antenna positions, ``CombinedArrayMixin``
 loads the layout and cable lengths. Pass ``-c FILE`` for an assembled array or
 ``-s HOST`` for one board in its standard orientation.
 
-A controller can supply the reference without contributing any antennas.
-List the measurement boards in the layout and give the controller’s address
-as the ``master`` of their clock group. See :ref:`pool-clock-groups`.
-
-The cameras and drawers count measurement boards. The WiFi IQ camera accepts
-one receiving board, which can have a separate reference controller. See
-:doc:`modes` for the SDK equivalent and :doc:`combined-arrays` for wiring.
+Instantaneous CSI accepts boards from several apertures or clock groups.
+Camera demos expect a single aperture covering all boards on one shared
+clock. The WiFi IQ camera currently accepts one receiving board. See
+:doc:`array-layouts` for layouts and :doc:`combined-arrays` for wiring.
 
 CSI plots and cameras
 ---------------------

@@ -5,7 +5,6 @@ import PyQt6.QtCore
 import PyQt6.QtQml
 
 import espargos
-import espargos.combined_array
 
 import subprocess
 import os
@@ -40,14 +39,13 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
     CSI-specific mixins from :mod:`demos.wifi.common.application`.
     """
 
+    REQUIRES_LAYOUT = False
+
     BASE_DEFAULT_CONFIG = {
         "pool": {
             # Pool configuration settings; "hosts" is generic, additional keys
             # are contributed by the modality subclass and its drawer backend
             "hosts": [],
-        },
-        "combined-array": {
-            # Combined array configuration settings
         },
         "generic": {
             # Generic application settings
@@ -186,6 +184,9 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
             deep_update(self.initial_config, nested)
             deep_update(self.explicit_initial_config, nested)
 
+        if getattr(self.args, "clock_group", None) and (self.initial_config.get("boards") or getattr(self.args, "single_array", None)):
+            parser.error("Choose either --clock-group or an array layout (-c or -s)")
+
         # Let mixins process their arguments and update config
         self._process_args()
 
@@ -222,19 +223,24 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         Hook for mixins to add command-line arguments.
         Override in mixins and call super()._add_argparse_arguments(parser).
         """
-        # Base class adds hosts argument by default (non-combined-array mode)
-        if not self._uses_combined_array():
-            parser.add_argument(
-                "hosts",
-                nargs="?",
-                type=str,
-                default="",
-                help="Comma-separated list of host addresses (IP or hostname) of ESPARGOS devices",
+        if not self.REQUIRES_LAYOUT:
+            source = parser.add_mutually_exclusive_group()
+            source.add_argument("hosts", nargs="?", help="Comma-separated board addresses sharing one clock")
+            source.add_argument(
+                "-g",
+                "--clock-group",
+                action="append",
+                type=self._parse_clock_group,
+                metavar="HOST[,HOST...]",
+                help="Boards sharing one clock. Repeat for each independent clock.",
             )
 
-    def _uses_combined_array(self):
-        """Check if this class uses the CombinedArrayMixin."""
-        return isinstance(self, CombinedArrayMixin)
+    @staticmethod
+    def _parse_clock_group(value):
+        try:
+            return espargos.ClockGroup([host.strip() for host in value.split(",")])
+        except ValueError as error:
+            raise argparse.ArgumentTypeError(str(error)) from error
 
     def _process_args(self):
         """
@@ -242,7 +248,9 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         Override in mixins and call super()._process_args().
         """
         # If hosts are provided on command line, override pool config
-        if hasattr(self.args, "hosts") and len(self.args.hosts) > 0:
+        if getattr(self.args, "clock_group", None):
+            self.initial_config["pool"]["hosts"] = [host for group in self.args.clock_group for host in group.hosts]
+        elif getattr(self.args, "hosts", None):
             hosts = self.args.hosts.split(",")
             self.initial_config["pool"]["hosts"] = hosts
 
@@ -259,7 +267,7 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
 
         Examples:
             * self.get_initial_config("pool", "hosts", default=[])
-            * self.get_initial_config("combined-array")
+            * self.get_initial_config("boards")
 
         Path can be either a sequence of keys, or a single key.
         """
@@ -332,11 +340,23 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
 
     def _make_pool(self, *, layout=None, hosts=None):
         """Construct the SDK pool without opening hardware connections."""
-        if layout:
-            return espargos.Pool.from_config(layout, hosts=hosts)
+        if getattr(self.args, "clock_group", None):
+            return espargos.Pool(clock_groups=self.args.clock_group)
         if hosts is None:
             hosts = self.get_initial_config("pool", "hosts")
+        if layout or self.get_initial_config("boards"):
+            pool = espargos.Pool.from_config(layout or self.initial_config, hosts=hosts or None)
+            if isinstance(self, CombinedArrayMixin):
+                self._require_aperture(pool, coherent=self.REQUIRES_LAYOUT)
+            return pool
         return espargos.Pool(hosts)
+
+    @staticmethod
+    def _require_aperture(pool, *, coherent=True):
+        if len(pool.apertures) > 1 or pool.indexing_matrix is None or pool.occupancy_mask.sum() != len(pool.antennas):
+            raise ValueError("This demo needs one aperture covering all boards in the pool")
+        if coherent and len(pool.clock_groups) != 1:
+            raise ValueError("This demo needs one shared clock group")
 
     @staticmethod
     def _default_tx_calibration(pool):
@@ -509,6 +529,8 @@ class CombinedArrayMixin:
     - Cable length calibration support
     """
 
+    REQUIRES_LAYOUT = True
+
     def _add_argparse_arguments(self, parser):
         super()._add_argparse_arguments(parser)
         parser.add_argument(
@@ -532,32 +554,17 @@ class CombinedArrayMixin:
         if getattr(self.args, "single_array", None):
             host = self.args.single_array
 
-            self.initial_config["combined-array"] = {
-                "boards": {
-                    "arr": {
-                        "host": host,
-                        "cable": {
-                            "length": 0.0,
-                            "velocity_factor": 1.0,
-                        },
-                    }
-                },
-                "array": [
-                    ["arr.0.0", "arr.0.1", "arr.0.2", "arr.0.3"],
-                    ["arr.1.0", "arr.1.1", "arr.1.2", "arr.1.3"],
-                ],
-            }
+            self.initial_config["boards"] = {"arr": {"host": host}}
+            for key in ("apertures", "clock_groups"):
+                self.initial_config.pop(key, None)
 
     def _prepare_pool_init(self, additional_calibrate_args):
         additional_calibrate_args = super()._prepare_pool_init(additional_calibrate_args)
 
-        combined_array_cfg = self.get_initial_config("combined-array")
+        if not self.get_initial_config("boards"):
+            raise ValueError("Provide an array layout with -c or a single board address with -s")
 
-        # Check if combined_array_cfg was provided (not just empty dictionary)
-        if combined_array_cfg is None or combined_array_cfg == {}:
-            raise ValueError("Combined array configuration is required for applications using CombinedArrayMixin. You must either provide it via config file or use the --single-array option.")
-
-        self.pool = self._make_pool(layout=combined_array_cfg)
+        self.pool = self._make_pool(layout=self.initial_config)
         self.indexing_matrix = self.pool.indexing_matrix
         self.n_rows, self.n_cols = self.indexing_matrix.shape
         self.antenna_orientations = self.pool.antenna_orientations

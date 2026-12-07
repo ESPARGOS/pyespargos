@@ -1,32 +1,67 @@
 .. _pool-clock-groups:
 
-
 Clock groups
 ============
 
+The eight sensors on one ESPARGOS board share a 40 MHz clock. Each sensor
+uses it to set its sampling rate and tune its radio. If you add a second
+board and tune it to the same WiFi channel, both boards can receive the same
+packet. With each board running on its own clock, though, small differences
+in clock frequency cause their sample timing and carrier phase to drift apart.
+
+To use the antennas on both boards together for direction finding, connect
+the boards to a shared clock through their SYNC ports. The common clock keeps
+the radios in step. Calibration measures the phase and delay offsets that
+remain, so you can compare the signal phase at one antenna with the phase at
+another. See :doc:`combined-arrays` for the wiring.
+
+Which measurements can you combine?
+-----------------------------------
+
+In pyespargos, the boards that share a clock form a **clock group**.
+A board using its own internal clock forms a group of one. You can work with
+several groups in the same pool.
+
 .. figure:: _static/clock-groups.svg
-   :alt: One pool containing a four-board kit on a shared clock and two standalone boards on internal clocks.
+   :alt: Four boards connected to one reference splitter and two standalone boards, each using its own clock.
 
-   A kit and two standalone arrays share a pool. Each clock defines a separate timing reference.
+   The four-board kit shares one clock. Each standalone board has its own,
+   giving three clock groups across six boards.
 
-All 48 antennas can report CSI for :ref:`the same WiFi packet <wifi-packet-matching>`.
-For example, you can compare its received power at three locations. To compare
-phase across the 32 kit antennas, calibrate them together. The shared clock
-keeps them in step, and calibration measures their relative phase and delay.
-Each standalone board can measure a direction using its own eight antennas.
+Two examples illustrate when a shared clock matters:
 
-An :ref:`aligned IQ capture <iq-capture-groups>` comes from one group.
-Sample 100 on the kit and sample 100 on a standalone board can correspond to
-different instants. See :doc:`combined-arrays` if you want to wire several
-boards to the same clock.
+* **Angle of arrival.** A wave arriving at an angle reaches some antennas
+  before others. Within a clock group, you can use the resulting phase
+  differences and the known antenna positions to estimate the arrival angle.
+  Calibration accounts for phase offsets in the receivers.
+* **Time of arrival.** To tell how much earlier a signal reached one receiver
+  than another, their timestamps need a common time reference. Within a clock
+  group, calibration can account for differences in receiver delay. Across
+  independent groups, a timestamp difference also includes the unknown offset
+  between their clocks, even when both receivers identify
+  :ref:`the same packet <wifi-packet-matching>`.
 
-Declare the groups
-------------------
+Running a demo
+--------------
 
-A clock group lists the measurement boards wired to one clock source.
-For a single board, keep using ``Pool(board)``. For a kit sharing a clock,
-keep using ``Pool([a, b, c, d])``. Both forms declare one clock group.
-When several clocks are in use, describe the wiring explicitly::
+In demos that accept board addresses, use ``-g`` (or ``--clock-group``) once
+per independent clock. Separate boards sharing a clock with commas. For
+example, to view CSI from a pair of boards sharing a clock and a third
+board running on its own clock::
+
+   python demos/wifi/instantaneous-csi/main.py -g 192.168.1.3,192.168.1.4 -g 192.168.1.5
+
+A positional list of addresses puts all listed boards in one clock group.
+For demos that need antenna positions, use an :doc:`array layout file
+<array-layouts>` with ``-c``.
+
+Describing your setup in Python
+-------------------------------
+
+Boards passed directly to ``Pool`` form one clock group. Use ``Pool(board)``
+for a standalone array or ``Pool([a, b, c, d])`` for four boards sharing a
+clock. For the setup in the figure, give the pool one ``ClockGroup`` per
+clock::
 
    from espargos import ClockGroup, Pool
 
@@ -40,70 +75,55 @@ When several clocks are in use, describe the wiring explicitly::
        pool.configure(mode="wifi", channel=6)
        result = pool.calibrate()
 
-This pool owns six measurement boards. The kit can contribute 32 antennas
-to a coherent measurement, and each standalone board can contribute eight.
-In this constructor, the order of ``pool.boards`` follows the group list and
-then the board list within each group. Pass either the board
-argument or ``clock_groups=``.
-Each group must have at least one measurement board, and a controller can
-belong to only one group. The constructor can check these rules offline.
+Here one call calibrates all three arrays. Each array gets its own phase
+reference. See :ref:`calibration-clock-groups` for how to tell which antennas
+were calibrated together.
+
+List each measurement board once, in the group that supplies its clock.
+With ``clock_groups=``, the order of the groups and the boards within them
+determines the board order in your data. In this example the kit occupies
+the first four board positions, followed by the two standalone boards.
+
+If you also want to describe where the boards are mounted, use an
+:doc:`array layout file <array-layouts>`. You can place independently clocked
+boards side by side in the same layout. In a layout file, the top-level
+``boards`` entries determine antenna indexing in the order they appear.
 
 .. _choosing-the-clock-master:
 
-Choosing the master
--------------------
+Which board supplies the clock?
+-------------------------------
 
-The pool reads the controllers' reference-source settings when it opens.
-A standalone board may report **Internal** or **Master**. A group with two
-or more controllers needs exactly one **Master**, with every other controller
-set to **Slave**. These settings identify the source within the group you
-declared. A slave cannot report which master its cable leads to.
+When the pool opens, it reads each controller's reference-source setting.
+A standalone board can use **Internal** or **Master**. In a group with
+several controllers, one must be set to **Master** and the others to
+**Slave**. A slave can report its setting, but it cannot tell which
+master its cable leads to. This is why you describe the groups yourself
+and can usually let pyespargos identify the master.
 
-Usually you can omit ``master=``. Supply it to check an expected master or to
-give the address of a controller that only supplies the reference::
+If you know which board supplies the clock and want to check the controller
+configuration, pass its address as ``master=``::
 
-   # Both boards contribute antennas. The first board supplies the clock.
    pair = ClockGroup(["192.168.1.3", "192.168.1.4"], master="192.168.1.3")
 
-   # A dedicated controller supplies the clock to both measurement boards.
-   pair = ClockGroup(["192.168.1.3", "192.168.1.4"], master="192.168.1.2")
+When a third board supplies the clock for two receiving boards, include all
+three in the group. Select the receivers when calibrating their antennas::
 
-In the second example the pool also opens the reference controller. Its
-sensors occupy no positions in the geometry, receive buffers or calibration
-result. If a board contributes antennas in other
-measurements, include it in the group and use ``pool.select(boards=...)``
-to choose which antennas to measure on this occasion.
+   group = ClockGroup(["192.168.1.2", "192.168.1.3", "192.168.1.4"], master="192.168.1.2")
+   with Pool(clock_groups=[group]) as pool:
+       receivers = pool.select(boards=["192.168.1.3", "192.168.1.4"])
+       receivers.calibrate()
 
-Opening a pool warns if the reported roles disagree with the declaration.
-For example, if two kit boards report Master, the warning names both boards.
-You can still read individual sensor reports. An operation that needs a common
-timebase must reject that group until the roles are corrected. Supplying
-``master=`` never reconfigures a board or overrides a conflicting role.
+A named aperture in an :doc:`array layout file <array-layouts>` can also
+select the receivers by physical placement.
 
-To inspect an open pool, iterate over ``pool.clock_groups``.
-``pool.master_for(group)`` returns the resolved ``Board``, including a
-reference-only controller, or raises an error naming the unresolved group.
-The pool checks the roles again when reconnecting and before calibration. See
-:ref:`calibration-clock-groups` to determine which antennas can
-actually be used together.
+If the settings disagree with your declaration, the pool warns when it
+opens. For example, if two boards in one group report **Master**, check
+their reference cables and settings. Individual sensor reports remain
+available, but measurements that require a shared clock need the conflict
+resolved first. The ``master=`` argument checks the setting without changing it.
 
-Layout files
-------------
-
-Existing layouts with a flat ``boards:`` mapping describe one clock group by
-default. Layout files keep their existing board order and antenna indexing.
-To describe several groups, add ``clock_groups:`` alongside ``boards:`` and
-``array:`` under ``combined-array:``. Use the board names from the layout,
-so changing a host address leaves the group membership intact.
-
-.. code-block:: yaml
-
-   clock_groups:
-     - boards: [ba1, ba2, ba3, ba4]
-       master: ba3
-     - boards: [standalone_a]
-     - boards: [standalone_b]
-
-Every measurement board in the layout must occur exactly once. For a
-reference-only controller, give its address in ``master:`` and omit it from
-the measurement board mapping.
+To see which controller the pool identified, call ``pool.master_for(group)``
+on an open pool. It returns the master board or raises an error identifying
+the group whose clock source could not be resolved. The pool checks the
+settings again when it reconnects and before calibration.

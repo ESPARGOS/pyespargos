@@ -143,24 +143,17 @@ class EspargosDemoRadiationPattern3D(PolarizationMixin, CSIBacklogMixin, Combine
     def _compute_board_placements(self):
         """Compute 3D position and rotation for each board. Returns list of {x, y, z_rot} dicts."""
         boards_seen = {}
-        for r in range(self.n_rows):
-            for c in range(self.n_cols):
-                idx = int(self.indexing_matrix[r, c])
-                board_offset = (idx // espargos.constants.ANTENNAS_PER_BOARD) * espargos.constants.ANTENNAS_PER_BOARD
-                local_idx = idx - board_offset
-                local_row = local_idx // espargos.constants.ANTENNAS_PER_ROW
-                local_col = local_idx % espargos.constants.ANTENNAS_PER_ROW
-                if local_row == 0 and local_col == 0:
-                    boards_seen[board_offset] = (r, c, self.antenna_orientations[r, c])
+        for r, c in zip(*np.nonzero(self.indexing_matrix % espargos.constants.ANTENNAS_PER_BOARD == 0)):
+            boards_seen[int(self.indexing_matrix[r, c])] = (r, c, self.antenna_orientations[r, c])
 
         center_r = (self.n_rows - 1) / 2.0
         center_c = (self.n_cols - 1) / 2.0
 
         orientation_to_z_rot = {
-            espargos.combined_array.AntennaOrientation.N: 180,
-            espargos.combined_array.AntennaOrientation.E: -90,
-            espargos.combined_array.AntennaOrientation.S: 0,
-            espargos.combined_array.AntennaOrientation.W: 90,
+            espargos.AntennaOrientation.N: 180,
+            espargos.AntennaOrientation.E: -90,
+            espargos.AntennaOrientation.S: 0,
+            espargos.AntennaOrientation.W: 90,
         }
 
         board_center_local = np.array([0.5, 1.5])
@@ -203,22 +196,18 @@ class EspargosDemoRadiationPattern3D(PolarizationMixin, CSIBacklogMixin, Combine
                 return
             csi_backlog, rx_gain_backlog, fft_gain_backlog = result
 
-        csi_largearray = espargos.combined_array.build_combined_array_data(self.indexing_matrix, csi_backlog)
-        rx_gain_largearray = espargos.combined_array.build_combined_array_data(self.indexing_matrix, rx_gain_backlog)
-        fft_gain_largearray = espargos.combined_array.build_combined_array_data(self.indexing_matrix, fft_gain_backlog)
-        csi_largearray = espargos.csi_processing.scale_csi_by_reported_gain(csi_largearray, rx_gain_largearray, fft_gain_largearray)
-        csi_largearray = np.nan_to_num(csi_largearray, nan=0.0)
-
+        csi = espargos.csi_processing.scale_csi_by_reported_gain(csi_backlog, rx_gain_backlog, fft_gain_backlog)
+        csi = np.nan_to_num(csi, nan=0.0)
         if pol_mode == "incorporate":
-            rfswitch_combined = espargos.combined_array.build_combined_array_data(self.indexing_matrix, rfswitch_state_backlog)
-            csi_largearray = espargos.csi_processing.separate_feeds(csi_largearray, rfswitch_combined)
-            if csi_largearray is None:
+            csi = espargos.csi_processing.separate_feeds(csi, rfswitch_state_backlog)
+            if csi is None:
                 self.logger.warning("Need measurements for both R and L feeds for polarization mode")
                 return
-            # Apply per-antenna Jones correction (R/L to global H/V)
-            csi_largearray = self.correct_polarization(csi_largearray, csi_format)
 
-        csi_avg = espargos.csi_processing.csi_interp_iterative(csi_largearray, iterations=5)
+        averaged = espargos.csi_processing.csi_interp_iterative(csi, iterations=5)
+        csi_avg = self.pool.geometry.to_grid(averaged[None], fill=0)[0]
+        if pol_mode == "incorporate":
+            csi_avg = self.correct_polarization(csi_avg, csi_format)
 
         az_steps, el_steps = SPHERE_AZIMUTH_STEPS, SPHERE_ELEVATION_STEPS
         use_elem = self.appconfig.get("element_pattern")
@@ -226,15 +215,16 @@ class EspargosDemoRadiationPattern3D(PolarizationMixin, CSIBacklogMixin, Combine
 
         # Zero-pad and 2D-FFT to beamspace
         zp = np.zeros((az_steps + 1, el_steps + 1) + csi_avg.shape[2:], dtype=complex)
-        r2, c2 = self.n_rows // 2, self.n_cols // 2
-        zr, zc = (el_steps + 1) // 2, (az_steps + 1) // 2
-        zp[zc - c2 : zc + c2, zr - r2 : zr + r2, ...] = np.moveaxis(csi_avg, [0, 1], [1, 0])
+        r, c = np.indices((self.n_rows, self.n_cols))
+        az = (c - self.n_cols // 2 + zp.shape[0] // 2) % zp.shape[0]
+        el = (r - self.n_rows // 2 + zp.shape[1] // 2) % zp.shape[1]
+        np.add.at(zp, (az, el), csi_avg)
 
         bfs = np.fft.fftshift(np.fft.fft2(np.fft.ifftshift(zp, axes=(0, 1)), axes=(0, 1)), axes=(0, 1))
         bfs = np.moveaxis(bfs, [0, 1], [1, 0])[::-1, :, ...]  # (el, az, ...), flip el
 
         # Power: average over subcarriers (and polarization if present)
-        bp = np.sqrt(np.mean(np.abs(bfs) ** 2, axis=tuple(range(2, bfs.ndim)))) / (self.n_rows * self.n_cols)
+        bp = np.sqrt(np.mean(np.abs(bfs) ** 2, axis=tuple(range(2, bfs.ndim)))) / self.pool.geometry.occupancy_mask.sum()
         if use_elem:
             bp *= self.element_pattern
 

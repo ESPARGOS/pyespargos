@@ -218,7 +218,7 @@ def test_combined_geometry_selects_only_global_corners():
     config = Path(__file__).resolve().parents[1] / "config/aperture-kit-8x4.yml"
     pool = Pool.from_config(config)
     boards = [SimpleNamespace(revision=BoardRevisionDensiflorus()) for _ in pool.hosts]
-    positions = pool._geometry.positions(boards).reshape(-1, 2)
+    positions = pool.geometry.positions(boards).reshape(-1, 2)
     p = radar.MIMOProcessor(positions)
     assert p.receiver_count == 30
     assert p.path_count == 60

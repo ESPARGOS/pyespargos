@@ -33,7 +33,7 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
     def __init__(self, argv):
         # Parse command line arguments
         parser = argparse.ArgumentParser(
-            description="ESPARGOS Demo: Show instantaneous CSI over subcarrier index (single board)",
+            description="ESPARGOS Demo: Show instantaneous CSI over subcarrier index",
             add_help=False,
         )
         parser.add_argument("--no-calib", default=False, help="Do not calibrate", action="store_true")

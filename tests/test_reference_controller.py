@@ -8,11 +8,11 @@ from espargos import Board, Pool
 from espargos.controller_reference import prepare_packet_reference
 
 
-def test_controller_only_master_is_outside_every_sensor_selection():
+def test_unplaced_master_can_supply_reference_for_an_aperture():
     config = {
-        "boards": {"left": {"host": "left"}, "right": {"host": "right"}},
-        "array": [[f"{board}.{r}.{c}" for board in ("left", "right") for c in range(4)] for r in range(2)],
-        "clock_groups": [{"boards": ["left", "right"], "master": "master"}],
+        "boards": {name: {"host": name} for name in ("left", "right", "master")},
+        "apertures": {"panel": {"boards": {"left": {"top_left": [0, 0]}, "right": {"top_left": [0, 4]}}}},
+        "clock_groups": [{"boards": ["left", "right", "master"], "master": "master"}],
     }
     boards = {name: Mock(spec=Board, host=name) for name in ("left", "right", "master")}
     for b in boards.values():
@@ -27,18 +27,16 @@ def test_controller_only_master_is_outside_every_sensor_selection():
         master = boards["master"]
         assert pool.master_for(pool.clock_groups[0]) is master
         assert pool.iq.master_board is master
-        assert {a.host for a in pool.antennas} == {"left", "right"}
+        assert {a.host for a in pool.apertures["panel"].antennas} == {"left", "right"}
         assert pool.indexing_matrix.shape == (2, 8)
-        assert pool.reference_cables["cable_lengths"].shape == (2,)
-        for receiver, count in [(pool.wifi, 8), (pool.wifi_iq, 2), (pool.ble, 2), (pool.iq, 2)]:
-            assert receiver.boards == pool.boards == [boards["left"], boards["right"]]
+        assert pool.reference_cables["cable_lengths"].shape == (3,)
+        for receiver, count in [(pool.wifi, 12), (pool.wifi_iq, 3), (pool.ble, 3), (pool.iq, 3)]:
+            assert receiver.boards == pool.boards == list(boards.values())
             assert receiver._expected.sum() == count
         with patch("espargos.configuration._wait"):
-            pool.configure(mode="ble")
-        master.start.assert_not_called()
-        master.wifi_rx.get_config.assert_called_once()
-        master.wifi_rx.reset_mock()
-        assert not any(cap.mock_calls for cap in (master.iq, master.ble, master.wifi_iq, master.wifi_rx, master.wifi_tx))
+            pool.apertures["panel"].configure(mode="ble")
+        master.iq.set_config.assert_not_called()
+        master.ble.set_config.assert_not_called()
     master.close.assert_called_once()
 
 

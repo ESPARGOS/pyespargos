@@ -51,7 +51,7 @@ def estimate_signal_count(eigenvalues, *, dynamic_range_db=None):
 def music_spectrum(covariance, steering_vectors, source_count=1):
     """Compute a MUSIC spectrum for a caller-provided covariance matrix."""
 
-    steering = steering_vectors.reshape(-1, steering_vectors.shape[2], steering_vectors.shape[3])
+    steering = steering_vectors.reshape(-1, *steering_vectors.shape[-2:])
     covariance = (covariance + np.conj(covariance.T)) / 2
     eigenvalues, eigenvectors = np.linalg.eigh(covariance)
     if source_count is None:
@@ -66,7 +66,7 @@ def music_spectrum(covariance, steering_vectors, source_count=1):
 def mvdr_spectrum(covariance, steering_vectors, diagonal_loading=0.1):
     """Compute an MVDR spectrum for a caller-provided covariance matrix."""
 
-    steering = steering_vectors.reshape(-1, steering_vectors.shape[2], steering_vectors.shape[3])
+    steering = steering_vectors.reshape(-1, *steering_vectors.shape[-2:])
     covariance = (covariance + np.conj(covariance.T)) / 2
     loading = float(diagonal_loading) * np.trace(covariance) / covariance.shape[0]
     covariance_inv = np.linalg.pinv(covariance + loading * np.eye(covariance.shape[0]))
@@ -244,7 +244,7 @@ def root_music_2d(covariance, rows, columns, *, frequency_hz, snapshots=1024, so
     return directions[order], powers[order], purity
 
 
-def bartlett_fft_2d(covariance, rows, columns, resolution_azimuth, resolution_elevation, *, frequency_hz):
+def bartlett_fft_2d(covariance, rows, columns, resolution_azimuth, resolution_elevation, *, frequency_hz, cells=None):
     """Bartlett power via one 2-D FFT of the summed spatial covariance lags.
 
     Equivalent to averaging squared 2-D FFTs of the antenna snapshots, without
@@ -253,6 +253,8 @@ def bartlett_fft_2d(covariance, rows, columns, resolution_azimuth, resolution_el
     """
     r, c = np.indices((rows, columns))
     r, c = r.ravel(), c.ravel()
+    if cells is not None:
+        r, c = r[list(cells)], c[list(cells)]
     # Twice the display grid reduces interpolation error, not angular resolution.
     na, ne = 2 * resolution_azimuth, 2 * resolution_elevation
     # Only antenna row differences carry covariance. For a two-row array

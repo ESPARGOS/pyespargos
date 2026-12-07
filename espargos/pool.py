@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from contextvars import ContextVar
 from contextlib import contextmanager
 import logging
@@ -11,7 +10,7 @@ import time
 import math
 import socket
 import numpy as np
-import yaml
+from .layout import Layout
 
 from .array_geometry import ArrayGeometry
 from .board import Board
@@ -274,7 +273,7 @@ class AntennaSelection:
                 raise ValueError("Selected IQ sensors require one frequency and RX sample rate")
             scope = CalibrationScope(owner.iq, iq_selected)
             scope.check_sync(configs)
-            cables = dict(cable_lengths=owner._geometry.cables, cable_velocity_factors=owner._geometry.velocity_factors)
+            cables = owner.reference_cables
             try:
                 if tx_selected:
                     measured = calibrate(owner.iq, method=tx_method, path=path, scope=scope, **cables)
@@ -303,6 +302,14 @@ class AntennaSelection:
         return result
 
 
+class Aperture(AntennaSelection):
+    """Antennas on one physical panel and their geometry in pool data."""
+
+    def __init__(self, owner, names, geometry):
+        super().__init__(owner, owner.select(boards=names).antennas)
+        self.geometry = geometry
+
+
 class Pool(AntennaSelection):
     """An ESPARGOS system with one owner for all board connections.
 
@@ -320,22 +327,22 @@ class Pool(AntennaSelection):
         groups = (ClockGroup(boards),) if boards is not None else tuple(clock_groups)
         if not groups or not all(isinstance(g, ClockGroup) for g in groups):
             raise ValueError("clock_groups must contain ClockGroup objects")
-        self._initialize(ArrayGeometry([h for g in groups for h in g.hosts]), groups)
+        hosts = [h for g in groups for h in g.hosts]
+        self._initialize(hosts, hosts, groups)
 
-    def _initialize(self, geometry, groups):
-        self._geometry = geometry
-        self.hosts, self.names = list(geometry.hosts), list(geometry.names)
+    def _initialize(self, hosts, names, groups):
+        self.hosts, self.names = list(hosts), list(names)
+        self.apertures = {}
+        self._default_geometry = ArrayGeometry(hosts)
+        self.reference_cables = dict(cable_lengths=None, cable_velocity_factors=None)
         self.clock_groups = tuple(groups)
         self._clock_by_host = {}
         self._provided = {}
-        self._external = {}
         self._masters = {}
         self._clock_errors = {}
         self._active_clock = ContextVar("calibration_clock", default=None)
         for group in self.clock_groups:
-            for host in dict.fromkeys((*group.hosts, group.master_host)):
-                if host is None:
-                    continue
+            for host in group.hosts:
                 if host in self._clock_by_host:
                     raise ValueError(f"{host} belongs to multiple clock groups")
                 self._clock_by_host[host] = group
@@ -349,7 +356,6 @@ class Pool(AntennaSelection):
         self._receivers = {}
         self._tx = None
         self._monitors = {}
-        self._reference_streams = set()
         self._iq_tx_boards = set()
         self._wifi_tx_boards = set()
         self._reference_boards = set()
@@ -364,43 +370,38 @@ class Pool(AntennaSelection):
 
     @classmethod
     def from_config(cls, config, *, hosts=None):
-        """Read the existing combined-array YAML format, or an equivalent dict.
+        """Read an array layout from a YAML file or an equivalent dict.
 
         Optional host overrides follow the named board order in the file.
         Optional clock_groups refer to the measurement boards by layout name.
         Demo-specific YAML sections are ignored. No modes or TX are enabled.
         """
-        data = yaml.safe_load(Path(config).read_text()) if isinstance(config, (str, Path)) else config
-        data = data.get("combined-array", data)
-        geometry = ArrayGeometry(hosts, config=data)
+        layout = Layout(config, hosts)
         pool = cls.__new__(cls)
-        names = dict(zip(geometry.names, geometry.hosts))
-        if "reference_controller" in data:
-            raise ValueError("Use clock_groups with a master address for a reference-only controller")
-        groups = [ClockGroup(geometry.hosts)]
-        if "clock_groups" in data:
-            groups = []
-            for entry in data["clock_groups"]:
-                master = entry.get("master")
-                try:
-                    members = [names[n] for n in entry["boards"]]
-                except KeyError as error:
-                    raise ValueError(f"Unknown clock group board in layout: {error}") from error
-                groups.append(ClockGroup(members, master=names.get(master, master)))
-        pool._initialize(geometry, groups)
+        pool._initialize(layout.hosts, layout.names, layout.groups)
+        pool.reference_cables = dict(cable_lengths=layout.lengths, cable_velocity_factors=layout.factors)
+        pool.apertures = {name: Aperture(pool, members, geometry) for name, (members, geometry) in layout.apertures.items()}
         return pool
 
     @property
+    def geometry(self):
+        """Geometry of the sole aperture, or board-local geometry for a standalone board."""
+        if len(self.apertures) > 1:
+            raise ValueError("Select a named aperture from pool.apertures for grid operations")
+        return next(iter(self.apertures.values())).geometry if self.apertures else self._default_geometry
+
+    @property
     def indexing_matrix(self):
-        return self._geometry.indices
+        return self.geometry.indices
+
+    @property
+    def occupancy_mask(self):
+        """Occupied antenna positions in the layout, or None without a layout."""
+        return self.geometry.occupancy_mask
 
     @property
     def antenna_orientations(self):
-        return self._geometry.orientations
-
-    @property
-    def reference_cables(self):
-        return dict(cable_lengths=self._geometry.cables, cable_velocity_factors=self._geometry.velocity_factors)
+        return self.geometry.orientations
 
     def open(self, *, transports=None):
         with self._lock:
@@ -418,12 +419,6 @@ class Pool(AntennaSelection):
                     self.boards.append(board)
                     operation = "start the sensor stream on"
                     board.start(transports=transports)
-                for group in self.clock_groups:
-                    host = group.master_host
-                    if host and host not in self.hosts:
-                        target = f"reference controller {host}"
-                        operation = "connect to"
-                        self._external[host] = self._provided.get(host) or Board(host)
                 self._read_clocks()
                 self._transports = transports
                 self._opened = True
@@ -445,7 +440,7 @@ class Pool(AntennaSelection):
 
     def _read_clocks(self):
         sources = {}
-        boards = {b.host: b for b in (*self.boards, *self._external.values())}
+        boards = {b.host: b for b in self.boards}
         for host, board in boards.items():
             try:
                 sources[host] = board.wifi_rx.get_config()["calib-source"]
@@ -518,9 +513,7 @@ class Pool(AntennaSelection):
         """Restart shared streams after a device reboot or connection failure."""
         with self._lock:
             self.open()
-            streams = list(self.boards)
-            streams.extend(self._reference_streams)
-            for board in streams:
+            for board in self.boards:
                 board.stop()
                 board.start(transports=self._transports)
             self._read_clocks()
@@ -532,8 +525,6 @@ class Pool(AntennaSelection):
             for group in self.clock_groups:
                 self._invalidate_clock(group)
             for board in self.boards:
-                board.reboot()
-            for board in self._external.values():
                 board.reboot()
 
     def _refresh_receivers(self, configs=None):
@@ -651,9 +642,6 @@ class Pool(AntennaSelection):
     def _open_monitor(self, board):
         from .reference_monitor import ReferenceMonitor
 
-        if board in self._external.values() and board not in self._reference_streams:
-            board.start(transports=self._transports)
-            self._reference_streams.add(board)
         return ReferenceMonitor(board)
 
     def configure_monitor(self, config, *, clock_group=None):
@@ -786,10 +774,8 @@ class Pool(AntennaSelection):
                 attempt(pool._close)
         for b in self.boards:
             attempt(b.close)
-        for b in self._external.values():
-            attempt(b.close)
         for b in self._provided.values():
-            if b not in self.boards and b not in self._external.values():
+            if b not in self.boards:
                 attempt(b.close)
         if errors:
             raise ExceptionGroup("Pool shutdown failed", errors)

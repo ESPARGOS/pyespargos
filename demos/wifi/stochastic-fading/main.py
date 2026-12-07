@@ -16,6 +16,7 @@ from demos.common.application import CombinedArrayMixin
 
 
 class EspargosDemoStochasticFading(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
+    REQUIRES_LAYOUT = False
     RAYLEIGH_SIGMA = 1.0 / np.sqrt(2.0)
     DEFAULT_X_MAX = 4.0
     AXIS_SMOOTHING = 0.15
@@ -39,13 +40,6 @@ class EspargosDemoStochasticFading(CSIBacklogMixin, CombinedArrayMixin, SingleCS
         parser = argparse.ArgumentParser(
             description="ESPARGOS Demo: Accumulate the magnitude distribution of a single CSI coefficient",
             add_help=False,
-        )
-        parser.add_argument(
-            "hosts",
-            nargs="?",
-            type=str,
-            default="",
-            help="Comma-separated list of host addresses (IP or hostname) of ESPARGOS devices",
         )
         parser.add_argument("--no-calib", default=False, help="Do not calibrate", action="store_true")
         parser.add_argument(
@@ -71,10 +65,7 @@ class EspargosDemoStochasticFading(CSIBacklogMixin, CombinedArrayMixin, SingleCS
         super()._process_args()
         self.initial_config["backlog"]["fields"]["rx_gain"] = True
         self.initial_config["backlog"]["fields"]["fft_gain"] = True
-        self._use_combined_array = bool(self.args.single_array) or self.get_initial_config("combined-array") not in (None, {})
-
-        if not self._use_combined_array and self.args.hosts:
-            self.initial_config["pool"]["hosts"] = self.args.hosts.split(",")
+        self._use_combined_array = bool(self.args.single_array) or bool(self.get_initial_config("boards"))
 
     def _prepare_pool_init(self, additional_calibrate_args):
         if self._use_combined_array:
@@ -250,9 +241,6 @@ class EspargosDemoStochasticFading(CSIBacklogMixin, CombinedArrayMixin, SingleCS
         elif key == "he20":
             espargos.csi_processing.interpolate_he20ltf_gaps(csi_new)
         csi_new = espargos.csi_processing.scale_csi_by_reported_gain(csi_new, rx_gain, fft_gain)
-
-        if getattr(self, "_use_combined_array", False):
-            csi_new = espargos.combined_array.build_combined_array_data(self.indexing_matrix, csi_new)
 
         magnitudes = np.abs(csi_new).reshape(-1)
         magnitudes = magnitudes[np.isfinite(magnitudes)]
