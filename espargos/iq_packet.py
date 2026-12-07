@@ -25,8 +25,8 @@ __all__ = [
 # the shadow's index into their gain field.
 RX_GAIN_TABLE_ENTRIES = 77
 
-IQ_CHUNK_TYPE_HEADER = 0x32435149  # "IQC2" little-endian (b"IQC2")
-IQ_ACCUM_TYPE_HEADER = 0x31415149  # "IQA1" little-endian (b"IQA1")
+IQ_CHUNK_TYPE_HEADER = int.from_bytes(b"IQC2", "little")
+IQ_ACCUM_TYPE_HEADER = int.from_bytes(b"IQA1", "little")
 IQ_CHUNK_SAMPLE_WORDS = 256
 # adc_decimation -> complex sample rate (matches iq_adc_sample_cycles in firmware).
 DECIM_TO_FS = {1: 80e6, 2: 40e6, 4: 20e6, 6: 10e6, 8: 8e6, 10: 4e6}
@@ -34,6 +34,8 @@ IQ_SYNC_INFO_SEQ_MASK = 0x0000FFFF
 IQ_SYNC_INFO_GRID_SYNCED = 1 << 16
 IQ_SYNC_INFO_BOOT_SYNCED = 1 << 17
 IQ_SYNC_INFO_FIRE_TIME_VALID = 1 << 18
+IQ_ACCUM_FLAG_PARTIAL = 1 << 0
+IQ_ACCUM_FLAG_DEADLINE_ABORT = 1 << 1
 IQ_ACCUM_FLAG_INT16 = 1 << 8
 IQ_ACCUM_FLAG_BATCHED = 1 << 9
 IQ_CHUNK_FLAG_SIGNAL_CAPTURE = 1 << 8
@@ -41,6 +43,14 @@ IQ_CHUNK_FLAG_SIGNAL_FIRST = 1 << 9
 IQ_CHUNK_FLAG_SIGNAL_LAST = 1 << 10
 IQ_CHUNK_FLAG_REFERENCE = 1 << 11
 IQ_CHUNK_FLAG_REFERENCE_READY = 1 << 12
+
+
+def _read_crc32(pktbuf, offset, packet_name):
+    """Validate the sensor's checksum before exposing samples from the SPI uplink."""
+    (checksum,) = struct.unpack_from("<I", pktbuf, offset)
+    if zlib.crc32(memoryview(pktbuf)[:offset]) != checksum:
+        raise ValueError(f"{packet_name} CRC mismatch (uplink corruption)")
+    return checksum
 
 
 class IQChunkPacket:
@@ -54,13 +64,14 @@ class IQChunkPacket:
     Both special record types are excluded from ordinary IQ subscriptions.
     """
 
+    _HEADER = struct.Struct("<18I")
+
     def __init__(self, pktbuf):
-        if len(pktbuf) < 76 + 4 * IQ_CHUNK_SAMPLE_WORDS:
+        crc_offset = self._HEADER.size + 4 * IQ_CHUNK_SAMPLE_WORDS
+        if len(pktbuf) < crc_offset + 4:
             raise ValueError("IQ chunk packet too short")
-        self.type_header = int.from_bytes(pktbuf[0:4], byteorder="little")
-        if self.type_header != IQ_CHUNK_TYPE_HEADER:
-            raise ValueError("Unexpected IQ chunk type header")
         (
+            self.type_header,
             self.sequence,
             self.source_chunk_index,
             self.chunk_counter,
@@ -78,21 +89,16 @@ class IQChunkPacket:
             fire_lo,
             fire_hi,
             self.sync_info,
-        ) = struct.unpack_from("<17I", pktbuf, 4)
+        ) = self._HEADER.unpack_from(pktbuf)
+        if self.type_header != IQ_CHUNK_TYPE_HEADER:
+            raise ValueError("Unexpected IQ chunk type header")
         # Signal mode reuses the old wake-pointer diagnostic word for the
         # event's explicit total length without changing the IQC2 wire size.
         self.capture_chunk_count = self.producer_wake_write_ptr if self.flags & IQ_CHUNK_FLAG_SIGNAL_CAPTURE else 0
         self.center_freq_mhz = self.center_freq_hz / 1e6
         self.fire_time_ns = (fire_hi << 32) | fire_lo
-        self.samples = np.frombuffer(pktbuf, dtype="<u4", count=IQ_CHUNK_SAMPLE_WORDS, offset=72).copy()
-        self.crc32 = int.from_bytes(pktbuf[72 + 4 * IQ_CHUNK_SAMPLE_WORDS : 76 + 4 * IQ_CHUNK_SAMPLE_WORDS], byteorder="little")
-        # The SPI uplink between sensor and controller has no line-level CRC;
-        # rare bit errors DO occur (measured: lone corrupted samples looking
-        # like high-amplitude one-sample spikes). The chunk CRC is computed on
-        # the sensor at emission, so verify it here and drop bad chunks, same
-        # as the serialized-CSI path does.
-        if zlib.crc32(memoryview(pktbuf)[: 72 + 4 * IQ_CHUNK_SAMPLE_WORDS]) != self.crc32:
-            raise ValueError("IQ chunk CRC mismatch (uplink corruption)")
+        self.crc32 = _read_crc32(pktbuf, crc_offset, "IQ chunk")
+        self.samples = np.frombuffer(pktbuf, dtype="<u4", count=IQ_CHUNK_SAMPLE_WORDS, offset=self._HEADER.size).copy()
 
     @property
     def is_signal_capture(self) -> bool:
@@ -151,18 +157,16 @@ class IQAccumPacket:
     :attr:`i_sum` and :attr:`q_sum` expose the lossless integer components.
     """
 
-    HEADER_BYTES = 88
+    _HEADER = struct.Struct("<22I")
+    HEADER_BYTES = _HEADER.size
     PAYLOAD_BYTES = 8 * IQ_CHUNK_SAMPLE_WORDS
     WIRE_BYTES = HEADER_BYTES + PAYLOAD_BYTES + 4
 
     def __init__(self, pktbuf):
         if len(pktbuf) < self.HEADER_BYTES:
             raise ValueError("IQ accumulation packet too short")
-        self.type_header = int.from_bytes(pktbuf[0:4], byteorder="little")
-        if self.type_header != IQ_ACCUM_TYPE_HEADER:
-            raise ValueError("Unexpected IQ accumulation type header")
-        hdr = np.frombuffer(pktbuf[4 : self.HEADER_BYTES], dtype="<u4")
         (
+            self.type_header,
             self.sequence,
             self.window_index,
             self.source_chunk_start,
@@ -184,7 +188,9 @@ class IQAccumPacket:
             fire_lo,
             fire_hi,
             self.sync_info,
-        ) = (int(x) for x in hdr)
+        ) = self._HEADER.unpack_from(pktbuf)
+        if self.type_header != IQ_ACCUM_TYPE_HEADER:
+            raise ValueError("Unexpected IQ accumulation type header")
         if not 1 <= self.vector_chunks <= 4:
             raise ValueError("Invalid accumulation vector length")
         if self.vector_chunk_index >= self.vector_chunks:
@@ -203,12 +209,10 @@ class IQAccumPacket:
         crc_offset = self.HEADER_BYTES + components * dtype.itemsize
         if len(pktbuf) < crc_offset + 4:
             raise ValueError("IQ accumulation packet too short")
+        self.crc32 = _read_crc32(pktbuf, crc_offset, "IQ accumulation")
         sums = np.frombuffer(pktbuf, dtype=dtype, offset=self.HEADER_BYTES, count=components).reshape(-1, 2).copy()
         self.i_sum = sums[:, 0]
         self.q_sum = sums[:, 1]
-        self.crc32 = int.from_bytes(pktbuf[crc_offset : crc_offset + 4], byteorder="little")
-        if zlib.crc32(bytes(pktbuf[:crc_offset])) != self.crc32:
-            raise ValueError("IQ accumulation CRC mismatch (uplink corruption)")
 
     @property
     def is_batched(self) -> bool:
@@ -216,11 +220,11 @@ class IQAccumPacket:
 
     @property
     def is_partial(self) -> bool:
-        return bool(self.flags & 1)
+        return bool(self.flags & IQ_ACCUM_FLAG_PARTIAL)
 
     @property
     def deadline_aborted(self) -> bool:
-        return bool(self.flags & 2)
+        return bool(self.flags & IQ_ACCUM_FLAG_DEADLINE_ABORT)
 
     def decode_iq(self, normalize=True):
         """Decode using the CSI-compatible ``I - jQ`` phase convention.
