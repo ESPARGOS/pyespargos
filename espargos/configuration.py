@@ -69,9 +69,9 @@ def _identities(ctx):
     return {Antenna(ctx.board.host, a) for a in ctx.antennas}
 
 
-def _board_wide(ctx):
-    if len(ctx.antennas) != 8:
-        raise ValueError("These receiver settings are board-wide. Select all eight sensors in this mode")
+def _require_all_receivers(ctx, mode):
+    if any(role == mode and a not in ctx.antennas for a, role in enumerate(ctx.modes)):
+        raise ValueError(f"These receiver settings are board-wide. Select every {mode} sensor on the board")
 
 
 def _selected_paths(ctx, output):
@@ -100,7 +100,7 @@ def _ble(ctx, options):
     if "channel" in settings and (type(settings["channel"]) is not int or not 0 <= settings["channel"] <= 39):
         raise ValueError("BLE channel must be 0–39")
     if settings.keys() - {"rf_switch"}:
-        _board_wide(ctx)
+        _require_all_receivers(ctx, "ble")
 
     def apply():
         receiver = ctx.pool._receivers.get("ble")
@@ -192,6 +192,9 @@ def _wifi(ctx, options):
 
 def _iq_rx(ctx, options):
     _validate(options, ("frequency_hz", "sample_rate_hz", "rx_gain", "gain_mode", "output", "capture_path", "bandwidth_mhz", "bluetooth_filter_mode"))
+    shared = {"sample_rate_hz", "capture_path", "bandwidth_mhz", "bluetooth_filter_mode"}
+    if options.keys() & shared:
+        _require_all_receivers(ctx, "iq_rx")
     settings, receivers, invalidated = {}, {}, set()
     receiver = {}
     if "frequency_hz" in options:
@@ -231,12 +234,10 @@ def _iq_rx(ctx, options):
             if receive_sample_rate(ctx.snapshot | settings) != receive_sample_rate(ctx.snapshot):
                 invalidated.update(_identities(ctx))
     if "capture_path" in options:
-        _board_wide(ctx)
         settings["capture_path"] = path
         if path != ctx.snapshot.get("capture_path", "wifi"):
             invalidated.update(_identities(ctx))
     if "bluetooth_filter_mode" in options:
-        _board_wide(ctx)
         mode = options["bluetooth_filter_mode"]
         if mode not in ("centered", "low_if"):
             raise ValueError("bluetooth_filter_mode must be centered or low_if")
@@ -244,7 +245,6 @@ def _iq_rx(ctx, options):
         if path == "bluetooth" and mode != ctx.snapshot.get("bluetooth_filter_mode", "centered"):
             invalidated.update(_identities(ctx))
     if "bandwidth_mhz" in options:
-        _board_wide(ctx)
         bw = options["bandwidth_mhz"]
         if path == "bluetooth":
             if not 1.2 <= bw <= 8.3:
@@ -255,7 +255,6 @@ def _iq_rx(ctx, options):
                 raise ValueError("WiFi filter bandwidth must be 0 or 13 to 54 MHz")
             settings["filter_bw_mhz"] = int(bw)
     if "sample_rate_hz" in options:
-        _board_wide(ctx)
         rates = {v: k for k, v in DECIM_TO_FS.items()}
         rate = options["sample_rate_hz"]
         if rate in IQ_RX_STREAM_RATES:

@@ -84,7 +84,7 @@ class AntennaSelection:
     ):
         """Update only selected antennas. Mode changes do not calibrate or start TX.
 
-        RX sample rate applies to all eight antennas. Select a receive feed
+        RX sample rate is shared by the IQ receivers on each board. Select a receive feed
         with input or a transmit feed with output. API 6 supports changing
         individual sensors. Older firmware supports board-wide receive feeds. For triggered IQ RX, capture_path selects the WiFi or Bluetooth
         receiver. On Bluetooth, bluetooth_filter_mode selects the centered or

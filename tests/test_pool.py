@@ -165,6 +165,25 @@ class PoolTests(unittest.TestCase):
         with self.assertRaisesRegex(TimeoutError, "reference controller ref.local: timed out"):
             Pool("a", reference_controller="ref.local").open()
 
+    def test_mixed_board_can_set_the_rate_of_its_only_iq_receiver(self):
+        with Pool("a") as pool:
+            board = pool.boards[0]
+            board.iq.config["modes"][0] = "iq_tx"
+            pool.select(antennas=[1]).configure(mode="iq_rx", sample_rate_hz=16000)
+            self.assertEqual(board.iq.config["modes"], ["iq_tx", "iq_rx"] + ["wifi"] * 6)
+            self.assertEqual(board.iq.config["trigger"], {"mode": "downsample", "sample_rate_hz": 16000})
+
+    def test_ble_channel_change_includes_every_ble_receiver(self):
+        with Pool("a") as pool:
+            board = pool.boards[0]
+            board.ble = Mock()
+            pair = pool.select(antennas=[0, 3])
+            pair.configure(mode="ble", channel=37)
+            board.ble.set_config.assert_called_once_with({"channel": 37})
+            with self.assertRaisesRegex(ValueError, "every ble sensor"):
+                pool.select(antennas=[3]).configure(channel=38)
+            board.ble.set_config.assert_called_once()
+
     def test_boardwide_request_is_rejected_before_any_write(self):
         a = Pool(["a", "b"])
         a.open()

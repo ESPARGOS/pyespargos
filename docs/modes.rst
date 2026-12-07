@@ -125,8 +125,9 @@ after assigning the modes. See :doc:`calibration` for the reference connections.
 
 Each sensor has one role at a time. If two selections overlap, the later
 mode change takes effect on the shared antennas. Some settings apply to the
-whole board, including the IQ receive sample rate. Set the rate before
-assigning the four WiFi receivers.
+whole board. To change the IQ receive sample rate, select every IQ receiver
+on that board. The same rule applies to BLE receivers when setting their
+channel or gain. Sensors in other modes keep their settings.
 
 Antenna feeds
 -------------
