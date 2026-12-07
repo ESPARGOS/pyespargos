@@ -13,7 +13,7 @@ author = "Florian Euchner"
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
 
-extensions = ["sphinx.ext.todo", "sphinx.ext.viewcode", "sphinx.ext.autodoc", "sphinx.ext.mathjax"]
+extensions = ["sphinx.ext.todo", "sphinx.ext.viewcode", "sphinx.ext.autodoc", "sphinx.ext.mathjax", "sphinxcontrib.openapi"]
 
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 
@@ -38,3 +38,6 @@ html_theme_options = {
     "style_external_links": True,
     "logo_only": True,
 }
+
+sys.path.insert(0, os.path.abspath("_ext"))
+extensions.append("controller_api")

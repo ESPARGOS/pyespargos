@@ -323,6 +323,17 @@ If you need to override the default UART baud rate, append it after `@`, for exa
 To build an application for ESPARGOS One, either start from one of the demos (they share the application framework in `demos/common`) or use the `espargos` package directly.
 Runnable minimal examples, the API reference and explanations of pools, calibration, Wi-Fi reception/transmission and I/Q reception/transmission are in the [pyespargos documentation](https://espargos.net/docs/).
 
+## Building the documentation
+
+With the regular pyespargos virtual environment active, run these commands from the repository root:
+
+```sh
+python -m pip install -r docs/requirements.txt
+python -m sphinx -M html docs docs/_build
+```
+
+Open `docs/_build/html/index.html` in your browser.
+
 ## Older Prototype Hardware
 
 <img src="img/espargosv1.jpg" width="30%" align="right" alt="Older ESPARGOS prototype board">

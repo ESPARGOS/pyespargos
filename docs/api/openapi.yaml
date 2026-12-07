@@ -1,0 +1,2535 @@
+openapi: 3.0.3
+info:
+  title: ESPARGOS Controller REST API
+  version: '6.2'
+  description: Control and inspect one ESPARGOS array over HTTP.
+servers:
+- url: http://{controller}
+  variables:
+    controller:
+      default: 192.168.1.2
+      description: Address of the array controller.
+tags:
+- name: Device and network
+- name: WiFi
+- name: WiFi IQ and BLE
+- name: Raw IQ
+- name: Streaming
+- name: Firmware updates
+paths:
+  /api/v6/device:
+    get:
+      tags:
+      - Device and network
+      summary: Identify the controller and its API version
+      operationId: getDevice
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Device'}
+              example:
+                device: espargos
+                control_api: /api/v6
+                control_api_minor: 2
+                revision: densiflorus
+                api-major: 6
+                api-minor: 2
+  /api/v6/device/firmware:
+    get:
+      tags:
+      - Device and network
+      summary: Read controller and sensor firmware versions
+      operationId: getDeviceFirmware
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceFirmware'}
+  /api/v6/device/runtime:
+    get:
+      tags:
+      - Device and network
+      summary: Read the controller runtime mode
+      operationId: getDeviceRuntime
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceRuntime'}
+  /api/v6/device/transport:
+    get:
+      tags:
+      - Device and network
+      summary: Identify the transport carrying this request
+      operationId: getDeviceTransport
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceTransport'}
+  /api/v6/device/identify:
+    post:
+      tags:
+      - Device and network
+      summary: Blink the controller identification light
+      operationId: postDeviceIdentify
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+  /api/v6/device/reboot:
+    post:
+      tags:
+      - Device and network
+      summary: Restart the controller
+      operationId: postDeviceReboot
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+  /api/v6/device/factory-reset:
+    post:
+      tags:
+      - Device and network
+      summary: Restore factory settings and restart
+      operationId: postDeviceFactoryReset
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+  /api/v6/device/sensors/download-mode:
+    post:
+      tags:
+      - Device and network
+      summary: Put one sensor in download mode
+      operationId: postDeviceSensorsDownloadMode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeviceSensorsDownloadModeRequest'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/terminal/sensor:
+    get:
+      tags:
+      - Device and network
+      summary: Read the serial terminal selection
+      operationId: getTerminalSensor
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TerminalSensor'}
+    post:
+      tags:
+      - Device and network
+      summary: Select the sensor driving the serial terminal
+      operationId: postTerminalSensor
+      description: Antenna IDs 0 through 7 select a sensor. Use 255 to release the terminal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TerminalSelection'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/config/network:
+    get:
+      tags:
+      - Device and network
+      summary: Read the saved network configuration
+      operationId: getConfigNetwork
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfigNetwork'}
+    post:
+      tags:
+      - Device and network
+      summary: Save network settings for the next boot
+      operationId: postConfigNetwork
+      description: Saved settings take effect after a controller reboot. Automatic DNS requires DHCPv4.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConfigNetwork'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/network/status:
+    get:
+      tags:
+      - Device and network
+      summary: Read active network addresses
+      operationId: getNetworkStatus
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkStatus'}
+  /api/v6/roles/controller:
+    get:
+      tags:
+      - Device and network
+      summary: Read the controller radio role
+      operationId: getRolesController
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RolesController'}
+    post:
+      tags:
+      - Device and network
+      summary: Select the controller radio role
+      operationId: postRolesController
+      description: The controller radio has its own role. Sensor roles are configured separately.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RolesControllerRequest'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RolesController'}
+        '400':
+          description: Invalid request fields or payload.
+        '409':
+          description: The controller radio is busy.
+  /api/v6/roles/sensors:
+    get:
+      tags:
+      - Device and network
+      summary: Read requested and acknowledged sensor roles
+      operationId: getRolesSensors
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RolesSensors'}
+    post:
+      tags:
+      - Device and network
+      summary: Assign roles to sensors
+      operationId: postRolesSensors
+      description: The modes array follows antenna ID order. A successful write accepts the requested
+        roles. Read sensors[].applied_mode to check what each available sensor has acknowledged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RolesSensorsRequest'}
+            example:
+              sensors:
+              - antid: 3
+                mode: iq_rx
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/config/transmit-authorization:
+    get:
+      tags:
+      - Device and network
+      summary: Read the transmit authorization
+      operationId: getConfigTransmitAuthorization
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfigTransmitAuthorization'}
+    post:
+      tags:
+      - Device and network
+      summary: Save the transmit authorization
+      operationId: postConfigTransmitAuthorization
+      description: The licensed_amateur setting requires a callsign.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConfigTransmitAuthorizationRequest'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/diagnostics/rtos:
+    get:
+      tags:
+      - Device and network
+      summary: Read the RTOS task report
+      operationId: getDiagnosticsRtos
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            text/plain:
+              schema: {type: string}
+  /api/v6/diagnostics/sensors:
+    get:
+      tags:
+      - Device and network
+      summary: Read controller and sensor diagnostic counters
+      operationId: getDiagnosticsSensors
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DiagnosticsSensors'}
+  /api/v6/diagnostics/i2c:
+    get:
+      tags:
+      - Device and network
+      summary: Read I/O expander registers
+      operationId: getDiagnosticsI2c
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DiagnosticsI2c'}
+  /api/v6/wifi/rx:
+    get:
+      tags:
+      - WiFi
+      summary: Read CSI receiver settings
+      operationId: getWifiRx
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WifiRx'}
+    post:
+      tags:
+      - WiFi
+      summary: Configure CSI reception
+      operationId: postWifiRx
+      description: A common input, gain or channel applies to all eight antennas first. Entries in sensors
+        then override individual antennas. A read returns per-sensor values when the settings differ.
+        Each antenna ID may appear once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WifiRx'}
+            example:
+              input: right
+              sensors:
+              - antid: 3
+                input: left
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+        '503':
+          description: Sensor configuration push failed.
+  /api/v6/wifi/tx:
+    get:
+      tags:
+      - WiFi
+      summary: Read WiFi transmission settings and sensor schedules
+      operationId: getWifiTx
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WifiTx'}
+    post:
+      tags:
+      - WiFi
+      summary: Configure WiFi packet transmission
+      operationId: postWifiTx
+      description: Each enabled antenna has a start time and period in microseconds on its sensor clock.
+        The output selection applies during transmission. Between packets the sensor uses its configured
+        receive input.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WifiTxRequest'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/reference/wifi:
+    get:
+      tags:
+      - WiFi
+      summary: Read the active WiFi reference settings
+      operationId: getReferenceWifi
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReferenceWifi'}
+    post:
+      tags:
+      - WiFi
+      summary: Configure the WiFi reference generator
+      operationId: postReferenceWifi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReferenceWifi'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/wifi/tune:
+    post:
+      tags:
+      - WiFi
+      summary: Tune the reference generator and CSI receivers together
+      operationId: postWifiTune
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReferenceWifi'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/config/wifi:
+    get:
+      tags:
+      - WiFi
+      summary: Read WiFi boot defaults
+      operationId: getConfigWifi
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReferenceWifi'}
+    post:
+      tags:
+      - WiFi
+      summary: Save WiFi defaults for the next boot
+      operationId: postConfigWifi
+      description: These settings apply at boot. To change the running reference use reference/wifi. Use
+        wifi/tune when the CSI receivers should follow the same channel.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReferenceWifi'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/wifi_iq/rx:
+    get:
+      tags:
+      - WiFi IQ and BLE
+      summary: Read WiFi IQ capture settings
+      operationId: getWifiIqRx
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WifiIqRx'}
+    post:
+      tags:
+      - WiFi IQ and BLE
+      summary: Configure WiFi IQ packet captures
+      operationId: postWifiIqRx
+      description: Set a common input or gain, or override them per antenna in sensors. Switching to the
+        reference input preserves the gain. Capture lengths are measured in words.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WifiIqRxRequest'}
+            example:
+              sensors:
+              - antid: 3
+                gain:
+                  mode: manual
+                  index: 24
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WifiIqRx'}
+        '400':
+          description: Invalid request fields or payload.
+        '503':
+          description: The configuration could not be applied.
+  /api/v6/ble/rx:
+    get:
+      tags:
+      - WiFi IQ and BLE
+      summary: Read BLE capture settings
+      operationId: getBleRx
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BleRx'}
+    post:
+      tags:
+      - WiFi IQ and BLE
+      summary: Configure BLE reception
+      operationId: postBleRx
+      description: Select a BLE channel from 0 to 39. The capture PHY can be LE1M or LE2M. A common RF
+        input can be overridden per antenna.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BleRxRequest'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BleRx'}
+        '400':
+          description: Invalid request fields or payload.
+        '503':
+          description: The sensor or reference configuration could not be applied.
+  /api/v6/reference/ble:
+    get:
+      tags:
+      - WiFi IQ and BLE
+      summary: Read BLE reference activity
+      operationId: getReferenceBle
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReferenceBle'}
+    post:
+      tags:
+      - WiFi IQ and BLE
+      summary: Start or stop the BLE reference transmitter
+      operationId: postReferenceBle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReferenceBleRequest'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReferenceBle'}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/config/ble:
+    get:
+      tags:
+      - WiFi IQ and BLE
+      summary: Read saved BLE settings
+      operationId: getConfigBle
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfigBle'}
+    post:
+      tags:
+      - WiFi IQ and BLE
+      summary: Set BLE defaults and reference settings
+      operationId: postConfigBle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConfigBle'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfigBle'}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/iq/rx:
+    get:
+      tags:
+      - Raw IQ
+      summary: Read IQ capture settings
+      operationId: getIqRx
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IqRx'}
+    post:
+      tags:
+      - Raw IQ
+      summary: Configure IQ capture
+      operationId: postIqRx
+      description: Capture settings apply to the running receivers. One chunk contains 256 samples. The
+        trigger mode determines which trigger fields are valid. Set return_generation to true to receive
+        a configuration generation and check it against the per-sensor reception status.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IqRxRequest'}
+            example:
+              trigger:
+                mode: accumulate
+                vector_chunks: 1
+                interval_chunks: 1024
+              return_generation: true
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+            application/json:
+              schema:
+                type: object
+                properties:
+                  config_generation: {type: integer}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/iq/rx/status:
+    get:
+      tags:
+      - Raw IQ
+      summary: Check which sensors applied the requested IQ configuration
+      operationId: getIqRxStatus
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IqRxStatus'}
+  /api/v6/iq/rx/signal/ack:
+    post:
+      tags:
+      - Raw IQ
+      summary: Acknowledge a signal-triggered capture
+      operationId: postIqRxSignalAck
+      description: Acknowledgements are cumulative for the configuration generation. Acknowledged captures
+        can be released.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IqRxSignalAckRequest'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/iq/rx/signal/replay:
+    post:
+      tags:
+      - Raw IQ
+      summary: Request a capture again from selected sensors
+      operationId: postIqRxSignalReplay
+      description: Request the retained capture before acknowledging it. Bits 0 through 7 of sensor_mask
+        select the sensors.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IqRxSignalReplayRequest'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/iq/rx/sync-anchor:
+    post:
+      tags:
+      - Raw IQ
+      summary: Set capture time anchors
+      operationId: postIqRxSyncAnchor
+      description: Supply eight timestamps in nanoseconds in antenna ID order. Supplying boot identities
+        lets the controller reject a stale measurement after a sensor restart.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IqRxSyncAnchorRequest'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sync_seq: {type: integer}
+        '400':
+          description: Invalid request fields or payload.
+        '409':
+          description: A receiver restarted or IQ transmission is active.
+  /api/v6/iq/monitor:
+    get:
+      tags:
+      - Raw IQ
+      summary: Read the controller IQ monitor configuration and counters
+      operationId: getIqMonitor
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IqMonitor'}
+    post:
+      tags:
+      - Raw IQ
+      summary: Configure the controller IQ monitor
+      operationId: postIqMonitor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IqMonitorRequest'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IqMonitor'}
+        '400':
+          description: Invalid request fields or payload.
+        '409':
+          description: The reference transmitter owns the radio or streaming is unavailable.
+  /api/v6/reference/iq:
+    get:
+      tags:
+      - Raw IQ
+      summary: Read the IQ reference generator state
+      operationId: getReferenceIq
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReferenceIq'}
+    post:
+      tags:
+      - Raw IQ
+      summary: Configure the IQ reference generator
+      operationId: postReferenceIq
+      description: Use off alone to stop the reference. Starting cw or iq requires freq_khz. The power
+        backoff is measured in quarter-decibels.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReferenceIqRequest'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReferenceIq'}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/reference/iq/gate:
+    post:
+      tags:
+      - Raw IQ
+      summary: Gate the active broadband IQ reference
+      operationId: postReferenceIqGate
+      description: Open or close the gate while the broadband reference generator is active.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReferenceIqGateRequest'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/iq/tx:
+    get:
+      tags:
+      - Raw IQ
+      summary: Read transmitter settings and per-sensor acknowledgements
+      operationId: getIqTx
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IqTx'}
+    post:
+      tags:
+      - Raw IQ
+      summary: Configure IQ playback
+      operationId: postIqTx
+      description: Read sensors for the applied configuration, playback position and steering acknowledgements.
+        Sample rates are 16, 32, 40 or 80 million samples per second.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IqTxRequest'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IqTx'}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/iq/tx/synthesize:
+    post:
+      tags:
+      - Raw IQ
+      summary: Prepare a waveform or a multi-beam scene
+      operationId: postIqTxSynthesize
+      description: Supply either a waveform recipe or a scene containing beams, stream, or both. Each
+        cyclic beam carries a waveform and per-antenna weights. A scheduled start must supply the current
+        schedule epoch and a future buffer boundary. The reply identifies the generation to verify in
+        transmitter status.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IqTxSynthesizeRequest'}
+            example:
+              type: cw
+              samples: 1024
+              frequency_hz: 1000000
+              amplitude: 0.1
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  generation: {type: integer}
+                  samples: {type: integer}
+        '400':
+          description: Invalid request fields or payload.
+        '403':
+          description: Transmission requires authorization.
+        '409':
+          description: Target state, waveform length or schedule is incompatible.
+  /api/v6/iq/tx/upload:
+    post:
+      tags:
+      - Raw IQ
+      summary: Upload a waveform chunk
+      operationId: postIqTxUpload
+      description: Send a 68-byte little-endian header followed by packed I10/Q10 sample words. The header
+        starts with magic 0x31585449 (uint32), then version 3, command, target mask and source slot (one
+        byte each). Five uint32 values give the generation, offset in words, total words, waveform CRC32
+        and payload words. A uint64 start sample and eight uint32 sensor epochs complete the header. Commands
+        1 and 7 upload playback data and store a source slot respectively. After the final chunk, verify
+        the generation and CRC in transmitter status. Use a power-of-two waveform length from 256 to 8192
+        words. Send 1000 words per chunk except for the final remainder. Set start_sample to the unsigned
+        64-bit maximum for immediate playback.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '202':
+          description: Accepted. Read the corresponding status resource to check completion.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+        '403':
+          description: Transmission requires authorization.
+        '409':
+          description: The target cannot accept this waveform or schedule.
+  /api/v6/iq/tx/steering:
+    post:
+      tags:
+      - Raw IQ
+      summary: Send a steering command to cyclic beams
+      operationId: postIqTxSteering
+      description: Send a binary steering control frame. A successful reply means the command was forwarded.
+        Read iq/tx for the per-sensor acknowledgement, stored rows and execution progress. The 20-byte
+        little-endian envelope begins with uint32 magic 0x31535449, then four bytes for version 7, command,
+        target mask and reserved (zero). The last three uint32 values are session, offset and units. Commands
+        8 through 11 select timed steering, cancellation, table upload and table start respectively.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '202':
+          description: Accepted. Read the corresponding status resource to check completion.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+        '403':
+          description: Transmission requires authorization.
+        '409':
+          description: Selected sensors are not ready.
+        '503':
+          description: Sensor downlink unavailable.
+  /api/v6/stream:
+    get:
+      tags:
+      - Streaming
+      summary: Open the bidirectional sensor WebSocket
+      operationId: getStream
+      description: Upgrade the HTTP connection to WebSocket. After the handshake, the controller and client
+        exchange binary sensor stream messages.
+      responses:
+        '101':
+          description: Switching protocols to WebSocket.
+  /api/v6/stream/udp:
+    post:
+      tags:
+      - Streaming
+      summary: Open or close a UDP sensor stream
+      operationId: postStreamUdp
+      description: Set enable to true and supply the destination port to receive data. The destination
+        defaults to the HTTP peer. Enabling replaces the active sensor stream. Set enable to false with
+        the original port to close only the matching stream.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StreamUdpRequest'}
+            example:
+              enable: true
+              port: 9000
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/html:
+              schema:
+                type: string
+                example: ok
+        '400':
+          description: Invalid request fields or payload.
+        '409':
+          description: The controller is outside streaming mode.
+  /api/v6/stream/status:
+    get:
+      tags:
+      - Streaming
+      summary: Identify the active sensor stream
+      operationId: getStreamStatus
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StreamStatus'}
+  /api/v6/iq/tx/stream:
+    get:
+      tags:
+      - Streaming
+      summary: Read the live transmit stream format and beam binding
+      operationId: getIqTxStream
+      description: The binary profile starts with five little-endian uint32 values giving magic 0x31504654,
+        format, input rate in Hz, UI JSON length and modulation table length. Append the JSON object padded
+        to a four-byte boundary, followed by the table. Close the active writer before changing profiles.
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IqTxStream'}
+    post:
+      tags:
+      - Streaming
+      summary: Set the transmit stream format
+      operationId: postIqTxStream
+      description: The binary profile starts with five little-endian uint32 values giving magic 0x31504654,
+        format, input rate in Hz, UI JSON length and modulation table length. Append the JSON object padded
+        to a four-byte boundary, followed by the table. Close the active writer before changing profiles.
+        Format codes are 1 for signed 8-bit I/Q, 2 for single carrier and 3 for GFSK.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+        '409':
+          description: An active writer owns the stream.
+  /api/v6/config/iq-tx-stream:
+    get:
+      tags:
+      - Streaming
+      summary: Read the transmit stream profile
+      operationId: getConfigIqTxStream
+      description: This resource accesses the same live profile as iq/tx/stream. It resets when the controller
+        restarts.
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IqTxStream'}
+    post:
+      tags:
+      - Streaming
+      summary: Set the transmit stream profile
+      operationId: postConfigIqTxStream
+      description: Use the same binary profile as POST /api/v6/iq/tx/stream. This config resource also
+        updates the live stream format and resets on reboot.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+        '409':
+          description: An active writer owns the stream.
+  /api/v6/config/updates:
+    get:
+      tags:
+      - Firmware updates
+      summary: Read update server and channel settings
+      operationId: getConfigUpdates
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfigUpdates'}
+    post:
+      tags:
+      - Firmware updates
+      summary: Save update settings
+      operationId: postConfigUpdates
+      description: The response indicates whether an access token is stored. To change the token, send
+        token in the request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConfigUpdatesRequest'}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/plain:
+              schema: {type: string}
+        '400':
+          description: Invalid request fields or payload.
+  /api/v6/updates/check:
+    get:
+      tags:
+      - Firmware updates
+      summary: Check the update server for controller and sensor releases
+      operationId: getUpdatesCheck
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UpdatesCheck'}
+        '409':
+          description: Another update operation is in progress.
+  /api/v6/updates/start:
+    post:
+      tags:
+      - Firmware updates
+      summary: Start an update from the configured server
+      operationId: postUpdatesStart
+      description: Check for updates first. Send all three plan flags and select at least one component.
+        Poll updates/status after the controller accepts the plan.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdatesStartRequest'}
+            example:
+              plan_update_controller: false
+              plan_update_assets: true
+              plan_update_sensor: false
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accepted: {type: boolean}
+        '400':
+          description: Invalid request fields or payload.
+        '409':
+          description: Another update operation is in progress.
+  /api/v6/updates/status:
+    get:
+      tags:
+      - Firmware updates
+      summary: Read progress of the current update
+      operationId: getUpdatesStatus
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UpdatesStatus'}
+  /api/v6/updates/controller:
+    post:
+      tags:
+      - Firmware updates
+      summary: Install a controller application image
+      operationId: postUpdatesController
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/html:
+              schema: {type: string}
+        '409':
+          description: Another update operation is in progress.
+  /api/v6/updates/partition:
+    post:
+      tags:
+      - Firmware updates
+      summary: Replace a SPIFFS partition image
+      operationId: postUpdatesPartition
+      description: Supply the label of the destination SPIFFS partition in the query string and the partition
+        image as the body.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/html:
+              schema: {type: string}
+        '409':
+          description: Another update operation is in progress.
+      parameters:
+      - name: partition
+        in: query
+        required: true
+        description: SPIFFS partition label, for example web.
+        schema: {type: string}
+  /api/v6/updates/sensors/application:
+    post:
+      tags:
+      - Firmware updates
+      summary: Install a sensor application over the array bus
+      operationId: postUpdatesSensorsApplication
+      description: Supply an application image, or send an empty body to install the application bundled
+        on the controller. The update takes exclusive access to the sensor bus.
+      requestBody:
+        required: false
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            text/html:
+              schema: {type: string}
+        '409':
+          description: Another update operation is in progress.
+  /api/v6/updates/sensors/flash:
+    get:
+      tags:
+      - Firmware updates
+      summary: Read sensor serial flashing progress
+      operationId: getUpdatesSensorsFlash
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UpdatesSensorsFlash'}
+              example:
+                state: idle
+                percent: 0
+                selected: 0
+                flashed: 0
+                message: ''
+                message_count: 0
+                messages: []
+    post:
+      tags:
+      - Firmware updates
+      summary: Flash sensors from the bundled image
+      operationId: postUpdatesSensorsFlash
+      description: Start once, then poll this path about once a second. Flashing continues if the client
+        disconnects. The latest 16 messages appear in chronological order. message_count counts every
+        message in this run. Bits 0 through 3 in selected and flashed represent T1 through T4. Bits 4
+        through 7 represent B1 through B4. A reboot clears the result.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdatesSensorsFlashRequest'}
+            example:
+              sensor: T1
+      responses:
+        '202':
+          description: Accepted. Read the corresponding status resource to check completion.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UpdatesSensorsFlash'}
+        '400':
+          description: Invalid request fields or payload.
+        '409':
+          description: Another firmware operation is in progress.
+components:
+  schemas:
+    Device:
+      type: object
+      properties:
+        device: {type: string}
+        control_api: {type: string}
+        control_api_minor: {type: integer}
+        revision: {type: string}
+        api-major: {type: integer}
+        api-minor: {type: integer}
+      required:
+      - device
+      - api-major
+      - api-minor
+      - control_api
+    DeviceFirmware:
+      type: object
+      properties:
+        controller:
+          type: object
+          properties:
+            version: {type: string}
+            build_date: {type: string}
+            idf_version: {type: string}
+            hw_revision: {type: string}
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              esp_num: {type: integer}
+              antid:
+                type: integer
+                description: Antenna ID on this board (0 to 7).
+              version: {type: string}
+              build_date: {type: string}
+              idf_version: {type: string}
+              gain_table_valid: {type: boolean}
+      required:
+      - controller
+      - sensors
+    DeviceRuntime:
+      type: object
+      properties:
+        name: {type: string}
+    DeviceTransport:
+      type: object
+      properties:
+        transport: {type: string}
+    DeviceSensorsDownloadModeRequest:
+      type: object
+      properties:
+        sensor: {type: integer, minimum: 0, maximum: 7}
+      required:
+      - sensor
+    TerminalSensor:
+      type: object
+      properties:
+        antid:
+          type: integer
+          description: Selected sensor, or 255 when the terminal is released.
+    ConfigNetwork:
+      type: object
+      properties:
+        ip: {type: string}
+        netmask: {type: string}
+        gw: {type: string}
+        hostname: {type: string}
+        use_ipv4: {type: boolean}
+        use_dhcp: {type: boolean}
+        dns_auto: {type: boolean}
+        dns_server: {type: string}
+        use_ipv6: {type: boolean}
+    NetworkStatus:
+      type: object
+      properties:
+        ip: {type: string}
+        netmask: {type: string}
+        gw: {type: string}
+        mac: {type: string}
+        ip6_linklocal: {type: string}
+        ip6_global: {type: string}
+    RolesController:
+      type: object
+      properties:
+        mode: {type: string}
+        radio_backend: {type: string}
+        wifi_channel: {type: integer}
+        wifi_iq_channel: {type: integer}
+        wifi_sensor_channels:
+          type: array
+          items: {type: integer}
+        reference_channel: {type: integer}
+        reference_bandwidth_mhz: {type: integer}
+        reference_active: {type: boolean}
+    RolesControllerRequest:
+      type: object
+      properties:
+        mode: {type: string, enum: [wifi, wifi_iq, iq, ble]}
+      required:
+      - mode
+    RolesSensors:
+      type: object
+      properties:
+        config_generation:
+          type: integer
+          description: Identifier for this configuration.
+        modes:
+          type: array
+          items: {type: string}
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              antid:
+                type: integer
+                description: Antenna ID on this board (0 to 7).
+              available: {type: boolean}
+              boot_id:
+                type: integer
+                description: Identifies the current sensor boot.
+              applied_mode: {type: string}
+      required:
+      - modes
+      - sensors
+      - config_generation
+    RolesSensorsRequest:
+      type: object
+      properties:
+        mode: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]}
+        modes:
+          type: array
+          items: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]}
+          minItems: 8
+          maxItems: 8
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              antid:
+                type: integer
+                minimum: 0
+                maximum: 7
+                description: Antenna ID on this board (0 to 7).
+              mode: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]}
+            required:
+            - antid
+            - mode
+    ConfigTransmitAuthorization:
+      type: object
+      properties:
+        transmit_authorization: {type: string}
+        callsign: {type: string}
+        authorized: {type: boolean}
+        last_changed_time: {type: integer}
+    ConfigTransmitAuthorizationRequest:
+      type: object
+      properties:
+        transmit_authorization: {type: string, enum: [disabled, licensed_amateur, other_authorized]}
+        callsign: {type: string}
+        last_changed_time: {type: integer}
+    DiagnosticsSensors:
+      type: object
+      properties:
+        controller_uptime_ms: {type: integer}
+        controller_reset_reason: {type: integer}
+        controller_heap_free: {type: integer}
+        controller_heap_min_free: {type: integer}
+        controller_heap_largest_block: {type: integer}
+        spi_clock_hz: {type: integer}
+        spi_input_delay_ns: {type: integer}
+        tcp_send_buffer_bytes: {type: integer}
+        spi:
+          type: array
+          items:
+            type: object
+            properties:
+              esp_num: {type: integer}
+              valid_frames: {type: integer}
+              invalid_frames: {type: integer}
+              wrong_owner_fragments: {type: integer}
+              last_invalid_header: {type: integer}
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              esp_num: {type: integer}
+              antid:
+                type: integer
+                description: Antenna ID on this board (0 to 7).
+              uptime_ms: {type: integer}
+              heap_free: {type: integer}
+              heap_min_free: {type: integer}
+              ring_fill: {type: integer}
+              spi_loops: {type: integer}
+              spi_dequeued: {type: integer}
+              prime_calls: {type: integer}
+              prime_skips: {type: integer}
+              prime_appends: {type: integer}
+              spi_task_created: {type: integer}
+              iq_producer_loops: {type: integer}
+              iq_reserve_calls: {type: integer}
+              iq_frames_committed: {type: integer}
+              wifi_promisc_cb: {type: integer}
+              wifi_csi_cb: {type: integer}
+              csi_watchdog_reinits: {type: integer}
+              mac_time_now_us: {type: integer}
+              esp_timer_us_lo: {type: integer}
+              esp_timer_us_hi: {type: integer}
+              rx_ts_minus_mac_now_us: {type: integer}
+              iq_dc_null_diag: {type: integer}
+              iq_timed_syncs: {type: integer}
+              iq_timed_sync_cause: {type: integer}
+              iq_signal_boot_state: {type: integer}
+              heap_largest_block: {type: integer}
+              psram_free: {type: integer}
+              psram_largest_block: {type: integer}
+              uart_config_received: {type: integer}
+              uart_config_revision: {type: integer}
+              iq_stream_capture_gaps: {type: integer}
+              iq_stream_queue_drops: {type: integer}
+              iq_rx_applied_generation: {type: integer}
+    DiagnosticsI2c:
+      type: object
+      properties:
+        shadow_other: {type: integer}
+        phys_other: {type: integer}
+        shadow_reset: {type: integer}
+        phys_reset: {type: integer}
+        read_ok: {type: boolean}
+    WifiRx:
+      type: object
+      properties:
+        mac_filter:
+          type: object
+          properties:
+            enable: {type: boolean}
+            mac: {type: string}
+            mac_mask: {type: string}
+        csi:
+          type: object
+          properties:
+            enable: {type: boolean}
+            acquire_csi_legacy: {type: boolean}
+            acquire_csi_force_lltf: {type: boolean}
+            acquire_csi_ht20: {type: boolean}
+            acquire_csi_ht40: {type: boolean}
+            acquire_csi_vht: {type: boolean}
+            acquire_csi_su: {type: boolean}
+            acquire_csi_mu: {type: boolean}
+            acquire_csi_dcm: {type: boolean}
+            acquire_csi_beamformed: {type: boolean}
+            dump_ack_en: {type: boolean}
+            lltf_8bit_mode: {type: boolean}
+            compress_csi: {type: boolean}
+            acquire_csi_he_stbc_mode: {type: integer}
+            val_scale_cfg: {type: integer}
+        cfo:
+          type: object
+          properties:
+            auto: {type: boolean}
+            value: {type: integer}
+        acquire_control_frames: {type: boolean}
+        show_fcs_fail: {type: boolean}
+        gain:
+          type: object
+          properties:
+            fft_scale_enable: {type: boolean}
+            fft_scale_value: {type: integer}
+            rx_gain_enable: {type: boolean}
+            rx_gain_value: {type: integer}
+            expert_mode_enable: {type: boolean}
+            expert_mode_raw: {type: string}
+        input: {type: string, enum: [left, right, reference, isolation, random]}
+        channel:
+          type: object
+          properties:
+            primary: {type: integer}
+            secondary: {type: integer}
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              antid:
+                type: integer
+                minimum: 0
+                maximum: 7
+                description: Antenna ID on this board (0 to 7).
+              input: {type: string, enum: [left, right, reference, isolation, random]}
+              gain:
+                type: object
+                properties:
+                  fft_scale_enable: {type: boolean}
+                  fft_scale_value: {type: integer}
+                  rx_gain_enable: {type: boolean}
+                  rx_gain_value: {type: integer}
+                  expert_mode_enable: {type: boolean}
+                  expert_mode_raw: {type: string}
+              channel:
+                type: object
+                properties:
+                  primary: {type: integer}
+                  secondary: {type: integer}
+            required:
+            - antid
+    WifiTx:
+      type: object
+      properties:
+        output: {type: string, enum: [left, right, reference, isolation, random]}
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              antid:
+                type: integer
+                description: Antenna ID on this board (0 to 7).
+              active: {type: boolean}
+              start_us:
+                type: integer
+                description: Scheduled start on the sensor clock, in microseconds.
+              period_us:
+                type: integer
+                description: Time between transmissions, in microseconds.
+              mac: {type: string}
+              output: {type: string, enum: [left, right, reference, isolation, random]}
+        tx_power:
+          type: integer
+          minimum: 0
+          maximum: 84
+          description: Transmit power setting in quarter-dBm.
+        tx_phymode: {type: integer}
+        tx_rate: {type: integer}
+        callsign: {type: string}
+    WifiTxRequest:
+      type: object
+      properties:
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              antid:
+                type: integer
+                description: Antenna ID on this board (0 to 7).
+              active: {type: boolean}
+              start_us:
+                type: integer
+                description: Scheduled start on the sensor clock, in microseconds.
+              period_us:
+                type: integer
+                description: Time between transmissions, in microseconds.
+              mac: {type: string}
+              output: {type: string, enum: [left, right, reference, isolation, random]}
+            required:
+            - antid
+        output: {type: string, enum: [left, right, reference, isolation, random]}
+        tx_power:
+          type: integer
+          minimum: 0
+          maximum: 84
+          description: Transmit power setting in quarter-dBm.
+        tx_rate: {type: integer}
+        tx_phymode: {type: integer}
+    ReferenceWifi:
+      type: object
+      properties:
+        calib-mode: {type: integer, minimum: 0, maximum: 2}
+        calib-source: {type: integer, minimum: 0, maximum: 2}
+        channel-primary: {type: integer, minimum: 1, maximum: 13}
+        channel-secondary: {type: integer, minimum: 0, maximum: 2}
+        country-code: {type: string}
+        calib-txpower: {type: integer}
+        calib-interval: {type: integer, minimum: 1, maximum: 1000000}
+    WifiIqRx:
+      type: object
+      properties:
+        channel: {type: integer}
+        deadline_us: {type: integer}
+        ofdm_words: {type: integer}
+        dsss_words: {type: integer}
+        max_pps: {type: integer}
+        gain:
+          type: object
+          properties:
+            mode: {type: string, enum: [auto, manual, expert]}
+            index: {type: integer}
+            expert_words:
+              type: array
+              items: {type: integer}
+        input: {type: string, enum: [left, right, reference, isolation, random]}
+        generation: {type: integer}
+        clock_epoch: {type: integer}
+        reference_attenuation: {type: integer}
+        boot_trigger_mask: {type: integer}
+        filter_bw_mhz: {type: integer}
+        boot_sync: {type: boolean}
+        sample_rate: {type: integer}
+        capture_words: {type: integer}
+        shared_max_pps: {type: integer}
+        local_max_pps: {type: integer}
+        modes:
+          type: array
+          items: {type: string}
+        reference_address: {type: string}
+        reference_mode: {type: integer}
+        reference_interval_ms: {type: integer}
+        reference_source: {type: integer}
+        reference_transmitting: {type: boolean}
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              antid:
+                type: integer
+                minimum: 0
+                maximum: 7
+                description: Antenna ID on this board (0 to 7).
+              gain:
+                type: object
+                properties:
+                  mode: {type: string, enum: [auto, manual, expert]}
+                  index: {type: integer}
+                  expert_words:
+                    type: array
+                    items: {type: integer}
+              input: {type: string, enum: [left, right, reference, isolation, random]}
+            required:
+            - antid
+    WifiIqRxRequest:
+      type: object
+      properties:
+        channel: {type: integer}
+        deadline_us: {type: integer}
+        ofdm_words: {type: integer}
+        dsss_words: {type: integer}
+        max_pps: {type: integer}
+        gain:
+          type: object
+          properties:
+            mode: {type: string, enum: [auto, manual, expert]}
+            index: {type: integer}
+            expert_words:
+              type: array
+              items: {type: integer}
+        input: {type: string, enum: [left, right, reference, isolation, random]}
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              antid:
+                type: integer
+                minimum: 0
+                maximum: 7
+                description: Antenna ID on this board (0 to 7).
+              gain:
+                type: object
+                properties:
+                  mode: {type: string, enum: [auto, manual, expert]}
+                  index: {type: integer}
+                  expert_words:
+                    type: array
+                    items: {type: integer}
+              input: {type: string, enum: [left, right, reference, isolation, random]}
+            required:
+            - antid
+        reference_attenuation: {type: integer}
+        boot_trigger_mask: {type: integer}
+        filter_bw_mhz: {type: integer}
+        boot_sync: {type: boolean}
+        browser: {type: boolean}
+    BleRx:
+      type: object
+      properties:
+        channel: {type: integer}
+        reference_transmitting: {type: boolean}
+        reference_available: {type: boolean}
+        reference_mode: {type: integer}
+        reference_source: {type: integer}
+        reference_address: {type: string}
+        phy: {type: string}
+        decimation: {type: integer}
+        sensor_filter: {type: boolean}
+        sample_rate: {type: integer}
+        gain_mode: {type: string}
+        rx_gain: {type: integer}
+        expert_gain_words:
+          type: array
+          items: {type: integer}
+        input: {type: string, enum: [left, right, reference, isolation, random]}
+        generation: {type: integer}
+        modes:
+          type: array
+          items: {type: string}
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              antid:
+                type: integer
+                minimum: 0
+                maximum: 7
+                description: Antenna ID on this board (0 to 7).
+              input: {type: string, enum: [left, right, reference, isolation, random]}
+            required:
+            - antid
+    BleRxRequest:
+      type: object
+      properties:
+        channel: {type: integer, minimum: 0, maximum: 39}
+        phy: {type: string, enum: [LE1M, LE2M]}
+        decimation: {type: integer, enum: [0, 2, 4, 8]}
+        sensor_filter: {type: boolean}
+        gain_mode: {type: string, enum: [auto, manual, expert]}
+        rx_gain: {type: integer}
+        expert_gain_words:
+          type: array
+          items: {type: integer}
+        input: {type: string, enum: [left, right, reference, isolation, random]}
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              antid:
+                type: integer
+                minimum: 0
+                maximum: 7
+                description: Antenna ID on this board (0 to 7).
+              input: {type: string, enum: [left, right, reference, isolation, random]}
+            required:
+            - antid
+        browser: {type: boolean}
+    ReferenceBle:
+      type: object
+      properties:
+        active: {type: boolean}
+        transmitting: {type: boolean}
+        advertising: {type: boolean}
+        channel: {type: integer}
+        power_dbm: {type: integer}
+        interval_ms: {type: integer}
+        payload_updates: {type: integer}
+        errors: {type: integer}
+    ReferenceBleRequest:
+      type: object
+      properties:
+        transmitting: {type: boolean}
+      required:
+      - transmitting
+    ConfigBle:
+      type: object
+      properties:
+        default_channel: {type: integer}
+        default_phy: {type: string}
+        reference_mode: {type: integer}
+        reference_interval_ms: {type: integer}
+        reference_power_dbm: {type: integer}
+    IqRx:
+      type: object
+      properties:
+        format_version: {type: integer}
+        config_generation:
+          type: integer
+          description: Identifier for this configuration.
+        coarse_synced: {type: boolean}
+        coarse_synced_mask: {type: integer}
+        sync_seq: {type: integer}
+        mode:
+          type: string
+          description: Overall capture mode. The modes array gives each sensor role.
+        modes:
+          type: array
+          items: {type: string}
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              antid:
+                type: integer
+                description: Antenna ID on this board (0 to 7).
+              rf_freq_hz: {type: integer}
+              gain_mode: {type: string, enum: [auto, manual, expert]}
+              rx_gain: {type: integer}
+              expert_gain_words:
+                type: array
+                items: {type: integer}
+              input: {type: string, enum: [left, right, reference, isolation]}
+        capture_path: {type: string}
+        bluetooth_sample_rate_hz: {type: integer}
+        bluetooth_filter_mode: {type: string}
+        bluetooth_filter_khz: {type: integer}
+        bluetooth_filter_steps_khz:
+          type: array
+          items: {type: integer}
+        adc_decimation: {type: integer}
+        adc_source_sel: {type: integer}
+        filter_bw_mhz: {type: integer}
+        bw_mhz: {type: integer}
+        second_chan: {type: integer}
+        dc_tracking: {type: boolean}
+        trigger: {$ref: '#/components/schemas/IqTrigger'}
+        input: {type: string, enum: [left, right, reference, isolation]}
+        tx_tone_enable: {type: integer}
+        tx_tone0_step: {type: integer}
+        loopback: {type: integer}
+        loopback_tx_gain: {type: integer}
+        loopback_rx_gain: {type: integer}
+        loopback_bb_gain: {type: integer}
+        boot_released: {type: boolean}
+        boot_line_high: {type: boolean}
+    IqRxRequest:
+      type: object
+      properties:
+        mode: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]}
+        modes:
+          type: array
+          items: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]}
+          minItems: 8
+          maxItems: 8
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              antid:
+                type: integer
+                description: Antenna ID on this board (0 to 7).
+              rf_freq_hz: {type: integer}
+              gain_mode: {type: string, enum: [auto, manual, expert]}
+              rx_gain: {type: integer}
+              expert_gain_words:
+                type: array
+                items: {type: integer}
+              input: {type: string, enum: [left, right, reference, isolation]}
+              mode: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]}
+            required:
+            - antid
+        capture_path: {type: string}
+        bluetooth_sample_rate_hz: {type: integer}
+        bluetooth_filter_khz: {type: integer}
+        bluetooth_filter_mode: {type: string}
+        adc_decimation: {type: integer}
+        adc_source_sel: {type: integer}
+        filter_bw_mhz: {type: integer}
+        bw_mhz: {type: integer}
+        second_chan: {type: integer}
+        dc_tracking: {type: boolean}
+        trigger: {$ref: '#/components/schemas/IqTrigger'}
+        input: {type: string, enum: [left, right, reference, isolation]}
+        tx_tone_enable: {type: integer}
+        tx_tone0_step: {type: integer}
+        loopback: {type: integer}
+        loopback_tx_gain: {type: integer}
+        loopback_rx_gain: {type: integer}
+        loopback_bb_gain: {type: integer}
+        rearm_signal: {type: boolean}
+        return_generation: {type: boolean}
+    IqRxStatus:
+      type: object
+      properties:
+        config_generation:
+          type: integer
+          description: Identifier for this configuration.
+        receiver_mask: {type: integer}
+        coarse_synced_mask: {type: integer}
+        applied_generations:
+          type: array
+          items: {type: integer}
+        report_age_ms:
+          type: array
+          items: {type: integer}
+        boot_ids:
+          type: array
+          items: {type: integer}
+    IqRxSignalAckRequest:
+      type: object
+      properties:
+        config_generation:
+          type: integer
+          description: Identifier for this configuration.
+        capture_id:
+          type: integer
+          description: Identifies a signal-triggered capture within its configuration generation.
+      required:
+      - config_generation
+      - capture_id
+    IqRxSignalReplayRequest:
+      type: object
+      properties:
+        config_generation:
+          type: integer
+          description: Identifier for this configuration.
+        capture_id:
+          type: integer
+          description: Identifies a signal-triggered capture within its configuration generation.
+        sensor_mask: {type: integer}
+      required:
+      - config_generation
+      - capture_id
+      - sensor_mask
+    IqRxSyncAnchorRequest:
+      type: object
+      properties:
+        anchor_ns:
+          type: array
+          items: {type: integer}
+          minItems: 8
+          maxItems: 8
+        seq: {type: integer}
+        boot_ids:
+          type: array
+          items: {type: integer}
+          minItems: 8
+          maxItems: 8
+      required:
+      - anchor_ns
+    IqMonitor:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        gain_mode: {type: string}
+        frequency_hz: {type: integer}
+        sample_rate_hz: {type: integer}
+        gain: {type: integer}
+        gain_max: {type: integer}
+        bandwidth_mhz: {type: integer}
+        interval_us: {type: integer}
+        offset_us: {type: integer}
+        samples: {type: integer}
+        duration_us: {type: number}
+        generation: {type: integer}
+        captures: {type: integer}
+        skipped: {type: integer}
+        failures: {type: integer}
+        heap_free: {type: integer}
+        heap_largest: {type: integer}
+    IqMonitorRequest:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        gain_mode: {type: string}
+        frequency_hz: {type: integer}
+        sample_rate_hz: {type: integer, enum: [16000000, 40000000, 80000000]}
+        gain: {type: integer}
+        bandwidth_mhz: {type: integer}
+        interval_us: {type: integer}
+        offset_us: {type: integer}
+        samples: {type: integer}
+    ReferenceIq:
+      type: object
+      properties:
+        mode: {type: string}
+        freq_khz: {type: integer}
+        backoff_qdb: {type: integer}
+        bandwidth_hz: {type: integer}
+        allocation_bytes: {type: integer}
+        array_mode: {type: string}
+        packet_active: {type: boolean}
+        gate_open:
+          type: boolean
+          description: Present while the broadband reference is active.
+        cw_tuning:
+          type: object
+          properties:
+            cbw: {type: integer}
+            cap: {type: integer}
+            offset: {type: integer}
+    ReferenceIqRequest:
+      type: object
+      properties:
+        mode: {type: string, enum: ['off', cw, iq]}
+        freq_khz: {type: integer}
+        backoff_qdb: {type: integer}
+        cw_tuning:
+          type: object
+          properties:
+            cbw: {type: integer}
+            cap: {type: integer}
+            offset: {type: integer}
+      required:
+      - mode
+    ReferenceIqGateRequest:
+      type: object
+      properties:
+        open: {type: boolean}
+      required:
+      - open
+    IqTx:
+      type: object
+      properties:
+        enabled:
+          type: array
+          items: {type: boolean}
+        modes:
+          type: array
+          items: {type: string}
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              antid:
+                type: integer
+                description: Antenna ID on this board (0 to 7).
+              frequency_hz: {type: integer}
+              sample_rate_hz: {type: integer}
+              bandwidth_mhz: {type: integer}
+              rf_gain:
+                type: object
+                properties:
+                  a: {type: integer}
+                  b: {type: integer}
+              amplitude: {type: number}
+              output: {type: string, enum: [left, right, reference, isolation]}
+              available: {type: boolean}
+              stream_session: {type: integer}
+              applied_sample_rate_hz: {type: integer}
+              boot_id:
+                type: integer
+                description: Identifies the current sensor boot.
+              sequence: {type: integer}
+              generation: {type: integer}
+              epoch: {type: integer}
+              sync_seq: {type: integer}
+              steer_active_beams: {type: integer}
+              steer_id: {type: integer}
+              steer_received: {type: integer}
+              steer_applied: {type: integer}
+              steer_free: {type: integer}
+              steer_late: {type: integer}
+              steer_full: {type: integer}
+              steer_missing: {type: integer}
+              steer_rejected: {type: integer}
+              steer_error: {type: integer}
+              steer_cancelled: {type: integer}
+              steer_program: {type: integer}
+              steer_stored_rows: {type: integer}
+              steer_program_error: {type: integer}
+              steer_finished: {type: integer}
+              steer_rejected_owner: {type: integer}
+              steer_rejected_ordinal: {type: integer}
+              steer_rejected_error: {type: integer}
+              steer_last_owner: {type: integer}
+              steer_last_ordinal: {type: integer}
+              prepared_generation: {type: integer}
+              applied_generation: {type: integer}
+              sample_age_ms: {type: integer}
+              sample_position: {type: integer}
+              origin_ns: {type: integer}
+              start_sample: {type: integer, nullable: true}
+              applied_sample: {type: integer}
+              samples: {type: integer}
+              crc32: {type: integer}
+              temporary_active: {type: boolean}
+              error: {type: integer}
+              enabled: {type: boolean}
+              phase_deg: {type: number}
+              delay_samples: {type: number}
+              clipped_samples: {type: integer}
+              update_us: {type: integer}
+              applied_amplitude: {type: number}
+              applied_rf_gain:
+                type: object
+                properties:
+                  a: {type: integer}
+                  b: {type: integer}
+              applied_mode: {type: string}
+        muted: {type: boolean}
+        coarse_synced: {type: boolean}
+        coarse_synced_mask: {type: integer}
+        sample_rate_hz: {type: integer, enum: [16000000, 32000000, 40000000, 80000000]}
+        sample_rates_hz:
+          type: array
+          items: {type: integer}
+        max_samples: {type: integer}
+        stream_format: {type: string}
+        max_beams: {type: integer}
+        schedule_epoch: {type: integer}
+        calibration:
+          type: object
+          properties:
+            phase_deg:
+              type: array
+              items: {type: number}
+            delay_samples:
+              type: array
+              items: {type: number}
+        steering:
+          type: object
+          properties:
+            phase_deg:
+              type: array
+              items: {type: number}
+            delay_samples:
+              type: array
+              items: {type: number}
+        frequency_hz: {type: integer, nullable: true}
+        bandwidth_mhz: {type: integer, nullable: true}
+        output: {type: string}
+    IqTxRequest:
+      type: object
+      properties:
+        muted: {type: boolean}
+        enabled:
+          type: array
+          items: {type: boolean}
+        modes:
+          type: array
+          items: {type: string}
+          minItems: 8
+          maxItems: 8
+        sample_rate_hz: {type: integer, enum: [16000000, 32000000, 40000000, 80000000]}
+        frequency_hz: {type: integer}
+        bandwidth_mhz: {type: integer}
+        output: {type: string}
+        calibration:
+          type: object
+          properties:
+            phase_deg:
+              type: array
+              items: {type: number}
+            delay_samples:
+              type: array
+              items: {type: number}
+        steering:
+          type: object
+          properties:
+            phase_deg:
+              type: array
+              items: {type: number}
+            delay_samples:
+              type: array
+              items: {type: number}
+        rf_gain:
+          type: object
+          properties:
+            a: {type: integer}
+            b: {type: integer}
+        amplitude: {type: number}
+        sensors:
+          type: array
+          items:
+            type: object
+            properties:
+              antid:
+                type: integer
+                description: Antenna ID on this board (0 to 7).
+              frequency_hz: {type: integer}
+              bandwidth_mhz: {type: integer}
+              output: {type: string, enum: [left, right, reference, isolation]}
+              rf_gain:
+                type: object
+                properties:
+                  a: {type: integer}
+                  b: {type: integer}
+              amplitude: {type: number}
+            required:
+            - antid
+    IqTxSynthesizeRequest:
+      type: object
+      properties:
+        type: {type: string, enum: [cw, lfm, noise, two-tone, qpsk, file, stream, calibration, restore]}
+        samples: {type: integer}
+        antennas:
+          type: array
+          items: {type: integer, minimum: 0, maximum: 7}
+        amplitude: {type: number}
+        temporary: {type: boolean}
+        slot: {type: integer}
+        crc32: {type: integer}
+        seed: {type: integer}
+        pilot_mask: {type: integer}
+        pilot_samples: {type: integer}
+        variant: {type: integer}
+        chirp_samples: {type: integer}
+        pause_samples: {type: integer}
+        offset_samples: {type: integer}
+        first_hz: {type: number}
+        second_hz: {type: number}
+        frequency_hz: {type: number}
+        start_hz: {type: number}
+        stop_hz: {type: number}
+        beams:
+          type: array
+          items: {$ref: '#/components/schemas/IqBeam'}
+        stream: {$ref: '#/components/schemas/IqBeam'}
+        start_sample: {type: integer, nullable: true}
+        epoch:
+          type: integer
+          description: The schedule_epoch reported by GET /api/v6/iq/tx.
+    StreamUdpRequest:
+      type: object
+      properties:
+        enable: {type: boolean}
+        port: {type: integer, minimum: 1, maximum: 65535}
+        target: {type: string, nullable: true}
+      required:
+      - enable
+    StreamStatus:
+      type: object
+      properties:
+        transport: {type: string}
+        address: {type: string}
+        port: {type: integer}
+      required:
+      - transport
+    IqTxStream:
+      type: object
+      properties:
+        mode: {type: string}
+        sample_rate_hz: {type: integer}
+        table_hex: {type: string}
+        ui: {type: object}
+        beam:
+          type: object
+          properties:
+            real:
+              type: array
+              items: {type: number}
+            imag:
+              type: array
+              items: {type: number}
+            boot_id:
+              type: array
+              items: {type: integer}
+              description: Identifies the current sensor boot.
+            crc32:
+              type: array
+              items: {type: integer}
+            samples:
+              type: array
+              items: {type: integer}
+            antennas:
+              type: array
+              items: {type: integer, minimum: 0, maximum: 7}
+            ready: {type: boolean}
+    ConfigUpdates:
+      type: object
+      properties:
+        channel: {type: string}
+        server: {type: string}
+        token_set:
+          type: boolean
+          description: True when an update server access token is stored.
+        protocol: {type: string}
+        enabled: {type: boolean}
+        auto_update: {type: boolean}
+        check_after_boot: {type: boolean}
+        check_interval_seconds: {type: integer, minimum: 600}
+        update_state: {type: integer}
+    ConfigUpdatesRequest:
+      type: object
+      properties:
+        channel: {type: string}
+        server: {type: string}
+        protocol: {type: string}
+        enabled: {type: boolean}
+        auto_update: {type: boolean}
+        check_after_boot: {type: boolean}
+        check_interval_seconds: {type: integer, minimum: 600}
+        token: {type: string}
+    UpdatesCheck:
+      type: object
+      properties:
+        server_reachable: {type: boolean}
+        fetch_ok: {type: boolean}
+        update_available: {type: boolean}
+        sensor_fetch_ok: {type: boolean}
+        sensor_local_known: {type: boolean}
+        sensor_local_mixed_versions: {type: boolean}
+        sensor_update_available: {type: boolean}
+        suggested_plan_controller: {type: boolean}
+        suggested_plan_assets: {type: boolean}
+        suggested_plan_sensor: {type: boolean}
+        local_version: {type: string}
+        local_build_date: {type: string}
+        remote_version: {type: string}
+        remote_build_date: {type: string}
+        sensor_local_version: {type: string}
+        sensor_local_build_date: {type: string}
+        sensor_remote_version: {type: string}
+        sensor_remote_build_date: {type: string}
+    UpdatesStartRequest:
+      type: object
+      properties:
+        plan_update_controller: {type: boolean}
+        plan_update_assets: {type: boolean}
+        plan_update_sensor: {type: boolean}
+      required:
+      - plan_update_controller
+      - plan_update_sensor
+      - plan_update_assets
+    UpdatesStatus:
+      type: object
+      properties:
+        in_progress: {type: boolean}
+        failed: {type: boolean}
+        current_step: {type: integer}
+        step_progress: {type: integer}
+        message: {type: string}
+        update_state: {type: integer}
+        plan_update_controller: {type: boolean}
+        plan_update_assets: {type: boolean}
+        plan_update_sensor: {type: boolean}
+        bytes_done: {type: integer}
+        bytes_total: {type: integer}
+    UpdatesSensorsFlash:
+      type: object
+      properties:
+        state: {type: string, enum: [idle, running, done, failed]}
+        percent: {type: integer}
+        selected: {type: integer}
+        flashed: {type: integer}
+        message: {type: string}
+        message_count: {type: integer}
+        messages:
+          type: array
+          items: {type: string}
+        error: {type: string}
+      required:
+      - state
+      - percent
+      - selected
+      - flashed
+      - message
+      - messages
+      - message_count
+    UpdatesSensorsFlashRequest:
+      type: object
+      properties:
+        sensor: {type: string, enum: [all, T1, T2, T3, T4, B1, B2, B3, B4]}
+      required:
+      - sensor
+    TerminalSelection:
+      type: object
+      required:
+      - antid
+      properties:
+        antid:
+          type: integer
+          enum:
+          - 0
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          - 7
+          - 255
+          description: Use 255 to release the terminal.
+    IqTrigger:
+      type: object
+      properties:
+        mode: {type: string, enum: [interval, downsample, reference, accumulate, batched_accumulate, signal]}
+        interval_chunks: {type: integer}
+        offset_chunks: {type: integer}
+        burst_chunks: {type: integer}
+        sample_rate_hz: {type: integer, enum: [16000, 32000, 64000, 80000, 100000]}
+        threshold: {type: integer}
+        vector_chunks: {type: integer, minimum: 1, maximum: 4}
+        profile_length_chunks:
+          type: integer
+          description: Length of each folded profile in 256-sample chunks.
+          minimum: 1
+          maximum: 4
+        profile_period_chunks:
+          type: integer
+          description: Start-to-start spacing of profiles, in 256-sample chunks.
+          minimum: 24
+          maximum: 1000000
+        profiles_per_batch:
+          type: integer
+          description: Number of profiles in one batch.
+          minimum: 2
+          maximum: 1024
+        batch_period_chunks:
+          type: integer
+          description: Start-to-start spacing of batches in chunks. Zero selects automatic scheduling.
+        holdoff_ms: {type: integer}
+        capture_chunks: {type: integer, minimum: 56, maximum: 112}
+        quiet_threshold: {type: integer}
+        antennas:
+          type: array
+          items: {type: integer, minimum: 0, maximum: 7}
+      description: Only fields for the selected mode are accepted. Within the current mode a write can
+        omit mode to change individual fields.
+    IqBeam:
+      type: object
+      properties:
+        waveform:
+          type: object
+          properties:
+            type: {type: string, enum: [cw, lfm, noise, two-tone, qpsk, file, stream, calibration, restore]}
+            samples: {type: integer}
+            antennas:
+              type: array
+              items: {type: integer, minimum: 0, maximum: 7}
+            amplitude: {type: number}
+            temporary: {type: boolean}
+            slot: {type: integer}
+            crc32: {type: integer}
+            seed: {type: integer}
+            pilot_mask: {type: integer}
+            pilot_samples: {type: integer}
+            variant: {type: integer}
+            chirp_samples: {type: integer}
+            pause_samples: {type: integer}
+            offset_samples: {type: integer}
+            first_hz: {type: number}
+            second_hz: {type: number}
+            frequency_hz: {type: number}
+            start_hz: {type: number}
+            stop_hz: {type: number}
+        real:
+          type: array
+          items: {type: number}
+          minItems: 8
+          maxItems: 8
+        imag:
+          type: array
+          items: {type: number}
+          minItems: 8
+          maxItems: 8
+        delay_samples:
+          type: array
+          items: {type: number}
+          minItems: 8
+          maxItems: 8
+      required:
+      - waveform
+      - real
+      - imag
