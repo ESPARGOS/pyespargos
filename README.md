@@ -285,7 +285,7 @@ Typical examples are:
 By default, the router listens on `127.0.0.1:8400`.
 Open [http://127.0.0.1:8400](http://127.0.0.1:8400) in your browser to use the controller’s web interface through USB.
 
-> **Note:** Firmware updates are not supported through the UART router. Use Ethernet for firmware updates.
+> **Note:** The Update page can provision sensors over USB using the sensor firmware already stored on the controller. Use Ethernet to upload new images or download updates.
 
 ### Use USB directly from pyespargos
 

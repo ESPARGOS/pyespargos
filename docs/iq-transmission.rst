@@ -93,7 +93,7 @@ See :doc:`calibration-methods` for the two methods and their requirements.
 
 To transmit through an antenna feed, configure ``output="antenna_r"`` or
 ``"antenna_l"`` instead. ``"isolated"`` disconnects both antennas and Reference.
-The legacy spelling ``"isolation"`` is also accepted by ``configure()``.
+``configure()`` also accepts ``"isolation"`` as an alias for ``"isolated"``.
 Stopping transmission replaces the samples with silence while replay keeps
 running, preserving calibration timing. Closing the pool also stops TX.
 
