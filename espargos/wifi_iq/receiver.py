@@ -190,7 +190,7 @@ class WiFiIQCluster(SensorCluster):
         self._spatial = None
         self._refined = None
         self.sensor_timestamps[pos] = (p.time_us + (start - p.end) / 20) * 1e-6
-        self.rx_gain[pos] = gain
+        self.rx_gain[pos] = p.normal_table_gain(gain)
         self.epochs[pos] = p.receiver_epoch
         self.cfo[pos] = cfo
         self.rf_switch_state[pos] = p.rf_switch

@@ -64,7 +64,7 @@ class SpatialCSI:
     spatial_streams: int
     frequencies_hz: np.ndarray
     coefficients: np.ndarray
-    rx_gain: int | np.ndarray
+    rx_gain: float | np.ndarray
 
 
 def measure(packet):
@@ -85,4 +85,4 @@ def measure(packet):
     h = h[0]
     measured = np.isfinite(h[:, 0])
     tones = np.arange(len(h)) - len(h) // 2
-    return SpatialCSI("HT20" if config[0] == 2 else "HE20", header["mcs"], streams, tones[measured] * (20000000 // len(h)), h[measured].T.astype(np.complex64), gains[0])
+    return SpatialCSI("HT20" if config[0] == 2 else "HE20", header["mcs"], streams, tones[measured] * (20000000 // len(h)), h[measured].T.astype(np.complex64), packet.normal_table_gain(gains[0]))

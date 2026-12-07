@@ -184,7 +184,7 @@ Demos
 -----
 
 Run either demo from the SDK checkout. Both use the same **RX** drawer. Choose the channel, antenna feed,
-gain mode and analog filter there. Enable **Automatic** to let each sensor set its gain. Turn it off to set
+gain mode and analog filter there. Select **Automatic** to let each sensor set its gain, or **Manual** to set
 a common **RX Gain**. Under **Packet capture**, select the
 capture duration, packet rate limit and which sensors can trigger a shared capture.
 Edits take effect immediately. **Waveform fields** selects the estimator for both
@@ -196,9 +196,9 @@ without recalibrating.
 Camera demo
 ~~~~~~~~~~~
 
-Launch the camera on the channel you want to observe::
+Both demos use the array's current WiFi IQ settings, including channel, gain, RF input and shared trigger. To start with fixed gain instead, pass e.g. ``-o wifi_iq.rx_gain=30``. To select a channel at startup, pass it on the command line::
 
-   python demos/wifi_iq/camera/main.py -s 192.168.1.2 -o wifi_iq.channel=6 -o wifi_iq.rx_gain=30
+   python demos/wifi_iq/camera/main.py -s 192.168.1.2 -o wifi_iq.channel=6
 
 The camera calibrates one array, then overlays the directions of received
 802.11b and OFDM packets on the video. It uses the same beamformers and camera
@@ -206,7 +206,13 @@ alignment controls as the native CSI camera. In either WiFi IQ demo, the
 **Spatial stream** selector switches between the common preamble and an
 individual space-time stream. To start on stream 2, add
 ``-o csi.space_time_stream=2``. Add ``--no-camera`` to view the
-radio overlay alone. Power in WiFi IQ mode is relative to ADC full scale.
+radio overlay alone. Both demos refer CSI amplitudes to RX gain index 20,
+using each antenna's gain during the selected training field. This also applies
+to manual gain. The camera's receiver power readout stays in dBFS so it still
+shows the level at the ADC. For the same amplitude correction in SDK code,
+use ``espargos.wifi_iq.gain_normalized_csi(csi, rx_gain)``. For spatial CSI,
+pass the measurement's own ``rx_gain``. An antenna with an unknown gain or a
+custom expert gain table has no calibrated amplitude and yields NaN.
 
 Instantaneous CSI demo
 ~~~~~~~~~~~~~~~~~~~~~~

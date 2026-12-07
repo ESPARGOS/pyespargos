@@ -110,9 +110,12 @@ class WiFiIQControls(QtCore.QObject):
             self._calibrated = calibrated
             self.changed.emit()
 
-    def start(self, channel, rx_gain, *, gain_mode="manual", boot_sync=True, estimator="headers", rf_switch=2, calibrate=True):
+    def start(self, channel=None, rx_gain=None, *, gain_mode=None, boot_sync=None, estimator="headers", calibrate=True):
         self.setEstimator(estimator)
-        settings = dict(channel=channel, rx_gain=rx_gain, gain_mode=gain_mode, rf_switch=rf_switch, boot_sync=boot_sync)
+        if rx_gain is not None and gain_mode is None:
+            gain_mode = "manual"
+        overrides = dict(channel=channel, rx_gain=rx_gain, gain_mode=gain_mode, boot_sync=boot_sync)
+        settings = {key: value for key, value in overrides.items() if value is not None}
         return self._submit(settings, calibrate)
 
     @QtCore.pyqtSlot("QVariantMap")

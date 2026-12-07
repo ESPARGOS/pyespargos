@@ -5,7 +5,7 @@ from functools import cached_property
 
 import numpy as np
 
-from ..csi_processing import interpolate_lltf_gap
+from ..csi_processing import interpolate_lltf_gap, scale_csi_by_reported_gain
 from ..packet_iq import complex_samples, unpack_words
 
 # The two repeated L-LTF symbols occupy tones -26 through +26.
@@ -19,6 +19,20 @@ _LTF = np.array([
 ])
 # fmt: on
 RECORD_TYPES = (b"WFQ1", b"WFN1", b"WFN2", b"WFC1", b"WFC2", b"WFM1")
+
+
+def gain_normalized_csi(csi, rx_gain):
+    """Refer WiFi IQ coefficients to normal-table RX gain 20 (the web display reference).
+
+    Supply the measured gain of the training field used for these coefficients.
+    Gain axes precede any stream and frequency axes. Missing gains yield NaN.
+    """
+    gains = np.asarray(rx_gain, dtype=np.float32)
+    if gains.ndim >= np.ndim(csi):
+        raise ValueError("RX gain must have one value per receiver, shared across its tones and streams")
+    gains = np.where((gains >= 0) & (gains <= 76) & (gains == np.floor(gains)), gains, np.nan)
+    gains = gains.reshape(gains.shape + (1,) * (np.ndim(csi) - gains.ndim - 1))
+    return scale_csi_by_reported_gain(csi, gains - 20, 0)
 
 
 class WiFiIQPacket:
@@ -63,6 +77,10 @@ class WiFiIQPacket:
     def samples(self):
         """Complex baseband samples in ADC counts, with the WiFi tap's Q polarity corrected."""
         return complex_samples(self.raw, conjugate=True)
+
+    def normal_table_gain(self, gain):
+        # Expert settings can assign arbitrary hardware gains to an index.
+        return np.nan if self.settings >> 24 == 2 or gain is None else gain
 
     def _training_gain(self, start, end):
         if self.kind == b"WFQ1":

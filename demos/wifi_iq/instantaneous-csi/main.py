@@ -5,6 +5,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from PyQt6.QtCore import QPointF, pyqtSlot
+from espargos.wifi_iq import gain_normalized_csi
 from espargos.wifi_iq.symbols import symbol_constellation
 from demos.wifi.common.instantaneous_csi import InstantaneousCSI
 from demos.wifi_iq.common.application import ESPARGOSWiFiIQApplication
@@ -14,9 +15,12 @@ class WiFiIQInstantaneousCSI(InstantaneousCSI, ESPARGOSWiFiIQApplication):
     DEFAULT_CONFIG = {**InstantaneousCSI.DEFAULT_CONFIG, "required_antennas": 1}
     qml_file = Path(__file__).with_name("Main.qml").resolve()
 
-    def _cluster_predicate(self, cluster):
-        # Give the other antennas time to report before displaying a partial packet.
-        return cluster.is_complete or (cluster.age >= 0.1 and super()._cluster_predicate(cluster))
+    def _read_channel_fields(self, additional_keys, allow_incomplete):
+        snapshot = super()._read_channel_fields((*additional_keys, "rx_gain"), allow_incomplete)
+        if snapshot is None:
+            return None
+        phy, (csi, *extra, gain) = snapshot
+        return phy, [gain_normalized_csi(csi, gain), *extra]
 
     def scale_channel(self, csi, levels):
         return self.adc_normalized_channel(csi)

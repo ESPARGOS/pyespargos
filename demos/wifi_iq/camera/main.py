@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 import numpy as np
 from PyQt6 import QtCore
-from espargos.csi_processing import scale_csi_by_reported_gain
+from espargos.wifi_iq import gain_normalized_csi
 from demos.wifi.camera.backend import CSICamera, run_camera
 from demos.wifi_iq.common.application import ESPARGOSWiFiIQApplication
 
@@ -26,20 +26,8 @@ class WiFiIQCamera(CSICamera, ESPARGOSWiFiIQApplication):
     def _polarization_channels(self):
         return self.controls.settings["channel"], 0
 
-    def _on_update_app_state(self, newcfg):
-        super()._on_update_app_state(newcfg)
-        if newcfg.get("beamformer", {}).get("polarization_mode") in ("incorporate", "show") and hasattr(self, "controls") and self.controls.settings and self.controls.settings["rf_switch"] != 4:
-            self.controls.apply({"rf_switch": 4})
-
-    def _process_args(self):
-        super()._process_args()
-        if self.get_initial_config("app", "beamformer", "polarization_mode") != "ignore":
-            self.initial_config["wifi_iq"]["rf_switch"] = 4
-
     def normalize_channel(self, csi, levels):
-        if self.controls.settings.get("gain_mode") == "auto" and self.appconfig.get("beamformer", "polarization_mode") != "ignore":
-            return scale_csi_by_reported_gain(csi, levels[0], 0)
-        return csi
+        return gain_normalized_csi(csi, levels[0])
 
     def received_power(self, csi, levels):
         count = np.isfinite(csi).sum(axis=-1)

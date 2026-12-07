@@ -61,7 +61,8 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
         stream = self.csiconfig.get("space_time_stream")
         if not stream:
             return super()._read_channel_fields(additional_keys, allow_incomplete)
-        measurements, *extra = self.backlog.get_multiple(["spatial_csi", *additional_keys])
+        keys = [key for key in additional_keys if key != "rx_gain"]
+        measurements, *extra = self.backlog.get_multiple(["spatial_csi", *keys])
         selected = [(i, m) for i, m in enumerate(measurements) if m is not None and m.coefficients.shape[-2] >= stream]
         if not selected:
             return None
@@ -79,11 +80,15 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
                 if valid.sum() >= 2:
                     channels[(j, *pos)] = np.interp(frequencies, measurement.frequencies_hz[valid], values[valid], left=np.nan, right=np.nan)
         indices = [i for i, _ in selected]
-        return phy.lower(), [channels, *(field[indices] for field in extra)]
+        fields = {key: field[indices] for key, field in zip(keys, extra)}
+        if "rx_gain" in additional_keys:
+            # HT/HE spatial training can follow an AGC change after the L-LTF.
+            fields["rx_gain"] = np.stack([m.rx_gain for _, m in selected])
+        return phy.lower(), [channels, *(fields[key] for key in additional_keys)]
 
     def _extend_default_config(self, config):
         super()._extend_default_config(config)
-        config["wifi_iq"] = {"channel": 6, "rx_gain": 30, "gain_mode": "manual", "boot_sync": True, "estimator": "headers"}
+        config["wifi_iq"] = {"channel": None, "rx_gain": None, "gain_mode": None, "boot_sync": None, "estimator": "headers"}
 
     def _process_args(self):
         super()._process_args()
@@ -96,11 +101,13 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
 
         if settings["estimator"] not in MODES:
             raise ValueError(f"wifi_iq.estimator must be one of {MODES}")
-        if type(settings["boot_sync"]) is not bool:
+        if settings["boot_sync"] is not None and type(settings["boot_sync"]) is not bool:
             raise ValueError("wifi_iq.boot_sync must be a boolean")
-        if settings["gain_mode"] not in ("auto", "manual"):
+        if settings["gain_mode"] not in (None, "auto", "manual"):
             raise ValueError("wifi_iq.gain_mode must be auto or manual")
         for key, choices in (("channel", range(1, 15)), ("rx_gain", range(77))):
+            if settings[key] is None:
+                continue
             if type(settings[key]) is not int or settings[key] not in choices:
                 raise ValueError(f"wifi_iq.{key} must be an integer from {choices.start} to {choices.stop - 1}")
 

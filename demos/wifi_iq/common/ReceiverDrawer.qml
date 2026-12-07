@@ -35,8 +35,8 @@ Drawer {
         const cfg = wifiIQControls.settings
         if (cfg.channel === undefined) return
         channel.currentIndex = cfg.channel - 1
-        gainMode.checked = cfg.gain_mode === "auto"
-        if (!gain.pressed) gain.value = cfg.rx_gain
+        gainMode.currentIndex = gainMode.modes.indexOf(cfg.gain_mode)
+        if (!gain.pressed && typeof cfg.rx_gain === "number") gain.value = cfg.rx_gain
         feed.value = typeof cfg.rf_switch === "number" ? cfg.rf_switch : -1
         shared.checked = cfg.boot_sync
         triggers.mask = cfg.boot_trigger_mask ?? 255
@@ -110,12 +110,19 @@ Drawer {
                 from: 13; to: 40; valueText: Math.round(value) + " MHz"
             }
             Section { text: "Gain" }
-            FieldLabel { text: "Automatic" }
-            Switch { id: gainMode; onToggled: wifiIQControls.apply({gain_mode: checked ? "auto" : "manual"}) }
+            FieldLabel { text: "Gain mode" }
+            ComboBox {
+                id: gainMode
+                readonly property var modes: ["auto", "manual"]
+                model: ["Automatic", "Manual"]
+                displayText: currentIndex >= 0 ? currentText : wifiIQControls.settings.gain_mode === "expert" ? "Expert" : "Per sensor"
+                onActivated: wifiIQControls.apply({gain_mode: modes[currentIndex]})
+            }
             FieldLabel { text: "RX Gain" }
             Common.GainSlider {
                 id: gain
-                enabled: !gainMode.checked
+                enabled: gainMode.currentIndex === 1
+                valueText: !pressed && Array.isArray(wifiIQControls.settings.rx_gain) ? "Per sensor" : Math.round(value).toString()
                 onValueChanged: if (pressed && !gainUpdate.running) gainUpdate.start()
                 onEdited: { gainUpdate.stop(); wifiIQControls.apply({rx_gain: value}) }
                 Timer { id: gainUpdate; interval: 100; onTriggered: wifiIQControls.apply({rx_gain: gain.value}) }

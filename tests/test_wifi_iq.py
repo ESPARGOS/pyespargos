@@ -10,9 +10,19 @@ import pytest
 
 from espargos import CSIBacklog, MACFilter, SensorMessage, WiFiIQPacket, WiFiIQReceiver
 from espargos.revisions import BoardRevisionDensiflorus
+from espargos.wifi_iq import gain_normalized_csi
 
 FIXTURE = Path(__file__).resolve().parents[1] / "external/espargos-packet-decoders/tests/fixtures/wifi_ofdm_native.npz"
 MAC = bytes.fromhex("024553504951")
+
+
+def test_gain_normalization_preserves_phase_and_spatial_stream_ratios():
+    # One common gain per receiver applies to both streams and every tone.
+    streams = np.array([[1j, 2], [-3j, 4j]], dtype=np.complex64)
+    raw = np.stack([streams, 10 * streams, streams])
+    normalized = gain_normalized_csi(raw, [20, 40, np.nan])
+    np.testing.assert_allclose(normalized[:2], [streams, streams])
+    assert np.isnan(normalized[2]).all()
 
 
 def record(kind, time_us=10000, *, missing=0):

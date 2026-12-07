@@ -23,7 +23,8 @@ def test_failed_calibration_keeps_actual_settings_and_allows_retry():
     pool.wifi_iq.calibrate.side_effect = [TimeoutError("No reference packets"), None]
     controls = WiFiIQControls(pool)
     try:
-        controls.start(5, 30).result(timeout=2)
+        controls.start().result(timeout=2)
+        pool.wifi_iq.configure.assert_not_called()
         app.processEvents()
         assert not controls.busy
         assert controls.settings["channel"] == 5
