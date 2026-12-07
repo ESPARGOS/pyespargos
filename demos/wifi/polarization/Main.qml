@@ -375,10 +375,6 @@ Common.ESPARGOSApplication {
             title: "Settings"
             endpoint: appconfig
 
-            WiFi.CSIBacklogSettings {
-                configManager: appDrawer.configManager
-            }
-
             Label {
                 text: "Show Mean"
                 color: "#ffffff"
@@ -412,6 +408,10 @@ Common.ESPARGOSApplication {
                 width: 0
                 height: 0
                 visible: false
+            }
+
+            WiFi.CSIBacklogSettings {
+                configManager: appDrawer.configManager
             }
 
             // Spacer

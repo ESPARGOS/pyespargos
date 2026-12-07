@@ -21,10 +21,6 @@ Common.ESPARGOSApplication {
 			title: "Settings"
 			endpoint: appconfig
 
-			WiFi.CSIBacklogSettings {
-				configManager: appDrawer.configManager
-			}
-
 			WiFi.CSIAppSettings {
 				id: genericAppSettings
 				insertBefore: genericAppSettingsAnchor
@@ -36,6 +32,10 @@ Common.ESPARGOSApplication {
 				width: 0
 				height: 0
 				visible: false
+			}
+
+			WiFi.CSIBacklogSettings {
+				configManager: appDrawer.configManager
 			}
 
 			// Spacer

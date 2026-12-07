@@ -23,10 +23,6 @@ Common.ESPARGOSApplication {
             title: "Settings"
             endpoint: appconfig
 
-            WiFi.CSIBacklogSettings {
-                configManager: appDrawer.configManager
-            }
-
             // --- Pattern Settings ---
             Label { Layout.columnSpan: 2; text: "Pattern Settings"; color: "#9fb3c8" }
 
@@ -153,6 +149,10 @@ Common.ESPARGOSApplication {
                 id: genericAppSettingsAnchor
                 Layout.columnSpan: 2
                 width: 0; height: 0; visible: false
+            }
+
+            WiFi.CSIBacklogSettings {
+                configManager: appDrawer.configManager
             }
 
 

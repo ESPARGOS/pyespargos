@@ -26,12 +26,6 @@ Common.ESPARGOSApplication {
 			title: "Settings"
 			endpoint: appconfig
 
-			WiFi.CSIBacklogSettings {
-				configManager: appDrawer.configManager
-				antennaKey: "required_antennas"
-				maximumAntennas: backend.sensorCount
-			}
-
 			Label { Layout.columnSpan: 2; text: "Display Settings"; color: "#9fb3c8" }
 
 			Label { text: "Max Age (s)"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
@@ -105,6 +99,12 @@ Common.ESPARGOSApplication {
 				width: 0
 				height: 0
 				visible: false
+			}
+
+			WiFi.CSIBacklogSettings {
+				configManager: appDrawer.configManager
+				antennaKey: "required_antennas"
+				maximumAntennas: backend.sensorCount
 			}
 
 			// Spacer
