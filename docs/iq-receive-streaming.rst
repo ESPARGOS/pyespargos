@@ -66,7 +66,7 @@ address.
        if block.first_sample % 16000 == 0:
            print(block.first_sample, rms.round(1))
 
-   with Pool("myspargel.local") as pool:
+   with Pool("192.168.1.2") as pool:
        pool.configure(mode="iq_rx", frequency_hz=2437e6,
                       sample_rate_hz=16000, rx_gain=30, output="antenna_r")
        pool.calibrate()
@@ -108,7 +108,7 @@ Recording consecutive samples
 
 The data rates above exclude packet headers. Use wired Ethernet for all eight
 antennas at 100 kSa/s. For a recording over a link that sometimes drops packets,
-open the pool with ``Pool("myspargel.local").open(transports=["websocket"])``.
+open the pool with ``Pool("192.168.1.2").open(transports=["websocket"])``.
 The underlying TCP connection retransmits lost network data. A long network
 stall can still fill the sensor buffers, so check the sample indices with
 either transport.
@@ -142,4 +142,4 @@ trigger mode and choose the **Output rate**.
 
 .. code-block:: console
 
-   $ python demos/iq/signal-analyzer/main.py myspargel.local
+   $ python demos/iq/signal-analyzer/main.py 192.168.1.2

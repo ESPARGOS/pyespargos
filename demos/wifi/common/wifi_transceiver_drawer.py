@@ -20,7 +20,7 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
     DEFAULT_CONFIG = {
         "channel": 13,
         "secondary_channel": 2,
-        "calibration": {"per_board": False, "duration": 1.0},
+        "calibration": {"duration": 1.0},
         "show_reference": False,
         "rf_switch": 2,
         "acquire_lltf_force": False,
@@ -283,14 +283,13 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
 
         self.calibration_running = True
         duration = self.cfgman.get("calibration", "duration")
-        per_board = bool(self.cfgman.get("calibration", "per_board"))
         self.calibrationStarted.emit()
 
         def _calibrate_thread():
             success = False
             error_message = ""
             try:
-                self.pool.calibrate(per_board=per_board, duration=duration)
+                self.pool.calibrate(duration=duration)
                 success = True
             except Exception as e:
                 error_message = str(e)

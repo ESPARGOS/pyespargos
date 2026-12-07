@@ -205,6 +205,8 @@ class TXSignals:
             members = set(signal.antennas)
             if antennas is not None and not members.intersection(antennas):
                 continue
+            if members:
+                tx.owner.master_for(tx.owner._selected_clock(members))
             # Waveforms are normally prepared before the first calibration.
             if preparing and not members.intersection(known):
                 continue

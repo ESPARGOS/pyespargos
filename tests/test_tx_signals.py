@@ -1,6 +1,5 @@
 import unittest
 from types import SimpleNamespace
-from threading import RLock
 from contextlib import nullcontext
 from unittest.mock import Mock, patch
 
@@ -8,7 +7,6 @@ import numpy as np
 
 from espargos.control_legacy import LegacyControllerResources
 from espargos import Antenna
-from espargos.calibration import Calibration
 from espargos.steering import Beamspace, Weights
 from espargos.stream_sources import Stream
 from espargos.waveforms import CW, LFM, Noise, IQSamples
@@ -20,8 +18,10 @@ def transmitter(boards=1):
     tx = IQTransmitter.__new__(IQTransmitter)
     tx.closed = False
     tx._stream_scene = {}
-    tx.owner = SimpleNamespace(calibrations=Calibration(()), _lock=RLock())
     tx.boards = [SimpleNamespace(host=f"board{i}") for i in range(boards)]
+    from clock_group_helpers import connected_pool
+
+    tx.owner = connected_pool(tx.boards)
     tx.states = [dict(max_beams=4, modes=["iq_tx"] * 8, sensors=[dict(frequency_hz=2380e6, samples=1024, enabled=True, boot_id=1) for _ in range(8)], schedule_epoch=42) for _ in range(boards)]
     tx.positions = np.zeros((boards, 8, 2))
     tx.positions[:, :, 0] = np.arange(8) * 0.06

@@ -2,9 +2,9 @@
 
 from dataclasses import replace
 from types import SimpleNamespace
+from clock_group_helpers import connected_pool
 import unittest
 from unittest.mock import Mock, patch
-from threading import RLock
 
 import numpy as np
 
@@ -67,7 +67,9 @@ class CalibrationTests(unittest.TestCase):
 
         config = dict(modes=["iq_rx"] * 8, adc_decimation=1, receivers=[dict(rf_freq_hz=2.4e9)] * 8)
         board = SimpleNamespace(host="array", api_version=(4, 4), iq=SimpleNamespace(get_config=lambda: config))
-        owner = SimpleNamespace(_lock=RLock(), open=Mock(), _refresh_receivers=Mock(), boards=[board], calibrations=self.result)
+        owner = connected_pool([board])
+        owner._read_clocks = Mock()
+        owner.calibrations = self.result
         with patch("espargos.pool._rpc", return_value={}) as rpc:
             with self.assertRaisesRegex(ValueError, "complete calibration group"):
                 AntennaSelection(owner, [self.states[0].antenna]).calibrate()
@@ -83,6 +85,8 @@ class CalibrationTests(unittest.TestCase):
         states = [CalibrationState.from_tx_status("array", s) for s in sensors[:2]]
         separate = Calibration(tuple(CalibrationGroup((AntennaCorrection(s, 0, 0),)) for s in states))
         tx = SimpleNamespace(owner=SimpleNamespace(calibrations=separate), boards=[SimpleNamespace(host="array")], states=[dict(sensors=sensors)])
+        tx.owner = connected_pool(tx.boards)
+        tx.owner.calibrations = separate
         signals = TXSignals(tx)
         signals._items = [TXSignal(signals, _SignalSettings(CW(), 0.1, tuple(s.antenna for s in states), Beamspace()))]
         with self.assertRaisesRegex(ValueError, "independent calibration references"):

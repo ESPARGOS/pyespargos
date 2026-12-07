@@ -5,9 +5,7 @@ selection, beamforming or rendering dependencies are required.
 """
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
 
-from espargos.controller_reference import prepare_packet_reference
 import logging
 from PyQt6 import QtCore
 from espargos.board_ble import BLECapability
@@ -164,22 +162,8 @@ class BLEController(QtCore.QObject):
             self._submit(self._calibrate, "Calibrating from reference packets", calibrating=True)
 
     def _calibrate(self):
-        address = self._config.get("reference_address")
-        external = [i for i in self._saved if self._saved[i][2].get("reference_source") == 2]
-        masters = [i for i in self._saved if self._saved[i][2].get("reference_source") == 1]
-        # A master in the aperture supplies the external-reference boards.
-        # Restore its antenna route before measuring its own calibration.
-        with ExitStack() as restore:
-            if external and len(masters) == 1 and self.pool.reference_controller is None and address in (None, self._saved[masters[0]][2].get("reference_address")):
-                if self._config["phy"] != "LE1M":
-                    raise ValueError("Use an external LE2M reference advertiser for LE2M calibration")
-                master = self.pool.boards[masters[0]]
-                address = prepare_packet_reference(restore, master, "ble", self._config["channel"])
-            for i in external:
-                self.receiver.calibrate(board_index=i, reference_address=address)
         for i in self._saved:
-            if i not in external:
-                self.receiver.calibrate(board_index=i, reference_address=self._config.get("reference_address"))
+            self.receiver.calibrate(board_index=i, reference_address=self._config.get("reference_address"))
 
     def report_error(self, message):
         if not self._closed and message != self._status:

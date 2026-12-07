@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch, call
 
 from espargos.board import EspargosAPIVersionError
 from espargos.control_legacy import LegacyControllerResources
-from espargos import Pool, Antenna
+from espargos import ClockGroup, Pool, Antenna
 import espargos.pool as api
 
 
@@ -53,7 +53,7 @@ class FakeBoard(api.board_module.Board):
         self.wifi_tx = Mock()
         self.iq.set_reference = Mock()
         self.wifi_rx.get_channel_overrides.return_value = {"override_active": False}
-        self.wifi_rx.get_config.return_value = {"channel-primary": 6, "channel-secondary": 0}
+        self.wifi_rx.get_config.return_value = {"channel-primary": 6, "channel-secondary": 0, "calib-source": 2 if host == "b" else 1}
 
 
 class PoolTests(unittest.TestCase):
@@ -163,7 +163,7 @@ class PoolTests(unittest.TestCase):
     def test_reference_timeout_identifies_the_reference_controller(self):
         self.boards.side_effect = [FakeBoard("a"), TimeoutError("timed out")]
         with self.assertRaisesRegex(TimeoutError, "reference controller ref.local: timed out"):
-            Pool("a", reference_controller="ref.local").open()
+            Pool(clock_groups=[ClockGroup("a", master="ref.local")]).open()
 
     def test_mixed_board_can_set_the_rate_of_its_only_iq_receiver(self):
         with Pool("a") as pool:
@@ -231,12 +231,11 @@ class PoolTests(unittest.TestCase):
         from espargos import Calibration
 
         config = {"boards": {"one": {"host": "a"}, "two": {"host": "b"}}, "array": [[f"{name}.{r}.{c}" for name in ("one", "two") for c in range(4)] for r in range(2)]}
-        with patch("espargos.csi_scoped_calibration.calibrate_full_array", return_value=Calibration()) as calibrate:
+        with patch("espargos.csi_scoped_calibration.calibrate", return_value=Calibration()) as calibrate:
             with Pool.from_config(config) as owner:
                 owner.calibrate()
-                self.assertTrue(calibrate.call_args.kwargs["per_board"])
-                owner.calibrate(per_board=False)
-                self.assertFalse(calibrate.call_args.kwargs["per_board"])
+                self.assertEqual(set(calibrate.call_args.kwargs["antennas"]), set(owner.antennas))
+                self.assertEqual(owner.master_for(owner.clock_groups[0]).host, "a")
 
     def test_reconnect_preserves_selected_transport(self):
         with Pool("a") as owner:
@@ -370,7 +369,7 @@ class OwnershipTests(unittest.TestCase):
     def test_receivers_borrow_owner_and_have_no_lifecycle(self):
         from espargos import IQReceiver, WiFiTransceiver, Calibration
 
-        owner = Mock(boards=[], calibrations=Calibration())
+        owner = Mock(boards=[], clock_groups=(), calibrations=Calibration())
         iq, csi = IQReceiver(owner), WiFiTransceiver(owner)
         try:
             for receiver in (iq, csi):
@@ -483,7 +482,7 @@ class ProcessingTests(unittest.TestCase):
         with Pool(["a", "b"]) as owner:
             owner.boards[1].iq.config["modes"][1] = "iq_tx"
             owner._receivers["iq"] = Mock(boards=owner.boards)
-            with patch("espargos._iq_calibration.orchestration.calibrate", return_value=Calibration()) as iq, patch.object(owner.wifi, "calibrate_channels", return_value=Calibration()) as wifi:
+            with patch("espargos._iq_calibration.orchestration.calibrate", return_value=Calibration()) as iq, patch("espargos.csi_scoped_calibration.calibrate", return_value=Calibration()) as wifi:
                 owner.select(antennas=[Antenna("a", 0), Antenna("b", 1)]).calibrate(tx_method="monitor")
                 self.assertEqual(iq.call_args.kwargs["scope"].antennas, {Antenna("b", 1)})
                 self.assertEqual(wifi.call_args.kwargs["antennas"], {Antenna("a", 0)})
@@ -494,7 +493,7 @@ class ProcessingTests(unittest.TestCase):
         with Pool("a") as owner:
             owner.boards[0].iq.config["modes"][0] = "iq_rx"
             iq = owner._receivers["iq"] = Mock(boards=owner.boards)
-            with patch.object(owner.wifi, "calibrate_channels", return_value=Calibration()) as wifi, patch("espargos._iq_calibration.orchestration.snapshot", return_value=Calibration()):
+            with patch("espargos.csi_scoped_calibration.calibrate", return_value=Calibration()) as wifi, patch("espargos._iq_calibration.orchestration.snapshot", return_value=Calibration()):
                 owner.calibrate()
             self.assertEqual(iq._sync.call_args.kwargs["scope"].antennas, {Antenna("a", 0)})
             self.assertEqual(wifi.call_args.kwargs["antennas"], {Antenna("a", a) for a in range(1, 8)})
@@ -506,12 +505,12 @@ class ProcessingTests(unittest.TestCase):
             owner.boards[1].iq.config["modes"] = ["iq_rx"] * 8
             iq = owner._receivers["iq"] = Mock(boards=owner.boards)
 
-            def wifi(**kwargs):
+            def wifi(receiver, **kwargs):
                 self.assertEqual(iq._sync.call_args.kwargs["scope"].active, [1])
                 self.assertEqual(kwargs["antennas"], {Antenna("a", a) for a in range(8)})
                 return Calibration()
 
-            with patch.object(owner.wifi, "calibrate_channels", side_effect=wifi) as measure, patch("espargos._iq_calibration.orchestration.snapshot", return_value=Calibration()):
+            with patch("espargos.csi_scoped_calibration.calibrate", side_effect=wifi) as measure, patch("espargos._iq_calibration.orchestration.snapshot", return_value=Calibration()):
                 owner.calibrate()
             measure.assert_called_once()
 
@@ -521,9 +520,11 @@ class ProcessingTests(unittest.TestCase):
         from espargos import IQReceiver, WiFiTransceiver
 
         for cls in (IQReceiver, WiFiTransceiver):
-            receiver = cls(SimpleNamespace(boards=[]))
+            from clock_group_helpers import iq_receiver
+
+            receiver = iq_receiver() if cls is IQReceiver else cls(SimpleNamespace(boards=[]))
             receiver._expected = np.array([[[True, False, True, False], [False] * 4]])
-            cluster = SimpleNamespace(completion=receiver._expected.copy())
+            cluster = SimpleNamespace(completion=receiver._expected.copy(), clock_group=receiver._board_clocks[0] if cls is IQReceiver else None)
             self.assertTrue(receiver._complete(cluster))
             cluster.completion[0, 0, 2] = False
             self.assertFalse(receiver._complete(cluster))

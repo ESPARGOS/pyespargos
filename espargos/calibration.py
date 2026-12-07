@@ -9,6 +9,7 @@ from types import MappingProxyType
 from collections.abc import Mapping
 import math
 from numbers import Integral
+from .clock_group import ClockGroup
 import uuid
 import numpy as np
 
@@ -105,12 +106,15 @@ class CalibrationGroup:
 
     corrections: tuple[AntennaCorrection, ...]
     reference_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    clock_group: ClockGroup | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "corrections", tuple(self.corrections))
         states = [c.state for c in self.corrections]
         if not states or len({s.antenna for s in states}) != len(states):
             raise ValueError("A group needs distinct antennas")
+        if self.clock_group is not None and any(s.antenna.host not in self.clock_group.hosts for s in states):
+            raise ValueError("A calibration group can only contain antennas from its clock group")
         if len({(s.direction, s.frequency_hz, s.sample_rate_hz) for s in states}) != 1:
             raise ValueError("A group must share direction, frequency and sample rate")
 
@@ -159,9 +163,14 @@ class Calibration:
     def require_coherent(self, states):
         """Require current corrections with one reference per RX/TX direction."""
         references = {}
+        clock = None
         for state in states:
             self.correction(state)
             group = next(g for g in self.groups if any(c.state == state for c in g.corrections))
+            if group.clock_group is not None:
+                if clock is not None and clock != group.clock_group:
+                    raise ValueError(f"Sensors are in independent clock groups {clock.hosts} and {group.clock_group.hosts}")
+                clock = group.clock_group
             previous = references.setdefault(state.direction, group.reference_id)
             if previous != group.reference_id:
                 raise ValueError("Sensors have independent calibration references. Calibrate them together or process each group separately.")

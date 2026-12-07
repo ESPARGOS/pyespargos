@@ -161,6 +161,8 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         # the original antenna layout so existing chart series keep their identity.
         csi_backlog = np.where(valid_samples[..., np.newaxis], csi_backlog, np.nan + 1.0j * np.nan)
 
+        board_rows = [[self.pool.hosts.index(host) for host in group.hosts] for group in self.pool.clock_groups]
+
         if display_mode == "constellation":
             axis_limit = self._constellation_axis_limit(csi_key, csi_backlog, levels)
             subcarrierAxis.setMin(-axis_limit)
@@ -169,12 +171,15 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
             axis.setMax(axis_limit - 1)
 
             if relative_phase:
-                csi_backlog_flat = np.reshape(csi_backlog, (csi_backlog.shape[0], -1, csi_backlog.shape[-1]))
-                reference_coefficients = csi_backlog_flat[:, int(np.flatnonzero(valid_antennas)[0]), csi_backlog_flat.shape[-1] // 2]
-                valid_reference_coefficients = np.isfinite(reference_coefficients) & (np.abs(reference_coefficients) > 0)
-                phase_correction = np.ones(csi_backlog.shape[0], dtype=csi_backlog.dtype)
-                phase_correction[valid_reference_coefficients] = np.exp(-1.0j * np.angle(reference_coefficients[valid_reference_coefficients]))
-                csi_backlog = csi_backlog * phase_correction.reshape((-1,) + (1,) * (csi_backlog.ndim - 1))
+                for rows in board_rows:
+                    observed = np.flatnonzero(valid_samples[:, rows].any(axis=0))
+                    if not observed.size:
+                        continue
+                    group = csi_backlog[:, rows]
+                    flat = group.reshape(len(group), -1, group.shape[-1])
+                    reference = flat[:, observed[0], flat.shape[-1] // 2]
+                    phase = np.where(np.isfinite(reference), np.angle(reference), 0)
+                    csi_backlog[:, rows] = group * np.exp(-1j * phase).reshape((-1,) + (1,) * (group.ndim - 1))
 
             finite_samples = np.isfinite(csi_backlog)
             csi_sample_count = np.sum(finite_samples, axis=0)
@@ -201,10 +206,9 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         csi_backlog = np.nan_to_num(csi_backlog, nan=0.0)
         csi_backlog = self.scale_channel(csi_backlog, levels)
 
-        if self.pooldrawer is not None and self.pooldrawer.cfgman.get("calibration", "per_board"):
-            csi_interp = espargos.csi_processing.csi_interp_iterative_by_array(csi_backlog, iterations=5)
-        else:
-            csi_interp = espargos.csi_processing.csi_interp_iterative(csi_backlog, iterations=5)
+        csi_interp = np.empty_like(csi_backlog[0])
+        for rows in board_rows:
+            csi_interp[rows] = espargos.csi_processing.csi_interp_iterative(csi_backlog[:, rows], iterations=5)
         csi_flat = np.reshape(csi_interp, (-1, csi_interp.shape[-1]))
 
         oversampling = self.appconfig.get("oversampling")

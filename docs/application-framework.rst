@@ -70,13 +70,8 @@ loads the layout and cable lengths. Pass ``-c FILE`` for an assembled array or
 ``-s HOST`` for one board in its standard orientation.
 
 A controller can supply the reference without contributing any antennas.
-In a layout file, list the sensing boards under ``combined-array.boards``
-and give the master's address as ``combined-array.reference_controller``.
-For a demo that takes host addresses, supply the master separately. For
-example, this command measures CSI on two boards using a shared reference::
-
-   python demos/wifi/instantaneous-csi/main.py 192.168.1.3,192.168.1.4 \
-       -o pool.reference_controller=192.168.1.2 -o pool.calibration.per_board=false
+List the measurement boards in the layout and give the controller’s address
+as the ``master`` of their clock group. See :ref:`pool-clock-groups`.
 
 The cameras and drawers count measurement boards. The WiFi IQ camera accepts
 one receiving board, which can have a separate reference controller. See

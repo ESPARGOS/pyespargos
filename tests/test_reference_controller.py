@@ -12,7 +12,7 @@ def test_controller_only_master_is_outside_every_sensor_selection():
     config = {
         "boards": {"left": {"host": "left"}, "right": {"host": "right"}},
         "array": [[f"{board}.{r}.{c}" for board in ("left", "right") for c in range(4)] for r in range(2)],
-        "reference_controller": "master",
+        "clock_groups": [{"boards": ["left", "right"], "master": "master"}],
     }
     boards = {name: Mock(spec=Board, host=name) for name in ("left", "right", "master")}
     for b in boards.values():
@@ -21,11 +21,12 @@ def test_controller_only_master_is_outside_every_sensor_selection():
         b.revision = Mock()
         b.revision.antenna_id_to_row_col.side_effect = lambda a: divmod(a, 4)
         b.iq, b.ble, b.wifi_iq, b.wifi_rx, b.wifi_tx = (Mock() for _ in range(5))
+        b.wifi_rx.get_config.return_value = {"calib-source": 1 if b.host == "master" else 2}
         b.iq.get_config.return_value = {"modes": ["wifi", "wifi_iq", "ble", "iq_rx", "iq_tx", "wifi", "wifi", "wifi"]}
     with patch("espargos.pool.Board", side_effect=boards.__getitem__), Pool.from_config(config) as pool:
         master = boards["master"]
-        assert pool.reference_controller is master
-        assert pool.iq.master_board is master and pool.iq.master_index is None
+        assert pool.master_for(pool.clock_groups[0]) is master
+        assert pool.iq.master_board is master
         assert {a.host for a in pool.antennas} == {"left", "right"}
         assert pool.indexing_matrix.shape == (2, 8)
         assert pool.reference_cables["cable_lengths"].shape == (2,)
@@ -35,15 +36,15 @@ def test_controller_only_master_is_outside_every_sensor_selection():
         with patch("espargos.configuration._wait"):
             pool.configure(mode="ble")
         master.start.assert_not_called()
+        master.wifi_rx.get_config.assert_called_once()
+        master.wifi_rx.reset_mock()
         assert not any(cap.mock_calls for cap in (master.iq, master.ble, master.wifi_iq, master.wifi_rx, master.wifi_tx))
     master.close.assert_called_once()
-    with pytest.raises(ValueError, match="distinct"):
-        Pool(["left", "right"], reference_controller="left")
 
 
 @pytest.mark.parametrize("mode", ["wifi", "wifi_iq", "ble"])
 def test_packet_master_restored_when_acquisition_fails(mode):
-    board = Mock(host="master")
+    board = Mock(host="master", api_version=(6, 2))
     board._resources = LegacyControllerResources(board.control)
     board.control.get_json.return_value = {"mode": "iq"}
     radio = board.wifi_rx if mode == "wifi" else getattr(board, mode)

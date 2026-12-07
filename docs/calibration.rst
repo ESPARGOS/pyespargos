@@ -148,6 +148,11 @@ An :class:`Antenna <espargos.calibration.Antenna>` identifies a controller addre
 These IDs are not row/column indices. Use the board revision's mapping when
 indexing array-shaped CSI or IQ data.
 
+See :ref:`calibration-clock-groups` for
+calibrating and receiving from independently clocked groups in one pool.
+
+.. _calibration-antenna-selection:
+
 Choose what to calibrate
 ------------------------
 
@@ -178,10 +183,11 @@ Selecting sensors alone changes no settings.
      - Creates an independent group.
 
 The rule applies separately to RX and TX at each frequency. To combine
-independent groups coherently, calibrate their union together.
+separately measured antennas coherently, calibrate their union together
+while they share one clock.
 
-WiFi calibration can visit several channels in one call. Selected IQ sensors
-need one center frequency and RX sample rate. TX sensors also need prepared
+WiFi calibration can visit several channels in one call. Within each clock group, selected IQ
+sensors need one center frequency and the receivers need one sample rate. TX sensors also need prepared
 waveforms of equal replay length and rate. Reciprocity requires at least two
 selected transmitters at 80 MSa/s. Below 80 MSa/s, use ``tx_method="monitor"``
 and recalibrate after any replay restart. Timestamps alone do not resolve
@@ -271,7 +277,7 @@ clock reference. Subset or multi-channel measurements retain separate groups.
 
    from espargos import Pool
 
-   with Pool("172.16.0.241") as pool:
+   with Pool("192.168.1.3") as pool:
        pool.configure(mode="wifi", channel=6, secondary_channel=0)
        pool.select(antennas=[0, 1, 2, 3]).configure(channel=1)
        receiver = pool.wifi
@@ -304,12 +310,11 @@ We can use a subset of an existing measurement without recalibrating::
 
    from espargos.calibration import Antenna
 
-   subset = result.select(antennas=[Antenna("172.16.0.241", a) for a in [0, 2]])
+   subset = result.select(antennas=[Antenna("192.168.1.3", a) for a in [0, 2]])
 
-WiFi uses a separate reference for each board by default. For a combined
-array sharing a reference, pass ``per_board=False``. A layout loaded with
-:meth:`Pool.from_config() <espargos.pool.Pool.from_config>` supplies cable
-corrections, but does not choose this setting for you:
+WiFi receivers sharing a clock and channel can be calibrated together.
+:meth:`Pool.from_config() <espargos.pool.Pool.from_config>` also supplies
+the cable lengths used to correct for reference propagation delays.
 
 .. code-block:: python
 
@@ -317,7 +322,7 @@ corrections, but does not choose this setting for you:
 
    with Pool.from_config("config/aperture-kit-8x4.yml") as pool:
        pool.configure(mode="wifi", channel=6, secondary_channel=0)
-       result = pool.calibrate(per_board=False)
+       result = pool.calibrate()
 
 Both 20 MHz and bonded 40 MHz WiFi channels are supported.
 
@@ -352,7 +357,7 @@ matches the capture:
            if not receiver.calibration_applies_to(cluster):
                raise RuntimeError("IQ capture does not match the calibration")
            spectrum = np.fft.fftshift(np.fft.fft(cluster.iq, axis=-1), axes=-1)
-           spectrum *= receiver.cal_correction(fft_size=cluster.iq.shape[-1])
+           spectrum *= receiver.cal_correction(fft_size=cluster.iq.shape[-1], clock_group=cluster.clock_group)
            print(spectrum.shape)
 
        receiver.add_callback(receive)
@@ -596,3 +601,110 @@ and its :meth:`response() <espargos.calibration.AntennaCorrection.response>`.
 Apply RX corrections once. TX calibration is already applied on the sensors.
 :attr:`result.diagnostics <espargos.calibration.Calibration.diagnostics>` holds
 the measurement method and available fit results.
+
+.. _calibration-clock-groups:
+
+Calibration across clock groups
+-------------------------------
+
+See :ref:`pool-clock-groups` to declare the wiring and identify the master.
+
+A **clock group** describes a physical connection. A **calibration group**
+records a measurement of particular antennas at particular settings. One
+clock group can have separate measurements for RX and TX, for different
+WiFi channels, or for antenna subsets calibrated separately. Sharing a clock
+makes a joint measurement possible. The antennas still need a usable
+reference signal to measure their relative phase and delay.
+
+``pool.calibrate()`` uses the master of each selected
+clock group. It returns one ``Calibration`` and saves the measured corrections
+in ``pool.calibrations``. For the six-board example, with all antennas
+receiving WiFi on the same channel, the result contains three calibration
+groups covering 32, 8 and 8 antennas. Each measured group's ``clock_group``
+identifies the wiring it belongs to. Two measurements in the same clock group
+can still have independent phase references.
+
+On a fresh pool you can also calibrate just two boards from the kit::
+
+   pair = pool.select(boards=["192.168.1.3", "192.168.1.4"])
+   result = pair.calibrate()
+
+If ``192.168.1.5`` is the kit master, it supplies the reference even though its
+antennas are outside the selection. Only the 16 selected antennas enter the
+result. If all 32 kit antennas already share a calibration, use a subset of
+that result or recalibrate the whole measured group. See
+:ref:`calibration-antenna-selection`.
+
+A call covering multiple clock groups checks their roles before starting
+any measurement. If a reference measurement fails, the call raises an error
+identifying the affected group and antennas. It never silently substitutes
+per-board corrections for a requested joint calibration. To handle groups
+independently, call ``pool.select(boards=group.boards).calibrate()`` for each
+group. A lost timing reference invalidates measurements that depend on it.
+Calibrations in other clock groups remain usable.
+
+WiFi IQ and BLE measure phase one board at a time. Call
+``pool.wifi_iq.calibrate(board_index=i)`` or ``pool.ble.calibrate(board_index=i)``.
+The receiver uses that board’s group master for the reference signal.
+See :doc:`wifi-iq-reception` and :doc:`ble-reception` for the capture settings.
+
+WiFi CSI from independently clocked boards
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A WiFi CSI callback can receive observations of one transmission from **any
+of the pool's clock groups**. For example, we can compare received power at
+three locations without first calibrating them. Matching the packet and
+deciding when to call the application are two separate decisions.
+
+The receiver uses WiFi frame information, such as transmitter address and
+sequence number, to associate reports from different groups. Within a group
+it can also use aligned timestamps to distinguish
+repeated transmissions. If an observation could belong to two transmissions, the receiver skips it. This matters for frames such as ACKs that
+can look identical each time. A callback predicate decides when the
+observations already associated with a packet suffice for that application.
+
+Registering a callback
+without a predicate waits for **every sensor configured for WiFi reception
+in the pool to report CSI for the same transmitted packet**, across all
+clock groups. In the six-board example, all 48 sensors are in WiFi mode::
+
+   pool.wifi.add_callback(receive_csi)
+
+If one of those receivers misses the packet, the default callback skips it.
+To accept partial coverage, supply a predicate. For the board order in
+:ref:`pool-clock-groups`, this one accepts a packet as soon as at
+least one antenna in each of the three locations has reported CSI::
+
+   def heard_at_all_locations(packet):
+       seen = packet.completion  # axes: board, row, column
+       return seen[:4].any() and seen[4].any() and seen[5].any()
+
+   pool.wifi.add_callback(receive_csi, callback_predicate=heard_at_all_locations)
+
+Sample-aligned IQ captures
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The clock source determines the rate at which counters advance. Receivers
+also need a measured common time origin before their timestamps or IQ sample
+indices can identify the same instant. Timestamp-based clustering therefore
+uses only receivers with valid timing alignment in the same clock group.
+An IQ stream carries blocks of samples. Receivers on a common sample grid
+can contribute to the same block. Equal sample indices from the kit and a
+standalone board can refer to different instants.
+
+One IQ callback can serve the entire pool. Each synchronized capture
+identifies its ``clock_group``. By default the callback waits for all expected
+receivers *in that group*. A custom ``callback_predicate`` can accept a
+subset. For example, an application can process kit captures as they arrive::
+
+   def receive(capture):
+       if capture.clock_group == kit:
+           process_kit(capture.iq, capture.completion)
+
+   pool.iq.add_callback(receive)
+
+Here ``kit`` is the group passed to the pool constructor. Array-shaped IQ
+results keep the pool's board indexing. The completion mask is false for
+antennas outside the capture's group. An operation that explicitly requires
+one aligned capture or one coherent beam across independent groups raises
+an error identifying the groups involved.

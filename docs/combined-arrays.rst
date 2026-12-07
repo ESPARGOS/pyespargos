@@ -140,7 +140,7 @@ velocity factor and the measured cable length. Equal cables contribute a
 common delay, so their length differences are zero.
 
 If the master supplies only the reference, give its address as
-``reference_controller`` and leave its antennas out of the layout.
+the clock group’s ``master`` and leave its antennas out of the layout.
 See :doc:`modes` for a controller-only master example.
 
 The configuration describes geometry and cabling. It does not select sensor
@@ -151,12 +151,11 @@ Calibrate for the chosen sensor modes
 ---------------------------------------
 
 :meth:`pool.calibrate() <espargos.pool.Pool.calibrate>` measures the corrections needed for the sensors' current
-roles. For WiFi reception across a shared reference network, use
-``per_board=False`` to relate receivers across boards::
+roles. To calibrate the receivers of a shared-clock kit together::
 
    with Pool.from_config("config/aperture-kit-8x4.yml") as pool:
        pool.configure(mode="wifi", channel=6)
-       calibration = pool.calibrate(per_board=False)
+       calibration = pool.calibrate()
 
 For IQ reception, we configure the sample rate and frequency before calibration::
 

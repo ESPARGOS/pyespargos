@@ -14,7 +14,7 @@ ways to steer the beam while its waveform plays.
 * **Interactive updates.** Call ``tx.steer({beam: direction})`` whenever you
   have a new direction, for example to follow a moving receiver. Updates
   travel over the pool's UDP or WebSocket connection. You can give an update
-  a playback timestamp to synchronize it across antennas.
+  a playback timestamp to synchronize it across antennas in one :ref:`clock group <pool-clock-groups>`.
 * **Prepared scans.** Upload directions and dwell times once with
   ``tx.prepare_steering()``. The sensors can repeat the scan on their own,
   for example while you measure received power at each angle.

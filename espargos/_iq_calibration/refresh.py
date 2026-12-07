@@ -81,12 +81,14 @@ def refresh(owner, timeout):
             raise RuntimeError("Sensor restarted while transferring calibration")
         owner.calibrations = updated
         receiver = owner._receivers.get("iq")
-        if receiver is not None and receiver._calibration is not None:
+        for group, fit in (receiver._fits.items() if receiver is not None else ()):
+            if fit.model is None:
+                continue
             epochs = np.zeros((len(boards), 2, 4), np.uint64)
             grid = np.zeros_like(epochs, dtype=np.int64)
-            model = receiver._calibration
+            model = fit.model
             for state in states:
-                if state.direction != "rx" or not updated.covers([state]) or state.frequency_hz != receiver.calibration_center_frequency or state.sample_rate_hz != receiver.calibration_sample_rate:
+                if state.antenna.host not in group.hosts or state.direction != "rx" or not updated.covers([state]) or state.frequency_hz != fit.center_frequency or state.sample_rate_hz != fit.sample_rate:
                     continue
                 bi = owner.hosts.index(state.antenna.host)
                 pos = (bi, *boards[bi].revision.antenna_id_to_row_col(state.antenna.antid))
@@ -94,8 +96,8 @@ def refresh(owner, timeout):
                 model.timing_offsets[pos] = model.reference_path_delays[pos] - c.delay_s
                 model.phase_offsets[pos] = -c.phase_rad - 2 * np.pi * state.frequency_hz * model.reference_path_delays[pos]
                 epochs[pos], grid[pos] = state.epoch, state.sample_origin_ns
-            receiver._calibration_epoch = epochs.tobytes()
-            receiver._calibration_grid_origin = grid
+            fit.epoch = epochs.tobytes()
+            fit.grid_origin = grid
         return updated
     except Exception:
         owner.calibrations = owner.calibrations.without(owner.antennas)

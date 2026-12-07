@@ -146,6 +146,9 @@ class _Scene:
                     raise RuntimeError(f"{antenna}: playback clock is unavailable")
                 targets[board, a] = (sensor["epoch"], sensor["applied_generation"], session)
                 grids[board, a] = sensor["sync_seq"], sensor["applied_sample_rate_hz"]
+        if synchronized and len(self.beams) > 1:
+            antennas = [antenna for sensors in self.signal_states.values() for _, antenna, _, _ in sensors]
+            self.tx.owner.master_for(self.tx.owner._selected_clock(antennas))
         if synchronized and len(set(grids.values())) != 1:
             raise ValueError("Steering participants require one calibrated sample grid")
         return targets, grids

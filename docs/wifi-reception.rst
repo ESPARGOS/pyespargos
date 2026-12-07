@@ -37,10 +37,8 @@ We can tune subsets of sensors to different WiFi channels. For example:
        pool.select(antennas=[0, 1, 2, 3]).configure(channel=1)
        calibration = pool.calibrate()
 
-This produces separate RX calibration groups for the two channels on each board.
-For boards connected to one common reference, use
-:meth:`pool.calibrate(per_board=False) <espargos.pool.Pool.calibrate>` to relate their WiFi receivers across boards.
-Geometry does not imply a shared reference connection.
+Each clock group has a separate RX calibration for each channel in use.
+See :ref:`calibration-clock-groups` for how the receiver matches packets across groups.
 
 Minimal Example
 ---------------
@@ -85,8 +83,10 @@ Most CSI applications use :class:`.WiFiTransceiver`, even when working with only
 **The** :class:`.WiFiTransceiver` **class** is responsible for handling the clustering of CSI from one or multiple ESPARGOS boards.
 When the microcontrollers ("sensors") on the ESPARGOS array board receive a WiFi packet, they just forward the CSI estimates to the central controller together with packet metadata like MAC address, timestamp and frame counter.
 The controller then forwards the CSI estimates to the computer running *pyespargos*, which is then responsible for figuring out which CSI estimates belong to the same WiFi packet.
-This is easy to achieve by finding matching packet metadata.
-By default, the CSI callback is only triggered if CSI is available from *all* sensors, but you can change this behavior (see documentation of :func:`~espargos.wifi_transceiver.WiFiTransceiver.add_callback` for details).
+By default, the callback runs once every sensor configured for WiFi reception
+in the pool has reported CSI for the same transmitted packet. If a receiver
+misses that packet, the callback skips it. To accept fewer receivers, pass a
+``callback_predicate`` to :meth:`~espargos.wifi_transceiver.WiFiTransceiver.add_callback`.
 The example enables ``acquire_csi_force_lltf`` so that every supported OFDM packet is represented by its L-LTF channel estimate, regardless of whether its native format is legacy, HT, or HE.
 This gives applications a consistent 53-subcarrier CSI representation across different transmitters.
 The callback predicate additionally ignores packets without usable L-LTF CSI, such as 802.11b packets.

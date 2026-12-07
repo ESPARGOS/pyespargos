@@ -103,19 +103,6 @@ Drawer {
 				}
 			}
 
-			Label { text: "Per Board"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			Switch {
-				id: perBoardCalibSwitch
-				property string configKey: "calibration.per_board"
-				property string configProp: "checked"
-				property var encode: function(v) { return v ? 1 : 0 }
-				property var decode: function(v) { return !!v }
-				Component.onCompleted: poolConfigManager.register(this)
-				onCheckedChanged: poolConfigManager.onControlChanged(this)
-				checked: false
-				ToolTip.visible: root.tooltipsEnabled && hovered
-				ToolTip.text: "For multi-board setups: Calibrate each ESPARGOS board independently. Enable this when boards do not share one common clock and phase reference signal."
-			}
 			// Section: Signal Path
 			Label { Layout.columnSpan: 2; text: "Signal Path / Format"; color: "#9fb3c8" }
 			Label { text: "RF input"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }

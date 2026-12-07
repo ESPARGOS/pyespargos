@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from contextvars import ContextVar
+from contextlib import contextmanager
+import logging
 from threading import RLock, Lock, Event, Thread, current_thread
 import time
 import math
@@ -13,6 +16,7 @@ import yaml
 from .array_geometry import ArrayGeometry
 from .board import Board
 from . import board as board_module
+from .clock_group import ClockGroup
 from .calibration import Antenna, Calibration
 from .iq_rx_stream import receive_sample_rate
 from .iq_transmitter import IQTransmitter
@@ -136,7 +140,10 @@ class AntennaSelection:
         owner = self._pool
         with owner._lock:
             owner.open()
-            return measure(owner, self.antennas, path, reference_delays_s, timeout, method=method)
+            group = owner._selected_clock(self.antennas)
+            owner.master_for(group)
+            with owner._using_clock(group):
+                return measure(owner, self.antennas, path, reference_delays_s, timeout, method=method)
 
     def start_transmission(self, *, amplitude=1.0):
         """Unmute selected IQ transmitters, scaling their prepared waveforms.
@@ -193,109 +200,107 @@ class AntennaSelection:
                     _rpc(board, "iq/tx", {"transmitters": changes})
                     _wait(board, lambda s, changes=changes: all(not s["sensors"][v["antid"]]["enabled"] or abs(s["sensors"][v["antid"]]["applied_amplitude"]) < 1e-6 for v in changes), 10)
 
-    def calibrate(self, *, tx_method="reciprocity", path="reference", duration=2, per_board=True):
-        """Calibrate configured roles and return only the requested coverage.
-
-        IQ measurement uses only selected sensors and restores their roles.
-        Selected IQ sensors need one frequency/rate. RF inputs can be selected per sensor on API 6. Capture triggers
-        apply to the board. With other IQ sensors on the same board, subgroup
-        calibration needs an existing synchronized grid at 80 MSa/s.
-        Existing calibration groups must be selected in full for recalibration.
-        WiFi groups retain their individual channels. Calibrating the whole pool
-        on one WiFi channel also updates the CSI backlog corrections and
-        timestamp association. Set per_board=False only
-        for boards connected to a common reference. Geometry does not select
-        a reference domain. Stored corrections do not
-        become valid again merely by restoring a previous configuration.
-        """
-        owner = self._pool
+    def calibrate(self, *, tx_method="reciprocity", path="reference", duration=2):
+        """Measure selected antennas together within each declared clock group."""
         if not math.isfinite(duration) or duration <= 0:
             raise ValueError("duration must be positive and finite")
         if tx_method not in ("monitor", "reciprocity") or path not in ("reference", "antenna_l", "antenna_r"):
             raise ValueError("Unknown TX calibration method or signal path")
         if tx_method == "monitor" and path != "reference":
             raise ValueError("Monitor calibration requires the reference path")
+        owner = self._pool
         with owner._lock:
             owner.open()
-            configs = [b.iq.get_config() if b.api_version[0] >= 4 else {"modes": ["wifi"] * 8} for b in owner.boards]
-            owner._refresh_receivers(configs)
-            selected = set(self.antennas)
-            roles = {Antenna(b.host, a): c["modes"][a] for b, c in zip(owner.boards, configs) for a in range(8)}
-            if any(roles[a] == "ble" for a in selected):
-                raise ValueError("Use pool.ble.calibrate() for narrowband BLE phase calibration")
-            if any(roles[a] == "wifi_iq" for a in selected):
-                raise ValueError("Use pool.wifi_iq.calibrate() for WiFi IQ phase calibration")
-            iq_selected = {a for a in selected if roles[a] != "wifi"}
-            wifi_selected = selected - iq_selected
-            # Validate every role before either IQ or WiFi acquisition starts.
-            tx_states = [_rpc(b, "iq/tx") for b in owner.boards] if iq_selected else []
-            keys = []
-            iq_rates = set()
-            for bi, (board, config) in enumerate(zip(owner.boards, configs)):
-                if "iq_tx" in config["modes"] and any(a.host == board.host for a in iq_selected) and any(s.get("stream_session") or s.get("steer_active_beams") for s in tx_states[bi]["sensors"]):
-                    raise RuntimeError(f"{board.host}: close the TX stream writer and stop any steering sweep before calibrating")
-                for a in range(8):
-                    antenna = Antenna(board.host, a)
-                    if antenna in iq_selected:
-                        direction = "tx" if roles[antenna] == "iq_tx" else "rx"
-                        frequency = tx_states[bi]["sensors"][a]["frequency_hz"] if direction == "tx" else config["receivers"][a]["rf_freq_hz"]
-                        keys.append((antenna, direction, frequency))
-                        if direction == "rx":
-                            iq_rates.add(receive_sample_rate(config))
-            if wifi_selected:
-                from .csi_scoped_calibration import states
-
-                current = states(owner.wifi)
-                keys.extend((a, "rx", current[a].frequency_hz) for a in wifi_selected)
-            owner.calibrations._check_replacement(keys)
+            owner._read_clocks()
+            selected = {a.host for a in self.antennas}
+            groups = [g for g in owner.clock_groups if selected.intersection(g.hosts)]
+            for group in groups:
+                owner.master_for(group)
             result = Calibration()
-            if iq_selected:
-                from ._iq_calibration.scope import CalibrationScope
-                from ._iq_calibration.orchestration import calibrate, snapshot
-
-                tx_selected = [a for a in iq_selected if roles[a] == "iq_tx"]
-                if tx_selected and tx_method == "reciprocity" and len(tx_selected) < 2:
-                    raise ValueError("Reciprocity calibration requires at least two selected IQ transmitters")
-                centers = {frequency for antenna, _, frequency in keys if antenna in iq_selected}
-                if len(centers) != 1 or len(iq_rates) > 1:
-                    raise ValueError("Selected IQ sensors require one frequency and RX sample rate")
-                scope = CalibrationScope(owner.iq, iq_selected)
-                scope.check_sync(configs)
-                cables = dict(cable_lengths=owner._geometry.cables, cable_velocity_factors=owner._geometry.velocity_factors)
+            for group in groups:
+                selection = self.select(boards=group.hosts)
                 try:
-                    if tx_selected:
-                        measured = calibrate(owner.iq, method=tx_method, path=path, scope=scope, **cables)
-                    else:
-                        owner.iq._sync(center_hz=next(iter(centers)), scope=scope, publish=False, **cables)
-                        measured = snapshot(owner.iq, scope=scope)
-                except Exception:
-                    owner.calibrations = owner.calibrations.without(iq_selected)
+                    with owner._using_clock(group):
+                        measured = selection._calibrate_group(tx_method, path, duration)
+                except Exception as error:
+                    error.add_note("Clock group: " + ", ".join(group.hosts))
                     raise
                 result = result.merge(measured)
-                if owner._receivers.get("wifi") is not None:
-                    owner._receivers.get("wifi").invalidate_calibration(antennas=iq_selected)
-            if wifi_selected:
-                from .csi_scoped_calibration import calibrate_full_array
-
-                uniform_channel = len({(dict(current[a].settings)["primary"], dict(current[a].settings)["secondary"]) for a in wifi_selected}) == 1
-                if wifi_selected == set(owner.antennas) and uniform_channel:
-                    # Keep the full-array CSI correction and clock association
-                    # used by backlogs and WiFi TX schedules, from one capture.
-                    measured = calibrate_full_array(owner.wifi, per_board=per_board, duration=duration, cable_lengths=owner._geometry.cables, cable_velocity_factors=owner._geometry.velocity_factors)
-                else:
-                    measured = owner.wifi.calibrate_channels(
-                        antennas=wifi_selected,
-                        per_board=per_board,
-                        duration=duration,
-                        run_in_thread=not owner.wifi.processing,
-                        cable_lengths=None if per_board else owner._geometry.cables,
-                        cable_velocity_factors=None if per_board else owner._geometry.velocity_factors,
-                    )
-                result = result.merge(measured)
-            owner.calibrations = owner.calibrations.merge(result)
-            if owner._tx is not None and not owner._tx.closed:
-                owner._tx.read()
             return result
+
+    def _calibrate_group(self, tx_method, path, duration):
+        owner = self._pool
+        configs = [b.iq.get_config() if b.api_version[0] >= 4 else {"modes": ["wifi"] * 8} for b in owner.boards]
+        owner._refresh_receivers(configs)
+        selected = set(self.antennas)
+        roles = {Antenna(b.host, a): c["modes"][a] for b, c in zip(owner.boards, configs) for a in range(8)}
+        if any(roles[a] == "ble" for a in selected):
+            raise ValueError("Use pool.ble.calibrate() for narrowband BLE phase calibration")
+        if any(roles[a] == "wifi_iq" for a in selected):
+            raise ValueError("Use pool.wifi_iq.calibrate() for WiFi IQ phase calibration")
+        iq_selected = {a for a in selected if roles[a] != "wifi"}
+        wifi_selected = selected - iq_selected
+        # Validate every role before either IQ or WiFi acquisition starts.
+        tx_states = [_rpc(b, "iq/tx") for b in owner.boards] if iq_selected else []
+        keys = []
+        iq_rates = set()
+        for bi, (board, config) in enumerate(zip(owner.boards, configs)):
+            if "iq_tx" in config["modes"] and any(a.host == board.host for a in iq_selected) and any(s.get("stream_session") or s.get("steer_active_beams") for s in tx_states[bi]["sensors"]):
+                raise RuntimeError(f"{board.host}: close the TX stream writer and stop any steering sweep before calibrating")
+            for a in range(8):
+                antenna = Antenna(board.host, a)
+                if antenna in iq_selected:
+                    direction = "tx" if roles[antenna] == "iq_tx" else "rx"
+                    frequency = tx_states[bi]["sensors"][a]["frequency_hz"] if direction == "tx" else config["receivers"][a]["rf_freq_hz"]
+                    keys.append((antenna, direction, frequency))
+                    if direction == "rx":
+                        iq_rates.add(receive_sample_rate(config))
+        if wifi_selected:
+            from .csi_scoped_calibration import states
+
+            current = states(owner.wifi)
+            keys.extend((a, "rx", current[a].frequency_hz) for a in wifi_selected)
+        owner.calibrations._check_replacement(keys)
+        result = Calibration()
+        if iq_selected:
+            from ._iq_calibration.scope import CalibrationScope
+            from ._iq_calibration.orchestration import calibrate, snapshot
+
+            tx_selected = [a for a in iq_selected if roles[a] == "iq_tx"]
+            if tx_selected and tx_method == "reciprocity" and len(tx_selected) < 2:
+                raise ValueError("Reciprocity calibration requires at least two selected IQ transmitters")
+            centers = {frequency for antenna, _, frequency in keys if antenna in iq_selected}
+            if len(centers) != 1 or len(iq_rates) > 1:
+                raise ValueError("Selected IQ sensors require one frequency and RX sample rate")
+            scope = CalibrationScope(owner.iq, iq_selected)
+            scope.check_sync(configs)
+            cables = dict(cable_lengths=owner._geometry.cables, cable_velocity_factors=owner._geometry.velocity_factors)
+            try:
+                if tx_selected:
+                    measured = calibrate(owner.iq, method=tx_method, path=path, scope=scope, **cables)
+                else:
+                    owner.iq._sync(center_hz=next(iter(centers)), scope=scope, publish=False, **cables)
+                    measured = snapshot(owner.iq, scope=scope)
+            except Exception:
+                owner.calibrations = owner.calibrations.without(iq_selected)
+                raise
+            owner.calibrations = owner.calibrations.merge(measured)
+            result = result.merge(measured)
+            if owner._receivers.get("wifi") is not None:
+                owner._receivers.get("wifi").invalidate_calibration(antennas=iq_selected)
+        if wifi_selected:
+            from .csi_scoped_calibration import calibrate
+
+            try:
+                measured = calibrate(owner.wifi, antennas=wifi_selected, duration=duration, run_in_thread=not owner.wifi.processing, **owner.reference_cables)
+            except Exception:
+                owner.calibrations = owner.calibrations.without(wifi_selected)
+                raise
+            owner.calibrations = owner.calibrations.merge(measured)
+            result = result.merge(measured)
+        if owner._tx is not None and not owner._tx.closed:
+            owner._tx.read()
+        return result
 
 
 class Pool(AntennaSelection):
@@ -308,35 +313,43 @@ class Pool(AntennaSelection):
     leaves transmission muted. Operations are blocking.
     """
 
-    def __init__(self, boards, *, reference_controller=None):
-        """Use Board objects or addresses, without requiring antenna geometry.
+    def __init__(self, boards=None, *, clock_groups=None):
+        """Pass boards on one clock or declare multiple independent clock groups."""
+        if (boards is None) == (clock_groups is None):
+            raise ValueError("Pass either boards or clock_groups")
+        groups = (ClockGroup(boards),) if boards is not None else tuple(clock_groups)
+        if not groups or not all(isinstance(g, ClockGroup) for g in groups):
+            raise ValueError("clock_groups must contain ClockGroup objects")
+        self._initialize(ArrayGeometry([h for g in groups for h in g.hosts]), groups)
 
-        Use reference_controller for the address of a separate reference master
-        whose sensors are outside the aperture.
-        Supplied Board objects are reused. This pool owns their lifetime once
-        passed in, so do not share them between independently managed pools.
-        """
-        items = [boards] if isinstance(boards, (str, board_module.Board)) else list(boards)
-        if any(not isinstance(b, (str, board_module.Board)) for b in items):
-            raise TypeError("Pool expects Board objects or controller addresses")
-        hosts = [b if isinstance(b, str) else b.host for b in items]
-        self._initialize(ArrayGeometry(hosts), reference_controller)
-        self._provided = {b.host: b for b in items if not isinstance(b, str)}
-
-    def _initialize(self, geometry, reference_controller):
+    def _initialize(self, geometry, groups):
         self._geometry = geometry
         self.hosts, self.names = list(geometry.hosts), list(geometry.names)
-        if reference_controller is not None and (not isinstance(reference_controller, str) or not reference_controller.strip() or reference_controller in self.hosts):
-            raise ValueError("reference_controller must be an address distinct from the measurement boards")
-        self.reference_controller_host = reference_controller
-        self.reference_controller = None
-        self.boards = []
+        self.clock_groups = tuple(groups)
+        self._clock_by_host = {}
         self._provided = {}
+        self._external = {}
+        self._masters = {}
+        self._clock_errors = {}
+        self._active_clock = ContextVar("calibration_clock", default=None)
+        for group in self.clock_groups:
+            for host in dict.fromkeys((*group.hosts, group.master_host)):
+                if host is None:
+                    continue
+                if host in self._clock_by_host:
+                    raise ValueError(f"{host} belongs to multiple clock groups")
+                self._clock_by_host[host] = group
+            for board in (*group.boards, group.master):
+                if isinstance(board, board_module.Board):
+                    self._provided[board.host] = board
+        if sorted(h for g in groups for h in g.hosts) != sorted(self.hosts):
+            raise ValueError("Clock groups must cover every measurement board exactly once")
+        self.boards = []
         self._opened = False
         self._receivers = {}
         self._tx = None
-        self._monitor = None
-        self._reference_stream_started = False
+        self._monitors = {}
+        self._reference_streams = set()
         self._iq_tx_boards = set()
         self._wifi_tx_boards = set()
         self._reference_boards = set()
@@ -354,14 +367,27 @@ class Pool(AntennaSelection):
         """Read the existing combined-array YAML format, or an equivalent dict.
 
         Optional host overrides follow the named board order in the file.
-        An optional reference_controller address beside boards names a dedicated master.
+        Optional clock_groups refer to the measurement boards by layout name.
         Demo-specific YAML sections are ignored. No modes or TX are enabled.
         """
         data = yaml.safe_load(Path(config).read_text()) if isinstance(config, (str, Path)) else config
         data = data.get("combined-array", data)
         geometry = ArrayGeometry(hosts, config=data)
         pool = cls.__new__(cls)
-        pool._initialize(geometry, data.get("reference_controller"))
+        names = dict(zip(geometry.names, geometry.hosts))
+        if "reference_controller" in data:
+            raise ValueError("Use clock_groups with a master address for a reference-only controller")
+        groups = [ClockGroup(geometry.hosts)]
+        if "clock_groups" in data:
+            groups = []
+            for entry in data["clock_groups"]:
+                master = entry.get("master")
+                try:
+                    members = [names[n] for n in entry["boards"]]
+                except KeyError as error:
+                    raise ValueError(f"Unknown clock group board in layout: {error}") from error
+                groups.append(ClockGroup(members, master=names.get(master, master)))
+        pool._initialize(geometry, groups)
         return pool
 
     @property
@@ -392,10 +418,13 @@ class Pool(AntennaSelection):
                     self.boards.append(board)
                     operation = "start the sensor stream on"
                     board.start(transports=transports)
-                if self.reference_controller_host is not None:
-                    target = f"reference controller {self.reference_controller_host}"
-                    operation = "connect to"
-                    self.reference_controller = Board(self.reference_controller_host)
+                for group in self.clock_groups:
+                    host = group.master_host
+                    if host and host not in self.hosts:
+                        target = f"reference controller {host}"
+                        operation = "connect to"
+                        self._external[host] = self._provided.get(host) or Board(host)
+                self._read_clocks()
                 self._transports = transports
                 self._opened = True
             except Exception as error:
@@ -414,26 +443,98 @@ class Pool(AntennaSelection):
                 raise
             return self
 
+    def _read_clocks(self):
+        sources = {}
+        boards = {b.host: b for b in (*self.boards, *self._external.values())}
+        for host, board in boards.items():
+            try:
+                sources[host] = board.wifi_rx.get_config()["calib-source"]
+            except (KeyError, OSError, board_module.EspargosHTTPStatusError, board_module.EspargosUnexpectedResponseError) as error:
+                logging.getLogger(__name__).debug("Cannot read clock source on %s: %s", host, error)
+                sources[host] = None
+        masters, errors = {}, {}
+        for group in self.clock_groups:
+            try:
+                masters[group] = boards[group._resolve_master(sources)]
+            except ValueError as error:
+                errors[group] = str(error)
+                logging.getLogger(__name__).warning("%s", error)
+        changed = [(group, board) for group, board in self._masters.items() if masters.get(group) is not board]
+        self._clock_errors, self._masters = errors, masters
+        for group, previous in changed:
+            self._invalidate_clock(group)
+            if previous in self._monitors:
+                monitor = self._monitors.pop(previous)
+                try:
+                    _rpc(previous, "iq/monitor", {"enabled": False})
+                finally:
+                    monitor.close()
+
+    def _invalidate_clock(self, group):
+        antennas = self.select(boards=group.hosts).antennas
+        self.calibrations = self.calibrations.without(antennas)
+        if (wifi := self._receivers.get("wifi")) is not None:
+            wifi.invalidate_calibration(antennas=antennas)
+        if (iq := self._receivers.get("iq")) is not None:
+            iq._invalidate_rx_phases(antennas)
+            iq.clear_chunks()
+        for name in ("ble", "wifi_iq"):
+            receiver = self._receivers.get(name)
+            if receiver is not None:
+                for i, board in enumerate(self.boards):
+                    if board.host in group.hosts:
+                        receiver.invalidate_calibration(board_index=i)
+
+    def master_for(self, group):
+        """Return the validated clock source of a group in this pool."""
+        if self._closed or not self._opened:
+            self.open()
+        if group in self._clock_errors:
+            raise ValueError(self._clock_errors[group])
+        if group not in self._masters:
+            raise ValueError("Clock group is outside this pool")
+        return self._masters[group]
+
+    @contextmanager
+    def _using_clock(self, group):
+        """Route calibration commands to this group's master for the duration of a measurement."""
+        token = self._active_clock.set(group)
+        try:
+            yield
+        finally:
+            self._active_clock.reset(token)
+
+    def _operation_clock(self):
+        group = self._active_clock.get()
+        return group if group is not None else self._selected_clock(self.antennas)
+
+    def _selected_clock(self, antennas):
+        groups = {self._clock_by_host[a.host] for a in antennas}
+        if len(groups) != 1:
+            raise ValueError("Select antennas in one clock group for this operation: " + str([g.hosts for g in groups]))
+        return groups.pop()
+
     def reconnect(self):
         """Restart shared streams after a device reboot or connection failure."""
         with self._lock:
             self.open()
             streams = list(self.boards)
-            if self.reference_controller is not None and self._reference_stream_started:
-                streams.append(self.reference_controller)
+            streams.extend(self._reference_streams)
             for board in streams:
                 board.stop()
                 board.start(transports=self._transports)
+            self._read_clocks()
 
     def reboot(self):
         """Reboot every board. Call reconnect() once the devices are reachable."""
         with self._lock:
             self.open()
-            self.calibrations = Calibration()
+            for group in self.clock_groups:
+                self._invalidate_clock(group)
             for board in self.boards:
                 board.reboot()
-            if self.reference_controller is not None:
-                self.reference_controller.reboot()
+            for board in self._external.values():
+                board.reboot()
 
     def _refresh_receivers(self, configs=None):
         """Snapshot operating roles outside the callback thread."""
@@ -539,36 +640,44 @@ class Pool(AntennaSelection):
             self.open()
             if not self.calibrations.groups:
                 return self.calibrations
+            self._read_clocks()
+            if not self.calibrations.groups:
+                return self.calibrations
+            for group in self.calibrations.groups:
+                if group.clock_group is not None:
+                    self.master_for(group.clock_group)
             return refresh(self, timeout)
 
     def _open_monitor(self, board):
         from .reference_monitor import ReferenceMonitor
 
-        if board is self.reference_controller:
+        if board in self._external.values() and board not in self._reference_streams:
             board.start(transports=self._transports)
-            self._reference_stream_started = True
+            self._reference_streams.add(board)
         return ReferenceMonitor(board)
 
-    def configure_monitor(self, config):
-        """Configure the reference monitor on the master controller."""
+    def configure_monitor(self, config, *, clock_group=None):
+        """Configure a master’s reference monitor. Specify its clock group in a multi-clock pool."""
 
         with self._lock:
             self.open()
-            board = self.iq.master_board
+            group = clock_group or self._operation_clock()
+            board = self.master_for(group)
+            current = self._monitors.get(board)
             if not config.get("enabled", True):
                 _rpc(board, "iq/monitor", {"enabled": False})
-                if self._monitor is not None:
-                    self._monitor.close()
-                    self._monitor = None
+                if current is not None:
+                    current.close()
+                    del self._monitors[board]
                 return None
-            monitor = self._monitor or self._open_monitor(board)
+            monitor = current or self._open_monitor(board)
             try:
                 _rpc(board, "iq/monitor", {**config, "enabled": True})
             except Exception:
-                if self._monitor is None:
+                if current is None:
                     monitor.close()
                 raise
-            self._monitor = monitor
+            self._monitors[board] = monitor
             return monitor
 
     @property
@@ -658,10 +767,10 @@ class Pool(AntennaSelection):
             except Exception as e:
                 errors.append(e)
 
-        if self._monitor is not None:
-            attempt(lambda: _rpc(self._monitor.board, "iq/monitor", {"enabled": False}))
-            attempt(self._monitor.close)
-            self._monitor = None
+        for board, monitor in self._monitors.items():
+            attempt(lambda b=board: _rpc(b, "iq/monitor", {"enabled": False}))
+            attempt(monitor.close)
+        self._monitors.clear()
         if self._tx is not None and not self._tx.closed:
             attempt(self._tx.close)
         else:
@@ -677,10 +786,10 @@ class Pool(AntennaSelection):
                 attempt(pool._close)
         for b in self.boards:
             attempt(b.close)
-        if self.reference_controller is not None:
-            attempt(self.reference_controller.close)
+        for b in self._external.values():
+            attempt(b.close)
         for b in self._provided.values():
-            if b not in self.boards:
+            if b not in self.boards and b not in self._external.values():
                 attempt(b.close)
         if errors:
             raise ExceptionGroup("Pool shutdown failed", errors)

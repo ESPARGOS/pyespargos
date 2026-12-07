@@ -55,8 +55,8 @@ def calibrate(receiver, board_index, samples, timeout, reference_address):
             raise BLECalibrationError("BLE phase calibration requires LE1M or LE2M")
         if not np.all(receiver._expected[board_index]):
             raise BLECalibrationError("BLE phase calibration currently requires all eight sensors on the board")
-        controller = getattr(receiver._owner, "reference_controller", None)
-        if reference_address is None and controller is not None:
+        controller = receiver._owner.master_for(receiver._owner._clock_by_host[board.host]) if reference_address is None else None
+        if controller is not None and controller is not board:
             from .controller_reference import prepare_packet_reference
 
             if config["phy"] != "LE1M":

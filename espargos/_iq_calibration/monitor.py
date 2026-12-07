@@ -209,7 +209,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                 if sensor["boot_id"] != saved_tx[bi]["sensors"][a]["boot_id"] or sensor["epoch"] != epochs[bi, a]:
                     raise RuntimeError("A transmitter restarted during calibration")
         success = True
-        pool._calibration = rx_cal
+        pool._fit().model = rx_cal
         return {
             "calibration": corrections,
             "phase_residual_deg": phase_error,
@@ -252,7 +252,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
         monitor.close()
         pool._calibrating = False
         if not success or errors:
-            pool._calibration = None
+            pool._fit().model = None
         if success and not errors:
             try:
                 _map(lambda pair: _rpc(pair[1], "iq/tx", {"muted": saved_tx[pair[0]]["muted"]}), [(bi, boards[bi]) for bi in scope.active])

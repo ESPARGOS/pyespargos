@@ -2,6 +2,7 @@
 
 import unittest
 from types import SimpleNamespace
+from clock_group_helpers import iq_receiver
 
 import numpy as np
 
@@ -194,9 +195,8 @@ class ReferenceSessionTests(unittest.TestCase):
                 self.assertEqual([r["rx_gain"] for r in writes[-1]["receivers"]], [expected] * 8)
 
     def test_grid_and_rate_transitions_cannot_collide_in_cache(self):
-        from espargos.iq_receiver import IQReceiver
 
-        pool = IQReceiver.__new__(IQReceiver)
+        pool = iq_receiver()
         pool.boards = [None]
         keys = []
         for sequence, rate in [(7, 80_000_000), (7, 40_000_000), (8, 80_000_000)]:
@@ -205,10 +205,9 @@ class ReferenceSessionTests(unittest.TestCase):
         self.assertEqual(len(set(keys)), 3)
 
     def test_restarted_local_grids_and_independent_controller_generations(self):
-        from espargos.iq_receiver import IQReceiver
         from espargos.iq_packet import IQ_SYNC_INFO_GRID_SYNCED
 
-        receiver = IQReceiver.__new__(IQReceiver)
+        receiver = iq_receiver(2)
         receiver.boards = [None, None]
 
         def key(board, generation, sync=0, antenna=0, fire=1):
@@ -221,14 +220,13 @@ class ReferenceSessionTests(unittest.TestCase):
         self.assertNotEqual(key(0, 557), key(0, 557, fire=2))
         sync = IQ_SYNC_INFO_GRID_SYNCED | 9
         self.assertEqual(key(0, 557, sync), key(1, 22, sync))
-        receiver.boards.pop()
+        receiver = iq_receiver()
         self.assertNotEqual(key(0, 557, sync), key(0, 558, sync))
 
     def test_out_of_order_sensor_packets_across_index_wrap(self):
         import threading
-        from espargos.iq_receiver import IQReceiver
 
-        pool = IQReceiver.__new__(IQReceiver)
+        pool = iq_receiver()
         pool._unwrap_lock = threading.Lock()
         from collections import OrderedDict
 

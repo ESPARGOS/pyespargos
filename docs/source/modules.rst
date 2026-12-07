@@ -32,6 +32,12 @@ espargos.board_wifi_tx
    :undoc-members:
    :show-inheritance:
 
+espargos.clock_group
+--------------------
+
+.. automodule:: espargos.clock_group
+   :members:
+
 espargos.pool
 -------------
 
@@ -42,6 +48,11 @@ espargos.pool
    :show-inheritance:
 
 .. currentmodule:: espargos.pool
+
+.. py:attribute:: Pool.clock_groups
+   :type: tuple[espargos.clock_group.ClockGroup, ...]
+
+   The measurement boards grouped by clock source. See :ref:`pool-clock-groups`.
 
 .. py:attribute:: Pool.calibrations
    :type: espargos.calibration.Calibration

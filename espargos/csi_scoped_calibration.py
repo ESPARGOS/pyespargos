@@ -1,12 +1,23 @@
 """WiFi calibration for antenna subsets, grouped by their actual RX channels."""
 
 from contextlib import ExitStack
+from dataclasses import dataclass, replace
+
+from .controller_reference import prepare_packet_reference
 import time
 import numpy as np
 
 from .calibration import Antenna, AntennaCorrection, Calibration, CalibrationGroup, CalibrationState
 from . import csi_processing, sensor
 from .sensor_calibration import compute_reference_path_delays
+
+
+@dataclass(frozen=True)
+class CSIAlignment:
+    reference_id: str
+    channel: tuple[int, int]
+    delay: float
+    phase: float
 
 
 def channels(config, overrides):
@@ -48,8 +59,6 @@ def states(pool):
     if previous is not None and previous != fingerprint:
         changed = {a for a in previous.keys() | fingerprint.keys() if previous.get(a) != fingerprint.get(a)}
         pool._invalidate_association_timebase("WiFi sensor configuration changed", antennas=changed)
-        from dataclasses import replace
-
         result = {a: replace(s, epoch=pool._wifi_calibration_epochs[a]) for a, s in result.items()}
     return result
 
@@ -139,7 +148,7 @@ def estimate(clusters, positions, primary, secondary, minimum=5):
     raise CalibrationError(f"Channel {primary}/{secondary}: need {minimum} complete reference packets for the selected {len(positions)} antennas; received {len(matching)} matching packets")
 
 
-def calibrate(pool, *, antennas=None, per_board=True, duration=2, cable_lengths=None, cable_velocity_factors=None, run_in_thread=True):
+def calibrate(pool, *, antennas, duration=2, cable_lengths=None, cable_velocity_factors=None, run_in_thread=True):
     """Measure the selected WiFi antennas on their existing channels.
 
     One reference capture per channel, without retuning receivers. ``duration``
@@ -148,42 +157,37 @@ def calibrate(pool, *, antennas=None, per_board=True, duration=2, cable_lengths=
     """
     if not np.isfinite(duration) or duration <= 0:
         raise ValueError("duration must be positive and finite")
-    if per_board and (cable_lengths is not None or cable_velocity_factors is not None):
-        raise ValueError("Cable compensation requires per_board=False")
     current = states(pool)
-    selected = list(current) if antennas is None else list(antennas)
+    selected = list(antennas)
     if not selected or len(set(selected)) != len(selected) or any(a not in current for a in selected):
         raise ValueError("Select distinct antennas currently in WiFi mode")
+    indices = {b.host: i for i, b in enumerate(pool.boards)}
+    positions = {a: (indices[a.host], *pool.boards[indices[a.host]].revision.antenna_id_to_row_col(a.antid)) for a in selected}
+    # Keep the array-shaped model’s original time origin at its first measured position.
+    selected.sort(key=positions.__getitem__)
     pool._owner.calibrations._check_replacement((a, "rx", current[a].frequency_hz) for a in selected)
-    pool._invalidate_association_timebase("new WiFi calibration started", warn=False, invalidate_scoped=False)
+    pool._invalidate_association_timebase("new WiFi calibration started", warn=False, invalidate_scoped=False, antennas=selected)
     current = states(pool)
     groups = {}
     for a in selected:
         cfg = dict(current[a].settings)
-        key = (cfg["primary"], cfg["secondary"], a.host if per_board else None)
+        key = (cfg["primary"], cfg["secondary"])
         groups.setdefault(key, []).append(a)
-    indices = {b.host: i for i, b in enumerate(pool.boards)}
-    positions = {a: (indices[a.host], *pool.boards[indices[a.host]].revision.antenna_id_to_row_col(a.antid)) for a in selected}
     paths = compute_reference_path_delays(pool.boards, cable_lengths, cable_velocity_factors)
     measured = []
-    boards = list(dict.fromkeys(pool.boards + pool._reference_generator_boards))
+    boards = [b for b in pool.boards if any(a.host == b.host for a in selected)]
+    clock = pool._owner._selected_clock(selected)
+    controller = pool._owner.master_for(clock)
+    measured_times = {}
     with ExitStack() as restore:
-        controller = getattr(pool._owner, "reference_controller", None)
-        if controller is None:
-            from .controller_reference import prepare_local_wifi_references
-
-            prepare_local_wifi_references(restore, boards)
         for b in boards:
             config = b.wifi_rx.get_config()
             restore.callback(b.wifi_rx.set_reference_config, {"channel-primary": config["channel-primary"], "channel-secondary": config["channel-secondary"]})
             restore.callback(b.wifi_rx.set_rf_switch, b.wifi_rx.get_rf_switch())
             restore.callback(b.wifi_rx.set_mac_filter, b.wifi_rx.get_mac_filter())
             b.wifi_rx.clear_mac_filter()
-        for primary, secondary in dict.fromkeys((p, s) for p, s, _ in groups):
-            if controller is not None:
-                from .controller_reference import prepare_packet_reference
-
-                prepare_packet_reference(restore, controller, "wifi", primary, 2 if secondary == -1 else secondary)
+        for (primary, secondary), members in groups.items():
+            prepare_packet_reference(restore, controller, "wifi", primary, 2 if secondary == -1 else secondary)
             for b in boards:
                 b.wifi_rx.set_rf_switch(sensor.RFSwitchState.SENSOR_RFSWITCH_ISOLATION)
                 b.wifi_rx.set_reference_config({"channel-primary": primary, "channel-secondary": 2 if secondary == -1 else secondary})
@@ -203,16 +207,15 @@ def calibrate(pool, *, antennas=None, per_board=True, duration=2, cable_lengths=
             for b in boards:
                 b.wifi_rx.set_rf_switch(sensor.RFSwitchState.SENSOR_RFSWITCH_ISOLATION)
             clusters = pool._get_cluster_cache_snapshot("calibration")
-            for (p, s, host), members in groups.items():
-                if (p, s) != (primary, secondary):
-                    continue
-                delay, phase = estimate(clusters, [positions[a] for a in members], p, s)
-                corrections = []
-                for a, d, phi in zip(members, delay, phase):
-                    path = paths[positions[a]] - paths[positions[members[0]]]
-                    state = current[a]
-                    corrections.append(AntennaCorrection(state, -phi - 2 * np.pi * state.frequency_hz * path, path - d))
-                measured.append(CalibrationGroup(tuple(corrections)))
+            delay, phase = estimate(clusters, [positions[a] for a in members], primary, secondary)
+            corrections = []
+            for a, d, phi in zip(members, delay, phase):
+                path = paths[positions[a]]
+                state = current[a]
+                corrections.append(AntennaCorrection(state, -phi - 2 * np.pi * state.frequency_hz * path, path - d))
+            measured.append(CalibrationGroup(tuple(corrections), clock_group=clock))
+            for a, d, phi in zip(members, delay, phase):
+                measured_times[a] = CSIAlignment(measured[-1].reference_id, (primary, secondary), float(d), float(phi))
     pool._clear_cluster_cache("ota")
     after = states(pool)
     if any(after.get(a) != current[a] for a in selected):
@@ -220,46 +223,12 @@ def calibrate(pool, *, antennas=None, per_board=True, duration=2, cable_lengths=
 
         changed = [f"{a.host}/{a.antid}" for a in selected if after.get(a) != current[a]]
         raise CalibrationError(f"WiFi configuration or clock changed during calibration: {', '.join(changed)}")
-    result = Calibration(tuple(measured), {"method": "wifi-reference"})
-    pool._owner.calibrations = pool._owner.calibrations.merge(result)
-    return result
-
-
-def calibrate_full_array(pool, *, per_board, duration, cable_lengths=None, cable_velocity_factors=None):
-    """Publish a full-array CSI measurement as scoped corrections as well.
-
-    The existing CSI acquisition also establishes the timestamp association
-    used by backlogs and WiFi schedules. Reuse that measurement, preserving
-    its array-shaped model, and expose the same corrections through Pool.
-    The caller checks that every sensor is in WiFi mode on the same channel.
-    """
-    before = states(pool)
-    try:
-        config = dict(next(iter(before.values())).settings)
-        reference = {"channel-primary": config["primary"], "channel-secondary": 2 if config["secondary"] == -1 else config["secondary"]}
-        with ExitStack() as restore:
-            for board in dict.fromkeys(pool.boards + pool._reference_generator_boards):
-                previous = board.wifi_rx.get_config()
-                previous = {key: previous[key] for key in reference}
-                if previous != reference:
-                    restore.callback(board.wifi_rx.set_reference_config, previous)
-                    board.wifi_rx.set_reference_config(reference)
-            pool.calibrate(duration=duration, per_board=per_board, cable_lengths=cable_lengths, cable_velocity_factors=cable_velocity_factors)
-        model = pool.calibration
-        current = states(pool)
-        if model is None or current.keys() != before.keys() or any((s.frequency_hz, s.boot_id, s.settings) != (before[a].frequency_hz, before[a].boot_id, before[a].settings) for a, s in current.items()):
+    with pool._cluster_lock:
+        if any(pool._wifi_calibration_epochs[a] != current[a].epoch for a in selected):
             from .wifi_transceiver import CalibrationError
 
-            raise CalibrationError("WiFi configuration or clock changed during calibration")
-        groups = {}
-        for bi, board in enumerate(pool.boards):
-            for antid in range(8):
-                state = current[Antenna(board.host, antid)]
-                pos = (bi, *board.revision.antenna_id_to_row_col(antid))
-                path = model.reference_path_delays[pos]
-                correction = AntennaCorrection(state, float(-model.phase_offsets[pos] - 2 * np.pi * state.frequency_hz * path), float(path - model.timing_offsets[pos]))
-                groups.setdefault(bi if per_board else None, []).append(correction)
-        return Calibration(tuple(CalibrationGroup(tuple(c)) for c in groups.values()), {"method": "wifi-reference"})
-    except Exception:
-        pool._invalidate_association_timebase("WiFi calibration failed", warn=False)
-        raise
+            raise CalibrationError("WiFi clock changed while publishing the calibration")
+        pool._measured_times.update(measured_times)
+        pool._refresh_dense_calibration(cable_lengths, cable_velocity_factors)
+    result = Calibration(tuple(measured), {"method": "wifi-reference"})
+    return result

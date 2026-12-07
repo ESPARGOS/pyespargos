@@ -140,6 +140,9 @@ class IQTransmitter:
             raise RuntimeError("Finish preparing the transmitter before opening a stream")
         if self._stream is not None and not self._stream.closed:
             raise RuntimeError("Close the current stream before opening another")
+        antennas = settings["antennas"]
+        if len({a.host for a in antennas}) > 1:
+            self.owner.master_for(self.owner._selected_clock(antennas))
         self._stream = IQTxStream(self, **settings)
         self._stream.signal = signal
         return self._stream
@@ -349,6 +352,9 @@ class IQTransmitter:
     def _apply_signals(self, plans, start_sample):
         samples = self.samples
         if start_sample is not None:
+            scheduled = [Antenna(self.boards[i].host, a) for i, groups in enumerate(plans) for antennas, _ in groups for a in antennas]
+            if scheduled:
+                self.owner.master_for(self.owner._selected_clock(scheduled))
             self.read()
         resize_groups = set()
         for i, groups in enumerate(plans):

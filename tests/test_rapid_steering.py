@@ -1,7 +1,6 @@
 """Exercise the actual host protocol against two controllers with different beam assignments."""
 
 from types import SimpleNamespace
-from threading import RLock
 import struct
 import zlib
 
@@ -135,7 +134,9 @@ def scene():
     boards = [Board("left", 11), Board("right", 32)]
     tx = IQTransmitter.__new__(IQTransmitter)
     tx.closed, tx.boards, tx.positions = False, boards, np.zeros((2, 8, 2))
-    tx.owner = SimpleNamespace(_lock=RLock(), calibrations=Calibration())
+    from clock_group_helpers import connected_pool
+
+    tx.owner = connected_pool(boards)
     tx._stream, tx._steering_uplink, tx._steering_runs = None, None, {}
     tx._parallel = lambda f, boards: [f(i, b) for i, b in enumerate(tx.boards) if b in boards]
     tx.uplink = Uplink(boards)
@@ -264,6 +265,19 @@ def test_synchronized_start_and_asap_on_independent_grids(scene):
         tx.steer({beam: Weights({})}, at_sample=2**36)
     left.control.get_json = lambda _: pytest.fail("unrelated board polled")
     tx.prepare_steering([(17, {pilot: Weights({})})]).start().wait()
+
+
+def test_matching_grid_numbers_on_independent_clocks(scene):
+    from espargos import ClockGroup
+    from clock_group_helpers import connected_pool
+
+    tx, beam, _, _, _ = scene
+    tx.owner = connected_pool(tx.boards, [ClockGroup(board.host) for board in tx.boards])
+    update = {beam: Weights({})}
+    with pytest.raises(ValueError, match="one clock group"):
+        tx.steer(update, at_sample=2**36)
+    assert not any(b.arms for b in tx.boards)
+    tx.steer(update).wait()
 
 
 def test_clock_age_and_generation_checked_on_start(scene):

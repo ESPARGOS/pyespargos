@@ -1,6 +1,5 @@
 import unittest
 from unittest.mock import Mock, patch
-from types import SimpleNamespace
 from espargos import Pool
 
 
@@ -8,8 +7,8 @@ class MonitorTests(unittest.TestCase):
     def setUp(self):
         self.pool = Pool("localhost")
         self.pool.open = Mock(return_value=self.pool)
-        self.board = SimpleNamespace(host="localhost")
-        self.pool._receivers["iq"] = SimpleNamespace(master_board=self.board)
+        self.board = Mock(host="localhost")
+        self.pool._masters[self.pool.clock_groups[0]] = self.board
 
     def test_monitor_does_not_create_transmitter(self):
         with patch("espargos.pool._rpc") as rpc, patch("espargos.reference_monitor.ReferenceMonitor") as capture:
@@ -20,7 +19,7 @@ class MonitorTests(unittest.TestCase):
             capture.assert_called_once_with(self.board)
             self.pool.configure_monitor({"enabled": False})
             monitor.close.assert_called_once()
-            self.assertIsNone(self.pool._monitor)
+            self.assertFalse(self.pool._monitors)
             rpc.assert_called_with(self.board, "iq/monitor", {"enabled": False})
 
     def test_configuration_failure_releases_new_subscription(self):
@@ -28,11 +27,11 @@ class MonitorTests(unittest.TestCase):
             with self.assertRaises(TimeoutError):
                 self.pool.configure_monitor({})
             capture.return_value.close.assert_called_once()
-            self.assertIsNone(self.pool._monitor)
+            self.assertFalse(self.pool._monitors)
 
     def test_pool_close_stops_monitor(self):
-        self.pool._monitor = Mock(board=self.board)
-        monitor = self.pool._monitor
+        monitor = Mock(board=self.board)
+        self.pool._monitors[self.board] = monitor
         self.pool._receivers.clear()
         with patch("espargos.pool._rpc") as rpc:
             self.pool.close()

@@ -45,6 +45,7 @@ class FakeBoard(Board):
         self.config = dict(channel=37, phy="LE1M", gain_mode="manual", rx_gain=40, rf_switch=2, generation=3, reference_source=0, reference_mode=1, reference_address="00:01:02:03:04:05")
         self.controller_mode = "ble"
         self.modes = ["ble"] * 8
+        self.wifi_rx = SimpleNamespace(get_config=lambda: {"calib-source": self.config["reference_source"]})
         self.ble = BLECapability(self)
         self.iq = SimpleNamespace(get_config=lambda: {"modes": self.modes})
         self.control = SimpleNamespace(get_json=lambda path: {"mode": self.controller_mode} if path == "get_controller_mode" else dict(self.config), post_json=self.post)
@@ -470,7 +471,7 @@ class CalibrationTests(unittest.TestCase):
         with Pool([board]) as pool:
             receiver = pool.ble
             pool.start_processing()
-            with self.assertRaisesRegex(BLECalibrationError, "Specify reference_address"):
+            with self.assertRaisesRegex(ValueError, "exactly one clock source"):
                 receiver.calibrate(timeout=0.01)
             self.assertEqual(board.writes, [])
             with self.assertRaisesRegex(BLECalibrationError, "Insufficient BLE reference measurements"):

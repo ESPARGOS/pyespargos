@@ -101,13 +101,7 @@ class ESPARGOSWiFiApplication(CSIApplication):
             return complete
 
         try:
-            per_board = bool(
-                self.pooldrawer.configManager().get(
-                    "calibration",
-                    "per_board",
-                )
-            )
-            self._measure_reference(duration=2, per_board=per_board)
+            self._measure_reference(duration=2)
         except espargos.CalibrationError as exc:
             error_message = str(exc)
             self.logger.error(error_message)

@@ -78,23 +78,20 @@ A board can supply the shared reference while the other arrays do all the
 receiving or transmitting. Give its address separately when you open the
 pool. For example, this setup has two receiving boards and 16 antennas::
 
-   from espargos import Pool
+   from espargos import ClockGroup, Pool
 
-   with Pool(["192.168.1.3", "192.168.1.4"],
-             reference_controller="192.168.1.2") as pool:
+   group = ClockGroup(["192.168.1.3", "192.168.1.4"], master="192.168.1.2")
+   with Pool(clock_groups=[group]) as pool:
        pool.configure(mode="wifi", channel=6)
-       calibration = pool.calibrate(per_board=False)
+       calibration = pool.calibrate()
 
 Configure the master and slave reference connections as described in
 :doc:`combined-arrays`. The pool applies sensor modes to the two receiving
 boards and waits for their antennas. It uses the master's controller radio
 for the reference. Its eight sensors keep their existing roles. You can
-access the master directly as ``pool.reference_controller``.
+access the master directly as ``pool.master_for(group)``.
 
-In a layout file, put ``reference_controller: 192.168.1.2`` under
-``combined-array``, alongside ``boards`` and ``array``. List only boards that
-contribute antennas in ``boards``. If the master also contributes antennas,
-include it in ``boards`` like any other array.
+See :ref:`pool-clock-groups` for the equivalent layout file.
 
 Mixing roles
 ------------
@@ -120,7 +117,7 @@ aperture kit and raw IQ on the other 28 antennas::
 Here ``handle_iq`` and ``handle_csi`` are your measurement callbacks. By
 default, each receiver waits for the antennas in its own mode. Results keep
 the pool's antenna layout, with gaps for antennas that did not contribute.
-To calibrate both groups across the kit, call ``pool.calibrate(per_board=False)``
+To calibrate both groups across the kit, call ``pool.calibrate()``
 after assigning the modes. See :doc:`calibration` for the reference connections.
 
 Each sensor has one role at a time. If two selections overlap, the later
@@ -138,7 +135,7 @@ API 6 controllers you can change individual feeds while collecting data::
 
    from espargos import Pool
 
-   with Pool(["myspargel.local"]) as pool:
+   with Pool(["192.168.1.2"]) as pool:
        pool.configure(mode="wifi_iq", channel=11, input="right")
        pool.select(antennas=[1, 3, 5, 7]).configure(input="left")
 

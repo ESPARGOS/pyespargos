@@ -14,6 +14,9 @@ Use IQ transmit streaming for changing content, such as live audio or a
 digital data stream. The host sends samples, symbols or packets to the
 controller, which forwards them to the sensors ahead of playback.
 
+When streaming to several boards, choose antennas in one :ref:`clock group <pool-clock-groups>`.
+The sensors use a shared playback sample index to start the stream together.
+
 .. figure:: _static/iq-buffer-vs-stream.svg
    :target: _static/iq-buffer-vs-stream.svg
    :alt: The same wideband waveform repeats in buffer playback, which runs at up to 80 MSa/s. Raw IQ streaming plays changing blocks supplied by the host at up to 50 kSa/s.

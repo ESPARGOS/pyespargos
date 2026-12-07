@@ -19,8 +19,9 @@ def snapshot(pool, tx_result=None, method="rx", scope=None):
         selected = {(bi, a) for bi, c in enumerate(configs) for a, mode in enumerate(c["modes"]) if mode == "iq_tx" and a in scope.ids[bi]}
         if selected != set(tx_result["_tx_states"]):
             raise RuntimeError("Sensor roles changed while publishing calibration")
-    model = pool.calibration
-    epochs = None if pool._calibration_epoch is None else np.frombuffer(pool._calibration_epoch, np.uint64).reshape((len(pool.boards), 2, 4))
+    fit = pool._fit()
+    model = fit.model
+    epochs = None if fit.epoch is None else np.frombuffer(fit.epoch, np.uint64).reshape((len(pool.boards), 2, 4))
     for bi, board in enumerate(pool.boards):
         for a, mode in enumerate(configs[bi]["modes"]):
             antenna = Antenna(board.host, a)
@@ -31,9 +32,9 @@ def snapshot(pool, tx_result=None, method="rx", scope=None):
             if mode == "iq_rx" and model is not None and epochs is not None:
                 center = configs[bi]["receivers"][a]["rf_freq_hz"]
                 rate = receive_sample_rate(configs[bi])
-                if center != model.phase_reference_frequency or rate != pool.calibration_sample_rate:
+                if center != model.phase_reference_frequency or rate != fit.sample_rate:
                     continue
-                origin = None if pool._calibration_grid_origin is None else int(pool._calibration_grid_origin[pos])
+                origin = None if fit.grid_origin is None else int(fit.grid_origin[pos])
                 state = CalibrationState(antenna, "rx", center, rate, sensor["boot_id"], int(epochs[pos]), sample_origin_ns=origin)
                 phase = -model.phase_offsets[pos] - 2 * np.pi * center * model.reference_path_delays[pos]
                 delay = model.reference_path_delays[pos] - model.timing_offsets[pos]
@@ -46,7 +47,7 @@ def snapshot(pool, tx_result=None, method="rx", scope=None):
                 state = CalibrationState.from_tx_status(board.host, sensor)
                 correction = tx_result["calibration"][bi]
                 tx.append(AntennaCorrection(state, np.deg2rad(correction["phase_deg"][a]), correction["delay_samples"][a] / state.sample_rate_hz))
-    groups = tuple(CalibrationGroup(tuple(corrections)) for corrections in (rx, tx) if corrections)
+    groups = tuple(CalibrationGroup(tuple(corrections), clock_group=pool._owner._selected_clock(scope.antennas)) for corrections in (rx, tx) if corrections)
     diagnostics = {k: v for k, v in (tx_result or {}).items() if k != "calibration" and not k.startswith("_")}
     result = Calibration(groups, {"method": method, **diagnostics})
     return result

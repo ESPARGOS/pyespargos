@@ -17,16 +17,11 @@ The model deliberately separates two questions:
   requires a timestamp match. Its ``instance_id`` merely gives a newly created
   cluster a unique dictionary key. It is not compared when observations match.
 
-An observation matches a cluster's first observation only when:
-
-1. Their signatures are exactly equal.
-2. They use the same timestamp policy.
-3. When timestamps are required, they belong to the same calibration epoch and
-   differ by no more than 1 us.
-
-Without usable timestamp association, ordinary data frames fall back to
-signature-only matching. Control frames do not, because their signatures are
-not sufficiently unique, so they are dropped instead.
+A cluster retains an observation from each measured timing reference. Reports
+on the same reference must agree in both signature and time (within 1 us).
+Across independent references, ordinary frames can match by signature alone.
+Control frames such as ACKs need a shared timing reference. An observation
+that fits several transmissions is ambiguous and is discarded.
 
 The approximate 1 us comparison lives in :meth:`FrameIdentity.match`, not in
 Python equality. "Within 1 us" is not transitive and therefore cannot safely
@@ -121,21 +116,17 @@ class FrameIdentity:
 
     ``instance_id`` makes newly created cluster keys unique. :meth:`match` does
     not compare it. Instead, identities match through their signatures and,
-    when ``timestamp_required`` is true, their calibrated timestamps and
-    calibration epochs.
+    when both belong to the same timing reference, their calibrated timestamps.
     """
 
     instance_id: int
     signature: FrameSignature
     timestamp_ns: int | None = None
-    timestamp_required: bool = False
-    calibration_epoch: int | None = None
+    reference_id: str | None = None
 
     def __post_init__(self):
-        if self.timestamp_required and (self.timestamp_ns is None or self.calibration_epoch is None):
-            raise ValueError("timestamp-required identities need a timestamp and calibration epoch")
-        if not self.timestamp_required and (self.timestamp_ns is not None or self.calibration_epoch is not None):
-            raise ValueError("metadata-only identities cannot carry calibrated timestamp data")
+        if (self.timestamp_ns is None) != (self.reference_id is None):
+            raise ValueError("A calibrated timestamp needs its timing reference")
 
     @property
     def frame_key(self) -> wifi.WiFiFrameKey:
@@ -148,12 +139,10 @@ class FrameIdentity:
 
         if self.signature != other.signature:
             return None
-        if self.timestamp_required != other.timestamp_required:
+        if self.reference_id != other.reference_id:
             return None
-        if not self.timestamp_required:
+        if self.reference_id is None:
             return FrameIdentityMatch(timestamp_residual_ns=None)
-        if self.calibration_epoch != other.calibration_epoch:
-            return None
 
         residual_ns = abs(self.timestamp_ns - other.timestamp_ns)
         if residual_ns > FRAME_TIMESTAMP_TOLERANCE_NS:

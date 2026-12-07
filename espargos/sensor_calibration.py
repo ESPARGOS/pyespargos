@@ -33,6 +33,7 @@ class ClockReferenceScope(StrEnum):
     """Describe whether sensor clocks share one reference across the pool."""
 
     POOL = "pool"
+    GROUPS = "groups"
     PER_BOARD = "per_board"
 
 
@@ -101,8 +102,8 @@ class SensorCalibration:
     :param phase_offsets: Per-sensor phase offsets in radians at ``phase_reference_frequency``,
         relative to the reference sensor, as a real-valued array of shape ``sensor_shape``
     :param phase_reference_frequency: The frequency in Hz at which ``phase_offsets`` is defined
-    :param clock_scope: Whether ``timing_offsets`` use one pool-wide reference or one
-        independent reference per board.
+    :param clock_scope: Whether ``timing_offsets`` use a pool-wide reference or independent
+        references for groups of sensors.
     :param reference_path_delays: Optional per-sensor propagation delays in seconds that exist
         only on the reference/calibration signal path (for example reference distribution
         cables between boards or distribution traces on the PCB), as an array of shape
@@ -164,9 +165,9 @@ class SensorCalibration:
         Convert a reference time into the corresponding local time for each sensor.
 
         With a pool-wide clock reference, ``time`` may be a scalar relative to
-        sensor 0 of board 0. With per-board clock references, there is no
-        meaningful common scalar time: callers must provide one time per board
-        using shape ``(boards,)``, ``(boards, 1, 1)``, or the full sensor shape.
+        the first measured antenna in array order. With independent timing
+        references, supply the time in each reference using board order
+        (``(boards,)`` or ``(boards, 1, 1)``) or the full sensor shape.
 
         :param time: Reference time or times in seconds.
         :return: Per-sensor time values as a numpy array with the sensor-array shape
@@ -174,11 +175,13 @@ class SensorCalibration:
         reference_times = np.asarray(time, dtype=np.float64)
         board_count = self.sensor_shape[0]
 
-        if self.clock_scope == ClockReferenceScope.PER_BOARD and board_count > 1:
+        if self.clock_scope == ClockReferenceScope.GROUPS and reference_times.ndim == 0:
+            raise ValueError("Independent calibration groups need a reference time for each group. Supply the times in board or sensor order.")
+        if self.clock_scope != ClockReferenceScope.POOL and board_count > 1:
             if reference_times.shape == (board_count,):
                 reference_times = reference_times[:, np.newaxis, np.newaxis]
             elif reference_times.ndim != 3 or reference_times.shape[0] != board_count:
-                raise ValueError("This calibration has independent per-board clock references; " "provide one reference time per board using shape (boards,), " "(boards, 1, 1), or the full sensor-array shape")
+                raise ValueError("Supply a reference time for each board using shape (boards,), (boards, 1, 1), or the full sensor-array shape")
 
         try:
             reference_times = np.broadcast_to(

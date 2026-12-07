@@ -74,7 +74,7 @@ class ControllerTests(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(len(board.writes), writes)
 
-    def test_aperture_calibrates_followers_before_master_and_restores_each_board(self):
+    def test_aperture_requests_board_calibrations_and_restores_each_board(self):
         master, follower = FakeBoard("master"), FakeBoard("follower")
         master.config["reference_source"] = 1
         follower.config.update(reference_source=2, rx_gain=27)
@@ -91,7 +91,7 @@ class ControllerTests(unittest.TestCase):
             with patch("espargos.configuration._wait"), patch.object(pool.ble, "calibrate", side_effect=probe):
                 controller.start(lambda: pool)
                 self.wait_idle(controller)
-            self.assertEqual(probes, [(1, master.config["reference_address"], 1), (0, None, 2)])
+            self.assertEqual(probes, [(0, None, 2), (1, None, 2)])
             controller.configureReceiver({"channel": 38})
             self.wait_idle(controller)
             self.assertEqual([b.config["channel"] for b in (master, follower)], [38, 38])

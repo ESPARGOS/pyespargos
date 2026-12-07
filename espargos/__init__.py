@@ -91,6 +91,7 @@ from .iq_signal_capture import (
 )
 from .iq_receiver import DECIM_TO_FS, SENSOR_COUNT, IQCalibrationError, IQReceiver, iq_receiver_config
 from .iq_transmitter import IQTransmitter
+from .clock_group import ClockGroup
 from .pool import Pool, AntennaSelection
 import logging as _logging
 import sys as _sys

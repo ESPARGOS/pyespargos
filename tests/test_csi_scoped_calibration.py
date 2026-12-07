@@ -73,9 +73,19 @@ class ScopedCSITests(unittest.TestCase):
         b.wifi_rx.get_mac_filter.return_value = {"enable": True, "mac": "x"}
         b.control.get_json.return_value = {"sensors": [{"applied_mode": "wifi", "boot_id": 5} for _ in range(8)]}
         b.control.get_json.side_effect = lambda path: {"mode": "wifi_iq"} if path == "get_controller_mode" else b.control.get_json.return_value
-        p = SimpleNamespace(
-            boards=[b], _reference_generator_boards=[], _association_epoch=0, _wifi_calibration_epoch=0, _wifi_calibration_epochs={Antenna("a", a): 0 for a in range(8)}, _gain_phase_enabled=True, _owner=SimpleNamespace(calibrations=Calibration())
-        )
+        p = SimpleNamespace(boards=[b], _association_epoch=0, _wifi_calibration_epoch=0, _wifi_calibration_epochs={Antenna("a", a): 0 for a in range(8)}, _gain_phase_enabled=True, _owner=SimpleNamespace(calibrations=Calibration()))
+
+        from espargos import ClockGroup
+
+        clock = ClockGroup("a")
+        p._owner.hosts = ["a"]
+        p._owner._selected_clock = lambda antennas: clock
+        p._owner.master_for = lambda group: b
+        from threading import Lock
+
+        p._cluster_lock = Lock()
+        p._measured_times = {}
+        p._refresh_dense_calibration = Mock()
 
         def invalidate(*a, **kw):
             p._association_epoch += 1
@@ -141,7 +151,7 @@ class ScopedCSITests(unittest.TestCase):
         p, b = self.fake_pool()
         with patch("espargos.csi_scoped_calibration.compute_reference_path_delays", return_value=np.zeros((1, 2, 4))), patch("espargos.csi_scoped_calibration.estimate", side_effect=CalibrationError("missing")):
             with self.assertRaises(CalibrationError):
-                calibrate(p, duration=0.001)
+                calibrate(p, antennas=list(states(p)), duration=0.001)
         self.assertFalse(p._owner.calibrations.groups)
         b.wifi_rx.set_rf_switch.assert_called_with(2)
         b.wifi_rx.set_mac_filter.assert_called_with({"enable": True, "mac": "x"})

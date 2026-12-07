@@ -86,8 +86,8 @@ def build_tx_config(
     board-local ``(row, column)`` arrays, or pool-wide ``(board, row, column)`` arrays.
 
     With a pool-wide clock reference, ``t0_by_sensor`` is interpreted relative
-    to sensor 0 of board 0. With independent per-board references, callers must
-    provide one explicit time per board. The returned board configs contain
+    to the first sensor in array order. For independent timing references,
+    supply times in board or sensor order. The returned board configs contain
     ``start_by_antid`` values in controller units (currently integer
     microseconds), converted to each sensor's local clock using the stored
     ``timing_offsets`` from the provided calibration.

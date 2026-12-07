@@ -1,10 +1,10 @@
 from types import SimpleNamespace
+from clock_group_helpers import iq_receiver
 
 import numpy as np
 
 from espargos.iq_accum_cluster import IQAccumCluster
 from espargos.iq_cluster import IQCluster
-from espargos.iq_receiver import IQReceiver
 
 
 class _Revision:
@@ -68,17 +68,19 @@ def test_complete_cluster_requires_identical_coverage_across_sensors():
 
 
 def test_raw_and_accumulation_callbacks_do_not_block_each_other():
-    pool = IQReceiver(SimpleNamespace(boards=[]))
+    pool = iq_receiver()
     pool._expected = np.ones((1, 2, 4), dtype=bool)
     seen = []
     pool.add_callback(lambda cluster: seen.append(("raw", cluster)))
     pool.add_accumulation_callback(lambda cluster: seen.append(("accum", cluster)))
 
     raw = IQCluster(1, [_Revision()], gain_phase_compensation=False)
+    raw.clock_group = pool._board_clocks[0]
     raw._completion[:] = True
     assert pool._try_callbacks(raw)
 
     accum = IQAccumCluster(_packet(0), [_Revision()])
+    accum.clock_group = pool._board_clocks[0]
     accum._completion[:] = True
     accum._counts[:] = 7
     accum._coverage_hashes[:] = np.asarray([1000, 1001], dtype=np.uint32)
@@ -87,13 +89,14 @@ def test_raw_and_accumulation_callbacks_do_not_block_each_other():
 
 
 def test_accumulation_callback_accepts_only_the_configured_receivers():
-    receiver = IQReceiver(SimpleNamespace(boards=[]))
+    receiver = iq_receiver()
     receiver._expected = np.ones((1, 2, 4), dtype=bool)
     receiver._expected[0, 0, 3] = False
     receiver._expected[0, 1, 0] = False
     seen = []
     receiver.add_accumulation_callback(seen.append)
     cluster = IQAccumCluster(_packet(0), [_Revision()])
+    cluster.clock_group = receiver._board_clocks[0]
     for antid in (0, 1, 2, 5, 6, 7):
         for lane in range(2):
             cluster.add_message(0, _message(antid, _packet(lane, antid)))
@@ -103,12 +106,13 @@ def test_accumulation_callback_accepts_only_the_configured_receivers():
 
 
 def test_mixed_accumulation_rejects_mismatched_coverage():
-    receiver = IQReceiver(SimpleNamespace(boards=[]))
+    receiver = iq_receiver()
     receiver._expected = np.zeros((1, 2, 4), dtype=bool)
     receiver._expected[0, 0, :2] = True
     seen = []
     receiver.add_accumulation_callback(seen.append)
     cluster = IQAccumCluster(_packet(0), [_Revision()])
+    cluster.clock_group = receiver._board_clocks[0]
     for antid in (0, 1):
         for lane in range(2):
             cluster.add_message(0, _message(antid, _packet(lane, antid, coverage_hash=antid)))
@@ -162,7 +166,7 @@ def test_accumulation_generation_wrap():
 
 
 def test_accumulation_key_is_shared_across_controller_generations():
-    receiver = IQReceiver(SimpleNamespace(boards=[]))
+    receiver = iq_receiver(2)
     from espargos.iq_packet import IQAccumPacket
 
     first, second = IQAccumPacket.__new__(IQAccumPacket), IQAccumPacket.__new__(IQAccumPacket)
@@ -178,12 +182,13 @@ def test_accumulation_key_is_shared_across_controller_generations():
 
 
 def test_mixed_raw_cluster_is_released_after_all_receivers_arrive():
-    receiver = IQReceiver(SimpleNamespace(boards=[]))
+    receiver = iq_receiver()
     receiver._expected = np.zeros((1, 2, 4), dtype=bool)
     receiver._expected[0, 0, :2] = True
     seen = []
     receiver.add_callback(seen.append)
     cluster = IQCluster(1, [_Revision()], gain_phase_compensation=False)
+    cluster.clock_group = receiver._board_clocks[0]
     cluster._completion[0, 0, 0] = True
     assert not receiver._on_cluster_updated("chunks", 1, cluster)
     assert not seen

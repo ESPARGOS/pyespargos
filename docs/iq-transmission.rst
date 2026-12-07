@@ -326,7 +326,8 @@ We configure it through the pool::
    pool.configure_monitor({"enabled": False})
 
 :meth:`collect() <espargos.reference_monitor.ReferenceMonitor.collect>` returns fresh complex sample arrays. Closing the pool stops its
-monitor and releases the subscription.
+monitor and releases the subscription. In a multi-clock pool, pass
+``clock_group=group`` when enabling or disabling a monitor to select its master.
 
 IQ Transmit Beamforming Demo
 ----------------------------

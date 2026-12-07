@@ -1,6 +1,5 @@
 """Exercise both reference CW tuning paths through the receive API."""
 
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -18,7 +17,10 @@ def receiver():
     master._resources = LegacyControllerResources(master.control)
     master.iq = IQCapability(master)
     rx = object.__new__(IQReceiver)
-    rx._owner = SimpleNamespace(reference_controller=master, _reference_boards=set())
+    from clock_group_helpers import connected_pool
+
+    master.host = "master"
+    rx._owner = connected_pool([master])
     return rx
 
 

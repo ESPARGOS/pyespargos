@@ -1,12 +1,12 @@
 import unittest
 from types import SimpleNamespace
+from clock_group_helpers import iq_receiver
 
 import numpy as np
 
 import espargos
 from espargos.iq_backlog import IQBacklog
 from espargos.iq_cluster import CHUNK_SAMPLES, IQCluster
-from espargos.iq_receiver import IQReceiver
 
 
 class _FakePool:
@@ -31,7 +31,7 @@ class _Revision:
 
 class IQGainPhaseTests(unittest.TestCase):
     def test_pool_defaults_enabled_and_can_be_toggled(self):
-        pool = IQReceiver(SimpleNamespace(boards=[]))
+        pool = iq_receiver()
         self.assertTrue(pool.gain_phase_compensation)
         pool.gain_phase_compensation = False
         self.assertFalse(pool.gain_phase_compensation)

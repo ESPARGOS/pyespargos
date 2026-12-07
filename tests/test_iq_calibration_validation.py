@@ -7,7 +7,8 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pytest
 
-from espargos.iq_receiver import IQCalibrationError, IQReceiver
+from espargos.iq_receiver import IQCalibrationError
+from clock_group_helpers import iq_receiver
 from espargos._iq_calibration import reference
 
 
@@ -30,12 +31,12 @@ def test_held_out_broadband_reference(phase_change):
         origin = np.zeros((1, 2, 4), dtype=np.uint64)
         return [SimpleNamespace(iq=samples[:, i : i + 256].reshape(1, 2, 4, 256), fire_time_ns=origin, grid_origin_ns=origin) for i in range(256, n - 256, 256)]
 
-    receiver = object.__new__(IQReceiver)
+    receiver = iq_receiver()
     from espargos.board import Board
 
     board = Mock(spec=Board)
     board.is_stream_connected = False
-    receiver._owner = SimpleNamespace(_transports=["websocket"])
+    receiver._owner._transports = ["websocket"]
     board.revision = Mock()
     board.revision.antenna_id_to_row_col.return_value = (0, 0)
     board.iq = Mock()
@@ -74,7 +75,7 @@ def test_downsample_pilot_retry_switches_radio_and_trigger_together():
         bluetooth_filter_khz=1200,
     )
     board.iq.get_config.return_value = config.copy()
-    receiver = object.__new__(IQReceiver)
+    receiver = iq_receiver()
     receiver.boards = [board]
     receiver._logger = Mock()
     scope = Mock(active=[0], pairs=[(0, 0)])

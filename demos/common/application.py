@@ -45,7 +45,6 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
             # Pool configuration settings; "hosts" is generic, additional keys
             # are contributed by the modality subclass and its drawer backend
             "hosts": [],
-            "reference_controller": None,
         },
         "combined-array": {
             # Combined array configuration settings
@@ -333,19 +332,16 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
 
     def _make_pool(self, *, layout=None, hosts=None):
         """Construct the SDK pool without opening hardware connections."""
-        reference = self.get_initial_config("pool", "reference_controller")
         if layout:
-            if reference is not None:
-                layout = dict(layout, reference_controller=reference)
             return espargos.Pool.from_config(layout, hosts=hosts)
         if hosts is None:
             hosts = self.get_initial_config("pool", "hosts")
-        return espargos.Pool(hosts, reference_controller=reference)
+        return espargos.Pool(hosts)
 
     @staticmethod
     def _default_tx_calibration(pool):
         # A splitter can distribute the reference without a return path to the master.
-        if len(pool.hosts) == 1 and pool.reference_controller_host is None:
+        if len(pool.hosts) == 1 and pool.clock_groups[0].master_host in (None, pool.hosts[0]):
             return "monitor"
         return "reciprocity"
 
@@ -536,7 +532,6 @@ class CombinedArrayMixin:
         if getattr(self.args, "single_array", None):
             host = self.args.single_array
 
-            reference = self.get_initial_config("combined-array", "reference_controller")
             self.initial_config["combined-array"] = {
                 "boards": {
                     "arr": {
@@ -552,8 +547,6 @@ class CombinedArrayMixin:
                     ["arr.1.0", "arr.1.1", "arr.1.2", "arr.1.3"],
                 ],
             }
-            if reference is not None:
-                self.initial_config["combined-array"]["reference_controller"] = reference
 
     def _prepare_pool_init(self, additional_calibrate_args):
         additional_calibrate_args = super()._prepare_pool_init(additional_calibrate_args)

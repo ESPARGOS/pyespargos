@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="180" viewBox="0 0 720 180" role="img" aria-labelledby="title desc">
+  <title id="title">Three clock groups in one pool</title>
+  <desc id="desc">The master supplies a clock to three other boards. Two standalone boards each run on their own internal clock.</desc>
+  <rect x="1" y="1" width="718" height="178" rx="8" fill="#fafcfc" stroke="#90a4ae"/>
+  <g font-family="sans-serif" font-size="15" text-anchor="middle" fill="#23363e">
+    <text x="360" y="25" font-weight="bold">Pool · 48 antennas</text>
+    <g fill="#e6f4f0" stroke="#51947d">
+      <rect x="12" y="38" width="348" height="128" rx="6"/>
+      <rect x="371" y="38" width="162" height="128" rx="6"/>
+      <rect x="544" y="38" width="164" height="128" rx="6"/>
+    </g>
+    <text x="186" y="64">Kit · 32 antennas</text>
+    <text x="452" y="64">Array · 8 antennas</text>
+    <text x="626" y="64">Array · 8 antennas</text>
+    <g fill="none" stroke="#447c6c" stroke-width="2">
+      <path d="M186 96v17 M70 126v-13h232v13 M186 113v13"/>
+    </g>
+    <g fill="#fff" stroke="#759b92">
+      <rect x="139" y="72" width="94" height="27" rx="4"/>
+      <rect x="23" y="126" width="94" height="27" rx="4"/>
+      <rect x="139" y="126" width="94" height="27" rx="4"/>
+      <rect x="255" y="126" width="94" height="27" rx="4"/>
+      <rect x="385" y="98" width="134" height="28" rx="4"/>
+      <rect x="559" y="98" width="134" height="28" rx="4"/>
+    </g>
+    <text x="186" y="91">Master</text>
+    <text x="70" y="145">Slave</text><text x="186" y="145">Slave</text><text x="302" y="145">Slave</text>
+    <text x="452" y="117">Internal clock</text><text x="626" y="117">Internal clock</text>
+  </g>
+</svg>

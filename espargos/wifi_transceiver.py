@@ -6,15 +6,12 @@ Groups per-sensor CSI into packet clusters and matches them with TX reports.
 """
 
 from typing import Callable
-from contextlib import ExitStack
 import numpy as np
-import time
 
 from . import cfo
 from . import csi_calibration
 from . import csi_association
 from . import board
-from . import csi_processing
 from . import csi_cluster
 from . import csi_packet
 from . import wifi_tx_packet
@@ -24,7 +21,7 @@ from . import wifi
 from .clustering import ClusterAssembler
 from .sensor_calibration import ClockReferenceScope
 from .sensor_cluster import SensorCluster
-from .calibration import Calibration
+from .calibration import Antenna
 
 __all__ = ["WiFiTransceiver", "CalibrationError"]
 
@@ -53,7 +50,6 @@ class WiFiTransceiver(ClusterAssembler):
         self,
         owner,
         ota_cache_timeout=5,
-        reference_generator_boards=None,
         gain_phase_compensation=True,
     ):
         """
@@ -62,10 +58,6 @@ class WiFiTransceiver(ClusterAssembler):
         :param owner: The owning Pool. Obtain this transceiver through ``pool.wifi``.
         :param ota_cache_timeout: Optional. The timeout in seconds after which over-the-air CSI data is considered stale and discarded
                                   if the cluster is not complete
-        :param reference_generator_boards: Optional. In some multi-board setups, the calibration signal is provided by (a) separate ESPARGOS device(s)
-                              that is / are not part of the pool (only controller is used to generate packets, sensors not used).
-                              If provided, sends calibration command to these boards, which will then generate the calibration signal
-                              during calibration phase.
         :param gain_phase_compensation: Whether to correct the deterministic
                                         phase jumps caused when AGC switches
                                         analog gain elements. When enabled
@@ -83,13 +75,12 @@ class WiFiTransceiver(ClusterAssembler):
         # Matching timestamps within FRAME_TIMESTAMP_TOLERANCE_NS is not transitive, so it cannot define dictionary-key equality.
         # Group candidates by exact Wi-Fi frame key, then check signatures and timestamp tolerance within that group.
         self._association_index: dict[str, dict[wifi.WiFiFrameKey, set[wifi.WiFiFrameKey | csi_association.FrameIdentity]]] = {}
-        self._reference_generator_boards = reference_generator_boards if reference_generator_boards is not None else []
 
         self._ota_cache_timeout = ota_cache_timeout
         self._emit_calibration_csi = False
         self._gain_phase_enabled = bool(gain_phase_compensation)
         self._association_last_timestamp_us: dict[tuple[int, int], int] = {}
-        self._association_epoch = 0
+        self._measured_times = {}
         self._association_serial = 0
         self._association_stats = {
             "observations": 0,
@@ -117,28 +108,7 @@ class WiFiTransceiver(ClusterAssembler):
 
         self._calibration: csi_calibration.CSICalibration | None = None
         self._wifi_calibration_epoch = 0
-        from .calibration import Antenna
-
         self._wifi_calibration_epochs = {Antenna(b.host, a): 0 for b in self.boards for a in range(8)}
-
-    def calibrate_channels(self, *, antennas=None, per_board=True, duration=2, cable_lengths=None, cable_velocity_factors=None, run_in_thread=None):
-        """Calibrate WiFi antenna subsets on their current channels.
-
-        Returns a generic :class:`Calibration` with independent groups per
-        channel and, unless ``per_board=False``, per board. ``antennas`` is an
-        iterable of :class:`Antenna` objects, defaulting to all WiFi sensors.
-        Duration is per channel. Receiver channels are preserved while the
-        reference generator visits each channel. This API does not replace the
-        legacy dense ``pool.calibration`` or enable timestamp-only association.
-        """
-        from .csi_scoped_calibration import calibrate
-
-        antennas = list(antennas) if antennas is not None else list(self.get_calibration_states())
-        if run_in_thread is None:
-            run_in_thread = not self.processing
-        if run_in_thread and self.processing:
-            raise RuntimeError("Pool is already processing CSI in the background")
-        return calibrate(self, antennas=antennas, per_board=per_board, duration=duration, cable_lengths=cable_lengths, cable_velocity_factors=cable_velocity_factors, run_in_thread=run_in_thread)
 
     def get_calibration_states(self):
         """Read WiFi calibration states keyed by hardware :class:`Antenna`.
@@ -152,8 +122,6 @@ class WiFiTransceiver(ClusterAssembler):
         return states(self)
 
     def modes_changed(self, board_index, before, after):
-        from .calibration import Antenna
-
         changed = [Antenna(self.boards[board_index].host, a) for a, (old, new) in enumerate(zip(before, after)) if old != new and "wifi" in (old, new)]
         if changed:
             self.invalidate_calibration(antennas=changed)
@@ -184,7 +152,7 @@ class WiFiTransceiver(ClusterAssembler):
 
         :param state: A common RF switch state or a mapping of antenna IDs to states on each board.
         """
-        for board in self.boards + self._reference_generator_boards:
+        for board in self.boards:
             board.wifi_rx.set_rf_switch(state)
 
     @staticmethod
@@ -359,8 +327,6 @@ class WiFiTransceiver(ClusterAssembler):
         :param settings: Per-sensor WiFi channel override settings dict to apply to all boards.
         :raises EspargosUnexpectedResponseError: If any board returns an unexpected response.
         """
-        from .calibration import Antenna
-
         indices = range(len(self.boards)) if board_index is None else [board_index]
         ids = tuple(range(8) if antennas is None else antennas)
         if any(type(a) is not int or not 0 <= a < 8 for a in ids):
@@ -526,259 +492,10 @@ class WiFiTransceiver(ClusterAssembler):
         self._clear_cluster_cache(_CACHE_OTA)
         self._clear_cluster_cache(_CACHE_CALIBRATION)
 
-    def _clusters_to_calibration(self, board_index=None):
-        """
-        Convert the collected calibration clusters into per-antenna calibration offsets.
-
-        Collects the complete calibration clusters per CSI format and estimates
-        the per-antenna timing and phase offsets from the widest available
-        format (a wider measurement band yields more accurate timing offsets).
-
-        :param board_index: If provided, only process calibration clusters for the specified board index
-        :return: Tuple of per-antenna timing offsets, phase offsets, the primary channel,
-                 and the relative secondary channel position.
-        """
-        clusters = self._get_cluster_cache_snapshot(_CACHE_CALIBRATION)
-
-        # Collection of complete clusters (= reference CSI data from all antennas available): L-LTF, HT20-LTF, and HT40-LTF
-        complete_clusters_lltf = []
-        complete_cluster_timestamps_lltf = []
-        complete_clusters_ht20 = []
-        complete_cluster_timestamps_ht20 = []
-        complete_clusters_ht40 = []
-        complete_cluster_timestamps_ht40 = []
-        complete_cluster_timestamps = []
-
-        # Read Wi-Fi configuration to determine primary/secondary channel
-        wifi_config = self.get_wifi_config()
-        channel_primary = wifi_config.get("channel-primary", None)
-        channel_secondary = wifi_config.get("channel-secondary", None)
-        channel_secondary = -1 if channel_secondary == 2 else channel_secondary
-
-        any_csi_count = 0
-        stale_channel_counts: dict[tuple[int | None, int | None], int] = {}
-        for cluster in clusters:
-            cluster_channel_primary = cluster.primary_channel
-            cluster_channel_secondary = cluster.secondary_channel_relative
-            if channel_primary != cluster_channel_primary or channel_secondary != cluster_channel_secondary:
-                stale_channel = (
-                    cluster_channel_primary,
-                    cluster_channel_secondary,
-                )
-                stale_channel_counts[stale_channel] = stale_channel_counts.get(stale_channel, 0) + 1
-                continue
-
-            completion = cluster.completion[board_index] if board_index is not None else cluster.completion
-            if np.any(completion):
-                any_csi_count = any_csi_count + 1
-
-            if np.all(completion):
-                cluster_timestamps = cluster.sensor_timestamps[board_index] if board_index is not None else cluster.sensor_timestamps
-                complete_cluster_timestamps.append(cluster_timestamps)
-                if cluster.has_lltf:
-                    complete_clusters_lltf.append(cluster.deserialize_csi_lltf()[board_index] if board_index is not None else cluster.deserialize_csi_lltf())
-                    complete_cluster_timestamps_lltf.append(cluster_timestamps)
-                if cluster.has_ht20ltf:
-                    complete_clusters_ht20.append(cluster.deserialize_csi_ht20ltf()[board_index] if board_index is not None else cluster.deserialize_csi_ht20ltf())
-                    complete_cluster_timestamps_ht20.append(cluster_timestamps)
-                if cluster.has_ht40ltf:
-                    complete_clusters_ht40.append(cluster.deserialize_csi_ht40ltf()[board_index] if board_index is not None else cluster.deserialize_csi_ht40ltf())
-                    complete_cluster_timestamps_ht40.append(cluster_timestamps)
-
-        if stale_channel_counts:
-            stale_channel_summary = ", ".join(f"primary {primary}, secondary {secondary}: {count}" for (primary, secondary), count in stale_channel_counts.items())
-            self._logger.warning(
-                "Skipping %d calibration cluster(s) with stale channel settings; " "expected primary %s and secondary %s, observed %s",
-                sum(stale_channel_counts.values()),
-                channel_primary,
-                channel_secondary,
-                stale_channel_summary,
-            )
-
-        if board_index is not None:
-            self._logger.info(f"Board {self.boards[board_index].name}: Collected {any_csi_count} calibration clusters:")
-        else:
-            self._logger.info(f"Collected {any_csi_count} calibration clusters:")
-        self._logger.info(f"  - {len(complete_clusters_ht40)} complete clusters with HT40-LTF")
-        self._logger.info(f"  - {len(complete_clusters_ht20)} complete clusters with HT20-LTF")
-        self._logger.info(f"  - {len(complete_clusters_lltf)} complete clusters with L-LTF")
-
-        complete_cluster_count = len(complete_cluster_timestamps)
-        format_count = len(complete_clusters_lltf) + len(complete_clusters_ht20) + len(complete_clusters_ht40)
-        calibration_error = None
-        if any_csi_count < 5:
-            calibration_error = "too few calibration packets were received"
-        elif complete_cluster_count == 0:
-            calibration_error = "no packet contained CSI from the complete calibrated array"
-        elif format_count == 0:
-            calibration_error = "no complete packet contained L-LTF, HT20-LTF or HT40-LTF CSI"
-
-        if calibration_error is not None:
-            raise CalibrationError(
-                f"ESPARGOS calibration failed: {calibration_error}. "
-                f"Received {any_csi_count} calibration packets with any CSI, "
-                f"{complete_cluster_count} complete packets, "
-                f"{len(complete_clusters_lltf)} complete L-LTF, "
-                f"{len(complete_clusters_ht20)} complete HT20-LTF, "
-                f"and {len(complete_clusters_ht40)} complete HT40-LTF packets. "
-                "Calibration needs several packets with CSI from the complete array. "
-                "Check signal level, RX gain, packet filtering, and whether all sensors are receiving the calibration/reference signal."
-            )
-
-        # Estimate the offsets from the widest available format, since a wider
-        # measurement band yields more accurate timing offsets
-        clusters_by_format = {
-            "ht40": (np.asarray(complete_clusters_ht40), np.asarray(complete_cluster_timestamps_ht40)),
-            "ht20": (np.asarray(complete_clusters_ht20), np.asarray(complete_cluster_timestamps_ht20)),
-            "lltf": (np.asarray(complete_clusters_lltf), np.asarray(complete_cluster_timestamps_lltf)),
-        }
-        for csi_format, (format_clusters, format_timestamps) in clusters_by_format.items():
-            if len(format_clusters) > 0:
-                break
-
-        self._logger.info(f"Estimating calibration offsets from {len(format_clusters)} {csi_format} cluster(s)")
-        frequencies, valid = csi_processing.get_csi_sto_correction_frequencies(csi_format, channel_secondary)
-
-        # Per-board calibration data has no board axis; add and remove it around the estimation
-        if board_index is not None:
-            format_clusters = format_clusters[:, np.newaxis]
-            format_timestamps = format_timestamps[:, np.newaxis]
-
-        timing_offsets, phase_offsets = csi_processing.estimate_phase_time_offsets(format_clusters, format_timestamps, frequencies, valid)
-        if board_index is not None:
-            timing_offsets, phase_offsets = timing_offsets[0], phase_offsets[0]
-
-        return timing_offsets, phase_offsets, channel_primary, channel_secondary
-
-    def calibrate(
-        self,
-        per_board=True,
-        duration=2,
-        cable_lengths=None,
-        cable_velocity_factors=None,
-        run_in_thread=None,
-    ):
-        """
-        Run calibration for a specified duration.
-
-        :param per_board: True to calibrate each board against its own phase and
-                          clock reference. Set to False only when every board
-                          receives the same reference packets and shares a
-                          common clock.
-        :param duration: The duration in seconds for which calibration should be run
-        :param cable_lengths: The lengths of the feeder cables that distribute the clock and phase calibration signal to the ESPARGOS boards, in meters.
-                              Only applicable to pool-wide calibration (:code:`per_board=False`) of phase-coherent multi-board setups. Omit if all cables
-                              have the same length. In per-board mode, the cable delay is common to all sensors of a board and cancels within the board's
-                              own reference scope, so cable compensation does not apply.
-        :param cable_velocity_factors: The velocity factors of the feeder cables that distribute the clock and phase calibration signal to the ESPARGOS boards
-                                       Must be the same length as :code:`cable_lengths`, and all entries should be in the range [0, 1].
-        :param run_in_thread: By default, process locally only if the Pool worker is
-            stopped. True explicitly processes here, False uses an existing
-            processing loop.
-        """
-        if run_in_thread is None:
-            run_in_thread = not self.processing
-        if run_in_thread and self.processing:
-            raise RuntimeError("Pool is already processing CSI in the background")
-
-        if per_board and cable_lengths is not None:
-            self._logger.warning("Cable lengths are ignored in per-board calibration mode: cable delays cancel within each board's own reference scope")
-
-        # A channel retune can change the sensors' relative clock offsets. Do
-        # not use the previous calibration to associate the reference packets
-        # from which its replacement is being estimated.
-        self._invalidate_association_timebase("new calibration started", warn=False)
-        self._clear_cluster_cache(_CACHE_CALIBRATION)
-
-        # Back up and clear MAC filter
-
-        try:
-            with ExitStack() as restore:
-                for board in self.boards:
-                    restore.callback(board.wifi_rx.set_mac_filter, board.wifi_rx.get_mac_filter())
-                    board.wifi_rx.clear_mac_filter()
-                from .controller_reference import prepare_local_wifi_references, prepare_packet_reference
-
-                if self._owner.reference_controller is not None:
-
-                    config = self.boards[0].wifi_rx.get_config()
-                    prepare_packet_reference(restore, self._owner.reference_controller, "wifi", config["channel-primary"], config["channel-secondary"])
-                else:
-                    prepare_local_wifi_references(restore, self.boards + self._reference_generator_boards)
-                # Enable calibration mode
-                self._logger.info("Starting calibration")
-                for board in self.boards + self._reference_generator_boards:
-                    restore.callback(board.wifi_rx.set_rf_switch, board.wifi_rx.get_rf_switch())
-                    board.wifi_rx.set_rf_switch(sensor.RFSwitchState.SENSOR_RFSWITCH_REFERENCE)
-
-                # Run calibration for specified duration
-                start = time.monotonic()
-                while time.monotonic() - start < duration:
-                    if run_in_thread:
-                        remaining = max(0.0, duration - (time.monotonic() - start))
-                        self._run(timeout=min(0.05, remaining))
-                    else:
-                        time.sleep(0.01)
-        finally:
-            # Disable calibration mode
-            self._logger.info("Finished calibration")
-            self._clear_cluster_cache(_CACHE_OTA)
-
-        # Each antenna receives a delayed and phase-shifted version of the reference
-        # signal, so calibration reduces to one timing offset and one phase offset
-        # per antenna, estimated from the L-LTF clusters and their timestamps. The
-        # per-format calibration vectors are synthesized from these offsets by
-        # CSICalibration, independently of which formats the reference provided.
-        if per_board:
-            timing_offsets = []
-            phase_offsets = []
-            channel_primary = None
-            channel_secondary = None
-
-            for board_index in range(len(self.boards)):
-                (
-                    board_timing_offsets,
-                    board_phase_offsets,
-                    board_channel_primary,
-                    board_channel_secondary,
-                ) = self._clusters_to_calibration(board_index)
-
-                if channel_primary is None:
-                    channel_primary = board_channel_primary
-                    channel_secondary = board_channel_secondary
-                elif channel_primary != board_channel_primary or channel_secondary != board_channel_secondary:
-                    raise CalibrationError("ESPARGOS calibration failed: boards reported different " "calibration channels")
-
-                timing_offsets.append(board_timing_offsets)
-                phase_offsets.append(board_phase_offsets)
-
-            # No cable compensation in per-board mode: each board is calibrated
-            # against its own reference, and the distribution cable delay is common
-            # to all sensors of a board, so it cancels within the board's scope.
-            self._calibration = csi_calibration.CSICalibration(
-                self.boards,
-                channel_primary,
-                channel_secondary,
-                np.asarray(timing_offsets),
-                np.asarray(phase_offsets),
-                clock_scope=(csi_calibration.ClockReferenceScope.POOL if len(self.boards) == 1 else csi_calibration.ClockReferenceScope.PER_BOARD),
-            )
-
-        else:
-            timing_offsets, phase_offsets, channel_primary, channel_secondary = self._clusters_to_calibration()
-
-            self._calibration = csi_calibration.CSICalibration(
-                self.boards,
-                channel_primary,
-                channel_secondary,
-                timing_offsets,
-                phase_offsets,
-                clock_scope=csi_calibration.ClockReferenceScope.POOL,
-                board_cable_lengths=cable_lengths,
-                board_cable_vfs=cable_velocity_factors,
-            )
-
-        self._association_epoch += 1
+    def calibrate(self, *, duration=2):
+        """Measure the pool's WiFi receivers on their current channels."""
+        antennas = list(self.get_calibration_states())
+        return self._owner.select(antennas=antennas).calibrate(duration=duration)
 
     @property
     def calibration(self) -> csi_calibration.CSICalibration | None:
@@ -788,6 +505,21 @@ class WiFiTransceiver(ClusterAssembler):
         :return: The stored calibration values as a :class:`.csi_calibration.CSICalibration` object
         """
         return self._calibration
+
+    def _refresh_dense_calibration(self, cables, velocities):
+        """Expose a full-channel model to array-shaped CSI consumers when covered."""
+        times = self._measured_times
+        if len(times) != 8 * len(self.boards) or len({v.channel for v in times.values()}) != 1:
+            return
+        timing = np.empty(self.shape)
+        phase = np.empty(self.shape)
+        for bi, board in enumerate(self.boards):
+            for a in range(8):
+                alignment = times[Antenna(board.host, a)]
+                pos = (bi, *board.revision.antenna_id_to_row_col(a))
+                timing[pos], phase[pos] = alignment.delay, alignment.phase
+        scope = ClockReferenceScope.POOL if len({v.reference_id for v in times.values()}) == 1 else ClockReferenceScope.GROUPS
+        self._calibration = csi_calibration.CSICalibration(self.boards, *alignment.channel, timing, phase, cables, velocities, scope)
 
     @property
     def association_stats(self) -> dict:
@@ -800,22 +532,24 @@ class WiFiTransceiver(ClusterAssembler):
         """Whether calibration provides one clock domain for this pool."""
 
         calibration = self._calibration
-        return calibration is not None and (len(self.boards) == 1 or calibration.clock_scope == ClockReferenceScope.POOL)
+        return calibration is not None and calibration.clock_scope == ClockReferenceScope.POOL
 
     def _invalidate_association_timebase(self, reason: str, *, warn: bool = True, invalidate_scoped: bool = True, antennas=None) -> None:
         """Invalidate calibration and discard timestamp-associated clusters."""
 
-        had_calibration = self._calibration is not None
-        self._calibration = None
-        self._association_epoch += 1
-        if invalidate_scoped:
-            self._wifi_calibration_epoch += 1
-            for antenna in self._wifi_calibration_epochs if antennas is None else antennas:
-                self._wifi_calibration_epochs[antenna] = self._wifi_calibration_epoch
-        self._association_last_timestamp_us.clear()
         with self._cluster_lock:
-            cache = self._cluster_caches.get(_CACHE_OTA)
-            timestamp_clusters = [(key, cluster) for key, cluster in cache.items() if isinstance(key, csi_association.FrameIdentity) and key.timestamp_required] if cache is not None else []
+            affected = self._wifi_calibration_epochs.keys() if antennas is None else antennas
+            retired = {v.reference_id for a in affected if (v := self._measured_times.pop(a, None)) is not None}
+            had_calibration = self._calibration is not None
+            self._calibration = None
+            if invalidate_scoped:
+                self._wifi_calibration_epoch += 1
+                for a in affected:
+                    self._wifi_calibration_epochs[a] = self._wifi_calibration_epoch
+            for a in affected:
+                self._association_last_timestamp_us.pop((self._owner.hosts.index(a.host), a.antid), None)
+            cache = self._cluster_caches.get(_CACHE_OTA, {})
+            timestamp_clusters = [(key, cluster) for key, cluster in cache.items() if not retired.isdisjoint(cluster._clock_anchors)]
         # Removing directly from the cache would leave stale keys in the candidate index.
         for key, cluster in timestamp_clusters:
             self._remove_cluster_if_current(_CACHE_OTA, key, cluster)
@@ -836,8 +570,6 @@ class WiFiTransceiver(ClusterAssembler):
         timestamp_us = int(stream_packet.global_timestamp_us)
         previous = self._association_last_timestamp_us.get(sensor_id)
         if previous is not None and timestamp_us + 1_000_000 < previous:
-            from .calibration import Antenna
-
             self._logger.warning("Sensor %s/%s timestamp restarted (%s → %s µs)", self.boards[board_index].host, sensor_message.antenna_id, previous, timestamp_us)
             self._invalidate_association_timebase("sensor timestamp restarted", warn=False, antennas=[Antenna(self.boards[board_index].host, sensor_message.antenna_id)])
         latest = self._association_last_timestamp_us.get(sensor_id)
@@ -854,9 +586,8 @@ class WiFiTransceiver(ClusterAssembler):
         self._association_stats["observations"] += 1
         stream_packet = sensor_message.payload
         signature = csi_association.FrameSignature.from_packet(stream_packet)
-        calibration = self._calibration
-        calibration_matches = self.timestamp_association_available and signature.channel == calibration.channel_primary and signature.secondary_channel_relative == calibration.channel_secondary_relative
-        if not calibration_matches:
+        measured = self._measured_times.get(Antenna(self.boards[board_index].host, sensor_message.antenna_id))
+        if measured is None or (signature.channel, signature.secondary_channel_relative) != measured.channel:
             if csi_association.is_control_frame(stream_packet):
                 self._association_stats["dropped_without_calibration"] += 1
                 return None
@@ -866,11 +597,7 @@ class WiFiTransceiver(ClusterAssembler):
                 signature=signature,
             )
 
-        row, column = self.board_revisions[board_index].antenna_id_to_row_col(sensor_message.antenna_id)
-        reference_timestamp_ns = csi_association.frame_reference_timestamp_ns(
-            stream_packet,
-            calibration.timing_offsets[board_index, row, column],
-        )
+        reference_timestamp_ns = csi_association.frame_reference_timestamp_ns(stream_packet, measured.delay)
         if reference_timestamp_ns is None:
             self._association_stats["dropped_without_timestamp"] += 1
             return None
@@ -879,8 +606,7 @@ class WiFiTransceiver(ClusterAssembler):
             instance_id=self._association_serial,
             signature=signature,
             timestamp_ns=reference_timestamp_ns,
-            timestamp_required=True,
-            calibration_epoch=self._association_epoch,
+            reference_id=measured.reference_id,
         )
 
     def _get_cluster_cache_name(
@@ -939,7 +665,11 @@ class WiFiTransceiver(ClusterAssembler):
             if is_csi:
                 anchor = cluster.frame_identity
                 if isinstance(anchor, csi_association.FrameIdentity):
-                    match = anchor.match(proposed_key)
+                    local_anchor = cluster._clock_anchors.get(proposed_key.reference_id)
+                    if local_anchor is not None:
+                        match = local_anchor.match(proposed_key)
+                    elif anchor.signature == proposed_key.signature and not csi_association.is_control_frame(sensor_message.payload):
+                        match = csi_association.FrameIdentityMatch(None)
                 else:
                     # A cluster created from a WiFi TX report has no RX timestamp until CSI arrives.
                     match = csi_association.FrameIdentityMatch(None)
@@ -960,6 +690,8 @@ class WiFiTransceiver(ClusterAssembler):
             return None
         if len(candidates) == 1:
             match, existing_key, cluster = candidates[0]
+            if is_csi:
+                cluster._clock_anchors.setdefault(proposed_key.reference_id, proposed_key)
             if is_csi and not isinstance(cluster.frame_identity, csi_association.FrameIdentity):
                 cluster.frame_identity = proposed_key
             self._association_stats["observations_matched"] += 1
@@ -971,7 +703,7 @@ class WiFiTransceiver(ClusterAssembler):
             return existing_key
 
         if proposed_key in cache:
-            if is_csi and proposed_key.timestamp_required:
+            if is_csi and proposed_key.reference_id is not None:
                 self._association_stats["dropped_ambiguous"] += 1
                 return None
             return proposed_key
@@ -987,12 +719,14 @@ class WiFiTransceiver(ClusterAssembler):
         first_message: sensor.SensorMessage,
     ) -> csi_cluster.CSICluster:
         frame_key = cluster_key.frame_key if isinstance(cluster_key, csi_association.FrameIdentity) else cluster_key
-        return csi_cluster.CSICluster(
+        cluster = csi_cluster.CSICluster(
             frame_key,
             self.board_revisions,
             gain_phase_compensation=self._gain_phase_enabled,
             frame_identity=cluster_key,
         )
+        cluster._clock_anchors = {cluster_key.reference_id: cluster_key} if isinstance(cluster_key, csi_association.FrameIdentity) else {}
+        return cluster
 
     def _on_cluster_updated(
         self,
@@ -1008,15 +742,10 @@ class WiFiTransceiver(ClusterAssembler):
                 self._try_callbacks(sensor_cluster)
             return False
 
-        identity = sensor_cluster.frame_identity
-        if isinstance(identity, csi_association.FrameIdentity) and identity.timestamp_required:
-            self._try_callbacks(sensor_cluster)
-            # A partial callback must not split a timestamp-associated
-            # transmission into singleton clusters by removing it early.
-            return sensor_cluster.is_complete
-
-        all_callbacks_fired = self._try_callbacks(sensor_cluster)
-        return all_callbacks_fired and np.any(sensor_cluster.completion)
+        fired = self._try_callbacks(sensor_cluster)
+        # Keep collecting the packet after a partial callback. Late reports
+        # should fill the same cluster, even across independent clocks.
+        return fired and self._complete(sensor_cluster)
 
     def _get_cluster_cache_timeout(self, cache_name: str) -> float | None:
         return self._ota_cache_timeout

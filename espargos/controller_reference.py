@@ -8,12 +8,6 @@ def select_reference_mode(restore, board, mode):
         board._resources.post("roles/controller", {"mode": mode})
 
 
-def prepare_local_wifi_references(restore, boards):
-    for board in boards:
-        if board.api_version[0] >= 5 and board.wifi_rx.get_config()["calib-mode"]:
-            select_reference_mode(restore, board, "wifi")
-
-
 def prepare_packet_reference(restore, board, mode, channel, secondary=0):
     """Tune the dedicated controller for this capture and restore it on exit."""
 
@@ -29,7 +23,8 @@ def prepare_packet_reference(restore, board, mode, channel, secondary=0):
     if policy == 0:
         raise ValueError(f"{board.host}: enable reference packet generation for {mode} calibration")
 
-    select_reference_mode(restore, board, mode)
+    if board.api_version[0] >= 5:
+        select_reference_mode(restore, board, mode)
 
     if mode == "wifi":
         # A separate master cannot see the receiving boards' RF switches.

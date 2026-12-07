@@ -258,4 +258,7 @@ class BLEReceiver(ClusterAssembler):
         """
         from .ble_calibration import calibrate
 
-        return calibrate(self, board_index, samples, timeout, reference_address)
+        with self._owner._lock:
+            if reference_address is None:
+                self._owner._read_clocks()
+            return calibrate(self, board_index, samples, timeout, reference_address)

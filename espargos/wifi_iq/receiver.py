@@ -494,10 +494,14 @@ class WiFiIQReceiver(ClusterAssembler):
     def _get_cluster_cache_timeout(self, name):
         return 0.5
 
+    def invalidate_calibration(self, board_index):
+        """Discard the phase correction when a board loses its clock reference."""
+        self._corrections.pop(board_index, None)
+        self._clear_cluster_cache("packets")
+
     def modes_changed(self, board_index, before, after):
         if any(a != b and "wifi_iq" in (a, b) for a, b in zip(before, after)):
-            self._corrections.pop(board_index, None)
-            self._clear_cluster_cache("packets")
+            self.invalidate_calibration(board_index)
 
     @property
     def estimator(self):
@@ -547,7 +551,8 @@ class WiFiIQReceiver(ClusterAssembler):
         """Measure relative L-LTF phase using the dedicated or local WiFi IQ reference generator."""
         if not np.isfinite(timeout) or timeout <= 0:
             raise ValueError("Calibration timeout must be positive")
-        with self._calibration_lock:
+        with self._owner._lock, self._calibration_lock:
+            self._owner._read_clocks()
             with ExitStack() as restore:
                 correction = self._measure_reference(board_index, timeout, restore)
             self._corrections[board_index] = correction
@@ -569,8 +574,8 @@ class WiFiIQReceiver(ClusterAssembler):
         gains = np.full(self.shape, np.nan)
         reference_timing = None
         result = []
-        controller = getattr(self._owner, "reference_controller", None)
-        if controller is not None:
+        controller = self._owner.master_for(self._owner._clock_by_host[board.host])
+        if controller is not board:
             from ..controller_reference import prepare_packet_reference
 
             address = prepare_packet_reference(restore, controller, "wifi_iq", config["channel"]).replace(":", "").lower()
@@ -584,7 +589,10 @@ class WiFiIQReceiver(ClusterAssembler):
         # A short OFDM capture is sufficient for the reference packet. An
         # antenna's longer capture or low reporting limit can otherwise leave
         # the receivers reporting different packets from the same generator.
-        reference_config = dict(rf_switch=1, gain_mode="manual", rx_gain=30, boot_sync=False, ofdm_words=1024, dsss_words=1024, max_pps=250)
+        # The direct internal reference reaches the sensors at higher power
+        # than a reference distributed through the kit splitter.
+        gain = 15 if config["reference_source"] == 0 else 30
+        reference_config = dict(rf_switch=1, gain_mode="manual", rx_gain=gain, boot_sync=False, ofdm_words=1024, dsss_words=1024, max_pps=250)
         if "reference_gains" in config:  # Older controllers apply their own overrides on REF.
             reference_config["reference_gains"] = [None] * 8
         antenna_config = {key: config[key] for key in reference_config}

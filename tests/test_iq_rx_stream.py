@@ -1,6 +1,7 @@
 import struct
 import zlib
 from types import SimpleNamespace
+from clock_group_helpers import connected_pool, iq_receiver
 
 import numpy as np
 import pytest
@@ -35,7 +36,7 @@ def test_stream_wire_and_corruption():
 
 
 def test_array_alignment_requires_a_common_grid():
-    receiver = SimpleNamespace(boards=[None, None])
+    receiver = iq_receiver(2)
 
     def key(board, antenna, p):
         return IQReceiver._get_cluster_key(receiver, board, SimpleNamespace(payload=p, antenna_id=antenna))
@@ -62,7 +63,7 @@ def test_array_alignment_requires_a_common_grid():
 
 
 def test_free_running_antennas_deliver_independent_partial_blocks_immediately():
-    receiver = IQReceiver(SimpleNamespace(boards=[]), chunk_settle_timeout=60)
+    receiver = iq_receiver(chunk_settle_timeout=60)
     receiver.board_revisions = (SimpleNamespace(antenna_id_to_row_col=lambda n: divmod(n, 4)),)
     receiver._expected = np.ones((1, 2, 4), dtype=bool)
     partial, complete = [], []
@@ -79,7 +80,7 @@ def test_free_running_antennas_deliver_independent_partial_blocks_immediately():
 
 
 def test_delayed_reports_do_not_redeliver_an_array_block():
-    receiver = IQReceiver(SimpleNamespace(boards=[]), chunk_settle_timeout=0)
+    receiver = iq_receiver(chunk_settle_timeout=0)
     receiver.board_revisions = (SimpleNamespace(antenna_id_to_row_col=lambda n: divmod(n, 4)),)
     receiver._expected = np.ones((1, 2, 4), dtype=bool)
     received = []
@@ -100,7 +101,9 @@ def test_calibration_follows_each_present_antenna_on_a_partial_grid():
     block = IQStreamBlock(packet, [revision])
     epochs = np.full(block.shape, packet.fire_time_ns, dtype=np.uint64)
     model = SimpleNamespace(phase_offsets=np.zeros(block.shape))
-    receiver = SimpleNamespace(_calibration=model, _calibration_epoch=epochs.tobytes(), _calibration_sample_rate=16000, _calibration_center_frequency=2437000000)
+    receiver = iq_receiver()
+    fit = receiver._fit()
+    fit.model, fit.epoch, fit.sample_rate, fit.center_frequency = model, epochs.tobytes(), 16000, 2437000000
     assert not IQReceiver.calibration_applies_to(receiver, block)
     block.add_message(0, SimpleNamespace(antenna_id=2, payload=packet))
     assert IQReceiver.calibration_applies_to(receiver, block)
@@ -187,20 +190,15 @@ def test_raw_calibration_tracks_filter_and_frequency_of_present_antennas(per_sen
     shape = (1, 2, 4)
     model = SimpleNamespace(phase_offsets=np.zeros(shape))
     fire = np.arange(8, dtype=np.uint64).reshape(shape) + 1
-    receiver = SimpleNamespace(
-        _owner=SimpleNamespace(hosts=["test"]),
-        _calibration=model,
-        _calibration_epoch=fire.tobytes(),
-        _calibration_sample_rate=3_200_000,
-        _calibration_center_frequency=2_440_000_000,
-        boards=[SimpleNamespace(revision=SimpleNamespace(antenna_id_to_row_col=lambda a: divmod(a, 4)))],
-    )
+    receiver = iq_receiver()
+    fit = receiver._fit()
+    fit.model, fit.epoch, fit.sample_rate, fit.center_frequency = model, fire.tobytes(), 3_200_000, 2_440_000_000
     source = SimpleNamespace(fire_time_ns=fire, completion=np.ones(shape, bool), center_freq_hz=2_440_000_000, sample_rate_hz=3_200_000)
     if per_sensor_rate:
         source.sample_rate_hz = np.full(shape, source.sample_rate_hz)
         source.center_freq_hz = np.full(shape, source.center_freq_hz)
     assert IQReceiver.calibration_applies_to(receiver, source)
-    IQReceiver._invalidate_rx_phases(receiver, {Antenna("test", 5)})
+    IQReceiver._invalidate_rx_phases(receiver, {Antenna("board0", 5)})
     assert not IQReceiver.calibration_applies_to(receiver, source)
     source.completion[0, 1, 1] = False
     assert IQReceiver.calibration_applies_to(receiver, source)
@@ -274,19 +272,20 @@ def test_partial_path_change_preserves_only_definitively_rejected_boards(rejecti
         board.revision.antenna_id_to_row_col.side_effect = lambda a: divmod(a, 4)
     boards[1].iq.set_config.side_effect = EspargosHTTPStatusError(rejection) if rejection else TimeoutError("response lost")
     models = Mock()
-    receiver = IQReceiver(SimpleNamespace(boards=boards, hosts=[b.host for b in boards], calibrations=models))
+    receiver = IQReceiver(connected_pool(boards))
+    receiver._owner.calibrations = models
     request.addfinalizer(receiver._close)
-    receiver._calibration = SimpleNamespace(phase_offsets=np.zeros((2, 2, 4)))
+    receiver._fit().model = SimpleNamespace(phase_offsets=np.zeros((2, 2, 4)))
     with pytest.raises(RuntimeError, match="second"):
         receiver.apply_config({"bluetooth_filter_khz": 8300})
     models.without.assert_not_called()
-    assert np.isfinite(receiver._calibration.phase_offsets).all()
+    assert np.isfinite(receiver._fit().model.phase_offsets).all()
     with pytest.raises(RuntimeError, match="second"):
         receiver.apply_config({"capture_path": "wifi"})
     changed_hosts = ["first"] if rejection in (400, 409) else ["first", "second"]
     models.without.assert_called_once_with({Antenna(host, a) for host in changed_hosts for a in range(8)})
-    assert np.isnan(receiver._calibration.phase_offsets[0]).all()
-    assert np.isnan(receiver._calibration.phase_offsets[1]).all() == ("second" in changed_hosts)
+    assert np.isnan(receiver._fit().model.phase_offsets[0]).all()
+    assert np.isnan(receiver._fit().model.phase_offsets[1]).all() == ("second" in changed_hosts)
 
 
 @pytest.mark.parametrize("attempt,backoff,spacing", [(0, 80, 3125000), (1, 80, 4000000), (2, 40, 3125000)])
