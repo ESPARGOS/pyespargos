@@ -13,8 +13,9 @@ from espargos.calibration import Antenna
 from espargos.revisions import BoardRevisionDensiflorus
 
 
+@pytest.mark.parametrize("other_role,initially_muted", [("wifi", False), ("iq_tx", False), ("iq_tx", True)])
 @pytest.mark.parametrize("fail", [False, True])
-def test_scoped_reference_restores_board_and_master(fail):
+def test_scoped_reference_restores_board_and_master(fail, other_role, initially_muted):
     boards = [Mock(host=host, revision=BoardRevisionDensiflorus()) for host in ("master", "array")]
     master, array = boards
     array._resources = LegacyControllerResources(array.control)
@@ -23,11 +24,22 @@ def test_scoped_reference_restores_board_and_master(fail):
     master.wifi_rx.get_config.return_value = {"calib-source": 1}
     selected = dict(antid=3, rf_freq_hz=2437000000, gain_mode="auto", rx_gain=54)
     modes = ["wifi"] * 8
+    modes[0] = other_role
     modes[3] = "iq_rx"
     config = dict(adc_decimation=2, rf_switch=3, trigger={"mode": "signal"}, receivers=[dict(selected, antid=a) for a in range(8)], modes=modes)
     array.iq.get_config.return_value = config
-    array.control.get_json.return_value = {"muted": False, "sensors": [dict(enabled=False, applied_mode=mode) for mode in modes]}
-    array.control.post_json.return_value = "ok"
+    tx = {"muted": initially_muted, "sensors": [dict(enabled=mode == "iq_tx", applied_mode=mode, applied_amplitude=0.25 if mode == "iq_tx" and not initially_muted else 0) for mode in modes]}
+    array.control.get_json.return_value = tx
+
+    def write(path, settings):
+        assert path == "set_iq_tx"
+        if other_role != "iq_tx":
+            raise PermissionError("TX authorization is disabled")
+        tx["muted"] = settings["muted"]
+        tx["sensors"][0]["applied_amplitude"] = 0 if tx["muted"] else 0.25
+        return "ok"
+
+    array.control.post_json.side_effect = write
     pool = SimpleNamespace(boards=boards, master_board=master, _reference_lock=Lock(), _calibrating=False)
     scope = CalibrationScope(pool, [Antenna("array", 3)])
 
@@ -35,6 +47,7 @@ def test_scoped_reference_restores_board_and_master(fail):
         with reference_session(pool, scope=scope) as (center, rate):
             assert (center, rate) == (2437000000, 40e6)
             assert pool._calibrating
+            assert tx["sensors"][0]["applied_amplitude"] == 0
             if fail:
                 raise TimeoutError("reference disconnected")
 
@@ -48,7 +61,9 @@ def test_scoped_reference_restores_board_and_master(fail):
     assert master.iq.set_reference.call_count == 2
     assert master.control.post_json.call_args_list == [call("set_controller_mode", {"mode": "iq"}), call("set_controller_mode", {"mode": "wifi"})]
     assert array.iq.set_config.call_args.args[0] == dict(rf_switch=3, trigger=config["trigger"], adc_decimation=2, receivers=[selected])
-    assert array.control.post_json.call_args_list == [call("set_iq_tx", {"muted": True}), call("set_iq_tx", {"muted": False})]
+    expected = [call("set_iq_tx", {"muted": True}), call("set_iq_tx", {"muted": False})] if other_role == "iq_tx" and not initially_muted else []
+    assert array.control.post_json.call_args_list == expected
+    assert tx["muted"] == initially_muted
 
 
 @pytest.mark.parametrize(

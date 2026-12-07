@@ -169,12 +169,15 @@ def _reference_session(pool, center_hz=None, rx_gain=None, scope=None, keep_blue
     rx_gain = reference_gain(pool, rx_gain)
     from ..iq_tx_control import _rpc, _wait
 
-    muted = {bi: _rpc(pool.boards[bi], "iq/tx")["muted"] for bi in scope.active}
+    muted_by_session = []
     pool._calibrating = True
     try:
         for bi in scope.active:
-            _rpc(pool.boards[bi], "iq/tx", {"muted": True})
-            _wait(pool.boards[bi], lambda state: all(not x["enabled"] or abs(x["applied_amplitude"]) < 1e-8 for x in state["sensors"]), 3)
+            board = pool.boards[bi]
+            if "iq_tx" in saved[bi]["modes"] and not _rpc(board, "iq/tx")["muted"]:
+                _rpc(board, "iq/tx", {"muted": True})
+                muted_by_session.append(board)
+            _wait(board, lambda state: all(not x["enabled"] or abs(x["applied_amplitude"]) < 1e-8 for x in state["sensors"]), 3)
         pool.master_board.iq.set_reference()
         if keep_bluetooth_epoch:
             # The independent pilot measurements below require synchronized
@@ -207,9 +210,9 @@ def _reference_session(pool, center_hz=None, rx_gain=None, scope=None, keep_blue
 
             _map(restore_board, [(bi, saved[bi]) for bi in scope.active])
             pool._calibrating = False
-            for bi, was_muted in muted.items():
+            for board in muted_by_session:
                 try:
-                    _rpc(pool.boards[bi], "iq/tx", {"muted": was_muted})
+                    _rpc(board, "iq/tx", {"muted": False})
                 except Exception as error:
                     errors.append(error)
             if errors:
