@@ -167,7 +167,7 @@ def test_camera_expires_last_packet_and_clears_power_display_only_once():
 
 
 @pytest.mark.parametrize("offset", [0, 1])
-@pytest.mark.parametrize(("one_packet", "method"), [(one, method) for one in (False, True) for method in ("Bartlett", "FFT", "MUSIC", "MVDR")] + [(False, "Root-MUSIC")])
+@pytest.mark.parametrize(("one_packet", "method"), [(one, method) for one in (False, True) for method in ("Bartlett", "MUSIC", "MVDR")] + [(False, "Root-MUSIC")])
 def test_camera_renders_known_wifi_iq_polarization_with_missing_feed(offset, one_packet, method):
     import numpy as np
     from espargos.algorithms.beamforming import steering_vectors_2d

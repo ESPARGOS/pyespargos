@@ -54,19 +54,11 @@ Common.ESPARGOSApplication {
 				property string configProp: "currentValue"
 				Component.onCompleted: appDrawer.configManager.register(this)
                 objectName: "beamformingMethod"
-                readonly property bool hasDelay: currentValue === "FFT" || currentValue === "Bartlett"
+                readonly property bool hasDelay: currentValue === "Bartlett"
                 onActivated: appDrawer.configManager.onControlChanged(this)
 				implicitWidth: 210
-				// Different internal representation than displayed strings
-				model: [
-					{ value: "FFT", text: "Bartlett (33 delay taps)"},
-					{ value: "Bartlett", text: "Bartlett (all delay taps)"},
-					{ value: "MVDR", text: "MVDR"},
-					{ value: "MUSIC", text: "MUSIC"}
-				].concat(rootMusicAvailable ? [{ value: "Root-MUSIC", text: "Root-MUSIC" }] : [])
-				textRole: "text"
-				valueRole: "value"
-				currentValue: "FFT"
+				model: ["Bartlett", "MVDR", "MUSIC"].concat(rootMusicAvailable ? ["Root-MUSIC"] : [])
+				currentValue: "Bartlett"
 			}
 
             Common.MultipathSettings { configManager: appDrawer.configManager; visible: !beamformerType.hasDelay }

@@ -45,7 +45,7 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
         "receiver": {"mac_list_enabled": False, "additional_calibration": "", "min_antennas": 2},
         "camera": CameraView.DEFAULT_CONFIG,
         "beamformer": {
-            "type": "FFT",
+            "type": "Bartlett",
             "resolve_multiple_arrivals": True,
             "colorize_delay": False,
             "polarization_mode": "incorporate",
@@ -77,6 +77,8 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
         self._has_image = False
         CameraView.configure_rendering()
         super().__init__(argv)
+        if self.appconfig.get("beamformer", "type") == "FFT":
+            self.appconfig.set({"beamformer": {"type": "Bartlett"}})
         if self.args.no_camera:
             self.appconfig.set({"camera": {"enable": False}})
 
@@ -211,9 +213,8 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
                         field = field * np.sqrt(self.beamspace_power)[..., None]
                     self.overlay.publish_polarization(field[..., 1], field[..., 0])
 
-            # Option 2: Beamspace via FFT
-            case "FFT" | "Bartlett":
-                beams = self.matched_beams(csi, receiver_state, csi_format, self.steering_vectors_2d, centered=beamformer_type == "FFT")
+            case "Bartlett":
+                beams = self.matched_beams(csi, receiver_state, csi_format, self.steering_vectors_2d)
                 if beams is None:
                     self._clear_measurements()
                     return

@@ -14,27 +14,7 @@ def direction_grid(rows, columns, azimuth, elevation, frequency):
     return espargos.algorithms.beamforming.steering_vectors_2d(rows, columns, azimuth, elevation, frequency_hz=frequency, pixel_centers=True)
 
 
-def _delay_window(aperture):
-    """Keep the 33 central delay taps used for the camera's fast CSI display."""
-    if aperture.shape[2] <= 33:
-        return aperture
-    # Short indoor channels need few delay taps. Keeping those taps reduces
-    # the number of frequency responses projected onto the camera grid.
-    csi_tdomain = np.fft.ifftshift(
-        np.fft.ifft(np.fft.fftshift(aperture, axes=2), axis=2),
-        axes=2,
-    )
-    tap_count = csi_tdomain.shape[2]
-    csi_tdomain_cut = csi_tdomain.take(range(tap_count // 2 + 1 - 16, tap_count // 2 + 1 + 17), axis=2)
-    csi_fdomain_cut = np.fft.ifftshift(
-        np.fft.fft(np.fft.fftshift(csi_tdomain_cut, axes=2), axis=2),
-        axes=2,
-    )
-
-    return csi_fdomain_cut
-
-
-def _project_field(aperture, steering, *, centered=False):
+def _project_field(aperture, steering):
     """Complex Fourier projection at the camera's normalized beamspace coordinates."""
     rows, cols = aperture.shape[:2]
     # A 2-row, 4-column array has just four measured columns even when
@@ -42,16 +22,12 @@ def _project_field(aperture, steering, *, centered=False):
     # then the two rows. No zero-padded antenna columns need transforming.
     horizontal = steering[0, :, :, 0].conj().T
     vertical = steering[:, 0, 0, :].conj().T
-    if centered:
-        # Keep the delay-window display's phase origin at the central antenna.
-        horizontal *= steering[0, cols // 2, :, 0, None]
-        vertical *= steering[rows // 2, 0, 0, :, None]
     by_row = horizontal @ aperture.swapaxes(0, 1).reshape(cols, -1)
     beams = vertical @ by_row.reshape(len(horizontal), rows, -1)
     return beams.reshape(len(horizontal), len(vertical), *aperture.shape[2:])
 
 
-def _single_feed_beams(csi, routes, geometry, steering, centered):
+def _single_feed_beams(csi, routes, geometry, steering):
     """Beamform packets on a common feed, including boards mounted upside down.
 
     Opposite board orientations reverse both H/V components. Correct that sign
@@ -85,9 +61,7 @@ def _single_feed_beams(csi, routes, geometry, steering, centered):
         observations = csi if packets.all() else csi[packets]
         average = espargos.csi_processing.coherent_average_csi(observations, iterations=5)
         aperture = geometry.to_grid(average[None], fill=0)[0] * signs_grid[..., None]
-        if centered:
-            aperture = _delay_window(aperture)
-        beam = _project_field(aperture, steering, centered=centered)
+        beam = _project_field(aperture, steering)
         beam *= np.sqrt(packets.sum() / len(csi)) / occupied.sum()
         fields.append(beam)
     if len(fields) == 1:
@@ -103,7 +77,7 @@ class MatchedBeams(NamedTuple):
 
 
 class MatchedBeamformingMixin(PolarizationMixin):
-    def matched_beams(self, csi, routes, csi_format, steering, *, centered=False):
+    def matched_beams(self, csi, routes, csi_format, steering):
         geometry = self.pool.geometry
         if routes is not None:
             antenna_inputs = (routes == 2) | (routes == 3)
@@ -111,7 +85,7 @@ class MatchedBeamformingMixin(PolarizationMixin):
                 csi = np.where(antenna_inputs[..., None], csi, 0)
         if not np.any(csi):
             return None
-        scalar = _single_feed_beams(csi, routes, geometry, steering, centered)
+        scalar = _single_feed_beams(csi, routes, geometry, steering)
         if scalar is not None:
             return MatchedBeams(scalar, np.mean(abs(scalar) ** 2, axis=-1).sum(axis=0), False)
 
@@ -123,9 +97,7 @@ class MatchedBeamformingMixin(PolarizationMixin):
             return MatchedBeams(np.moveaxis(fit.jones, -1, 0), fit.power, True)
 
         field = self.correct_polarization(geometry.to_grid(averaged[None], fill=0), csi_format)[0]
-        if centered:
-            field = _delay_window(field)
-        beams = _project_field(field, steering, centered=centered) / geometry.occupancy_mask.sum()
+        beams = _project_field(field, steering) / geometry.occupancy_mask.sum()
         return MatchedBeams(np.moveaxis(beams, -1, 0), np.mean(abs(beams) ** 2, axis=(-2, -1)), True)
 
     def _fit_sparse_packet(self, csi, receiver_state, csi_format, steering):
