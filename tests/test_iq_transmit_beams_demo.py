@@ -20,12 +20,12 @@ def steering(positions, u, v, frequency):
 
 from espargos import Pool
 from espargos.array_geometry import ArrayGeometry
-from espargos.revisions import BoardRevisionDensiflorus
+from espargos.revisions import EspargosOne
 
 
 class TransmitBeamTests(unittest.TestCase):
     def test_single_board_matches_firmware_steering_coordinates(self):
-        board = types.SimpleNamespace(revision=BoardRevisionDensiflorus())
+        board = types.SimpleNamespace(revision=EspargosOne())
         pos = ArrayGeometry(["localhost"]).positions([board])[0]
         expected = np.array([[-(a % 4 - 1.5), -0.5 if a < 4 else 0.5] for a in range(8)]) * 0.06
         np.testing.assert_allclose(pos, expected)
@@ -36,7 +36,7 @@ class TransmitBeamTests(unittest.TestCase):
     def test_kit_uses_global_positions_across_rotated_boards(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         layout = Pool.from_config(root / "config/aperture-kit-8x4.yml").geometry
-        boards = [types.SimpleNamespace(revision=BoardRevisionDensiflorus()) for _ in range(4)]
+        boards = [types.SimpleNamespace(revision=EspargosOne()) for _ in range(4)]
         pos = layout.positions(boards)
         self.assertEqual(len(np.unique(pos.reshape(-1, 2), axis=0)), 32)
         self.assertAlmostEqual(np.ptp(pos[..., 0]), 0.42)

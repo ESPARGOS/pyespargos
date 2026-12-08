@@ -10,7 +10,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "external/espargos-packet-decoders/tests"))
 from ble_waveforms import interop_cases
 from espargos.ble.packet import BLEPacket
-from espargos import BLECluster, SensorMessage, BoardRevisionDensiflorus
+from espargos import BLECluster, SensorMessage, EspargosOne
 
 
 def test_host_decoder_interoperability():
@@ -30,7 +30,7 @@ def test_host_decoder_interoperability():
             assert packet.phy == (2 if packet.coding else phy)
             assert packet.access_address == case["address"] and packet.prefix == case["pdu"][:32]
             assert packet.crc_valid == (case["address"] == 0x8E89BED6)
-            cluster = BLECluster("test", 0, packet, [BoardRevisionDensiflorus()])
+            cluster = BLECluster("test", 0, packet, [EspargosOne()])
             for antenna in range(8):
                 cluster.add_message(0, SensorMessage(antenna << 29 | 1, antenna, BLEPacket(data)))
             assert cluster.complete

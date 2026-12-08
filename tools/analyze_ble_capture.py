@@ -9,7 +9,7 @@ from pathlib import Path
 import pickle
 
 import numpy as np
-from espargos import BLEPacket, BLECluster, BoardRevisionDensiflorus, SensorMessage
+from espargos import BLEPacket, BLECluster, EspargosOne, SensorMessage
 from espargos.ble.iq import align_packet_iq
 
 
@@ -27,7 +27,7 @@ def analyze(path):
             if any(p is not None and p.sample_rate != 8_000_000 for p in packets):
                 raise ValueError("Unexpected capture sample rate")
             first = next(p for p in packets if p is not None and p.crc_valid)
-            cluster = BLECluster(0, 0, first, [BoardRevisionDensiflorus()])
+            cluster = BLECluster(0, 0, first, [EspargosOne()])
             for antenna, packet in enumerate(packets):
                 if packet is None:
                     continue

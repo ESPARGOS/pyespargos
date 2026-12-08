@@ -213,11 +213,11 @@ def test_angular_and_doppler_maps_preserve_the_same_doppler_peak():
 def test_combined_geometry_selects_only_global_corners():
     from types import SimpleNamespace
     from espargos import Pool
-    from espargos.revisions import BoardRevisionDensiflorus
+    from espargos.revisions import EspargosOne
 
     config = Path(__file__).resolve().parents[1] / "config/aperture-kit-8x4.yml"
     pool = Pool.from_config(config)
-    boards = [SimpleNamespace(revision=BoardRevisionDensiflorus()) for _ in pool.hosts]
+    boards = [SimpleNamespace(revision=EspargosOne()) for _ in pool.hosts]
     positions = pool.geometry.positions(boards).reshape(-1, 2)
     p = radar.MIMOProcessor(positions)
     assert p.receiver_count == 30

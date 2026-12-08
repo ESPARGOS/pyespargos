@@ -68,12 +68,12 @@ def test_config_can_carry_distinct_board_schedules():
 
 def test_transmit_report_attaches_to_csi_cluster_without_marking_rx_complete():
     from espargos.wifi.native.cluster import CSICluster
-    from espargos.revisions import BoardRevisionDensiflorus
+    from espargos.revisions import EspargosOne
     from espargos.hardware.sensor import SensorMessage
     from espargos.wifi.frames import WiFiFrameKey
 
     report = WiFiTxReportPacket(report_bytes())
-    revision = BoardRevisionDensiflorus()
+    revision = EspargosOne()
     cluster = CSICluster(WiFiFrameKey.from_packet(report), [revision])
     message = SensorMessage(uid=3, antenna_id=3, payload=report)
     assert cluster.add_message(0, message)

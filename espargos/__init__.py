@@ -20,7 +20,7 @@ from .array_geometry import AperturePose, ArrayGeometry, AntennaOrientation
 from .calibration import Antenna, CalibrationState, AntennaCorrection, CalibrationGroup, Calibration, CalibrationError, PacketReference
 from .sensor_calibration import ClockReferenceScope, SensorCalibration
 from .configuration import ConfigurationContext, ConfigurationUpdate
-from .revisions import BoardRevision, BoardRevisionDensiflorus
+from .revisions import BoardRevision, BoardRevisionDensiflorus, EspargosOne
 from .hardware.sensor import (
     RFSwitchState,
     SensorFragment,

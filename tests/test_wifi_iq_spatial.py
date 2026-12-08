@@ -79,10 +79,10 @@ def test_shared_edge_matches_two_streams_despite_clock_map_offset(generators):
     from unittest.mock import Mock
 
     from espargos import CSIBacklog, SensorMessage, WiFiIQReceiver
-    from espargos.revisions import BoardRevisionDensiflorus
+    from espargos.revisions import EspargosOne
 
     ht, _ = generators
-    board = SimpleNamespace(revision=BoardRevisionDensiflorus(), wifi_iq=Mock())
+    board = SimpleNamespace(revision=EspargosOne(), wifi_iq=Mock())
     receiver = WiFiIQReceiver(SimpleNamespace(boards=[board]))
     backlog = CSIBacklog(receiver.frames, delivery="first", fields=["spatial_csi"], apply_calibration=False, accept_when=lambda c: c.completion.sum() == 2)
     for antenna, h in enumerate([1j, -0.25j]):
@@ -107,10 +107,10 @@ def test_independent_identical_phy_headers_need_a_common_adc_time(generators):
     from unittest.mock import Mock
 
     from espargos import SensorMessage, WiFiIQReceiver
-    from espargos.revisions import BoardRevisionDensiflorus
+    from espargos.revisions import EspargosOne
 
     ht, _ = generators
-    receiver = WiFiIQReceiver(SimpleNamespace(boards=[SimpleNamespace(revision=BoardRevisionDensiflorus(), wifi_iq=Mock())]))
+    receiver = WiFiIQReceiver(SimpleNamespace(boards=[SimpleNamespace(revision=EspargosOne(), wifi_iq=Mock())]))
     wave = ht.synthesize_ht20_mcs8(bytes(range(64)), h2=0.5j)
     for antenna in range(2):
         p = candidate(wave)
@@ -181,7 +181,7 @@ def test_one_stream_training_without_mac_on_a_20mhz_receiver(generators, monkeyp
     from unittest.mock import Mock
 
     from espargos import SensorMessage, WiFiIQReceiver
-    from espargos.revisions import BoardRevisionDensiflorus
+    from espargos.revisions import EspargosOne
 
     ht, _ = generators
     make_sig = ht._ht_sig_bits
@@ -196,7 +196,7 @@ def test_one_stream_training_without_mac_on_a_20mhz_receiver(generators, monkeyp
     # Both 20 MHz halves carry the legacy preamble and HT-SIG. Stop there
     # so the receiver has no MAC header or spatial training to identify.
     packet = candidate(ht.synthesize_ht20(bytes(64))[:560])
-    board = SimpleNamespace(revision=BoardRevisionDensiflorus(), wifi_iq=Mock())
+    board = SimpleNamespace(revision=EspargosOne(), wifi_iq=Mock())
     receiver = WiFiIQReceiver(SimpleNamespace(boards=[board]))
     key = receiver._get_cluster_key(0, SensorMessage(0, 0, packet))
     assert (key is not None) == wide

@@ -10,13 +10,13 @@ from espargos.hardware.control_legacy import LegacyControllerResources
 from espargos.iq.calibration.reference import reference_session
 from espargos.iq.calibration.scope import CalibrationScope
 from espargos.calibration import Antenna
-from espargos.revisions import BoardRevisionDensiflorus
+from espargos.revisions import EspargosOne
 
 
 @pytest.mark.parametrize("other_role,initially_muted", [("wifi", False), ("iq_tx", False), ("iq_tx", True)])
 @pytest.mark.parametrize("fail", [False, True])
 def test_scoped_reference_restores_board_and_master(fail, other_role, initially_muted):
-    boards = [Mock(host=host, revision=BoardRevisionDensiflorus()) for host in ("master", "array")]
+    boards = [Mock(host=host, revision=EspargosOne()) for host in ("master", "array")]
     master, array = boards
     array._resources = LegacyControllerResources(array.control)
     master._resources = LegacyControllerResources(master.control)

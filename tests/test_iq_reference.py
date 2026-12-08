@@ -130,7 +130,7 @@ class ReferenceSessionTests(unittest.TestCase):
 
     def reference_pool(self, config, source=0):
         import threading
-        from espargos.revisions import BoardRevisionDensiflorus
+        from espargos.revisions import EspargosOne
 
         writes = []
         control = SimpleNamespace(
@@ -139,7 +139,7 @@ class ReferenceSessionTests(unittest.TestCase):
         )
         board = SimpleNamespace(
             host="test",
-            revision=BoardRevisionDensiflorus(),
+            revision=EspargosOne(),
             control=control,
             _resources=LegacyControllerResources(control),
             wifi_rx=SimpleNamespace(get_config=lambda: {"calib-source": source}),

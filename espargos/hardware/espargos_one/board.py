@@ -1,11 +1,11 @@
-"""Sensor wiring and calibration traces on the Densiflorus PCB."""
+"""Sensor wiring and calibration traces on the ESPARGOS One PCB."""
 
 import numpy as np
 
 from ..revision import BoardRevision
 
 
-class BoardRevisionDensiflorus(BoardRevision):
+class EspargosOne(BoardRevision):
     @property
     def identification(self) -> tuple:
         return ("espargos", "densiflorus")
@@ -19,7 +19,6 @@ class BoardRevisionDensiflorus(BoardRevision):
     def _antenna_id_to_esp_num(self) -> dict:
         return {0: 3, 1: 2, 2: 1, 3: 0, 4: 7, 5: 6, 6: 5, 7: 4}
 
-    # Private, (potentially) revision-specific properties
     @property
     def _calib_trace_dielectric_constant(self) -> float:
         return 4.3

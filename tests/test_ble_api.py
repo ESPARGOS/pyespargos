@@ -17,7 +17,7 @@ from espargos import (
     BLEReceiver,
     Pool,
     SensorMessage,
-    BoardRevisionDensiflorus,
+    EspargosOne,
     ClusterCollisionError,
     BLECalibrationError,
 )
@@ -38,7 +38,7 @@ class FakeBoard(Board):
     def __init__(self, host="test"):
         self.host = host
         self.api_version = (5, 0)
-        self.revision = BoardRevisionDensiflorus()
+        self.revision = EspargosOne()
         self._logger = logging.getLogger("test.ble")
         self.callbacks = []
         self.writes = []
@@ -88,7 +88,7 @@ def message(a=0, **kwargs):
 
 class ClusterTests(unittest.TestCase):
     def test_mapping_variable_iq_duplicates_and_collisions(self):
-        revisions = [BoardRevisionDensiflorus()] * 2
+        revisions = [EspargosOne()] * 2
         first = message()
         cluster = BLECluster("event", 1, first.payload, revisions)
         self.assertTrue(cluster.add_message(1, first))
@@ -108,13 +108,13 @@ class ClusterTests(unittest.TestCase):
         self.assertIs(cluster.get_packet(1, 0), first.payload)
 
     def test_unvalidated_peer_cannot_be_added(self):
-        cluster = BLECluster("event", 0, message().payload, [BoardRevisionDensiflorus()])
+        cluster = BLECluster("event", 0, message().payload, [EspargosOne()])
         with self.assertRaises(ClusterCollisionError):
             cluster.add_message(0, message(1, crc=False))
         self.assertFalse(cluster.completion.any())
 
     def test_phase_is_separate_and_array_shaped(self):
-        cluster = BLECluster("event", 0, message().payload, [BoardRevisionDensiflorus()])
+        cluster = BLECluster("event", 0, message().payload, [EspargosOne()])
         for a in range(8):
             cluster.add_message(0, message(a))
         with patch("espargos.ble.iq.waveform", return_value=Waveform(np.ones(600, complex), 100, 500, 4, 0)), patch("espargos.ble.iq.align_waveforms", return_value=WaveformAlignment(0, 0.4, 0.99)):
@@ -315,7 +315,7 @@ class GainMetadataTests(unittest.TestCase):
         gains = [0, 15, 35, 43, 49, 55, 65, 75]
         settings = 37 | 2 << 8 | 40 << 16 | 1 << 24
         first = message(settings=settings, measured_gain=gains[0])
-        cluster = BLECluster("gain", 0, first.payload, [BoardRevisionDensiflorus()])
+        cluster = BLECluster("gain", 0, first.payload, [EspargosOne()])
         expected = np.zeros(cluster.shape, complex)
         amplitudes = np.zeros(cluster.shape)
         for antenna, gain in enumerate(gains):

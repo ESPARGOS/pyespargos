@@ -9,7 +9,7 @@ import pytest
 
 from espargos.wifi.native import compression as csi_compression, packet as csi_packet
 from espargos.wifi.native.cluster import CSICluster
-from espargos.revisions import BoardRevisionDensiflorus
+from espargos.revisions import EspargosOne
 from espargos.hardware.sensor import SensorMessage
 from espargos.wifi.frames import WiFiFrameKey
 
@@ -39,7 +39,7 @@ def test_ht40_primary_channel(secondary, compressed):
     wire = struct.pack("<I", csi_packet.CSI_TYPE_HEADER)
     wire += tlv(3, struct.pack("<Q", 20)) + tlv(5, bytes(ctrl)) + tlv(7 if compressed else 6, payload)
     packet = csi_packet.CSIPacket(wire + tlv(255, struct.pack("<I", binascii.crc32(wire))))
-    cluster = CSICluster(WiFiFrameKey.from_packet(packet), [BoardRevisionDensiflorus()])
+    cluster = CSICluster(WiFiFrameKey.from_packet(packet), [EspargosOne()])
     cluster.add_message(0, SensorMessage(uid=0, antenna_id=0, payload=packet))
 
     np.testing.assert_allclose(cluster.deserialize_csi_ht40ltf()[cluster.completion][0], expected)
