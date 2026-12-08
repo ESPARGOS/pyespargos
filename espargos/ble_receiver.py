@@ -230,17 +230,20 @@ class BLEReceiver(ClusterAssembler):
         """
         from .ble_iq import align_packet_iq
 
-        if calibrated and (cluster.packet.settings >> 24) & 0xFF == 1:
+        if not calibrated:
+            return align_packet_iq(cluster)
+        if (cluster.packet.settings >> 24) & 0xFF == 1:
             if any(not p.gain_reported for a in range(8) if (p := cluster.get_packet(cluster.board_index, a)) is not None):
                 raise BLECalibrationError("BLE AGC phase requires packet gain metadata. Update sensor firmware")
-        result = align_packet_iq(cluster)
-        if not calibrated:
-            return result
+        # Snapshot the applicable calibration before processing. A live RF
+        # switch can install a new generation while this packet is being aligned.
         with self._state_lock:
             calibration = self._calibrations.get(cluster.board_index)
-            if calibration is None or not calibration.matches(cluster):
-                raise BLECalibrationError("Calibrate BLE receivers before using corrected IQ")
-            return result.corrected(calibration.model)
+        if calibration is None:
+            raise BLECalibrationError("Calibrate BLE receivers before using corrected IQ")
+        if not calibration.matches(cluster):
+            raise BLECalibrationError("The BLE packet and calibration use different receiver settings or epochs")
+        return align_packet_iq(cluster).corrected(calibration.model)
 
     def channel_response(self, cluster, *, calibrated=True, correct_timing=True, nfft=128):
         """Relative channel response across the BLE band, not OFDM subcarriers."""
