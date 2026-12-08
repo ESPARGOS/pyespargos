@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from espargos import CSIBacklog, MACFilter, SensorMessage, WiFiIQPacket, WiFiIQReceiver
+from espargos import CSIBacklog, source_mac_matches, SensorMessage, WiFiIQPacket, WiFiIQReceiver
 from espargos.revisions import BoardRevisionDensiflorus
 from espargos.wifi_iq import gain_normalized_csi
 
@@ -58,7 +58,7 @@ def test_csi_backlog_from_two_receivers(split):
     for antenna in (0, 7):
         expected[board.revision.antenna_id_to_row_col(antenna)] = True
     backlog = CSIBacklog(receiver, fields=["lltf", "mac", "rf_switch_state"], apply_calibration=False)
-    backlog.add_filter(MACFilter(MAC.hex()))
+    backlog.add_filter(source_mac_matches(MAC.hex()))
     for antenna in (0, 7):
         tags = [b"WFN2"] if split == "native" else [b"WFM1", b"WFC2"]
         if split == "waveform first":

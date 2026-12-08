@@ -62,6 +62,9 @@ class BacklogFilter(object):
     backlog collects, for example a completed CSI cluster.
     """
 
+    def __call__(self, measurement):
+        return self.matches(measurement)
+
     def matches(self, measurement):
         """Return whether a completed measurement should enter the backlog."""
 
@@ -248,16 +251,16 @@ class SensorBacklog:
             except ValueError:
                 return False
 
-    def add_filter(self, backlog_filter: BacklogFilter) -> None:
+    def add_filter(self, backlog_filter) -> None:
         """Add a measurement filter."""
 
-        if not isinstance(backlog_filter, BacklogFilter):
-            raise TypeError("backlog_filter must be an instance of BacklogFilter")
+        if not callable(backlog_filter):
+            raise TypeError("backlog_filter must be callable")
         with self._filters_lock:
             if backlog_filter not in self._filters:
                 self._filters.append(backlog_filter)
 
-    def remove_filter(self, backlog_filter: BacklogFilter) -> None:
+    def remove_filter(self, backlog_filter) -> None:
         """Remove a measurement filter."""
 
         with self._filters_lock:
@@ -271,7 +274,7 @@ class SensorBacklog:
             self._filters.clear()
 
     @property
-    def filters(self) -> list[BacklogFilter]:
+    def filters(self):
         """Return the currently active measurement filters."""
 
         with self._filters_lock:
@@ -282,7 +285,7 @@ class SensorBacklog:
 
         with self._filters_lock:
             filters = tuple(self._filters)
-        return all(backlog_filter.matches(measurement) for backlog_filter in filters)
+        return all(backlog_filter(measurement) for backlog_filter in filters)
 
     def get(self, key: str) -> np.ndarray:
         """Return one field for all stored datapoints, oldest first."""

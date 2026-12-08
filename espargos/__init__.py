@@ -37,7 +37,7 @@ from .board import (
     EspargosUnexpectedResponseError,
     SensorMessageSubscription,
 )
-from .csi_backlog import CSIBacklog, CSIBacklogFilter, Exclude11bFilter, MACFilter
+from .csi_backlog import CSIBacklog, CSIBacklogFilter, Exclude11bFilter, MACFilter, source_mac_matches
 from .csi_calibration import CSICalibration
 from .csi_cluster import CSICluster
 from .csi_association import FrameCandidate, FrameMatch, FrameSignature

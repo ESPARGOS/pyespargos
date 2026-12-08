@@ -69,14 +69,14 @@ Collect channel estimates
 The native WiFi and WiFi IQ receivers use the same ``CSIBacklog`` and MAC
 filters. Use ``pool.wifi_iq`` for CSI estimated from packet IQ::
 
-   from espargos import CSIBacklog, MACFilter, Pool
+   from espargos import CSIBacklog, source_mac_matches, Pool
 
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="wifi_iq", channel=6)
        log = CSIBacklog(pool.wifi_iq.frames, fields=["lltf", "dsss", "mac", "host_timestamp"],
                         apply_calibration=False, size=32)
        # Optional: select one transmitter using its 12 hexadecimal digits.
-       # log.add_filter(MACFilter("3cdc75888801$"))
+       # log.add_filter(source_mac_matches("3cdc75888801$"))
        pool.start_processing()
        input("Press Enter to inspect the captures\n")
        ofdm, dsss, addresses, times = log.get_multiple(["lltf", "dsss", "mac", "host_timestamp"])

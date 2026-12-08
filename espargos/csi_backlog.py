@@ -18,7 +18,7 @@ from .delivery import ClusterSource, deprecated
 from . import csi_packet
 from .sensor_backlog import BacklogField, BacklogFilter, SensorBacklog
 
-__all__ = ["CSIBacklog", "CSIBacklogFilter", "Exclude11bFilter", "MACFilter"]
+__all__ = ["CSIBacklog", "CSIBacklogFilter", "Exclude11bFilter", "MACFilter", "source_mac_matches"]
 
 
 class CSIBacklogFilter(BacklogFilter):
@@ -28,6 +28,11 @@ class CSIBacklogFilter(BacklogFilter):
         """Return whether a CSI cluster should enter the backlog."""
 
         raise NotImplementedError("CSIBacklogFilter subclasses must implement matches()")
+
+
+def source_mac_matches(pattern):
+    """Build a host predicate matching the source MAC (hex digits without separators)."""
+    return MACFilter(pattern)
 
 
 class MACFilter(CSIBacklogFilter):

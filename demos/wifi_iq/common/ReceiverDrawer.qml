@@ -167,7 +167,7 @@ Drawer {
                 currentIndex: modes.indexOf(wifiIQControls.estimator)
                 onActivated: wifiIQControls.setEstimator(modes[currentIndex])
             }
-            Section { text: "Transmitter MAC filter"; visible: backend.hasBacklog }
+            Section { text: "Source MAC filter (host)"; visible: backend.hasBacklog }
             FieldLabel { text: "Enable Filter"; visible: backend.hasBacklog }
             Switch {
                 visible: backend.hasBacklog

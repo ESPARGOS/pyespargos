@@ -5,7 +5,7 @@ import logging
 import re
 
 from PyQt6 import QtCore
-from espargos import MACFilter
+from espargos import source_mac_matches
 
 
 class WiFiIQControls(QtCore.QObject):
@@ -151,7 +151,7 @@ class WiFiIQControls(QtCore.QObject):
         if self._filter is not None:
             self._backlog.remove_filter(self._filter)
         self._mac = bytes.fromhex(address).hex(":")
-        self._filter = MACFilter(address + "$") if address else None
+        self._filter = source_mac_matches(address + "$") if address else None
         if self._filter is not None:
             self._backlog.add_filter(self._filter)
         self.acquisitionChanged.emit()
