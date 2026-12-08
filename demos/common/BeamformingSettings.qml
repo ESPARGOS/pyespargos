@@ -24,11 +24,11 @@ GridLayout {
         Component.onCompleted: root.configManager.register(this)
         onActivated: root.configManager.onControlChanged(this)
     }
-    Label { text: "Multipath"; visible: smoothing.visible }
+    Label { text: "Resolve multiple arrivals"; visible: smoothing.visible }
     Switch {
         id: smoothing
         visible: method.currentText !== "Bartlett"
-        property string configKey: "beamformer.multipath"
+        property string configKey: "beamformer.resolve_multiple_arrivals"
         property string configProp: "checked"
         Component.onCompleted: root.configManager.register(this)
         onToggled: root.configManager.onControlChanged(this)

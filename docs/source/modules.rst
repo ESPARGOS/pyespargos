@@ -430,7 +430,7 @@ espargos.beamforming
 --------------------
 
 .. automodule:: espargos.beamforming
-   :members: DirectionEstimator, SnapshotBeamformer, BeamformingHistory, SpatialMeasurement, MeasurementAxes, beamform, BeamformingResult, fit_polarized_wave, PolarizedWaveFit, reconstruct_feeds, spectrum_peaks
+   :members: DirectionEstimator, BeamformingHistory, SpatialMeasurement, MeasurementAxes, beamform, DirectionEstimate, fit_polarized_wave, PolarizedWaveFit, reconstruct_feeds, spectrum_peaks
 
 espargos.receiver_buffer
 ------------------------

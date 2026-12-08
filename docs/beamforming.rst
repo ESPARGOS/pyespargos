@@ -51,7 +51,7 @@ planar array, :math:`\psi_x = (2\pi d_x/\lambda)u` and
 :math:`\psi_y = (2\pi d_y/\lambda)v`, where :math:`d_x, d_y` are the antenna
 spacings. Normalization gives the same bearing at every frequency.
 
-A reflection can give a second bearing. If MUSIC finds no
+The estimator returns a ``DirectionEstimate``. A reflection can give a second bearing. If MUSIC finds no
 unique bearing, inspect ``result.spectrum`` to see which directions fit.
 
 Pass the feed each antenna actually used, especially with random polarization
@@ -106,6 +106,11 @@ bearings, look for steering vectors that lie close to it.
 * **MVDR (Capon)** weights each component of the trial vector by the inverse
   power of its covariance mode. Components in the quiet noise modes carry
   a large penalty, without requiring an explicit choice of signal rank.
+
+MUSIC estimates the source count by default. If you know how many arrivals to
+fit, pass ``source_count`` to ``DirectionEstimator``. Independently,
+``spatial_smoothing=False`` disables averaging over translated subarrays.
+Smoothing can separate coherent reflections at the cost of a smaller aperture.
 
 On a filled rectangular array, try ``method="Root-MUSIC"`` in the WiFi
 example. It fits bearings between grid points and returns their relative

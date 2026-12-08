@@ -400,7 +400,8 @@ def test_mixed_feed_spatial_alias_is_resolved_by_a_second_switch_pattern():
 
 @pytest.mark.parametrize("method", ["MUSIC", "MVDR"])
 def test_switched_coherent_paths_with_different_missing_antennas_per_band(method):
-    from espargos.beamforming import SnapshotBeamformer, beamform_snapshots
+    from espargos.beamforming import beamform_snapshots
+    from espargos.beamforming.estimator import _PacketScan
     from espargos.constants import ANTENNA_SEPARATION, SPEED_OF_LIGHT
 
     rng = np.random.default_rng(42)
@@ -416,7 +417,7 @@ def test_switched_coherent_paths_with_different_missing_antennas_per_band(method
         samples += np.stack([wave * (response[:, np.arange(8), route - 2] @ polarization) for route in feeds])
     # The two paths add coherently. Across packets the source phase is arbitrary.
     samples *= np.exp(2j * np.pi * rng.random((len(feeds), len(frequencies), 1)))
-    scan = SnapshotBeamformer(positions, frequencies, response, u, v, method=method)
+    scan = _PacketScan(positions, frequencies, response, u, v, method=method)
     scan.estimate(samples, feeds)
     samples[:, np.arange(3), [0, 3, 7]] = np.nan
     result = scan.estimate(samples, feeds, return_polarization=False)
@@ -463,7 +464,7 @@ def test_packet_scan_reuses_rotated_aperture_across_revisions_and_retuning():
 
     geometry = ArrayGeometry(["a", "b"], {0: {"top_left": [0, 0]}, 1: {"top_left": [0, 5], "rotation_deg": 90}})
     occupied = geometry.occupancy_mask
-    scan = DirectionEstimator(geometry, resolution=(31, 23), multipath=False)
+    scan = DirectionEstimator(geometry, resolution=(31, 23), source_count=1, spatial_smoothing=False)
     feeds = np.random.default_rng(42).integers(2, 4, occupied.sum())
     for frequency, target in ((2412e6, (10, 9)), (2412e6, (19, 13)), (2482e6, (17, 7))):
         grid = steering_vectors_2d(*occupied.shape, 31, 23, frequency_hz=frequency, pixel_centers=True)
@@ -510,7 +511,7 @@ def test_root_music_uses_measured_orientation_on_opposite_panels():
     from espargos.array_geometry import ArrayGeometry
 
     layout = ArrayGeometry(["a", "b"], {0: {"top_left": [1, 1]}, 1: {"top_left": [3, 1], "rotation_deg": 180}})
-    scan = DirectionEstimator(layout, method="Root-MUSIC", multipath=False)
+    scan = DirectionEstimator(layout, method="Root-MUSIC", source_count=1, spatial_smoothing=False)
     grid = steering_vectors_2d(4, 4, 31, 23, frequency_hz=2432e6, pixel_centers=True)
     wave = grid[:, :, 17, 8].copy()
     wave[2:] *= -1
@@ -521,3 +522,20 @@ def test_root_music_uses_measured_orientation_on_opposite_panels():
     layout = ArrayGeometry(["a", "b"], {0: {"top_left": [0, 0]}, 1: {"top_left": [3, 0]}})
     with pytest.raises(ValueError, match="filled rectangle"):
         DirectionEstimator(layout, method="Root-MUSIC")
+
+
+@pytest.mark.parametrize("spatial_smoothing", [True, False])
+@pytest.mark.parametrize("source_count", [None, 1, 2])
+def test_music_source_count_is_independent_of_spatial_smoothing(source_count, spatial_smoothing):
+    from espargos import DirectionEstimate, DirectionEstimator
+
+    frequency = 2.44e9
+    steering = steering_vectors_2d(2, 4, 33, 25, frequency_hz=frequency, pixel_centers=True)
+    arrivals = steering[:, :, [10, 23], [12, 12]].reshape(8, 2)
+    rng = np.random.default_rng(42)
+    signals = rng.normal(size=(2, 128)) + 1j * rng.normal(size=(2, 128))
+    measurement = SpatialMeasurement.from_iq(arrivals @ signals, frequency_hz=frequency)
+    estimator = DirectionEstimator((2, 4), resolution=(33, 25), source_count=source_count, spatial_smoothing=spatial_smoothing)
+    result = estimator.estimate(measurement)
+    assert isinstance(result, DirectionEstimate)
+    assert len(result.directions) == (source_count or 2)

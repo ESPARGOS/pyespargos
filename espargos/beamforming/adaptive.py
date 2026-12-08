@@ -8,7 +8,7 @@ import numpy as np
 from ..algorithms.beamforming import mdl_source_count
 
 
-def _spatial_metric(covariance, counts, method, multipath):
+def _spatial_metric(covariance, counts, method, source_count):
     """A noise-space metric per measured aperture, in units of its noise floor."""
     if np.all(counts == 1):
         # For a single sample R = xxᴴ. Its signal projector is R / ||x||².
@@ -23,10 +23,12 @@ def _spatial_metric(covariance, counts, method, multipath):
     n = values.shape[-1]
     strength = values[:, -1]
     rank = np.ones(len(values), int)
-    if multipath:
+    if source_count is None:
         enough = counts >= n
         if enough.any():
             rank[enough] = mdl_source_count(values[enough], counts[enough], dynamic_range_db=10)
+    else:
+        rank = np.minimum(counts, min(source_count, n - 1)).astype(int)
     if method == "MVDR":
         loading = np.maximum(values.mean(axis=1) * 0.1, np.finfo(float).tiny)
         # Scale the loaded inverse so isotropic noise has unit cost.
@@ -126,17 +128,17 @@ class _ApertureFit(NamedTuple):
         return size + (self.covariance_sum.nbytes if self.covariance_sum is not None else 0)
 
 
-def _aperture_terms(method, multipath, bands, antennas, feeds, covariance, counts, response, positions=None):
+def _aperture_terms(method, source_count, spatial_smoothing, bands, antennas, feeds, covariance, counts, response, positions=None):
     """Yield the weighted spatial metrics on each usable (sub)aperture."""
-    if method == "MUSIC" and multipath and positions is not None and np.max(counts) >= 3:
+    if method == "MUSIC" and spatial_smoothing and positions is not None and np.max(counts) >= 3:
         smoothed = _translated_covariance(positions, response, covariance, counts)
         if smoothed is not None:
             left, subarray, use = smoothed
-            yield from _aperture_terms(method, multipath, bands[use], antennas[left], feeds[left], subarray[use], counts[use], response[use][:, left])
+            yield from _aperture_terms(method, source_count, spatial_smoothing, bands[use], antennas[left], feeds[left], subarray[use], counts[use], response[use][:, left])
             if use.all():
                 return
             bands, covariance, counts, response = bands[~use], covariance[~use], counts[~use], response[~use]
-    metric, strength, rank = _spatial_metric(covariance, counts, method, multipath)
+    metric, strength, rank = _spatial_metric(covariance, counts, method, source_count)
     weight = counts * strength
     # A rank-one Jones response measures just one polarization component.
     # Its directional evidence is independent of the unknown polarization.
@@ -169,18 +171,20 @@ class FeedScan:
     Antennas on unlike feeds retain their simultaneous phase differences.
     """
 
-    def __init__(self, response, positions, method, multipath):
+    def __init__(self, response, positions, method, source_count, spatial_smoothing):
         bands, antennas = response.shape[:2]
         self.response = response
         self.positions = positions
-        self.method, self.multipath = method, multipath
+        self.method = method
+        self.source_count = source_count
+        self.spatial_smoothing = spatial_smoothing
         self.kernel = np.zeros((bands, antennas, antennas, 2, 2), complex)
         self.gram = np.zeros((bands, 2, 2), complex)
         self.scalar = np.zeros((bands, antennas, antennas), complex)
         self.scalar_weight = np.zeros(bands)
         self.joint_weight = np.zeros(bands)
         self.rank = 0
-        self.translation = _translated_pairs(tuple(map(tuple, positions))) if positions is not None and multipath else None
+        self.translation = _translated_pairs(tuple(map(tuple, positions))) if positions is not None and spatial_smoothing and source_count != 1 else None
         self.virtual_covariance = None
         self.exposure = np.zeros((bands, 2 * antennas))
         self.samples = np.zeros(bands)
@@ -250,7 +254,7 @@ class FeedScan:
     def _fit(self, bands, antennas, feeds, covariance, counts, sums):
         response = self.response[bands[:, None], antennas, feeds]
         geometry = tuple(map(tuple, self.positions[antennas])) if self.positions is not None else None
-        terms = tuple(_aperture_terms(self.method, self.multipath, bands, antennas, feeds, covariance, counts, response, geometry))
+        terms = tuple(_aperture_terms(self.method, self.source_count, self.spatial_smoothing, bands, antennas, feeds, covariance, counts, response, geometry))
         return _ApertureFit(terms, sums if self.translation is not None else None)
 
     def _accumulate(self, bands, antennas, feeds, counts, fitted):

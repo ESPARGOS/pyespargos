@@ -14,8 +14,14 @@ from .. import constants
 from ..polarization import inverse_jones_response, jones_response
 
 
+def _validate_source_count(value):
+    if value is not None and (isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 1):
+        raise ValueError("source_count must be a positive integer or None")
+    return value
+
+
 @dataclass(frozen=True)
-class BeamformingResult:
+class DirectionEstimate:
     """A grid spectrum or fitted paths in horizontal/vertical normalized beamspace coordinates.
 
     Path strengths retain the estimator's relative scale. Jones vectors, when
@@ -88,14 +94,14 @@ def _adaptive_result(scan, u=None, v=None, *, return_polarization=True):
     visible = u**2 + v**2 <= 1 + 1e-7 if u is not None else None
     spectrum, jones, cost = scan.finish(visible, return_polarization=return_polarization)
     if spectrum is None:
-        return BeamformingResult()
+        return DirectionEstimate()
     if jones is not None:
         # The eigenvector's common phase is arbitrary. Give displays a stable
         # convention without changing the relative phase of its two components.
         largest = np.take_along_axis(jones, np.argmax(abs(jones), axis=-1)[..., None], axis=-1)
         jones *= np.exp(-1j * np.angle(largest))
     if u is None:
-        return BeamformingResult(spectrum=spectrum, jones=jones)
+        return DirectionEstimate(spectrum=spectrum, jones=jones)
     # MUSIC has a pole at an exact on-grid arrival. Its spatial alias can
     # land between pixels and appear many dB weaker although the two fits
     # are identical. Compare the losses at the resolution of the grid.
@@ -111,13 +117,13 @@ def _adaptive_result(scan, u=None, v=None, *, return_polarization=True):
         # A stronger ridge was skipped because it has no unique bearing.
         peaks = peaks[:0]
     if not len(peaks):
-        return BeamformingResult(spectrum=spectrum, jones=jones)
+        return DirectionEstimate(spectrum=spectrum, jones=jones)
     indices = tuple(peaks.T)
     directions = np.column_stack((u[indices], v[indices]))
-    return BeamformingResult(spectrum, directions, spectrum[indices], jones, jones[indices] if jones is not None else None)
+    return DirectionEstimate(spectrum, directions, spectrum[indices], jones, jones[indices] if jones is not None else None)
 
 
-class SnapshotBeamformer:
+class _PacketScan:
     """Scan successive packet windows on a fixed aperture and direction grid.
 
     Positions are horizontal and vertical coordinates in metres. Supply the
@@ -126,7 +132,7 @@ class SnapshotBeamformer:
     are fixed for its lifetime.
     """
 
-    def __init__(self, positions, frequencies, response, u, v, *, method="MUSIC", multipath=True):
+    def __init__(self, positions, frequencies, response, u, v, *, method="MUSIC", source_count=None, spatial_smoothing=True):
         self._positions = np.array(positions, dtype=float, copy=True)
         frequencies, response, u, v = map(np.asarray, (frequencies, response, u, v))
         if self._positions.ndim != 2 or self._positions.shape[1] != 2 or not np.isfinite(self._positions).all():
@@ -141,7 +147,9 @@ class SnapshotBeamformer:
         if method not in ("MUSIC", "MVDR"):
             raise ValueError("Choose MUSIC or MVDR for an adaptive feed scan")
         self._response = np.array(response, dtype=complex, copy=True)
-        self._method, self._multipath = method, multipath
+        self._method = method
+        self._source_count = _validate_source_count(source_count)
+        self._spatial_smoothing = spatial_smoothing
         self._grid = np.meshgrid(u, v, indexing="ij")
         self._frequencies = tuple(frequencies)
         self._batch, self._projector = planar_scan(tuple(map(tuple, self._positions)), self._frequencies, tuple(u), tuple(v))
@@ -167,19 +175,19 @@ class SnapshotBeamformer:
         if feeds.shape != (len(samples), n) or feeds.dtype.kind not in "ui":
             raise ValueError("Expected one integer feed per packet and antenna")
         if not samples.size:
-            return BeamformingResult()
+            return DirectionEstimate()
         angular = AngularCost()
         for start in range(0, bands, self._batch):
             region = slice(start, start + self._batch)
-            scan = FeedScan(self._response[region], self._positions, self._method, self._multipath)
+            scan = FeedScan(self._response[region], self._positions, self._method, self._source_count, self._spatial_smoothing)
             scan.observe_snapshots(samples[:, region], feeds, cache, band_offset=start)
             angular.accumulate(scan, self._projector(self._frequencies[region]))
         return _adaptive_result(angular, *self._grid, return_polarization=return_polarization)
 
 
-def beamform_snapshots(samples, feeds, positions, frequencies, response, u, v, *, method="MUSIC", multipath=True, return_polarization=True):
-    """Scan one packet window. For overlapping windows reuse a SnapshotBeamformer."""
-    estimator = SnapshotBeamformer(positions, frequencies, response, u, v, method=method, multipath=multipath)
+def beamform_snapshots(samples, feeds, positions, frequencies, response, u, v, *, method="MUSIC", source_count=None, spatial_smoothing=True, return_polarization=True):
+    """Scan one packet window. For overlapping windows reuse a _PacketScan."""
+    estimator = _PacketScan(positions, frequencies, response, u, v, method=method, source_count=source_count, spatial_smoothing=spatial_smoothing)
     return estimator._estimate(samples, feeds, return_polarization, None)
 
 
@@ -194,7 +202,7 @@ def _scan_grid(scan, steering, frequency, return_polarization, direction_grid):
     return _adaptive_result(angular, *(direction_grid or ()), return_polarization=return_polarization)
 
 
-def _adaptive_covariances(estimates, steering, band, frequency, orientations, method, multipath, return_polarization, direction_grid):
+def _adaptive_covariances(estimates, steering, band, frequency, orientations, method, source_count, spatial_smoothing, return_polarization, direction_grid):
     # Revisions and burst chunks have already been merged by the history.
     # Pool equal feed assignments before estimating their signal subspace.
     n = len(estimates[0].axes.antennas)
@@ -211,7 +219,7 @@ def _adaptive_covariances(estimates, steering, band, frequency, orientations, me
             sums, counts = groups[key]
             sums += estimate.covariance_sums[band]
             counts += support
-    scan = FeedScan(response[None], positions, method, multipath)
+    scan = FeedScan(response[None], positions, method, source_count, spatial_smoothing)
     for routes, (sums, counts) in groups.items():
         routes = np.asarray(routes)
         antennas = np.flatnonzero(np.isin(routes, (2, 3)))
@@ -229,7 +237,7 @@ def _adaptive_covariances(estimates, steering, band, frequency, orientations, me
     return _scan_grid(scan, steering, frequency, return_polarization, direction_grid)
 
 
-def beamform(measurement, steering, *, method="Bartlett", band=0, orientations=None, multipath=True, count=None, return_polarization=True, direction_axes=None):
+def beamform(measurement, steering, *, method="Bartlett", band=0, orientations=None, source_count=None, spatial_smoothing=True, count=None, return_polarization=True, direction_axes=None):
     """Estimate directions from a calibrated field, covariance or measurement history.
 
     Supply steering vectors in (rows, columns, azimuths, elevations) order.
@@ -237,13 +245,14 @@ def beamform(measurement, steering, *, method="Bartlett", band=0, orientations=N
     spectrum. Supply direction_axes=(u, v) to label its pixels in normalized beamspace coordinates.
     Root-MUSIC uses the largest complete rectangle in a partial grid. An
     orientation per antenna enables H/V estimation for fields with known feeds.
-    multipath enables spatial smoothing on rectangles and automatic signal rank
-    for MUSIC. With multipath=False MUSIC fits one arrival. On a history,
+    For MUSIC, source_count=None estimates the signal rank from the measurements.
+    spatial_smoothing enables averaging translated subarrays where supported. On a history,
     count selects how many of the latest acquisitions to integrate. Set
     return_polarization=False for a bearing or power map without Jones vectors.
     """
     if method not in ("Bartlett", "MUSIC", "MVDR", "Root-MUSIC"):
         raise ValueError("Unknown beamforming method")
+    _validate_source_count(source_count)
     if count is not None and not isinstance(measurement, BeamformingHistory):
         raise ValueError("A window size requires a measurement history")
     if isinstance(measurement, BeamformingHistory):
@@ -252,12 +261,12 @@ def beamform(measurement, steering, *, method="Bartlett", band=0, orientations=N
         measurements = (measurement,)
     else:
         raise TypeError("Expected a SpatialMeasurement or BeamformingHistory")
-    return _estimate_window(measurements, steering, method, band, orientations, multipath, return_polarization, direction_axes)
+    return _estimate_window(measurements, steering, method, band, orientations, source_count, spatial_smoothing, return_polarization, direction_axes)
 
 
-def _estimate_window(measurements, steering, method, band, orientations, multipath, return_polarization, direction_axes=None):
+def _estimate_window(measurements, steering, method, band, orientations, source_count, spatial_smoothing, return_polarization, direction_axes=None):
     if not measurements:
-        return BeamformingResult()
+        return DirectionEstimate()
     axes = measurements[0].axes
     n = len(axes.antennas)
     if not 0 <= band < len(axes.frequencies_hz):
@@ -278,14 +287,14 @@ def _estimate_window(measurements, steering, method, band, orientations, multipa
     if not rectangular and (method == "Root-MUSIC" or (polarized_fields and method == "Bartlett")):
         raise ValueError("Root-MUSIC and grid polarization correction need a rectangular layout")
     if orientations is not None and method in ("MUSIC", "MVDR") and all(m.feeds is not None for m in measurements):
-        return _adaptive_covariances(measurements, steering, band, frequency, orientations, method, multipath, return_polarization, direction_grid)
+        return _adaptive_covariances(measurements, steering, band, frequency, orientations, method, source_count, spatial_smoothing, return_polarization, direction_grid)
     if polarized_fields:
-        polarized = _polarized_beams(measurements, steering, band, frequency, orientations, method, multipath, return_polarization)
+        polarized = _polarized_beams(measurements, steering, band, frequency, orientations, method, source_count, spatial_smoothing, return_polarization)
         if polarized is not None:
             return polarized
 
     covariance, active = _observed_covariance(measurements, band, method, array_shape, orientations)
-    return _covariance_beams(covariance, steering, measurements, band, frequency, method, multipath, active=active, direction_grid=direction_grid)
+    return _covariance_beams(covariance, steering, measurements, band, frequency, method, source_count, spatial_smoothing, active=active, direction_grid=direction_grid)
 
 
 def _observed_covariance(estimates, band, method, array_shape, orientations):
@@ -327,7 +336,7 @@ def _observed_covariance(estimates, band, method, array_shape, orientations):
     return covariance, active if not active.all() else None
 
 
-def _polarized_beams(measurements, steering, band, frequency, orientations, method, multipath, return_polarization):
+def _polarized_beams(measurements, steering, band, frequency, orientations, method, source_count, spatial_smoothing, return_polarization):
     """Use a paired H/V field when available, or fit the observed feeds directly."""
     array_shape, shape = steering.shape[:2], steering.shape[2:]
     n = np.prod(array_shape)
@@ -346,11 +355,11 @@ def _polarized_beams(measurements, steering, band, frequency, orientations, meth
         fit = fit_polarized_wave(field, steering.reshape(n, *shape), response, band=band, visible=visible)
         if fit is not None and fit.peak is not None:
             if not return_polarization:
-                return BeamformingResult(spectrum=fit.power)
+                return DirectionEstimate(spectrum=fit.power)
             norm = np.linalg.norm(fit.jones, axis=-1, keepdims=True)
-            return BeamformingResult(spectrum=fit.power, jones=fit.jones / np.maximum(norm, 1e-30))
+            return DirectionEstimate(spectrum=fit.power, jones=fit.jones / np.maximum(norm, 1e-30))
         if fit is not None and len(measurements) == 1:
-            return BeamformingResult()  # A single observation admits multiple directions.
+            return DirectionEstimate()  # A single observation admits multiple directions.
         return None
 
     inverse = inverse_jones_response(orientations, [frequency])[..., 0, :, :]
@@ -366,11 +375,11 @@ def _polarized_beams(measurements, steering, band, frequency, orientations, meth
             if jones is not None:
                 peak = beams[np.unravel_index(power.argmax(), power.shape)]
                 jones *= np.exp(-1j * np.angle(peak[np.argmax(abs(peak))]))
-            return BeamformingResult(spectrum=power, jones=jones)
+            return DirectionEstimate(spectrum=power, jones=jones)
         gauge = np.take_along_axis(jones, np.argmax(abs(jones), axis=-1)[..., None], axis=-1)
         jones *= np.exp(-1j * np.angle(gauge))
     covariance = polarized_covariance(measurements, feeds, inverse, band=band)
-    return _covariance_beams(covariance, steering, measurements, band, frequency, method, multipath, active=paired if not paired.all() else None, field=field if return_polarization else None, jones=jones)
+    return _covariance_beams(covariance, steering, measurements, band, frequency, method, source_count, spatial_smoothing, active=paired if not paired.all() else None, field=field if return_polarization else None, jones=jones)
 
 
 def _filled_rectangle(mask, support=None):
@@ -394,10 +403,10 @@ def _filled_rectangle(mask, support=None):
     return best
 
 
-def _covariance_beams(covariance, steering, estimates, band, frequency, method, multipath, *, active=None, field=None, jones=None, direction_grid=None):
+def _covariance_beams(covariance, steering, estimates, band, frequency, method, source_count, spatial_smoothing, *, active=None, field=None, jones=None, direction_grid=None):
     """Estimate a spatial spectrum or fitted paths from a spatial covariance."""
     if covariance is None or not np.any(covariance):
-        return BeamformingResult()
+        return DirectionEstimate()
     physical_grid = steering if steering.ndim == 4 and min(steering.shape[:2]) >= 2 else None
     if active is not None and method == "Root-MUSIC":
         # Root-MUSIC needs uniformly spaced rows and columns. A missing
@@ -405,7 +414,7 @@ def _covariance_beams(covariance, steering, estimates, band, frequency, method, 
         mask = active.reshape(steering.shape[:2])
         region = _filled_rectangle(mask)
         if region is None:
-            return BeamformingResult()
+            return DirectionEstimate()
         index = (np.cumsum(active) - 1).reshape(mask.shape)[region].ravel()
         covariance = covariance[np.ix_(index, index)]
         steering = steering[region]
@@ -417,22 +426,22 @@ def _covariance_beams(covariance, steering, estimates, band, frequency, method, 
     rectangular = len(array_shape) == 2
     n = np.prod(array_shape)
     if method == "MVDR":
-        return BeamformingResult(spectrum=mvdr_spectrum(covariance, steering), jones=jones)
+        return DirectionEstimate(spectrum=mvdr_spectrum(covariance, steering), jones=jones)
     if method == "Bartlett":
         (projected,) = _steering_forms(steering, (covariance,))
         power = np.maximum(projected.real, 0) / n**2
-        return BeamformingResult(spectrum=power, jones=jones)
+        return DirectionEstimate(spectrum=power, jones=jones)
     snapshots = sum(float(e.pair_counts[band].max()) for e in estimates)
     rows, columns = array_shape if rectangular else (1, n)
-    if rectangular and multipath:
+    if rectangular and spatial_smoothing:
         covariance, rows, columns = spatial_smoothing_2d(covariance, rows, columns)
     if method == "MUSIC":
         grid = steering[:rows, :columns] if rectangular else steering
         # Match Root-MUSIC's useful mode range. Random-feed reconstruction
         # and calibration residue must not consume extra signal dimensions.
-        count = mdl_source_count(np.linalg.eigvalsh(covariance), snapshots, dynamic_range_db=10) if multipath else 1
+        count = mdl_source_count(np.linalg.eigvalsh(covariance), snapshots, dynamic_range_db=10) if source_count is None else min(source_count, len(covariance) - 1)
         if count == 0:
-            return BeamformingResult()
+            return DirectionEstimate()
         power = music_spectrum(covariance, grid, source_count=count)
         directions = np.empty((0, 2))
         path_jones = None
@@ -449,10 +458,10 @@ def _covariance_beams(covariance, steering, estimates, band, frequency, method, 
                 path_jones = _fit_path_polarizations(field, directions, frequency, active)
         else:
             peaks = np.empty((0, 2), int)
-        return BeamformingResult(spectrum=power / max(float(power.max()), 1e-30), directions=directions, strengths=power[tuple(peaks.T)] if len(peaks) else np.empty(0), jones=jones, path_jones=path_jones)
-    directions, powers, _ = root_music_2d(covariance, rows, columns, frequency_hz=frequency, snapshots=snapshots, source_count=None if multipath else 1, dynamic_range_db=10)
+        return DirectionEstimate(spectrum=power / max(float(power.max()), 1e-30), directions=directions, strengths=power[tuple(peaks.T)] if len(peaks) else np.empty(0), jones=jones, path_jones=path_jones)
+    directions, powers, _ = root_music_2d(covariance, rows, columns, frequency_hz=frequency, snapshots=snapshots, source_count=source_count, dynamic_range_db=10)
     # Discard very weak fitted paths, rather than giving every polynomial
     # root a bright marker. A path is not necessarily the direct transmitter.
     keep = (powers > 0) & (powers >= np.max(powers, initial=0) * 0.1)
     directions, powers = directions[keep], powers[keep]
-    return BeamformingResult(directions=directions, strengths=powers, jones=jones, path_jones=_fit_path_polarizations(field, directions, frequency) if field is not None else None)
+    return DirectionEstimate(directions=directions, strengths=powers, jones=jones, path_jones=_fit_path_polarizations(field, directions, frequency) if field is not None else None)

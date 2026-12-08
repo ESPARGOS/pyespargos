@@ -9,7 +9,7 @@ from ..algorithms.beamforming import beamspace_axis, steering_vectors_2d
 from ..array_geometry import AntennaOrientation, ArrayGeometry
 from ..constants import ANTENNA_SEPARATION
 from ..polarization import jones_response
-from .estimator import BeamformingResult, SnapshotBeamformer, _estimate_window, beamform
+from .estimator import DirectionEstimate, _PacketScan, _estimate_window, _validate_source_count, beamform
 from .measurements import SpatialMeasurement, MeasurementAxes
 
 
@@ -29,7 +29,7 @@ class DirectionEstimator:
     per processing worker to reuse the steering grid and packet calculations.
     """
 
-    def __init__(self, geometry, *, method="MUSIC", resolution=(64, 32), multipath=True, orientations=None):
+    def __init__(self, geometry, *, method="MUSIC", resolution=(64, 32), source_count=None, spatial_smoothing=True, orientations=None):
         if method not in ("Bartlett", "MUSIC", "MVDR", "Root-MUSIC"):
             raise ValueError("Unknown beamforming method")
         if isinstance(geometry, ArrayGeometry):
@@ -52,7 +52,8 @@ class DirectionEstimator:
             self._occupied = np.ones(shape, dtype=bool)
         self._method = method
         self._resolution = _shape(resolution)
-        self._multipath = multipath
+        self._source_count = _validate_source_count(source_count)
+        self._spatial_smoothing = spatial_smoothing
         self._grid_frequency = self._packet_frequencies = None
 
     @staticmethod
@@ -82,7 +83,7 @@ class DirectionEstimator:
         # Selecting occupied cells flattens the steering grid. Keep its known
         # angular coordinates so a sparse scan can still report bearings.
         axes = None if self._occupied.all() else self.beamspace_axes
-        return beamform(measurement, self._steering, direction_axes=axes, method=self._method, band=band, count=count, orientations=orientations, multipath=self._multipath, return_polarization=return_polarization)
+        return beamform(measurement, self._steering, direction_axes=axes, method=self._method, band=band, count=count, orientations=orientations, source_count=self._source_count, spatial_smoothing=self._spatial_smoothing, return_polarization=return_polarization)
 
     def estimate_packets(self, csi, *, feeds, frequencies_hz, return_polarization=True):
         """Scan one packet (frequency, antenna) or a window (packet, frequency, antenna).
@@ -120,7 +121,7 @@ class DirectionEstimator:
             positions = np.column_stack((columns, rows)) * ANTENNA_SEPARATION
             response = jones_response(self._orientations, bands)[self._occupied].swapaxes(0, 1)
             u, v = self.beamspace_axes
-            self._packets = SnapshotBeamformer(positions, bands, response, u, v, method=self._method, multipath=self._multipath)
+            self._packets = _PacketScan(positions, bands, response, u, v, method=self._method, source_count=self._source_count, spatial_smoothing=self._spatial_smoothing)
             self._bands = selected
             self._packet_frequencies = key
         return self._packets.estimate(samples[:, self._bands], feeds, return_polarization=return_polarization)
@@ -131,7 +132,7 @@ class DirectionEstimator:
         valid = np.isfinite(samples) & (samples != 0) & np.isin(feeds[:, None], (2, 3))
         coverage = valid.sum(axis=(0, 2))
         if not coverage.any():
-            return BeamformingResult()
+            return DirectionEstimate()
         center = np.average(frequencies, weights=coverage)
         axes = MeasurementAxes(range(samples.shape[2]), [center], phase_reference_id=None)
         if np.all(feeds == feeds[:, :1]) and np.all(self._orientations == self._orientations.flat[0]):
@@ -146,4 +147,4 @@ class DirectionEstimator:
         for packet, mask, routes in zip(samples, valid, feeds):
             values = np.where(mask, packet, np.nan)
             measurements.append(SpatialMeasurement.from_samples(axes, values.T[None], feeds=routes, channel_response=values[anchor : anchor + 1]))
-        return _estimate_window(measurements, self._steering, self._method, 0, self._orientations, self._multipath, return_polarization)
+        return _estimate_window(measurements, self._steering, self._method, 0, self._orientations, self._source_count, self._spatial_smoothing, return_polarization)

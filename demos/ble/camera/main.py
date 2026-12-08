@@ -55,7 +55,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
             "resolution_azimuth": 128,
             "resolution_elevation": 96,
             "polarization_mode": "incorporate",
-            "multipath": True,
+            "resolve_multiple_arrivals": True,
             "polarization_speed": 2.0,
             "normalize_polarization": False,
             "grid_spacing": 24,

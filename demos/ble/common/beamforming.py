@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from espargos.algorithms.beamforming import beamspace_axis
-from espargos.beamforming import DirectionEstimator, BeamformingHistory, BeamformingResult, SpatialMeasurement, MeasurementAxes, spectrum_peaks
+from espargos.beamforming import DirectionEstimator, BeamformingHistory, DirectionEstimate, SpatialMeasurement, MeasurementAxes, spectrum_peaks
 
 
 @dataclass(frozen=True)
@@ -12,7 +12,7 @@ class BeamformingConfig:
     method: str = "Bartlett"
     history_size: int = 16
     history_age: float = 0.25
-    multipath: bool = True
+    resolve_multiple_arrivals: bool = True
 
     def __post_init__(self):
         if self.method not in ("Bartlett", "MVDR", "MUSIC", "Root-MUSIC"):
@@ -53,7 +53,7 @@ class AdvertiserBeamformer:
 
     def process(
         self, identity, vector, inputs, received, resolution, frequency, config: BeamformingConfig, *, amplitude=None, orientations=None, covariance=None, sample_counts=None, event_id=None, revision=0, phase_reference_id=None, return_polarization=True
-    ) -> BeamformingResult:
+    ) -> DirectionEstimate:
         vector, inputs = np.asarray(vector), np.asarray(inputs)
         if vector.ndim != 2 or inputs.shape != vector.shape:
             raise ValueError("Phase and RF input must use the same two-dimensional sensor layout")
@@ -85,19 +85,19 @@ class AdvertiserBeamformer:
         measurement = SpatialMeasurement(axes, sums, counts, channel_response=field.reshape(1, -1), feeds=inputs.ravel())
         event_id = object() if event_id is None else event_id
         if not backlog.put(event_id, measurement, acquired_at=received, revision=revision):
-            return BeamformingResult()
-        key = (vector.shape, tuple(resolution), config.method, config.multipath)
+            return DirectionEstimate()
+        key = (vector.shape, tuple(resolution), config.method, config.resolve_multiple_arrivals)
         if self._scan_key != key or self._orientation_map is not orientations:
-            self._scan = DirectionEstimator(vector.shape, resolution=resolution, orientations=orientations, method=config.method, multipath=config.multipath)
+            self._scan = DirectionEstimator(vector.shape, resolution=resolution, orientations=orientations, method=config.method, source_count=None if config.resolve_multiple_arrivals else 1, spatial_smoothing=config.resolve_multiple_arrivals)
             self._scan_key = key
             self._orientation_map = orientations
         # A phase-only packet lacks the amplitude ratios needed to fit H/V.
         measurement = backlog if amplitude is not None and orientations is not None else backlog.covariance(feeds="same")
-        return self._scan.estimate(measurement, return_polarization=return_polarization) if measurement is not None else BeamformingResult()
+        return self._scan.estimate(measurement, return_polarization=return_polarization) if measurement is not None else DirectionEstimate()
 
 
 def processing_config(config):
-    return BeamformingConfig(method=config["type"], history_size=int(config["backlog_size"]), history_age=float(config["backlog_age"]), multipath=bool(config.get("multipath", True)))
+    return BeamformingConfig(method=config["type"], history_size=int(config["backlog_size"]), history_age=float(config["backlog_age"]), resolve_multiple_arrivals=bool(config.get("resolve_multiple_arrivals", True)))
 
 
 def measurement_opacity(age, max_age):
