@@ -1,11 +1,12 @@
 Direction finding from received signals
 =======================================
 
-A WiFi packet gives you a channel estimate at each receiving antenna. For a
-signal such as an LTE downlink, you can work directly with simultaneous IQ
-samples, even if you cannot decode the transmission. In both cases the
-differences between antennas tell you which directions the signal could have
-come from. A strong reflection can give a different bearing from the direct path.
+For WiFi, the array can estimate a bearing from the channel measured in a
+single packet. Raw IQ lets you locate signals even when you don’t know their
+modulation or packet format. You might be looking for an LTE downlink, a
+drone’s FPV video signal, or interference from a microwave oven. If the
+signal falls within the array’s receive band, you can compare the waveforms
+at several antennas to estimate where it comes from.
 
 Use :ref:`direction-wifi` if you have packet CSI, or :ref:`direction-iq`
 for raw samples. Both examples use one ESPARGOS board with its internal
@@ -152,7 +153,8 @@ each product, so the bursts can have gaps between them. Independent
 receiver noise averages down in the cross-correlations. A longer history
 helps with a weak signal but also includes older positions of a moving source.
 
-This example tunes to 2630 MHz and prints the peak of the Bartlett map.
+Set ``frequency`` to the RF center of the signal you want to locate. The
+example prints the strongest direction in the selected bandwidth.
 Each interval burst contains one chunk of 256 samples per antenna. A
 :class:`~espargos.beamforming.BeamformingHistory`
 with room for eight bursts contributes up to 2048 sample pairs to each entry
@@ -164,7 +166,7 @@ of the covariance matrix.
    import numpy as np
    from espargos import BeamformingHistory, DirectionEstimator, Pool, SpatialMeasurement
 
-   frequency = 2630e6
+   frequency = 2450e6
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="iq_rx", capture_path="wifi", frequency_hz=frequency,
                       sample_rate_hz=20e6, rx_gain=64, input="right")
@@ -199,7 +201,8 @@ of the covariance matrix.
            pool.run()
 
 A map of receiver noise also has a strongest pixel. Look for a bearing that
-persists across independent captures. To compare integration times using the
+persists across independent captures. A reflection can have a stable bearing
+of its own, and diffuse emissions may spread power over several directions. To compare integration times using the
 same data, call ``estimator.estimate(history, count=2)`` for the newest two
 bursts and ``estimator.estimate(history)`` for all eight.
 
