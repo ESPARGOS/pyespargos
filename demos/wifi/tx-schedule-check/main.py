@@ -232,10 +232,12 @@ class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
         if schedule is None:
             return
 
-        calibration = self.receiver.calibration
+        offsets = csi_cluster.clock_offsets
+        if offsets is None:
+            return
         timestamps = csi_cluster.sensor_timestamps
         self._update_tx_rx_timestamp_table(schedule, csi_cluster.tx_report, timestamps)
-        reference_timestamps = timestamps - calibration.timing_offsets
+        reference_timestamps = timestamps - offsets
 
         expected_reference_time = np.full_like(reference_timestamps, schedule["reference_start_s"], dtype=np.float64)
         if schedule["period_s"] > 0:

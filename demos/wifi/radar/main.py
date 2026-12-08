@@ -128,14 +128,7 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
         if hasattr(self, "pool"):
             self.receiver.set_tx_config({"active_by_antid": [False] * espargos.constants.ANTENNAS_PER_BOARD})
 
-    def _subcarrier_frequencies(self) -> np.ndarray:
-        calibration = self.receiver.calibration
-        if calibration is not None:
-            channel_primary = calibration.channel_primary
-        else:
-            wifi_config = self.receiver.get_wifi_config()
-            channel_primary = int(wifi_config.get("channel-primary", 1))
-
+    def _subcarrier_frequencies(self, channel_primary) -> np.ndarray:
         if channel_primary != self._subcarrier_frequency_channel:
             frequencies = espargos.csi_processing.get_frequencies_lltf(channel_primary)
             center = espargos.csi_processing.get_center_frequency(channel_primary)
@@ -192,34 +185,27 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
             self._pending_csi_by_tx.clear()
         return pending_csi
 
-    def _deserialize_cluster_csi_lltf(self, clustered_csi, calibration):
-        if not clustered_csi.has_lltf:
-            return None
-        return calibration.apply_lltf(clustered_csi.deserialize_csi_lltf())
-
     def onCSI(self, clustered_csi: espargos.CSICluster):
-        calibration = self.receiver.calibration
-        if calibration is None:
-            return
         tx_index = clustered_csi.tx_index
-        if tx_index < 0 or tx_index >= self.sensor_count:
+        offsets = clustered_csi.clock_offsets
+        if offsets is None or not clustered_csi.has_lltf or not 0 <= tx_index < self.sensor_count:
             return
-
-        csi = self._deserialize_cluster_csi_lltf(clustered_csi, calibration)
-        if csi is None:
+        try:
+            csi = self.receiver.apply_calibration(clustered_csi)
+        except espargos.CalibrationError:
             return
 
         completion = np.array(clustered_csi.completion.reshape(-1), copy=True)
         if tx_index < completion.size:
             completion[tx_index] = False
 
-        subcarrier_frequencies = self._subcarrier_frequencies()
+        subcarrier_frequencies = self._subcarrier_frequencies(clustered_csi.primary_channel)
         corrected = espargos.wifi_tx.correct_csi_tx_timestamps(
             csi[np.newaxis, ...],
             np.asarray([clustered_csi.tx_report.get_hardware_tx_timestamp_ns() / 1e9], dtype=np.float64),
             np.asarray([tx_index], dtype=np.int32),
             subcarrier_frequencies,
-            calibration.timing_offsets,
+            offsets,
             tx_timestamp_offset_s=float(self.appconfig.get("tx_timestamp_offset_ns")) * 1e-9,
         )[0].reshape(self.sensor_count, -1)
 

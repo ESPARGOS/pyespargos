@@ -86,6 +86,9 @@ class CSICluster(SensorCluster):
 
         self._host_timestamp = time.time()
         self._csi_packets = np.full(self.shape, None, dtype=object)
+        self._clock_calibration = None
+        self._packet_calibrations = None
+        self._capture_states = {}
         self._tx_report = None
         self._tx_index = -1
 
@@ -559,6 +562,11 @@ class CSICluster(SensorCluster):
         :return: The secondary channel number
         """
         return self.primary_channel + 4 * self.secondary_channel_relative
+
+    @property
+    def clock_offsets(self):
+        """Per-sensor offsets in seconds from the common clock measured for this packet, if available."""
+        return None if self._clock_calibration is None else self._clock_calibration.timing_offsets
 
     @property
     def sensor_timestamps(self):

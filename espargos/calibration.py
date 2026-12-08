@@ -50,10 +50,12 @@ class Antenna:
 class CalibrationState:
     """Phase-sensitive state. Gain and waveform amplitude are deliberately absent.
 
-    ``epoch`` is RX fire_time_ns or TX origin_ns. Reboot IDs distinguish a
+    For IQ, ``epoch`` is the RX fire time or TX sample origin in nanoseconds.
+    Native WiFi uses a pool-local clock epoch. Reboot IDs distinguish a
     restarted device even when its local timestamp happens to repeat.
     ``settings`` can bind additional application-specific configuration.
     ``sample_origin_ns`` records RX grid sample zero for timing transfer.
+    ``valid_from_generation`` excludes IQ queued before returning from REF.
     """
 
     antenna: Antenna

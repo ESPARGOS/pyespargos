@@ -5,6 +5,8 @@
 Groups per-sensor CSI into packet clusters and matches them with TX reports.
 """
 
+from uuid import uuid4
+
 import numpy as np
 
 from .delivery import ClusterSource
@@ -106,8 +108,10 @@ class WiFiTransceiver(ClusterAssembler):
             )
 
         self._calibration: csi_calibration.CSICalibration | None = None
-        self._wifi_calibration_epoch = 0
-        self._wifi_calibration_epochs = {Antenna(b.host, a): 0 for b in self.boards for a in range(8)}
+        # Native CSI has no hardware phase epoch. Distinguish references even
+        # when two pool instances observe the same board at the same settings.
+        epoch = uuid4().int
+        self._wifi_calibration_epochs = {Antenna(b.host, a): epoch for b in self.boards for a in range(8)}
 
     def get_calibration_states(self):
         """Read WiFi calibration states keyed by hardware :class:`Antenna`.
@@ -528,9 +532,9 @@ class WiFiTransceiver(ClusterAssembler):
             self._calibration = None
             if invalidate_scoped:
                 self._owner._forget_calibration(affected, mode="wifi")
-                self._wifi_calibration_epoch += 1
+                epoch = uuid4().int
                 for a in affected:
-                    self._wifi_calibration_epochs[a] = self._wifi_calibration_epoch
+                    self._wifi_calibration_epochs[a] = epoch
             for a in affected:
                 self._association_last_timestamp_us.pop((self._owner.hosts.index(a.host), a.antid), None)
             cache = self._cluster_caches.get(_CACHE_OTA, {})
@@ -716,6 +720,7 @@ class WiFiTransceiver(ClusterAssembler):
         )
         from .csi_scoped_calibration import WiFiPacketCalibrations
 
+        cluster._clock_calibration = self._calibration if self.timestamp_association_available else None
         cluster._capture_states = self._capture_states
         cluster._packet_calibrations = None
         if self._capture_states:

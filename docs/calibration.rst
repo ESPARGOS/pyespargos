@@ -249,10 +249,11 @@ Enable transmit authorization before using the board’s internal reference gene
 
 For WiFi, :meth:`pool.calibrate() <espargos.pool.Pool.calibrate>` measures each
 configured channel without retuning the sensors. ``duration`` is the capture
-time per channel. When all sensors use one channel, the same measurement also
-updates the array-shaped CSI calibration used by backlogs and WiFi transmit
-schedules. Timestamp association is available when the sensors share one
-clock reference. Subset or multi-channel measurements retain separate groups.
+time per channel. CSI backlogs use the same packet correction as
+``receiver.apply_calibration()``. When all sensors are measured together on one
+channel, their clock offsets also support timestamp-based frame association
+and WiFi transmit scheduling. Subset or multi-channel measurements retain
+separate groups.
 
 .. code-block:: python
 
