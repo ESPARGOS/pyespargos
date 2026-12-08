@@ -82,6 +82,8 @@ class WiFiTransceiver(ClusterAssembler):
         self._gain_phase_enabled = bool(gain_phase_compensation)
         self._association_last_timestamp_us: dict[tuple[int, int], int] = {}
         self._measured_times = {}
+        self._capture_states = {}
+        self._packet_calibrations = None
         self._association_serial = 0
         self._association_stats = {
             "observations": 0,
@@ -135,17 +137,23 @@ class WiFiTransceiver(ClusterAssembler):
                 raise ValueError("Calibration antennas must belong to this pool")
         self._invalidate_association_timebase("calibration explicitly invalidated", antennas=antennas)
 
-    def apply_calibration(self, cluster, csi_format="lltf", *, calibration=None, states=None):
-        """Correct a CSI cluster with scoped WiFi calibration.
+    def calibration_for(self, cluster, *, calibration=None):
+        """Return the correction for the reporting antennas, or None without a common reference."""
+        from .csi_scoped_calibration import WiFiPacketCalibrations
 
-        Returns an array in board/row/column/subcarrier order. Missing or
-        unselected antennas are NaN. Stale selected states and uncalibrated
-        channels raise KeyError. Pass a current ``get_calibration_states()``
-        snapshot to avoid HTTP reads in a callback. Refresh it after changes.
-        """
-        from .csi_scoped_calibration import apply_cluster
+        if calibration is not None:
+            return WiFiPacketCalibrations(self.boards, calibration, cluster._capture_states).for_cluster(cluster)
+        return cluster._packet_calibrations.for_cluster(cluster) if cluster._packet_calibrations else None
 
-        return apply_cluster(self, cluster, csi_format, self._owner.calibrations if calibration is None else calibration, self.get_calibration_states() if states is None else states)
+    def apply_calibration(self, cluster, csi_format="lltf", *, calibration=None):
+        """Correct this packet on its subcarrier grid. Unmeasured antennas contain NaN."""
+        formats = {"lltf": "lltf", "ht20": "ht20ltf", "ht40": "ht40ltf", "he20": "he20ltf"}
+        if csi_format not in formats or not getattr(cluster, "has_" + formats[csi_format]):
+            raise ValueError(f"Packet does not contain {csi_format} CSI")
+        correction = self.calibration_for(cluster, calibration=calibration)
+        if correction is None:
+            raise KeyError("No common WiFi calibration for the reporting antennas on this channel")
+        return correction.apply(csi_format, getattr(cluster, "deserialize_csi_" + formats[csi_format])())
 
     def set_rf_switch(self, state: sensor.RFSwitchState | dict[int, sensor.RFSwitchState]):
         """
@@ -516,6 +524,8 @@ class WiFiTransceiver(ClusterAssembler):
 
         with self._cluster_lock:
             affected = self._wifi_calibration_epochs.keys() if antennas is None else antennas
+            self._capture_states = {a: state for a, state in self._capture_states.items() if a not in affected}
+            self._packet_calibrations = None
             retired = {v.reference_id for a in affected if (v := self._measured_times.pop(a, None)) is not None}
             had_calibration = self._calibration is not None
             self._calibration = None
@@ -702,6 +712,17 @@ class WiFiTransceiver(ClusterAssembler):
             gain_phase_compensation=self._gain_phase_enabled,
             frame_identity=cluster_key,
         )
+        from .csi_scoped_calibration import WiFiPacketCalibrations
+
+        cluster._capture_states = self._capture_states
+        cluster._packet_calibrations = None
+        if self._capture_states:
+            active = self._owner.calibrations
+            cached = self._packet_calibrations
+            if cached is None or cached[0] is not active or cached[1] is not self._capture_states:
+                cached = active, self._capture_states, WiFiPacketCalibrations(self.boards, active, self._capture_states)
+                self._packet_calibrations = cached
+            cluster._packet_calibrations = cached[2]
         cluster._clock_anchors = {cluster_key.reference_id: cluster_key} if isinstance(cluster_key, csi_association.FrameCandidate) else {}
         return cluster
 

@@ -80,13 +80,12 @@ corrections put the antenna phases and amplitudes on a common scale.
        pool.configure(mode="wifi", channel=channel, secondary_channel=0, input="right")
        rx = pool.wifi
        rx.set_csi_acquisition_config({"acquire_csi_force_lltf": True})
-       calibration = pool.calibrate(duration=2)
-       states = rx.get_calibration_states()
+       pool.calibrate(duration=2)
        estimator = DirectionEstimator(pool.geometry, method="MUSIC", spatial_smoothing=False)
        frequencies = get_frequencies_lltf(channel)
 
        def receive(packet):
-           csi = rx.apply_calibration(packet, "lltf", calibration=calibration, states=states)
+           csi = rx.apply_calibration(packet, "lltf")
            csi = scale_csi_by_reported_gain(csi, packet.rx_gain, packet.fft_gain)
            # Put CSI and feed IDs in the same physical antenna order.
            channel_response = pool.geometry.in_grid_order(csi[None])[0].T

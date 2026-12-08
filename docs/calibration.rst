@@ -243,12 +243,9 @@ clock reference. Subset or multi-channel measurements retain separate groups.
        receiver = pool.wifi
        receiver.set_csi_acquisition_config({"acquire_csi_force_lltf": True})
        result = pool.calibrate(duration=2)
-       states = receiver.get_calibration_states()
 
        def receive(cluster):
-           calibrated = receiver.apply_calibration(
-               cluster, "lltf", calibration=result, states=states,
-           )
+           calibrated = receiver.apply_calibration(cluster, "lltf")
            # Shape: (boards, rows, columns, subcarriers).
            # Missing or unselected antennas contain NaN.
            print(calibrated.shape)
@@ -261,11 +258,10 @@ clock reference. Subset or multi-channel measurements retain separate groups.
        for _ in range(100):
            pool.run(timeout=0.05)
 
-Passing ``states`` avoids HTTP reads inside the callback. Refresh them after
-configuration changes or reconnects. If omitted,
-:meth:`apply_calibration() <espargos.wifi_transceiver.WiFiTransceiver.apply_calibration>`
-reads the current state itself. Missing or stale corrections raise ``KeyError``.
-The result includes the usual CSI timestamp and gain-phase corrections.
+The receiver uses the reference recorded with the packet, including for
+callbacks processed after a retune. No HTTP request is needed to correct CSI.
+If the reporting antennas span independent references, select one group in
+the subscription or pass an explicitly aligned calibration.
 
 We can use a subset of an existing measurement without recalibrating::
 

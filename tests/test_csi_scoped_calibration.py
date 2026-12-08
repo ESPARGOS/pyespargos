@@ -179,7 +179,7 @@ class ScopedCSITests(unittest.TestCase):
 
 class ClusterApplicationTests(unittest.TestCase):
     def test_mask_and_channel_checks(self):
-        from espargos.csi_scoped_calibration import apply_cluster
+        from espargos.csi_scoped_calibration import WiFiPacketCalibrations
 
         state = CalibrationState(Antenna("a", 2), "rx", 2437e6, 20e6, 3, 4, (("mode", "wifi"), ("primary", 6), ("secondary", 0)))
         correction = AntennaCorrection(state, 0.4, 1e-9)
@@ -188,16 +188,15 @@ class ClusterApplicationTests(unittest.TestCase):
         pool = SimpleNamespace(boards=[board])
         raw = np.ones((1, 2, 4, len(csi_processing.get_frequencies_lltf(6))), complex)
         cluster = SimpleNamespace(primary_channel=6, secondary_channel_relative=0, completion=np.ones((1, 2, 4), bool), has_lltf=True, deserialize_csi_lltf=lambda: raw)
-        output = apply_cluster(pool, cluster, "lltf", result, {state.antenna: state})
+        views = WiFiPacketCalibrations(pool.boards, result, {state.antenna: state})
+        output = views.for_cluster(cluster).apply_lltf(raw)
         self.assertEqual(np.isfinite(output).all(axis=-1).sum(), 1)
         np.testing.assert_allclose(output[0, 0, 2], apply_csi(result, state, raw[0, 0, 2]))
         from dataclasses import replace
 
-        with self.assertRaises(KeyError):
-            apply_cluster(pool, cluster, "lltf", result, {state.antenna: replace(state, epoch=5)})
+        self.assertIsNone(WiFiPacketCalibrations(pool.boards, result, {state.antenna: replace(state, epoch=5)}).for_cluster(cluster))
         cluster.primary_channel = 11
-        with self.assertRaises(KeyError):
-            apply_cluster(pool, cluster, "lltf", result, {state.antenna: state})
+        self.assertIsNone(views.for_cluster(cluster))
 
     def test_zero_reference_rejected(self):
         c = SimpleNamespace(

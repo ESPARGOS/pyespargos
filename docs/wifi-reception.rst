@@ -58,12 +58,10 @@ The following code example receives clustered CSI from one ESPARGOS device:
        pool.configure(mode="wifi")
        receiver = pool.wifi
        receiver.set_csi_acquisition_config({"acquire_csi_force_lltf": True})
-       calibration = pool.calibrate(duration=2)
-       states = receiver.get_calibration_states()
+       pool.calibrate(duration=2)
 
        def handle_csi(cluster):
-           calibrated = receiver.apply_calibration(cluster, "lltf",
-                                                   calibration=calibration, states=states)
+           calibrated = receiver.apply_calibration(cluster, "lltf")
            print("Got channel coefficients with shape:", calibrated.shape)
 
        receiver.frames.subscribe(

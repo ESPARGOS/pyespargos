@@ -94,35 +94,59 @@ def apply_csi(calibration, state, values, csi_format="lltf"):
     return values * calibration.correction(state).response(grid)
 
 
-def apply_cluster(pool, cluster, csi_format, calibration, current):
-    formats = {"lltf": ("has_lltf", "deserialize_csi_lltf"), "ht20": ("has_ht20ltf", "deserialize_csi_ht20ltf"), "ht40": ("has_ht40ltf", "deserialize_csi_ht40ltf"), "he20": ("has_he20ltf", "deserialize_csi_he20ltf")}
-    if csi_format not in formats:
-        raise ValueError(f"Unknown CSI format {csi_format!r}")
-    available, decode = formats[csi_format]
-    if not getattr(cluster, available):
-        raise ValueError(f"Cluster does not contain {csi_format} CSI")
-    selected = set()
-    for group in calibration.groups:
-        for correction in group.corrections:
-            cfg = dict(correction.state.settings)
-            if cfg.get("mode") == "wifi" and (cfg["primary"], cfg["secondary"]) == (cluster.primary_channel, cluster.secondary_channel_relative):
-                selected.add(correction.state.antenna)
-    if not selected:
-        raise KeyError("No WiFi calibration for this channel")
-    raw = getattr(cluster, decode)()
-    result = np.full(raw.shape, np.nan + 1j * np.nan)
-    for bi, b in enumerate(pool.boards):
-        for a in range(8):
-            antenna = Antenna(b.host, a)
-            pos = (bi, *b.revision.antenna_id_to_row_col(a))
-            if antenna not in selected or not cluster.completion[pos]:
-                continue
-            state = current[antenna]
-            cfg = dict(state.settings)
-            if (cfg.get("primary"), cfg.get("secondary")) != (cluster.primary_channel, cluster.secondary_channel_relative):
-                raise KeyError(f"{antenna}: packet channel does not match current state")
-            result[pos] = apply_csi(calibration, state, raw[pos], csi_format)
-    return result
+class _WiFiGroupResponse:
+    """Cache per-format correction vectors for one coherent group."""
+
+    def __init__(self, boards, corrections):
+        positions = {board.host: (i, board.revision) for i, board in enumerate(boards)}
+        self.mask = np.zeros((len(boards), 2, 4), bool)
+        self.members = []
+        self.weights = {}
+        for correction in corrections:
+            antenna = correction.state.antenna
+            bi, revision = positions[antenna.host]
+            pos = bi, *revision.antenna_id_to_row_col(antenna.antid)
+            self.members.append((pos, correction))
+            self.mask[pos] = True
+
+    def apply(self, fmt, values):
+        if fmt not in self.weights:
+            grid = frequencies(self.members[0][1].state, fmt)
+            weights = np.full((*self.mask.shape, len(grid)), np.nan, np.complex64)
+            for pos, correction in self.members:
+                weights[pos] = correction.response(grid)
+            self.weights[fmt] = weights
+        return values * self.weights[fmt]
+
+    def apply_lltf(self, values):
+        return self.apply("lltf", values)
+
+    def apply_ht20(self, values):
+        return self.apply("ht20", values)
+
+    def apply_ht40(self, values):
+        return self.apply("ht40", values)
+
+    def apply_he20(self, values):
+        return self.apply("he20", values)
+
+
+class WiFiPacketCalibrations:
+    """Channel and reference groups available at the time of packet reception."""
+
+    def __init__(self, boards, calibration, states):
+        self.by_channel = {}
+        for group in calibration.groups:
+            members = [c for c in group.corrections if states.get(c.state.antenna) == c.state]
+            if members:
+                settings = dict(members[0].state.settings)
+                channel = settings["primary"], settings["secondary"]
+                self.by_channel.setdefault(channel, []).append(_WiFiGroupResponse(boards, members))
+
+    def for_cluster(self, cluster):
+        groups = self.by_channel.get((cluster.primary_channel, cluster.secondary_channel_relative), ())
+        matches = [group for group in groups if np.any(group.mask & cluster.completion)]
+        return matches[0] if len(matches) == 1 else None
 
 
 def estimate(clusters, positions, primary, secondary, minimum=5):
@@ -234,6 +258,7 @@ def calibrate(pool, *, antennas, duration=2, cable_lengths=None, cable_velocity_
 
             raise CalibrationError("WiFi clock changed while publishing the calibration")
         if not reference_only:
+            pool._capture_states = {**getattr(pool, "_capture_states", {}), **{a: current[a] for a in selected}}
             pool._measured_times.update(measured_times)
             pool._refresh_dense_calibration(cable_lengths, cable_velocity_factors)
     result = Calibration(tuple(measured), {"method": "wifi-reference"})
