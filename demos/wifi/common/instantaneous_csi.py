@@ -208,7 +208,7 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
 
         csi_interp = np.empty_like(csi_backlog[0])
         for rows in board_rows:
-            csi_interp[rows] = espargos.csi_processing.csi_interp_iterative(csi_backlog[:, rows], iterations=5)
+            csi_interp[rows] = espargos.csi_processing.coherent_average_csi(csi_backlog[:, rows], iterations=5)
         csi_flat = np.reshape(csi_interp, (-1, csi_interp.shape[-1]))
 
         oversampling = self.appconfig.get("oversampling")

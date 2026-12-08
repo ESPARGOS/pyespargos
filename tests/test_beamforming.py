@@ -268,7 +268,7 @@ def test_unpaired_antenna_can_link_packet_phases():
 
 def test_packet_heard_only_on_single_feed_antennas_connects_two_polarizations():
     from espargos.beamforming import reconstruct_feeds
-    from espargos.csi_processing import interpolate_csi_by_feed
+    from espargos.csi_processing import estimate_channel_by_feed
 
     axes = MeasurementAxes(range(5), [2432e6], "same reference")
     # The middle packet links the two ends of the chain. The last packet
@@ -280,7 +280,7 @@ def test_packet_heard_only_on_single_feed_antennas_connects_two_polarizations():
     fields = [SpatialMeasurement(axes, channel_response=x[None], feeds=r) for x, r in zip(values, routes)]
     narrow = reconstruct_feeds(fields, partial=True)
     tones = np.array([1, 2j, -0.5])
-    wide = interpolate_csi_by_feed(values[..., None] * tones, routes)
+    wide = estimate_channel_by_feed(values[..., None] * tones, routes)
     np.testing.assert_allclose(narrow[:2, 1] / narrow[:2, 0], 1j)
     np.testing.assert_allclose(wide[:2, :, 1] / wide[:2, :, 0], 1j)
     np.testing.assert_array_equal(narrow[2:], 0)
@@ -288,14 +288,14 @@ def test_packet_heard_only_on_single_feed_antennas_connects_two_polarizations():
 
 
 def test_opposite_packet_phases_preserve_the_wifi_field():
-    from espargos.csi_processing import csi_interp_iterative
+    from espargos.csi_processing import coherent_average_csi
 
     field = np.array([[1 + 2j, 0], [-1j, 3j]])
-    result = csi_interp_iterative(np.stack([field, -field]))
+    result = coherent_average_csi(np.stack([field, -field]))
     np.testing.assert_allclose(result, field, atol=1e-12)
     # Each packet may also have an independent arbitrary common phase.
     rotated = np.stack([field * 1j, -field])
-    np.testing.assert_allclose(csi_interp_iterative(rotated), 1j * field, atol=1e-12)
+    np.testing.assert_allclose(coherent_average_csi(rotated), 1j * field, atol=1e-12)
 
 
 def test_off_grid_source_on_interleaved_columns_has_a_grating_lobe():

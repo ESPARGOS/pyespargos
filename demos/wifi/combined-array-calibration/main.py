@@ -171,7 +171,7 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
 
             csi_to_interpolate = np.asarray([csi, self.calibration_values])
             weights = np.asarray([update_rate, 1.0 - update_rate])
-            self.calibration_values = espargos.csi_processing.csi_interp_iterative(csi_to_interpolate, weights)
+            self.calibration_values = espargos.csi_processing.coherent_average_csi(csi_to_interpolate, weights)
 
     @PyQt6.QtCore.pyqtSlot(list)
     def updateCalibrationResult(self, phaseSeries):

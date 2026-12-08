@@ -83,7 +83,7 @@ def _single_feed_beams(csi, routes, geometry, steering, centered):
     fields = []
     for packets in groups:
         observations = csi if packets.all() else csi[packets]
-        average = espargos.csi_processing.csi_interp_iterative(observations, iterations=5)
+        average = espargos.csi_processing.coherent_average_csi(observations, iterations=5)
         aperture = geometry.to_grid(average[None], fill=0)[0] * signs_grid[..., None]
         if centered:
             aperture = _delay_window(aperture)
@@ -115,7 +115,7 @@ class MatchedBeamformingMixin(PolarizationMixin):
         if scalar is not None:
             return MatchedBeams(scalar, np.mean(abs(scalar) ** 2, axis=-1).sum(axis=0), False)
 
-        averaged = espargos.csi_processing.interpolate_csi_by_feed(csi, routes)
+        averaged = espargos.csi_processing.estimate_channel_by_feed(csi, routes)
         if averaged is None:
             fit = self._fit_sparse_packet(csi, routes, csi_format, steering)
             if fit is None or fit.peak is None:

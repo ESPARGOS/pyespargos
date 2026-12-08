@@ -18,6 +18,7 @@ from .beamforming.feeds import _align_fields, _paired_packet_group
 __all__ = [
     "csi_interp_eigenvec",
     "csi_interp_eigenvec_per_subcarrier",
+    "coherent_average_csi",
     "csi_interp_iterative",
     "csi_interp_iterative_by_array",
     "estimate_phase_time_offsets",
@@ -36,6 +37,7 @@ __all__ = [
     "interpolate_ht40ltf_gap",
     "interpolate_lltf_gap",
     "mask_csi_by_feed",
+    "estimate_channel_by_feed",
     "interpolate_csi_by_feed",
     "remove_mean_sto",
     "scale_csi_by_reported_gain",
@@ -432,7 +434,7 @@ def shift_to_firstpeak_sync(
     return shift_to_firstpeak[:, np.newaxis, np.newaxis, np.newaxis, :] * csi_datapoints
 
 
-def csi_interp_iterative(csi: np.ndarray, weights: np.ndarray = None, iterations=10):
+def coherent_average_csi(csi: np.ndarray, weights: np.ndarray = None, iterations=10):
     """
     Coherently combines repeated CSI observations by iteratively phase-aligning them.
 
@@ -443,7 +445,7 @@ def csi_interp_iterative(csi: np.ndarray, weights: np.ndarray = None, iterations
     The result retains relative antenna and subcarrier phases. Its common
     phase depends on the reference packet chosen within the window.
 
-    :param csi: The CSI data to interpolate. Complex-valued NumPy array. Can be an array with arbitrary dimensions, but the first dimension must be the number of CSI datapoints.
+    :param csi: Repeated CSI observations. Complex-valued NumPy array. Can be an array with arbitrary dimensions, but the first dimension must be the number of CSI datapoints.
     :param weights: The weights to use for each CSI datapoint. If None, all datapoints are weighted equally.
     :param iterations: The number of iterations to perform. Default is 10.
 
@@ -474,15 +476,18 @@ def csi_interp_iterative(csi: np.ndarray, weights: np.ndarray = None, iterations
     return field.reshape(csi.shape[1:])
 
 
+csi_interp_iterative = coherent_average_csi
+
+
 def csi_interp_iterative_by_array(csi: np.ndarray, weights: np.ndarray = None, iterations=10):
     """
     Interpolates CSI data (frequency-domain or time-domain) using an iterative algorithm.
-    Same as :func:`csi_interp_iterative`, but assumes that second dimension of :code:`csi` is the antenna array dimension and performs the interpolation for each antenna array separately.
+    Same as :func:`coherent_average_csi`, but assumes that second dimension of :code:`csi` is the antenna array dimension and performs the interpolation for each antenna array separately.
     """
     csi_interp = np.zeros((csi.shape[1], *csi.shape[2:]), dtype=csi.dtype)
 
     for b in range(csi.shape[1]):
-        csi_interp[b] = csi_interp_iterative(csi[:, b], weights=weights, iterations=iterations)
+        csi_interp[b] = coherent_average_csi(csi[:, b], weights=weights, iterations=iterations)
 
     return csi_interp
 
@@ -533,7 +538,7 @@ def csi_interp_eigenvec(csi: np.ndarray, weights: np.ndarray = None):
     """
     Interpolates CSI data (frequency-domain or time-domain) by finding the principal eigenvector of the covariance matrix.
 
-    :param csi: The CSI data to interpolate. Complex-valued NumPy array. Can be an array with arbitrary dimensions, but the first dimension must be the number of CSI datapoints.
+    :param csi: Repeated CSI observations. Complex-valued NumPy array. Can be an array with arbitrary dimensions, but the first dimension must be the number of CSI datapoints.
     :param weights: The weights to use for each CSI datapoint. If None, all datapoints are weighted equally.
     """
     if weights is None:
@@ -607,7 +612,7 @@ def mask_csi_by_feed(csi_data: np.ndarray, rf_switch_states: np.ndarray, desired
     return csi_data * mask[..., np.newaxis] * datapoint_count / mask_count[np.newaxis, ..., np.newaxis]
 
 
-def interpolate_csi_by_feed(csi_data, rf_switch_state, *, iterations=5):
+def estimate_channel_by_feed(csi_data, rf_switch_state, *, iterations=5):
     """Align repeated CSI packets and return both feeds per antenna.
 
     Packet phase is common across subcarriers after correcting timing. A
@@ -629,6 +634,9 @@ def interpolate_csi_by_feed(csi_data, rf_switch_state, *, iterations=5):
     averaged = field.reshape(separated.shape[1:])
     averaged.reshape(len(paired), -1)[~paired] = 0
     return averaged
+
+
+interpolate_csi_by_feed = estimate_channel_by_feed
 
 
 def separate_feeds(csi_data: np.ndarray, rf_switch_state: np.ndarray):
