@@ -21,7 +21,6 @@ Common.ESPARGOSApplication {
 	appDrawerComponent: Component {
 		Common.AppDrawer {
 			id: appDrawer
-			readonly property bool supportsPolarization: beamformerType.currentValue === "FFT" || beamformerType.currentValue === "Bartlett"
 			title: "App Settings"
 			endpoint: appconfig
 
@@ -54,18 +53,14 @@ Common.ESPARGOSApplication {
 				property string configKey: "beamformer.type"
 				property string configProp: "currentValue"
 				Component.onCompleted: appDrawer.configManager.register(this)
-				onCurrentValueChanged: {
-					// colorize_delay only makes sense for FFT beamformer, set to false when changing away
-					if (beamformerType.currentValue !== "FFT") {
-						colorizeDelay.currentIndex = 0
-					}
-					appDrawer.configManager.onControlChanged(this)
-				}
+                objectName: "beamformingMethod"
+                readonly property bool hasDelay: currentValue === "FFT" || currentValue === "Bartlett"
+                onActivated: appDrawer.configManager.onControlChanged(this)
 				implicitWidth: 210
 				// Different internal representation than displayed strings
 				model: [
-					{ value: "FFT", text: "FFT"},
-					{ value: "Bartlett", text: "Bartlett (like FFT)"},
+					{ value: "FFT", text: "Bartlett (33 delay taps)"},
+					{ value: "Bartlett", text: "Bartlett (all delay taps)"},
 					{ value: "MVDR", text: "MVDR"},
 					{ value: "MUSIC", text: "MUSIC"}
 				]
@@ -74,7 +69,9 @@ Common.ESPARGOSApplication {
 				currentValue: "FFT"
 			}
 
-			Label { text: "Res Azi"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: advancedSettings.checked }
+            Common.PolarizationDisplaySettings { configManager: appDrawer.configManager }
+
+			Label { text: "Azimuth pixels"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: advancedSettings.checked }
 			Slider {
 				id: resolutionAzimuth
 				property string configKey: "beamformer.resolution_azimuth"
@@ -93,7 +90,7 @@ Common.ESPARGOSApplication {
 				visible: advancedSettings.checked
 			}
 
-			Label { text: "Res Ele"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: advancedSettings.checked }
+			Label { text: "Elevation pixels"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: advancedSettings.checked }
 			Slider {
 				id: resolutionElevation
 				property string configKey: "beamformer.resolution_elevation"
@@ -112,8 +109,8 @@ Common.ESPARGOSApplication {
 				visible: advancedSettings.checked
 			}
 
-			// colorize delay only makes sense for FFT beamformer
-			Label { text: "Color"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: beamformerType.currentIndex === 0 }
+			// Bartlett retains the complex field at each subcarrier.
+			Label { text: "Color"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: beamformerType.hasDelay }
 			ComboBox {
 				id: colorizeDelay
 				property string configKey: "beamformer.colorize_delay"
@@ -123,51 +120,12 @@ Common.ESPARGOSApplication {
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCurrentIndexChanged: appDrawer.configManager.onControlChanged(this)
 				implicitWidth: 210
-				model: ["Default", "Show Delay"]
+				model: ["Power", "Relative delay"]
 				currentIndex: 0
-				visible: beamformerType.currentIndex === 0
+				visible: beamformerType.hasDelay
 			}
 
-			// Both conventional beamformers retain the complex H/V components.
-			Label { text: "Polarization"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: appDrawer.supportsPolarization }
-			ComboBox {
-				id: showPolarization
-				property string configKey: "beamformer.polarization_mode"
-				property string configProp: "currentValue"
-				Component.onCompleted: appDrawer.configManager.register(this)
-				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
-				implicitWidth: 210
-				model: [
-					{ value: "ignore", text: "Ignore"},
-					{ value: "incorporate", text: "Incorporate"},
-					{ value: "show", text: "Show"},
-				]
-				textRole: "text"
-				valueRole: "value"
-				currentValue: "ignore"
-				visible: appDrawer.supportsPolarization
-			}
-
-			Label { text: "Normalize"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: appDrawer.supportsPolarization && showPolarization.currentValue === "show" }
-			Switch {
-				id: normalizePolarization
-				property string configKey: "beamformer.normalize_polarization"
-				property string configProp: "checked"
-				Component.onCompleted: appDrawer.configManager.register(this)
-				onCheckedChanged: appDrawer.configManager.onControlChanged(this)
-				implicitWidth: 80
-				checked: true
-				visible: appDrawer.supportsPolarization && showPolarization.currentValue === "show"
-				ToolTip.visible: (ApplicationWindow.window ? ApplicationWindow.window.tooltipsEnabled : true) && hovered
-				ToolTip.text: "When enabled, all polarization dots oscillate with the same amplitude. When disabled, amplitude scales with received power."
-			}
-
-            Common.PolarizationDisplaySettings {
-                configManager: appDrawer.configManager
-                visible: appDrawer.supportsPolarization && showPolarization.currentValue === "show"
-            }
-
-			Label { text: "Max Delay"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: beamformerType.currentIndex === 0 && colorizeDelay.currentIndex === 1 }
+			Label { text: "Max Delay"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: beamformerType.hasDelay && colorizeDelay.currentIndex === 1 }
 			Slider {
 				id: maxDelay
 				property string configKey: "beamformer.max_delay"
@@ -179,7 +137,7 @@ Common.ESPARGOSApplication {
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
 				value: 0.2
-				visible: beamformerType.currentIndex === 0 && colorizeDelay.currentIndex === 1
+				visible: beamformerType.hasDelay && colorizeDelay.currentIndex === 1
 				ToolTip.visible: (ApplicationWindow.window ? ApplicationWindow.window.tooltipsEnabled : true) && hovered
 				ToolTip.text: "In samples. Color hue indicates relative delay up to this maximum. Current value: " + value.toFixed(2)
 			}

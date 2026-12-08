@@ -9,7 +9,7 @@ from demos.common.camera.overlay import CameraOverlayModel
 
 
 class CSIOverlay(CameraOverlayModel):
-    polarization_methods = ("FFT", "Bartlett")
+    polarization_methods = ("FFT", "Bartlett", "MUSIC", "MVDR")
     receiverPowerChanged = PyQt6.QtCore.pyqtSignal(float)
     receiverPowerUnitChanged = PyQt6.QtCore.pyqtSignal()
     activeAntennasChanged = PyQt6.QtCore.pyqtSignal(float)
@@ -53,7 +53,7 @@ class CSIOverlay(CameraOverlayModel):
             if self.appconfig.get("visualization", "manual_exposure"):
                 value_range = {
                     "MUSIC": 1e1,
-                    "MVDR": 1e4,
+                    "MVDR": 1e1,
                     "FFT": 1e6,
                     "Bartlett": 1e6,
                 }[self.appconfig.get("beamformer", "type")]

@@ -1,5 +1,9 @@
 # 3D Radiation Pattern Demo
 
+The surface shows received power by direction. It uses the feed reported by
+each antenna, including when you choose Random in the receiver drawer. Choose
+Delay coloring to see how relative propagation delay varies across the pattern.
+
 ## Additional Requirements
 
 Install the [standard demo dependencies](../../../README.md#installation). PyQt6 provides the `PyQt6.QtQuick3D` binding used to draw the radiation pattern. To display the antenna array, the demo loads `array-3dmodel.glb` with the `QtQuick3D.AssetUtils` QML module and Qt Quick 3D’s Assimp asset importer. [Qt RuntimeLoader documentation](https://doc.qt.io/qt-6/qml-qtquick3d-assetutils-runtimeloader.html)

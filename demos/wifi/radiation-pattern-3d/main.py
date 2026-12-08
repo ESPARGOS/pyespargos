@@ -10,7 +10,7 @@ from demos.common.application import CombinedArrayMixin
 
 import matplotlib.colors
 import numpy as np
-from demos.wifi.common.polarization import PolarizationMixin
+from demos.wifi.common.beamforming import MatchedBeamformingMixin, direction_grid
 
 import espargos
 import argparse
@@ -100,7 +100,7 @@ class RadiationPatternGeometry(PyQt6.QtQuick3D.QQuick3DGeometry):
         )
 
 
-class EspargosDemoRadiationPattern3D(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
+class EspargosDemoRadiationPattern3D(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
     configChanged = PyQt6.QtCore.pyqtSignal()
 
     DEFAULT_CONFIG = {
@@ -108,7 +108,6 @@ class EspargosDemoRadiationPattern3D(PolarizationMixin, CSIBacklogMixin, Combine
         "pattern_scale": 100.0,
         "element_pattern": True,
         "max_delay": 0.2,
-        "polarization_mode": "ignore",
     }
 
     def __init__(self, argv):
@@ -130,6 +129,11 @@ class EspargosDemoRadiationPattern3D(PolarizationMixin, CSIBacklogMixin, Combine
             np.arcsin(np.linspace(-sin_max_az, sin_max_az, SPHERE_AZIMUTH_STEPS + 1)),
             np.arcsin(np.linspace(-sin_max_el, sin_max_el, SPHERE_ELEVATION_STEPS + 1)),
         )
+        # The beamformer samples horizontal direction cosine u. On the sphere
+        # u = sin(azimuth) * cos(elevation), so the azimuth columns get closer
+        # together toward the poles. Interpolate each row at its own coordinates.
+        columns = np.arange(SPHERE_AZIMUTH_STEPS + 1)
+        self._beam_columns = np.cos(el_mesh) * (columns - SPHERE_AZIMUTH_STEPS / 2) + SPHERE_AZIMUTH_STEPS / 2
         self.element_pattern = np.cos(el_mesh) ** 0.4 * np.cos(az_mesh) ** 0.4
 
         self.geometry = RadiationPatternGeometry()
@@ -169,6 +173,12 @@ class EspargosDemoRadiationPattern3D(PolarizationMixin, CSIBacklogMixin, Combine
 
         return placements
 
+    def _on_sphere(self, beam_map):
+        # The display elevation increases upward, the CSI row axis downward.
+        rows = beam_map.T[::-1]
+        columns = np.arange(beam_map.shape[0])
+        return np.stack([np.interp(x, columns, row) for x, row in zip(self._beam_columns, rows)])
+
     def _cb_predicate(self, cluster):
         csi_completion_state = cluster.completion
         timeout_condition = False
@@ -183,48 +193,22 @@ class EspargosDemoRadiationPattern3D(PolarizationMixin, CSIBacklogMixin, Combine
 
     @PyQt6.QtCore.pyqtSlot()
     def updateRequest(self):
-        pol_mode = self.appconfig.get("polarization_mode")
-
-        if pol_mode == "incorporate":
-            result = self.get_backlog_csi("rx_gain", "fft_gain", "rf_switch_state", allow_incomplete=True, return_format=True)
-            if result is None:
-                return
-            csi_format, csi_backlog, rx_gain_backlog, fft_gain_backlog, rfswitch_state_backlog = result
-        else:
-            result = self.get_backlog_csi("rx_gain", "fft_gain", allow_incomplete=True)
-            if result is None:
-                return
-            csi_backlog, rx_gain_backlog, fft_gain_backlog = result
-
-        csi = espargos.csi_processing.scale_csi_by_reported_gain(csi_backlog, rx_gain_backlog, fft_gain_backlog)
-        csi = np.nan_to_num(csi, nan=0.0)
-        if pol_mode == "incorporate":
-            csi = espargos.csi_processing.separate_feeds(csi, rfswitch_state_backlog)
-            if csi is None:
-                self.logger.warning("Need measurements for both R and L feeds for polarization mode")
-                return
-
-        averaged = espargos.csi_processing.csi_interp_iterative(csi, iterations=5)
-        csi_avg = self.pool.geometry.to_grid(averaged[None], fill=0)[0]
-        if pol_mode == "incorporate":
-            csi_avg = self.correct_polarization(csi_avg, csi_format)
-
-        az_steps, el_steps = SPHERE_AZIMUTH_STEPS, SPHERE_ELEVATION_STEPS
+        result = self.get_backlog_csi("rx_gain", "fft_gain", "rf_switch_state", allow_incomplete=True, return_format=True)
+        if result is None:
+            return
+        csi_format, csi, rx_gain, fft_gain, routes = result
+        csi = np.nan_to_num(espargos.csi_processing.scale_csi_by_reported_gain(csi, rx_gain, fft_gain), nan=0.0)
+        grid = direction_grid(self.n_rows, self.n_cols, SPHERE_AZIMUTH_STEPS + 1, SPHERE_ELEVATION_STEPS + 1, self._center_frequency(csi_format))
+        beams = self.matched_beams(csi, routes, csi_format, grid)
+        if beams is None:
+            # Remove the previous pattern when the current measurements do
+            # not constrain a bearing.
+            empty = np.zeros_like(self.element_pattern)
+            self.geometry.updatePattern(empty, self._power_colors(empty), False)
+            return
         use_elem = self.appconfig.get("element_pattern")
         scale = self.appconfig.get("pattern_scale")
-
-        # Zero-pad and 2D-FFT to beamspace
-        zp = np.zeros((az_steps + 1, el_steps + 1) + csi_avg.shape[2:], dtype=complex)
-        r, c = np.indices((self.n_rows, self.n_cols))
-        az = (c - self.n_cols // 2 + zp.shape[0] // 2) % zp.shape[0]
-        el = (r - self.n_rows // 2 + zp.shape[1] // 2) % zp.shape[1]
-        np.add.at(zp, (az, el), csi_avg)
-
-        bfs = np.fft.fftshift(np.fft.fft2(np.fft.ifftshift(zp, axes=(0, 1)), axes=(0, 1)), axes=(0, 1))
-        bfs = np.moveaxis(bfs, [0, 1], [1, 0])[::-1, :, ...]  # (el, az, ...), flip el
-
-        # Power: average over subcarriers (and polarization if present)
-        bp = np.sqrt(np.mean(np.abs(bfs) ** 2, axis=tuple(range(2, bfs.ndim)))) / self.pool.geometry.occupancy_mask.sum()
+        bp = np.sqrt(self._on_sphere(beams.power))
         if use_elem:
             bp *= self.element_pattern
 
@@ -232,11 +216,11 @@ class EspargosDemoRadiationPattern3D(PolarizationMixin, CSIBacklogMixin, Combine
         bp_n = bp / mx if mx > 0 else bp
 
         if self.appconfig.get("color_mode") == "delay":
-            bfs_delay = np.moveaxis(bfs, -1, 0) if pol_mode == "incorporate" else bfs
-            wdp = np.sum(bfs_delay[..., 1:] * np.conj(bfs_delay[..., :-1]), axis=-1)
-            if wdp.ndim > 2:
-                wdp = np.sum(wdp, axis=tuple(range(wdp.ndim - 2)))
-            hsv = np.zeros((el_steps + 1, az_steps + 1, 3))
+            # Sum adjacent-tone correlations from each feed or H/V component.
+            # Separate feeds can have independent phases.
+            fields = beams.fields
+            wdp = self._on_sphere(np.einsum("fuvk,fuvk->uv", fields[..., 1:], fields[..., :-1].conj()))
+            hsv = np.zeros((*bp.shape, 3))
             hsv[..., 0] = (np.clip((np.angle(wdp) - np.angle(np.sum(wdp))) / self.appconfig.get("max_delay"), 0, 1) + 1 / 3) % 1
             hsv[..., 1], hsv[..., 2] = 0.8, bp_n
             colors = matplotlib.colors.hsv_to_rgb(hsv)

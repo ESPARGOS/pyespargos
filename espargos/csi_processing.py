@@ -13,6 +13,7 @@ import numpy as np
 from . import constants
 from . import csi_packet
 from . import sensor
+from .beamforming.feeds import _align_fields, _paired_packet_group
 
 __all__ = [
     "csi_interp_eigenvec",
@@ -35,6 +36,7 @@ __all__ = [
     "interpolate_ht40ltf_gap",
     "interpolate_lltf_gap",
     "mask_csi_by_feed",
+    "interpolate_csi_by_feed",
     "remove_mean_sto",
     "scale_csi_by_reported_gain",
     "separate_feeds",
@@ -438,6 +440,8 @@ def csi_interp_iterative(csi: np.ndarray, weights: np.ndarray = None, iterations
     global phase rotation. The algorithm alternates between two steps:
     estimating a combined CSI from the current phase offsets, and updating the
     phase offset of each snapshot to best match that combined CSI.
+    The result retains relative antenna and subcarrier phases. Its common
+    phase depends on the reference packet chosen within the window.
 
     :param csi: The CSI data to interpolate. Complex-valued NumPy array. Can be an array with arbitrary dimensions, but the first dimension must be the number of CSI datapoints.
     :param weights: The weights to use for each CSI datapoint. If None, all datapoints are weighted equally.
@@ -446,18 +450,28 @@ def csi_interp_iterative(csi: np.ndarray, weights: np.ndarray = None, iterations
     :return: A phase-aligned weighted average of the input CSI data, with the
              same shape as one CSI datapoint.
     """
+    csi = np.asarray(csi)
+    if csi.dtype.kind in "iu":
+        csi = csi.astype(float)
+    if not len(csi) or iterations < 1:
+        raise ValueError("Phase alignment requires at least one packet and one iteration")
     if weights is None:
-        weights = np.ones(len(csi), dtype=csi.dtype) / len(csi)
-
-    phi = np.zeros_like(weights, dtype=csi.dtype)
-    w = None
-
-    for i in range(iterations):
-        w = np.einsum("n,n,n...->...", weights, np.exp(-1.0j * phi), csi)
-        phi = np.angle(np.einsum("a,na->n", np.conj(w.flatten()), csi.reshape(len(csi), -1)))
-        # err = np.sum([weights[n] * np.linalg.norm(csi[n] - np.exp(1.0j * phi[n]) * w)**2 for n in range(len(csi))])
-
-    return w
+        weights = np.full(len(csi), 1 / len(csi), dtype=np.result_type(csi.real.dtype, np.float32))
+    samples = csi.reshape(len(csi), -1)
+    # Start on a measured packet. Averaging unaligned packets first can
+    # cancel a real signal when two packets happen to have opposite phase.
+    peaks = np.argmax(abs(samples), axis=1)
+    strongest = samples[np.arange(len(samples)), peaks]
+    anchor = np.argmax(abs(weights * strongest))
+    field = samples[anchor]
+    # A packet with no overlap has no relative phase measurement. Give it
+    # a local reference so its arbitrary packet phase never enters the mean.
+    local_phase = np.angle(strongest) - np.angle(strongest[anchor])
+    for _ in range(iterations):
+        overlap = np.einsum("nd,d->n", samples, field.conj())
+        phases = np.where(overlap != 0, np.angle(overlap), local_phase)
+        field = np.einsum("n,nd->d", weights * np.exp(-1j * phases), samples)
+    return field.reshape(csi.shape[1:])
 
 
 def csi_interp_iterative_by_array(csi: np.ndarray, weights: np.ndarray = None, iterations=10):
@@ -593,7 +607,31 @@ def mask_csi_by_feed(csi_data: np.ndarray, rf_switch_states: np.ndarray, desired
     return csi_data * mask[..., np.newaxis] * datapoint_count / mask_count[np.newaxis, ..., np.newaxis]
 
 
-def separate_feeds(csi_data: np.ndarray, rf_switch_state: np.ndarray, *, allow_partial=False):
+def interpolate_csi_by_feed(csi_data, rf_switch_state, *, iterations=5):
+    """Align repeated CSI packets and return both feeds per antenna.
+
+    Packet phase is common across subcarriers after correcting timing. A
+    single-feed antenna can help align packets, even though its own H/V
+    field cannot be recovered. The result is zero on unpaired antennas,
+    or None if no connected group covers both feeds on at least two antennas.
+    """
+    present = np.any(np.isfinite(csi_data) & (csi_data != 0), axis=-1)
+    routes = (rf_switch_state[..., None] == (2, 3)) & present[..., None]
+    group = _paired_packet_group(routes.reshape(len(routes), -1))
+    if group is None:
+        return None
+    packets, paired = group
+    if not packets.all():
+        routes, csi_data = routes[packets], csi_data[packets]
+    valid = routes[..., None, :] & np.isfinite(csi_data[..., None])
+    separated = np.where(valid, csi_data[..., None], 0)
+    field, _ = _align_fields(separated.reshape(len(routes), -1), valid.reshape(len(routes), -1), fit_gain=False, iterations=iterations)
+    averaged = field.reshape(separated.shape[1:])
+    averaged.reshape(len(paired), -1)[~paired] = 0
+    return averaged
+
+
+def separate_feeds(csi_data: np.ndarray, rf_switch_state: np.ndarray):
     """
     Separate the CSI data by antenna feeds (R/L) based on the RF switch states.
     Also takes care of scaling the CSI data for each feed to account for the fact that only a fraction of the datapoints are kept for each feed, so that the overall power level is preserved.
@@ -602,32 +640,8 @@ def separate_feeds(csi_data: np.ndarray, rf_switch_state: np.ndarray, *, allow_p
     :param csi_data: The CSI data to separate. Complex-valued NumPy array with shape (datapoints, ..., subcarriers), usually (datapoints, arrays, rows, columns, subcarriers).
     :param rf_switch_state: The RF switch states for each antenna and datapoint. NumPy array with shape (datapoints, ...), usually (datapoints, arrays, rows, columns).
 
-    :param allow_partial: Combine antennas with both feeds in a connected set of observations and zero the other antennas.
-
     :return: The separated CSI data. Complex-valued NumPy array with shape (datapoints, ..., subcarriers, 2), where the last dimension corresponds to the R/L feeds. Returns None if no datapoints have the desired RF switch state for any antenna.
     """
-    if allow_partial:
-        # A missing feed removes that antenna from both H/V apertures. A
-        # mixed-feed packet is needed to tie the two packet-phase references.
-        present = np.any(np.isfinite(csi_data) & (csi_data != 0), axis=-1)
-        routes = (rf_switch_state[..., None] == (2, 3)) & present[..., None]
-        counts = routes.sum(axis=0)
-        paired = np.all(counts > 0, axis=-1)
-        routes &= paired[..., None]
-        mixed = routes.reshape(len(routes), -1, 2).any(axis=1).all(axis=1)
-        if np.count_nonzero(paired) < 2 or not mixed.any():
-            return None
-        support = routes.reshape(len(routes), -1)
-        observed = support.any(axis=0)
-        connected = support[np.argmax(support.sum(axis=1))].copy()
-        while not np.array_equal(connected, observed):
-            expanded = support[np.any(support & connected, axis=1)].any(axis=0)
-            if np.array_equal(expanded, connected):
-                return None
-            connected = expanded
-        weights = routes * (len(routes) / np.maximum(counts, 1))
-        return np.where(routes[..., None, :], csi_data[..., None] * weights[..., None, :], 0)
-
     csi_r = mask_csi_by_feed(csi_data, rf_switch_state, sensor.RFSwitchState.SENSOR_RFSWITCH_ANTENNA_R)
     csi_l = mask_csi_by_feed(csi_data, rf_switch_state, sensor.RFSwitchState.SENSOR_RFSWITCH_ANTENNA_L)
 

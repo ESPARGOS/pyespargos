@@ -3,23 +3,41 @@
 import logging
 import signal
 import sys
-
-from demos.common.camera.video import CameraUnavailableError
-from demos.wifi.common.application import CSIBacklogMixin, SingleCSIFormatMixin
-from demos.common.camera.view import CameraView
-from demos.common.application import CombinedArrayMixin
-import numpy as np
-from demos.wifi.common.polarization import PolarizationMixin
-
-import espargos
 import time
 
+import numpy as np
 import PyQt6.QtCore
+
+import espargos
+from demos.common.application import CombinedArrayMixin
+from demos.common.camera.video import CameraUnavailableError
+from demos.common.camera.view import CameraView
+from demos.wifi.common.application import CSIBacklogMixin, SingleCSIFormatMixin
+from demos.wifi.common.beamforming import MatchedBeamformingMixin, direction_grid
+from demos.wifi.common.polarization import csi_frequencies
 
 from .csi_overlay import CSIOverlay
 
 
-class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin):
+def _ellipse_components(fields, power, equal_sizes):
+    """Average polarization over subcarriers while retaining phase between directions."""
+    horizontal, vertical = fields
+    reference = vertical if (abs(vertical) ** 2).sum() > (abs(horizontal) ** 2).sum() else horizontal
+    # Each tone has an arbitrary scalar phase. Align it to the dominant
+    # component before averaging, then restore that component's center-tone
+    # phase. This preserves a sign difference between two directions.
+    components = np.einsum("fuvs,uvs->fuv", fields, reference.conj())
+    components /= np.maximum(np.linalg.norm(components, axis=0), 1e-12)
+    components *= np.exp(1j * np.angle(reference[..., reference.shape[-1] // 2]))
+    # Use one phase origin for the entire image. Keep the complex vertical
+    # component at every pixel so elliptical polarization stays elliptical.
+    components *= np.exp(-1j * np.angle(np.sum(components[1] * power)))
+    if not equal_sizes:
+        components *= np.sqrt(power / max(power.max(), 1e-12))
+    return components[1], components[0]
+
+
+class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin):
     """Display CSI supplied by the receiver selected by the application."""
 
     DEFAULT_CONFIG = {
@@ -28,7 +46,7 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
         "beamformer": {
             "type": "FFT",
             "colorize_delay": False,
-            "polarization_mode": "ignore",
+            "polarization_mode": "incorporate",
             "grid_spacing": 64,
             "polarization_speed": 4.0,
             "normalize_polarization": False,
@@ -52,7 +70,9 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
         parser.add_argument("--no-camera", action="store_true", help="Show the radio overlay without a video camera")
 
     def __init__(self, argv):
-        self._rendered_packets = None
+        self._last_read = None
+        self._window_expires = 0.0
+        self._has_image = False
         CameraView.configure_rendering()
         super().__init__(argv)
         if self.args.no_camera:
@@ -66,7 +86,6 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
         self.camera_view = CameraView(self.appconfig, parent=self, update_signal=self.appConfigChanged)
         video_camera = self.camera_view.initialize()
         self.initialize_pool(backlog_cb_predicate=self._cb_predicate)
-        self._update_steering_vectors()
         self.overlay = CSIOverlay(self.appconfig, parent=self, update_signal=self.appConfigChanged)
         self.overlay.attach_to_engine(self.engine)
         self.initialize_qml(
@@ -86,9 +105,9 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
         return super().exec()
 
     def _clear_measurements(self):
-        if self._rendered_packets is None:
+        if not self._has_image:
             return
-        self._rendered_packets = None
+        self._has_image = False
         width, height = self.steering_vectors_2d.shape[-2:]
         self.overlay.publish_image("spatial", np.zeros((height, width, 4), np.uint8))
         self.overlay.publish_receiver_statistics(-np.inf, self.power_unit, 0)
@@ -97,11 +116,27 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
             blank = np.zeros((width, height), complex)
             self.overlay.publish_polarization(blank, blank)
 
+    def _snapshot_beamformer(self, method):
+        shape = self.steering_vectors_2d.shape[-2:]
+        key = (method, self.pool.geometry, shape)
+        if key != getattr(self, "_snapshot_key", None):
+            self._snapshot_scan = espargos.Beamformer(self.pool.geometry, method=method, resolution=shape)
+            self._snapshot_key = key
+        return self._snapshot_scan
+
     @PyQt6.QtCore.pyqtSlot()
     def updateSpatialSpectrum(self):
         if not hasattr(self, "backlog"):
             return
-        backlog_version = self.backlog.version
+        # A late antenna report increments the version even when the packet's
+        # timestamp stays the same. Between revisions, an age cutoff is the
+        # only reason for the displayed window to change on a timer tick.
+        now = time.time()
+        window = (self.backlog.version, self.csiconfig.get("preamble_format"))
+        if self._last_read == window and now < self._window_expires:
+            return
+        self._last_read = window
+        self._window_expires = np.inf
         result = self.get_backlog_csi("host_timestamp", "mac", "rf_switch_state", *self.level_fields, allow_incomplete=True, remove_global_sto=False, return_format=True)
         if result is None:
             self._clear_measurements()
@@ -109,14 +144,12 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
         csi_format, csi, timestamps, macs, receiver_state, *levels = result
         max_age = self.appconfig.get("beamformer", "max_age")
         if max_age > 0:
-            recent = timestamps > time.time() - max_age
+            recent = timestamps > now - max_age
             if not np.any(recent):
                 self._clear_measurements()
                 return
-            csi, timestamps, macs, receiver_state, *levels = (field[recent] for field in (csi, timestamps, macs, receiver_state, *levels))
-        packets = (backlog_version, csi_format, timestamps.tobytes())
-        if packets == self._rendered_packets:
-            return
+            csi, timestamps, macs, receiver_state, *levels = (field[recent] if field is not None else None for field in (csi, timestamps, macs, receiver_state, *levels))
+            self._window_expires = np.min(timestamps) + max_age
         rssi = self.received_power(csi, levels)
         mean_power = 10 * np.log10(np.nanmean(10 ** (rssi / 10)) + 1e-15)
         active_receivers = np.isfinite(rssi).sum() / len(rssi)
@@ -125,7 +158,10 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
         if self.appconfig.get("receiver", "mac_list_enabled"):
             self.overlay.publish_mac_addresses("{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}".format(*mac) for mac in macs)
 
-        espargos.csi_processing.remove_mean_sto(csi)
+        beamformer_type = self.appconfig.get("beamformer", "type")
+        use_covariance = beamformer_type in ("MUSIC", "MVDR")
+        if not use_covariance:
+            espargos.csi_processing.remove_mean_sto(csi)
         if self.additional_calibration is not None:
             csi = np.einsum(
                 "dbrcs,brcs->dbrcs",
@@ -133,194 +169,61 @@ class CSICamera(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCS
                 np.exp(-1.0j * np.angle(self.additional_calibration)),
             )
         csi = self.normalize_channel(csi, levels)
-        csi = np.nan_to_num(csi, nan=0.0)
-
-        csi = espargos.csi_processing.shift_to_firstpeak_sync(csi, peak_threshold=0.4 if csi_format == "lltf" else 0.1)
+        if not use_covariance:
+            csi = np.nan_to_num(csi, nan=0.0)
+            csi = espargos.csi_processing.shift_to_firstpeak_sync(csi, peak_threshold=0.4 if csi_format == "lltf" else 0.1)
+        center = self._center_frequency(csi_format)
+        self.steering_vectors_2d = direction_grid(self.n_rows, self.n_cols, self.appconfig.get("beamformer", "resolution_azimuth"), self.appconfig.get("beamformer", "resolution_elevation"), center)
         occupied = self.pool.geometry.occupancy_mask
         beam_frequency_space = None
-        beamformer_type = self.appconfig.get("beamformer", "type")
         match beamformer_type:
             case "MUSIC" | "MVDR":
-                # Option 1: MUSIC or MVDR spatial spectrum
-                # Multipath can be resolved due to multiple subcarriers, which pfrovide sufficient decorelation
-                # between different paths if delay spread is sufficiently large.
-                # Compute array covariance matrix R. Flatten CSI over horizontal and vertical dimensions of array.
                 samples = self.pool.geometry.in_grid_order(csi)
-                steering = self.steering_vectors_2d[occupied]
-                R = np.einsum("dis,djs->ij", samples, samples.conj()) / (len(samples) * samples.shape[-1])
-                self.beamspace_power = espargos.array_processing.music_spectrum(R, steering) if beamformer_type == "MUSIC" else espargos.array_processing.mvdr_spectrum(R, steering)
+                scan = self._snapshot_beamformer(beamformer_type)
+                if receiver_state is None:
+                    # Older captures with no feed metadata can supply scalar CSI.
+                    axes = espargos.MeasurementAxes(np.flatnonzero(occupied), (center,), self.pool.clock_groups[0])
+                    estimate = espargos.CovarianceEstimate.from_samples(axes, samples.transpose(1, 0, 2).reshape(1, occupied.sum(), -1))
+                    result = scan.estimate(estimate)
+                else:
+                    routes = self.pool.geometry.in_grid_order(receiver_state)
+                    frequencies = csi_frequencies(csi_format, *self._polarization_channels())
+                    result = scan.estimate_packets(samples.swapaxes(1, 2), feeds=routes, frequencies_hz=frequencies, return_polarization=self.overlay.polarizationVisible)
+                if result.spectrum is None:
+                    self._clear_measurements()
+                    return
+                self.beamspace_power = result.spectrum
+                if self.overlay.polarizationVisible:
+                    field = result.jones
+                    if field is None:
+                        field = np.zeros((*result.spectrum.shape, 2), complex)
+                    if not self.appconfig.get("beamformer", "normalize_polarization"):
+                        field = field * np.sqrt(result.spectrum)[..., None]
+                    self.overlay.publish_polarization(field[..., 1], field[..., 0])
 
             # Option 2: Beamspace via FFT
             case "FFT" | "Bartlett":
-                # csi_combined has shape (datapoints, boards, row, column, subcarriers)
-                if self.appconfig.get("beamformer", "polarization_mode") != "ignore":
-                    if receiver_state is None:
-                        self._clear_measurements()
-                        self.logger.warning("Receiver-state metadata is required for polarization visualization")
-                        return
-                    # Separate CSI by feed
-                    csi = espargos.csi_processing.separate_feeds(csi, receiver_state, allow_partial=beamformer_type == "Bartlett")
-                    if csi is None:
-                        self._clear_measurements()
-                        return
-
-                # For computational efficiency reasons, reduce number of datapoints to one by interpolating over all datapoints
-                # This assumes a constant channel except for CFO-induced phase rotations and noise
-                averaged = espargos.csi_processing.csi_interp_iterative(csi, iterations=5)
-                csi_combined = self.pool.geometry.to_grid(averaged[None], fill=0)
-
-                # Estimate packet-wide phase from observations of the same
-                # physical feed, then convert the combined field to global H/V.
-                if self.appconfig.get("beamformer", "polarization_mode") != "ignore":
-                    csi_combined = self.correct_polarization(csi_combined, csi_format)
-
-                # Now csi_combined can have two possible shapes:
-                # * Without polarization: (B=1, M, N, S)
-                # * With polarization: (B=1, M, N, S, 2)
-
-                if beamformer_type == "Bartlett":
-                    # Preserve the optional H/V dimension through the spatial scan.
-                    beam_frequency_space = np.einsum(
-                        "rcae,rcs...->aes...",
-                        self.steering_vectors_2d.conj(),
-                        csi_combined[0],
-                        optimize=True,
-                    )
-                else:
-                    # Exploit time-domain sparsity to reduce number of 2D FFTs from antenna space to beamspace
-                    csi_tdomain = np.fft.ifftshift(
-                        np.fft.ifft(np.fft.fftshift(csi_combined, axes=3), axis=3),
-                        axes=3,
-                    )
-                    tap_count = csi_tdomain.shape[3]
-                    # csi_tdomain_cut = csi_tdomain[..., tap_count // 2 + 1 - 16 : tap_count // 2 + 1 + 17]
-                    csi_tdomain_cut = csi_tdomain.take(range(tap_count // 2 + 1 - 16, tap_count // 2 + 1 + 17), axis=3)
-                    csi_fdomain_cut = np.fft.ifftshift(
-                        np.fft.fft(np.fft.fftshift(csi_tdomain_cut, axes=3), axis=3),
-                        axes=3,
-                    )
-
-                    # A 2-row, 4-column array displayed on a 64-column beam grid
-                    # needs 60 columns of zero padding. The vertical FFT acts on
-                    # each column independently and maps an all-zero column to zero.
-                    # We can therefore transform just the measured columns, then
-                    # pad to the requested width before the horizontal FFT.
-                    aperture = csi_fdomain_cut[0]
-                    rows, cols = aperture.shape[:2]
-                    elevation = self.appconfig.get("beamformer", "resolution_elevation")
-                    azimuth = self.appconfig.get("beamformer", "resolution_azimuth")
-                    row_grid = np.zeros((elevation, cols, *aperture.shape[2:]), dtype=aperture.dtype)
-                    np.add.at(row_grid, (np.arange(rows) - rows // 2) % elevation, aperture)
-                    col_grid = np.zeros((azimuth, elevation, *aperture.shape[2:]), dtype=aperture.dtype)
-                    np.add.at(col_grid, (np.arange(cols) - cols // 2) % azimuth, np.fft.fft(row_grid, axis=0).swapaxes(0, 1))
-                    # The output axes are horizontal and vertical DFT bins, followed
-                    # by subcarrier and, for polarized CSI, an H/V component axis.
-                    # The shader maps viewing angles to this beamspace grid.
-                    beam_frequency_space = np.fft.fftshift(np.fft.fft(col_grid, axis=0), axes=(0, 1))
-
-                # Normalize by number of antenna elements so that beamspace power is
-                # independent of array size and comparable across beamformer types
-                beam_frequency_space /= occupied.sum()
-
-                if self.appconfig.get("beamformer", "polarization_mode") == "ignore":
-                    # beam_frequency_space has shape (azimuth, elevation, subcarriers, 2)
-                    # Compute total power over both polarizations
-                    self.beamspace_power = np.mean(np.abs(beam_frequency_space) ** 2, axis=-1)
-                else:
-                    # We are now either in polarization_mode "show" or "incorporate"
-                    # beam_frequency_space has shape (azimuth, elevation, subcarriers, 2)
-                    # Data is already in global H/V basis (per-antenna Jones correction applied before beamforming),
-                    # so index 0 = H and index 1 = V
-
-                    # For power (brightness) of visualization: Use total power over both polarizations
-                    power_h, power_v = (np.sum(np.abs(feed) ** 2, axis=-1) for feed in np.moveaxis(beam_frequency_space, -1, 0))
-                    self.beamspace_power = (power_h + power_v) / (2 * beam_frequency_space.shape[-2])
-
-                    if self.appconfig.get("beamformer", "polarization_mode") == "show":
-                        # Combine polarization information of all subcarriers into a single polarization estimate per beam
-                        # while preserving the relative phase (and thus sign) of the beamformed signal between beams.
-                        # beam_frequency_space: (azimuth, elevation, subcarriers, 2)
-                        #
-                        # A local coherency/eigenvector estimate would remove the scalar phase independently
-                        # for every beam and therefore hide global sign/phase differences between source
-                        # directions. Instead, estimate the local Jones vector using a fixed polarization
-                        # component as phase gauge, then reattach the phase of the same component at one
-                        # reference subcarrier. This removes arbitrary scalar frequency dependence without
-                        # assuming a linear phase/delay model, while still making relative phases between
-                        # beams visible.
-
-                        # Find globally dominant polarization component (H=0, V=1) for phase reference
-                        ref_comp = int(power_v.sum() > power_h.sum())
-
-                        # Estimate the local Jones vector with a reference-aware rank-one fit:
-                        #   eta_ref ~ sum_k b_k b_{k,ref}^*
-                        # This fixes the local polarization gauge through the chosen reference component.
-                        ref = beam_frequency_space[..., ref_comp]  # (az, el, subcarriers)
-                        polarization_estimate = np.einsum("...sf,...s->...f", beam_frequency_space, ref.conj())  # (az, el, 2)
-
-                        # Normalize so that total power is 1
-                        polarization_estimate = polarization_estimate / (np.linalg.norm(polarization_estimate, axis=-1, keepdims=True) + 1e-12)
-
-                        # Reattach the globally meaningful phase of the reference component at the center
-                        # subcarrier. This displays exp(j arg(alpha_k0)) * eta rather than eta alone, so
-                        # opposite signs and other relative beam phases remain visible.
-                        center_sc = beam_frequency_space.shape[-2] // 2
-                        beam_phase_reference = np.angle(beam_frequency_space[..., center_sc, ref_comp])  # (az, el)
-                        polarization_estimate = polarization_estimate * np.exp(1j * beam_phase_reference)[..., np.newaxis]
-
-                        # Apply a single global phase rotation to make V predominantly real.
-                        # Use power-weighted aggregate to determine the global V phase.
-                        # This is a single rotation for all pixels, so relative phases between
-                        # different directions are preserved (including sign differences).
-                        v_global_phase = np.angle(np.sum(polarization_estimate[..., 1] * self.beamspace_power))
-                        polarization_estimate = polarization_estimate * np.exp(-1j * v_global_phase)
-                        if np.sum(polarization_estimate[..., 1].real * self.beamspace_power) < 0:
-                            polarization_estimate = -polarization_estimate
-
-                        # Retain both complex components. A global phase rotation
-                        # cannot make V real in every direction; discarding Im(V)
-                        # changes the polarization ellipse, especially for slant fields.
-                        v_complex = polarization_estimate[..., 1]
-                        h_complex = polarization_estimate[..., 0]
-
-                        # Compute per-pixel power scaling for un-normalized mode.
-                        # Scale polarization components by sqrt(power/max_power) so oscillation
-                        # amplitude reflects received power. Applied before encoding so no
-                        # shader-side logic is needed.
-                        if not self.appconfig.get("beamformer", "normalize_polarization"):
-                            power_scale = np.sqrt(self.beamspace_power / (np.max(self.beamspace_power) + 1e-12))
-                            v_complex = v_complex * power_scale
-                            h_complex = h_complex * power_scale
-
-                        self.overlay.publish_polarization(v_complex, h_complex)
-
-                    # For delay colorization: move polarization axis to front so both H/V are treated
-                    # as independent observations. The delay computation sums phase derivatives over
-                    # axis 0, so both polarizations contribute constructively.
-                    beam_frequency_space = np.moveaxis(beam_frequency_space, -1, 0)
+                beams = self.matched_beams(csi, receiver_state, csi_format, self.steering_vectors_2d, centered=beamformer_type == "FFT")
+                if beams is None:
+                    self._clear_measurements()
+                    return
+                beam_frequency_space, self.beamspace_power, polarized = beams
+                if self.overlay.polarizationVisible:
+                    if not polarized:
+                        blank = np.zeros(self.beamspace_power.shape, complex)
+                        self.overlay.publish_polarization(blank, blank)
+                    else:
+                        self.overlay.publish_polarization(*_ellipse_components(beam_frequency_space, self.beamspace_power, self.appconfig.get("beamformer", "normalize_polarization")))
 
         self.overlay.publish_spatial_spectrum(self.beamspace_power, beam_frequency_space)
-        self._rendered_packets = packets
+        self._has_image = True
 
     def _cb_predicate(self, cluster):
         return cluster.completion.sum() >= self.appconfig.get("receiver", "min_antennas")
 
-    def _update_steering_vectors(self):
-        self.steering_vectors_2d = espargos.array_processing.steering_vectors_2d(
-            self.n_rows,
-            self.n_cols,
-            self.appconfig.get("beamformer", "resolution_azimuth"),
-            self.appconfig.get("beamformer", "resolution_elevation"),
-        )
-
     @PyQt6.QtCore.pyqtSlot(dict)
     def _on_update_app_state(self, newcfg):
-        if self._rendered_packets is not None:
-            self._clear_measurements()
-        beamformer_cfg = newcfg.get("beamformer", {}) if isinstance(newcfg, dict) else {}
-        if isinstance(beamformer_cfg, dict) and ("resolution_azimuth" in beamformer_cfg or "resolution_elevation" in beamformer_cfg):
-            if hasattr(self, "n_rows"):
-                self._update_steering_vectors()
+        self._last_read = None
         super()._on_update_app_state(newcfg)
 
     def onAboutToQuit(self):

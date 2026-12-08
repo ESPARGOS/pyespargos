@@ -141,7 +141,10 @@ def test_camera_expires_last_packet_and_clears_power_display_only_once():
     app = SimpleNamespace(
         get_backlog_csi=Mock(return_value=("lltf", np.ones((1, 1, 2, 4, 53)), np.array([now - 2.0]), np.zeros((1, 6)), np.full((1, 1, 2, 4), 2))),
         backlog=SimpleNamespace(version=1),
-        _rendered_packets=("lltf", b"previous"),
+        _has_image=True,
+        _last_read=None,
+        csiconfig=Mock(),
+        _polarization_channels=lambda: (5, 0),
         overlay=Mock(),
         power_unit="dBFS",
         level_fields=(),
@@ -155,6 +158,7 @@ def test_camera_expires_last_packet_and_clears_power_display_only_once():
     with patch("demos.wifi.camera.backend.time.time", return_value=now):
         CSICamera.updateSpatialSpectrum(app)
         CSICamera.updateSpatialSpectrum(app)
+    app.get_backlog_csi.assert_called_once()
     app.overlay.publish_receiver_statistics.assert_called_once_with(-np.inf, "dBFS", 0)
     name, rgba = app.overlay.publish_image.call_args.args
     assert name == "spatial" and rgba.shape == (8, 16, 4) and not rgba.any()
@@ -162,9 +166,11 @@ def test_camera_expires_last_packet_and_clears_power_display_only_once():
 
 
 @pytest.mark.parametrize("offset", [0, 1])
-def test_bartlett_renders_known_wifi_iq_polarization_with_missing_feed(offset):
+@pytest.mark.parametrize("one_packet", [False, True])
+@pytest.mark.parametrize("method", ["Bartlett", "FFT", "MUSIC", "MVDR"])
+def test_camera_renders_known_wifi_iq_polarization_with_missing_feed(offset, one_packet, method):
     import numpy as np
-    from espargos.array_processing import steering_vectors_2d
+    from espargos.algorithms.beamforming import steering_vectors_2d
     from espargos import Pool
     from espargos.csi_processing import get_frequencies_lltf
     from espargos.polarization import antenna_response
@@ -175,7 +181,7 @@ def test_bartlett_renders_known_wifi_iq_polarization_with_missing_feed(offset):
     rows, cols = pool.indexing_matrix.shape
     qt_app = QApplication.instance() or QApplication([])
     cfg = ConfigManager(WiFiIQCamera.DEFAULT_CONFIG)
-    cfg.set({"beamformer": {"type": "Bartlett", "polarization_mode": "show"}})
+    cfg.set({"beamformer": {"type": method, "polarization_mode": "show", "resolution_azimuth": 32, "resolution_elevation": 24}})
     frequencies = get_frequencies_lltf(6)
     grid = steering_vectors_2d(rows, cols, 32, 24, frequency_hz=frequencies[26], pixel_centers=True)
     target = (18, 9)
@@ -184,6 +190,8 @@ def test_bartlett_renders_known_wifi_iq_polarization_with_missing_feed(offset):
     patterns = np.indices((2, 4)).sum(axis=0) % 2
     routes = np.stack([patterns, 1 - patterns, np.zeros_like(patterns), np.ones_like(patterns)])
     routes[:, 1, 3] = 0
+    if one_packet:
+        routes = routes[:1]
     values = np.take_along_axis(feeds[None, ...], routes[..., None, None], axis=-1)[..., 0]
     gains = np.where(routes == 0, 12, 18)
     values *= 10.0 ** (gains[..., None] / 20)
@@ -197,17 +205,46 @@ def test_bartlett_renders_known_wifi_iq_polarization_with_missing_feed(offset):
         n_rows=rows,
         n_cols=cols,
         backlog=SimpleNamespace(version=1),
-        _rendered_packets=None,
+        _has_image=False,
+        _last_read=None,
+        csiconfig=Mock(),
         overlay=Mock(),
         level_fields=("rx_gain",),
         power_unit="dBFS",
-        get_backlog_csi=lambda *_args, **_kwargs: ("lltf", values[:, None], np.arange(4.0), np.zeros((4, 6)), routes[:, None] + 2, gains[:, None]),
+        get_backlog_csi=lambda *_args, **_kwargs: ("lltf", values[:, None], np.arange(float(len(routes))), np.zeros((len(routes), 6)), routes[:, None] + 2, gains[:, None]),
         _polarization_channels=lambda: (6, 0),
         received_power=lambda csi, levels: np.zeros(csi.shape[:-1]),
     )
     app.normalize_channel = lambda c, levels: WiFiIQCamera.normalize_channel(app, c, levels)
+    app._snapshot_beamformer = WiFiIQCamera._snapshot_beamformer.__get__(app)
+    app._center_frequency = WiFiIQCamera._center_frequency.__get__(app)
+    app.matched_beams = WiFiIQCamera.matched_beams.__get__(app)
+    app._fit_sparse_packet = WiFiIQCamera._fit_sparse_packet.__get__(app)
+    app._jones_response = lambda fmt, inverse: WiFiIQCamera._jones_response(app, fmt, inverse=inverse)
     app.correct_polarization = lambda c, fmt: WiFiIQCamera.correct_polarization(app, c, fmt)
     WiFiIQCamera.updateSpatialSpectrum(app)
     assert np.unravel_index(app.beamspace_power.argmax(), grid.shape[-2:]) == target
     vertical, horizontal = app.overlay.publish_polarization.call_args.args
     np.testing.assert_allclose(vertical[target] / horizontal[target], incident[1], atol=0.03)
+
+
+def test_common_feed_bartlett_corrects_opposite_panels_before_combining():
+    import numpy as np
+    from espargos import Pool
+    from demos.wifi.common.beamforming import direction_grid, MatchedBeamformingMixin
+
+    panel = {"a": {"top_left": [0, 0]}, "b": {"top_left": [2, 0], "rotation_deg": 180}}
+    pool = Pool.from_config({"boards": {"a": {"host": "a"}, "b": {"host": "b"}}, "apertures": {"panel": {"boards": panel}}})
+    grid = direction_grid(4, 4, 33, 25, 2432e6)
+    target = (19, 9)
+    # Both H/V components reverse sign when the second panel is inverted.
+    measured = grid[:, :, *target].copy()
+    measured[2:] *= -1
+    values = measured.ravel()[pool.indexing_matrix.ravel().argsort()].reshape(2, 2, 4)
+    gains = np.array([1, 2j, -1, -2j])
+    csi = gains[:, None, None, None, None] * values[None, ..., None]
+    feeds = np.broadcast_to(np.array([2, 3, 2, 3])[:, None, None, None], csi.shape[:-1])
+    beams = MatchedBeamformingMixin.matched_beams(SimpleNamespace(pool=pool), csi, feeds, "lltf", grid)
+    assert not beams.polarized
+    assert np.unravel_index(beams.power.argmax(), beams.power.shape) == target
+    assert beams.power[target] == pytest.approx(np.mean(abs(gains) ** 2))

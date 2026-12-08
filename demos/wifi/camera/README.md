@@ -22,4 +22,9 @@ Camera options use the standard configuration overrides:
 
 `--no-camera` is also available as a shortcut for `-o app.camera.enable=false`.
 
+Choose **MUSIC** or **MVDR** in the App drawer to estimate direction from the
+packet backlog. Both use the feed recorded by each antenna. Turn on **Show
+polarization** to draw ellipses where the measurements resolve both components.
+You can change the display without changing the RF inputs.
+
 For packet IQ, run the [WiFi IQ camera](../../wifi_iq/camera).

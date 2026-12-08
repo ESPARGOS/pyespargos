@@ -94,23 +94,6 @@ Common.ESPARGOSApplication {
                 checked: true
             }
 
-            Label { text: "Polarization"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-            ComboBox {
-                id: polarizationCombo
-                property string configKey: "polarization_mode"
-                property string configProp: "currentValue"
-                Component.onCompleted: appDrawer.configManager.register(this)
-                onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
-                implicitWidth: 180
-                model: [
-                    { value: "ignore", text: "Ignore" },
-                    { value: "incorporate", text: "Incorporate" }
-                ]
-                textRole: "text"
-                valueRole: "value"
-                currentValue: "ignore"
-            }
-
             // --- View Settings ---
             Label { Layout.columnSpan: 2; text: "View Settings"; color: "#9fb3c8" }
 
