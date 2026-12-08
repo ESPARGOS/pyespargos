@@ -9,8 +9,8 @@ from espargos.ble_processing import Waveform, align_waveforms
 from espargos.ble_iq import BLEPacketIQ, BLEChannelResponse, align_packet_iq, channel_response
 from espargos.ble_calibration import fit_reference_response
 from espargos.sensor_calibration import SensorCalibration, ClockReferenceScope
-from espargos.ble_beamforming import BLEBeamformer, BLEBeamformingConfig
-from espargos.array_processing import steering_vectors_2d
+from demos.ble.common.beamforming import AdvertiserBeamformer, BeamformingConfig
+from espargos.algorithms.beamforming import steering_vectors_2d
 
 
 class TimingTests(unittest.TestCase):
@@ -125,12 +125,12 @@ class FullIQTests(unittest.TestCase):
 
     def test_bartlett_averages_selected_history(self):
         grid = steering_vectors_2d(2, 4, 32, 24, frequency_hz=2402e6, pixel_centers=True)
-        config = BLEBeamformingConfig(history_size=2, history_age=10)
-        beamformer = BLEBeamformer(clock=lambda: 1.0)
+        config = BeamformingConfig(history_size=2, history_age=10)
+        beamformer = AdvertiserBeamformer(clock=lambda: 1.0)
         vectors = [grid[:, :, 8, 10], grid[:, :, 23, 14]]
         expected = []
         for v in vectors:
-            result = beamformer.process("a", v, np.full((2, 4), 2), 1, grid, 2402e6, config)
+            result = beamformer.process("a", v, np.full((2, 4), 2), 1, grid.shape[2:], 2402e6, config)
             expected.append(abs(np.einsum("rcae,rc->ae", grid.conj(), v) / 8) ** 2)
         np.testing.assert_allclose(result.spectrum, np.mean(expected, axis=0), atol=1e-12)
 
@@ -138,7 +138,7 @@ class FullIQTests(unittest.TestCase):
         grid = steering_vectors_2d(2, 4, 32, 24, frequency_hz=2402e6, pixel_centers=True)
         field = grid[:, :, 23, 14].ravel()
         covariance = np.outer(field, field.conj()) + 0.1 * np.eye(8)
-        result = BLEBeamformer(clock=lambda: 1).process("a", np.ones((2, 4)), np.full((2, 4), 2), 1, grid, 2402e6, BLEBeamformingConfig(), covariance=covariance, sample_counts=np.full((8, 8), 700))
+        result = AdvertiserBeamformer(clock=lambda: 1).process("a", np.ones((2, 4)), np.full((2, 4), 2), 1, grid.shape[2:], 2402e6, BeamformingConfig(), covariance=covariance, sample_counts=np.full((8, 8), 700))
         self.assertEqual(np.unravel_index(result.spectrum.argmax(), result.spectrum.shape), (23, 14))
 
     def test_channel_amplitude_phase_delay_and_frequency_convention(self):

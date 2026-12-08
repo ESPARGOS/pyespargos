@@ -9,12 +9,13 @@ results test the algorithms, not antenna calibration or real-world accuracy.
 import argparse
 import json
 import numpy as np
-from espargos.ble_phase_history import BLEPhaseHistory
-from espargos.array_processing import root_music_2d, spatial_smoothing_2d
+from espargos.beamforming import BeamformingHistory, ComplexField, MeasurementAxes, reconstruct_feeds
+from espargos.algorithms.beamforming import root_music_2d, spatial_smoothing_2d
 from espargos import constants
 
 
 def polarization(rng, trials):
+    axes = MeasurementAxes(range(8), [2402e6], "simulation")
     results = []
     for size in (8, 16, 24):
         for noise in (0.01, 0.1, 0.3):
@@ -22,14 +23,14 @@ def polarization(rng, trials):
                 errors = []
                 for _ in range(trials):
                     field = np.exp(1j * rng.normal(size=(8, 2))) * [1, ratio]
-                    history = BLEPhaseHistory(size=size, max_age=60)
+                    history = BeamformingHistory(size=size, max_age=60)
                     for _ in range(size):
                         inputs = rng.integers(2, 4, 8)
                         values = field[np.arange(8), inputs - 2]
                         values = values + noise * (rng.normal(size=8) + 1j * rng.normal(size=8))
                         values *= rng.uniform(0.3, 3) * np.exp(1j * rng.uniform(-np.pi, np.pi))
-                        history.append(values, inputs)
-                    estimate = history.coherent_feeds()
+                        history.put(object(), field=ComplexField(axes, values[None], inputs))
+                    estimate = reconstruct_feeds(history.fields())
                     if estimate is not None:
                         scale = np.vdot(estimate, field) / np.vdot(estimate, estimate)
                         errors.append(float(np.linalg.norm(estimate * scale - field) / np.linalg.norm(field)))

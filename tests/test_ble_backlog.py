@@ -2,61 +2,70 @@ import time
 import unittest
 from unittest.mock import patch
 import numpy as np
-from espargos.ble_phase_history import BLEPhaseHistory
-from espargos.array_processing import steering_vectors_2d
-from espargos.ble_beamforming import BLEBeamformer, BLEBeamformingConfig
+from espargos.beamforming import BeamformingHistory, ComplexField, CovarianceEstimate, MeasurementAxes
+from espargos.algorithms.beamforming import steering_vectors_2d
+from demos.ble.common.beamforming import AdvertiserBeamformer, BeamformingConfig
+
+
+def add_field(history, vector, feeds, *, timestamp=None):
+    v = np.asarray(vector).reshape(1, -1)
+    axes = MeasurementAxes(tuple(range(v.size)), (2402e6,), "test")
+    field = ComplexField(axes, v, np.asarray(feeds).ravel())
+    covariance = CovarianceEstimate.from_samples(axes, v[..., None])
+    return history.put(object(), field=field, covariance=covariance, acquired_at=timestamp)
 
 
 class BacklogTests(unittest.TestCase):
     def test_age_count_and_polarization_pairs(self):
-        backlog = BLEPhaseHistory(size=2, max_age=0.25)
+        now = 10.0
+        backlog = BeamformingHistory(size=2, max_age=0.25, clock=lambda: now)
         vector = np.exp(1j * np.arange(8).reshape(2, 4) * 0.1)
-        with patch("espargos.ble_phase_history.time.monotonic", return_value=10):
-            backlog.append(vector, np.full((2, 4), 2))
-            backlog.append(vector * 1j, np.full((2, 4), 3))
-            backlog.append(vector * -1, np.full((2, 4), 2))
-            self.assertEqual(backlog.snapshot_count, 2)
-            np.testing.assert_allclose(backlog.covariance(), np.outer(vector, vector.conj()), atol=1e-12)
-        with patch("espargos.ble_phase_history.time.monotonic", return_value=10.3):
-            self.assertIsNone(backlog.covariance())
-            self.assertEqual(backlog.snapshot_count, 0)
+        add_field(backlog, vector, np.full((2, 4), 2))
+        add_field(backlog, vector * 1j, np.full((2, 4), 3))
+        add_field(backlog, vector * -1, np.full((2, 4), 2))
+        self.assertEqual(len(backlog), 2)
+        np.testing.assert_allclose(backlog.covariance(feeds="same").mean()[0], np.outer(vector, vector.conj()), atol=1e-12)
+        now += 0.3
+        self.assertIsNone(backlog.covariance(feeds="same"))
+        self.assertEqual(len(backlog), 0)
 
     def test_random_inputs_do_not_mix_orthogonal_feed_phases(self):
-        backlog = BLEPhaseHistory(size=32, max_age=1)
+        backlog = BeamformingHistory(size=32, max_age=1)
         vector = np.exp(1j * np.arange(8).reshape(2, 4) * 0.1)
         rng = np.random.default_rng(123)
         for _ in range(32):
             routes = rng.integers(2, 4, size=(2, 4))
-            backlog.append(vector * np.where(routes == 2, 1, np.exp(1.7j)), routes)
-        np.testing.assert_allclose(backlog.covariance(), np.outer(vector, vector.conj()), atol=1e-12)
+            add_field(backlog, vector * np.where(routes == 2, 1, np.exp(1.7j)), routes)
+        np.testing.assert_allclose(backlog.covariance(feeds="same").mean()[0], np.outer(vector, vector.conj()), atol=1e-12)
 
     def test_partial_direction_needs_at_least_one_same_feed_pair(self):
-        history = BLEPhaseHistory()
+        history = BeamformingHistory()
         field = np.array([1, 1j, np.nan])
-        history.append(field, [2, 3, 255])
-        self.assertIsNone(history.covariance(require_complete=False))
-        history.append(field, [2, 2, 255])
-        covariance = history.covariance(require_complete=False)
+        add_field(history, field, [2, 3, 255])
+        self.assertFalse(np.any(np.triu(history.covariance(feeds="same").pair_counts[0], k=1)))
+        add_field(history, field, [2, 2, 255])
+        covariance = history.covariance(feeds="same").mean()[0]
         self.assertAlmostEqual(covariance[0, 1], -1j)
-        self.assertIsNone(history.covariance())
+        self.assertTrue(np.isnan(covariance[0, 2]))
 
     def test_bartlett_weights_pairs_by_observed_samples(self):
-        history = BLEPhaseHistory()
-        history.append(np.ones(3), [2, 2, 2])
-        history.append(np.array([1, 1, np.nan]), [2, 2, 255])
-        covariance = history.covariance(require_complete=False, weight_by_coverage=True)
+        history = BeamformingHistory()
+        add_field(history, np.ones(3), [2, 2, 2])
+        add_field(history, np.array([1, 1, np.nan]), [2, 2, 255])
+        estimate = history.covariance(feeds="same")
+        covariance = estimate.sums[0] / estimate.counts.max()
         np.testing.assert_allclose(covariance, [[1, 1, 0.5], [1, 1, 0.5], [0.5, 0.5, 0.5]])
 
     def test_music_and_roots_follow_new_window(self):
         steering = steering_vectors_2d(2, 4, 64, 48, frequency_hz=2402e6, pixel_centers=True)
         for kind in ("MUSIC", "Root-MUSIC"):
-            processor = BLEBeamformer()
-            config = BLEBeamformingConfig(method=kind, history_size=8)
+            processor = AdvertiserBeamformer()
+            config = BeamformingConfig(method=kind, history_size=8)
             for now, target in ((10, (24, 20)), (11, (41, 27))):
                 vector = steering[:, :, target[0], target[1]]
-                with patch("espargos.ble_phase_history.time.monotonic", return_value=now):
+                with patch("espargos.beamforming.history.time.monotonic", return_value=now):
                     for i in range(8):
-                        result = processor.process("target", vector * np.exp(1j * i), np.full((2, 4), 2), now, steering, 2402e6, config)
+                        result = processor.process("target", vector * np.exp(1j * i), np.full((2, 4), 2), now, steering.shape[2:], 2402e6, config)
                 if kind == "Root-MUSIC":
                     self.assertEqual(len(result.directions), 1)
                     expected = (2 * np.asarray(target) + 1) / np.asarray(steering.shape[2:]) - 1
@@ -150,28 +159,23 @@ class RawBacklogTests(unittest.TestCase):
 
 class PhaseHistoryValidationTests(unittest.TestCase):
     def test_invalid_observations_do_not_poison_history(self):
-        history = BLEPhaseHistory()
-        with patch("espargos.ble_phase_history.time.monotonic", return_value=10):
-            self.assertFalse(history.append(np.full(8, np.nan), np.full(8, 255)))
-            self.assertFalse(history.append(np.ones(8), np.ones(8)))
-            self.assertEqual(history.snapshot_count, 0)
-            history.append(np.ones(8), np.full(8, 2), timestamp=10)
+        history = BeamformingHistory()
+        with patch("espargos.beamforming.history.time.monotonic", return_value=10):
+            add_field(history, np.ones(8), np.full(8, 2), timestamp=10)
+            # Late events inside the retained window are valid.
+            add_field(history, np.ones(8), np.full(8, 2), timestamp=9.9)
             with self.assertRaises(ValueError):
-                history.append(np.ones(8), np.full(8, 2), timestamp=9)
+                add_field(history, np.ones(8), np.full(8, 2), timestamp=np.nan)
             with self.assertRaises(ValueError):
-                history.append(np.ones(8), np.full(8, 2), timestamp=np.nan)
-            with self.assertRaises(ValueError):
-                history.append(np.ones((2, 4)), np.full((2, 4), 2))
-            with self.assertRaises(ValueError):
-                history.append(np.ones(8), np.full(8, 4))
-            self.assertEqual(history.snapshot_count, 1)
+                add_field(history, np.ones(7), np.full(7, 2))
+            self.assertEqual(len(history), 2)
         with self.assertRaises(ValueError):
-            BLEPhaseHistory(size=True)
+            BeamformingHistory(size=True)
 
     def test_covariance_reads_can_overlap_appends(self):
         import threading
 
-        history = BLEPhaseHistory(size=16, max_age=60)
+        history = BeamformingHistory(size=16, max_age=60)
         started = threading.Event()
         failures = []
 
@@ -179,7 +183,7 @@ class PhaseHistoryValidationTests(unittest.TestCase):
             try:
                 started.set()
                 for i in range(200):
-                    history.append(np.exp(1j * np.arange(8) * i / 100), np.full(8, 2))
+                    add_field(history, np.exp(1j * np.arange(8) * i / 100), np.full(8, 2))
             except Exception as error:
                 failures.append(error)
 
@@ -187,11 +191,12 @@ class PhaseHistoryValidationTests(unittest.TestCase):
         writer.start()
         self.assertTrue(started.wait(1))
         for _ in range(100):
-            covariance = history.covariance()
-            if covariance is not None:
+            estimate = history.covariance(feeds="same")
+            if estimate is not None:
+                covariance = estimate.mean()[0]
                 self.assertEqual(covariance.shape, (8, 8))
                 self.assertGreaterEqual(np.linalg.eigvalsh(covariance).min(), -1e-10)
         writer.join(2)
         self.assertFalse(writer.is_alive())
         self.assertEqual(failures, [])
-        self.assertEqual(history.snapshot_count, 16)
+        self.assertEqual(len(history), 16)

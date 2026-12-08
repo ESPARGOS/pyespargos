@@ -18,6 +18,7 @@ from demos.common.application import CombinedArrayMixin
 
 class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
     REQUIRES_LAYOUT = False
+    REQUIRES_SHARED_CLOCK = False
     updatePowers = PyQt6.QtCore.pyqtSignal(float, list, float, float)
     maxAgeChanged = PyQt6.QtCore.pyqtSignal()
     modeChanged = PyQt6.QtCore.pyqtSignal()

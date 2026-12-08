@@ -2,31 +2,32 @@ import time
 import unittest
 from unittest.mock import patch
 import numpy as np
-from espargos.ble_phase_history import BLEPhaseHistory
-from espargos.array_processing import steering_vectors_2d, root_music_2d, spatial_smoothing_2d
+from espargos.beamforming import BeamformingHistory, ComplexField, MeasurementAxes
+from espargos.beamforming import reconstruct_feeds
+from espargos.algorithms.beamforming import steering_vectors_2d, root_music_2d, spatial_smoothing_2d
 from espargos.polarization import antenna_response
-from espargos.ble_beamforming import BLEBeamformer, BLEBeamformingConfig
+from demos.ble.common.beamforming import AdvertiserBeamformer, BeamformingConfig
 
 
 class PolarizationTests(unittest.TestCase):
     def test_mixed_feeds_recover_amplitude_and_relative_phase(self):
         rng = np.random.default_rng(17)
         field = rng.normal(size=(8, 2)) + 1j * rng.normal(size=(8, 2))
-        backlog = BLEPhaseHistory(size=32, max_age=1)
+        backlog = BeamformingHistory(size=32, max_age=1)
         for _ in range(32):
             inputs = rng.integers(2, 4, 8)
             values = field[np.arange(8), inputs - 2] * np.exp(1j * rng.uniform(-np.pi, np.pi)) * rng.uniform(0.5, 2)
-            backlog.append(values, inputs)
-        estimate = backlog.coherent_feeds()
+            backlog.put(object(), field=ComplexField(MeasurementAxes(range(8), (2402e6,), "test"), values[None], inputs))
+        estimate = reconstruct_feeds(backlog.fields())
         self.assertIsNotNone(estimate)
         scale = np.vdot(estimate, field) / np.vdot(estimate, estimate)
         np.testing.assert_allclose(estimate * scale, field, rtol=1e-3, atol=1e-3)
 
     def test_whole_array_feed_switching_cannot_establish_relative_phase(self):
-        backlog = BLEPhaseHistory(size=16, max_age=1)
+        backlog = BeamformingHistory(size=16, max_age=1)
         for i in range(16):
-            backlog.append(np.ones(8, complex), np.full(8, 2 + i % 2))
-        self.assertIsNone(backlog.coherent_feeds())
+            backlog.put(i, field=ComplexField(MeasurementAxes(range(8), (2402e6,), "test"), np.ones((1, 8), complex), np.full(8, 2 + i % 2)))
+        self.assertIsNone(reconstruct_feeds(backlog.fields()))
 
     def test_two_advertisers_keep_separate_directions_and_polarizations(self):
         class Orientation:
@@ -36,17 +37,17 @@ class PolarizationTests(unittest.TestCase):
         orientations = np.full((2, 4), Orientation(), object)
         steering = steering_vectors_2d(2, 4, 64, 48, frequency_hz=2402e6, pixel_centers=True)
         response = antenna_response(np.array([2402e6]))[0]
-        processor = BLEBeamformer()
-        config = BLEBeamformingConfig(history_size=32, history_age=1, polarization=True)
+        processor = AdvertiserBeamformer()
+        config = BeamformingConfig(history_size=32, history_age=1)
         rng = np.random.default_rng(81)
         sources = [("a", (19, 18), np.array([1, 0.3j])), ("b", (42, 29), np.array([0.2, 1]))]
-        with patch("espargos.ble_phase_history.time.monotonic", return_value=10):
+        with patch("espargos.beamforming.history.time.monotonic", return_value=10):
             for i in range(32):
                 for name, target, jones in sources:
                     feeds = steering[:, :, target[0], target[1], None] * (response @ jones)
                     routes = rng.integers(2, 4, (2, 4))
                     field = np.take_along_axis(feeds, (routes - 2)[..., None], axis=-1)[..., 0] * np.exp(1j * rng.uniform(-np.pi, np.pi))
-                    result = processor.process(name, field / abs(field), routes, 10, steering, 2402e6, config, amplitude=abs(field), orientations=orientations)
+                    result = processor.process(name, field / abs(field), routes, 10, steering.shape[2:], 2402e6, config, amplitude=abs(field), orientations=orientations)
                     power, estimate = result.spectrum, result.jones
                     if i == 31:
                         self.assertIsNotNone(estimate)
@@ -69,7 +70,7 @@ class PolarizationTests(unittest.TestCase):
         for polarizations in cases:
             feeds = sum(grid[:, :, a, e, None] * (response @ p) * amplitude for (a, e), p, amplitude in zip(targets, polarizations, [1, 0.8 * np.exp(0.7j)]))
             for method in ("MUSIC", "Root-MUSIC"):
-                processor = BLEBeamformer(clock=lambda: 10.0)
+                processor = AdvertiserBeamformer(clock=lambda: 10.0)
                 rng = np.random.default_rng(20)
                 for _ in range(32):
                     routes = rng.integers(2, 4, (2, 4))
@@ -79,9 +80,9 @@ class PolarizationTests(unittest.TestCase):
                         field / abs(field),
                         routes,
                         10,
-                        grid,
+                        grid.shape[2:],
                         2402e6,
-                        BLEBeamformingConfig(method=method, history_size=32, history_age=1, polarization=True),
+                        BeamformingConfig(method=method, history_size=32, history_age=1),
                         amplitude=abs(field),
                         orientations=orientations,
                         covariance=np.outer(field.ravel(), field.ravel().conj()),
@@ -127,7 +128,7 @@ class PolarizationTests(unittest.TestCase):
         np.testing.assert_array_equal(polarization_ellipse(np.zeros((4, 3, 2, 2))), 0)
         np.testing.assert_array_equal(polarization_ellipse(np.broadcast_to(np.eye(2), (4, 3, 2, 2))), 0)
 
-    def test_coverage_gap_does_not_switch_back_to_uncorrected_bartlett(self):
+    def test_fixed_feed_retains_direction_when_the_polarization_window_expires(self):
         class Orientation:
             def rotation_matrix(self):
                 return np.eye(2)
@@ -136,24 +137,29 @@ class PolarizationTests(unittest.TestCase):
         grid = steering_vectors_2d(2, 4, 32, 24, frequency_hz=2402e6, pixel_centers=True)
         response = antenna_response(np.array([2402e6]))[0]
         feeds = grid[:, :, 12, 10, None] * (response @ np.array([1, 0.4j]))
-        processor = BLEBeamformer(clock=lambda: 10.0)
-        config = BLEBeamformingConfig(history_size=16, history_age=1, polarization=True)
+        processor = AdvertiserBeamformer(clock=lambda: 10.0)
+        config = BeamformingConfig(history_size=16, history_age=1)
         rng = np.random.default_rng(81)
 
         def process(routes):
             field = np.take_along_axis(feeds, (routes - 2)[..., None], axis=-1)[..., 0]
-            return processor.process("a", field / abs(field), routes, 10, grid, 2402e6, config, amplitude=abs(field), orientations=orientations)
+            return processor.process("a", field / abs(field), routes, 10, grid.shape[2:], 2402e6, config, amplitude=abs(field), orientations=orientations)
 
         for _ in range(32):
             result = process(rng.integers(2, 4, (2, 4)))
         self.assertIsNotNone(result.jones)
         for _ in range(16):
             result = process(np.full((2, 4), 2))
-        self.assertIsNone(result.spectrum)
+        self.assertIsNotNone(result.spectrum)
+        self.assertIsNone(result.jones)
         for _ in range(32):
             result = process(rng.integers(2, 4, (2, 4)))
         self.assertIsNotNone(result.spectrum)
         self.assertIsNotNone(result.jones)
+        # Changing the algorithm can use the existing mixed-feed measurements,
+        # even if the first packet after the switch only used the right feed.
+        config = BeamformingConfig(method="MVDR", history_size=12, history_age=0.5)
+        self.assertIsNotNone(process(np.full((2, 4), 2)).jones)
         processor.clear()
         self.assertIsNotNone(process(np.full((2, 4), 2)).spectrum)
 
@@ -165,8 +171,8 @@ class PolarizationTests(unittest.TestCase):
         steering = steering_vectors_2d(2, 4, 64, 48, frequency_hz=2402e6, pixel_centers=True)
         target = (25, 20)
         vector = steering[:, :, target[0], target[1]]
-        config = BLEBeamformingConfig(polarization=True)
-        result = BLEBeamformer().process("slow", vector, np.full((2, 4), 2), time.monotonic(), steering, 2402e6, config, amplitude=np.ones((2, 4)), orientations=np.full((2, 4), Orientation(), object))
+        config = BeamformingConfig()
+        result = AdvertiserBeamformer().process("slow", vector, np.full((2, 4), 2), time.monotonic(), steering.shape[2:], 2402e6, config, amplitude=np.ones((2, 4)), orientations=np.full((2, 4), Orientation(), object))
         power, jones = result.spectrum, result.jones
         self.assertIsNone(jones)
         self.assertEqual(np.unravel_index(power.argmax(), power.shape), target)
@@ -179,8 +185,8 @@ class PolarizationTests(unittest.TestCase):
         manifold = np.exp(1j * scale * (c.ravel()[:, None] * directions[:, 0] + r.ravel()[:, None] * directions[:, 1]))
         field = (manifold @ [1, 0.7 * np.exp(0.8j)]).reshape(2, 4)
         steering = steering_vectors_2d(2, 4, 64, 48, frequency_hz=2402e6, pixel_centers=True)
-        config = BLEBeamformingConfig(method="Root-MUSIC")
-        result = BLEBeamformer().process("slow", field / abs(field), np.full((2, 4), 2), time.monotonic(), steering, 2402e6, config, amplitude=abs(field))
+        config = BeamformingConfig(method="Root-MUSIC")
+        result = AdvertiserBeamformer().process("slow", field / abs(field), np.full((2, 4), 2), time.monotonic(), steering.shape[2:], 2402e6, config, amplitude=abs(field))
         found = result.directions
         self.assertIsNone(result.spectrum)
         self.assertEqual(result.strengths.shape, (2,))
@@ -199,7 +205,9 @@ class PolarizationTests(unittest.TestCase):
         covariance += 0.015 * np.outer(error, error.conj()) + 0.0001 * np.eye(8)
         for method in ("MUSIC", "Root-MUSIC"):
             with self.subTest(method=method):
-                result = BLEBeamformer(clock=lambda: 10.0).process("source", field, np.full((2, 4), 2), 10.0, grid, 2402e6, BLEBeamformingConfig(method=method), amplitude=np.ones((2, 4)), covariance=covariance, sample_counts=np.full((8, 8), 800))
+                result = AdvertiserBeamformer(clock=lambda: 10.0).process(
+                    "source", field, np.full((2, 4), 2), 10.0, grid.shape[2:], 2402e6, BeamformingConfig(method=method), amplitude=np.ones((2, 4)), covariance=covariance, sample_counts=np.full((8, 8), 800)
+                )
                 self.assertEqual(len(result.directions), 1)
                 expected = [(2 * target[0] + 1) / 64 - 1, (2 * target[1] + 1) / 48 - 1]
                 np.testing.assert_allclose(result.directions[0], expected, atol=0.025)
@@ -219,17 +227,17 @@ class PolarizationTests(unittest.TestCase):
 
     def test_replay_clock_controls_history_age(self):
         clock = [10.0]
-        history = BLEPhaseHistory(max_age=0.5, clock=lambda: clock[0])
-        history.append(np.ones((2, 4), complex), np.full((2, 4), 2), timestamp=10)
-        self.assertEqual(history.snapshot_count, 1)
+        history = BeamformingHistory(max_age=0.5, clock=lambda: clock[0])
+        history.put(1, field=ComplexField(MeasurementAxes(range(8), (2402e6,), "test"), np.ones((1, 8)), np.full(8, 2)), acquired_at=10)
+        self.assertEqual(len(history), 1)
         clock[0] += 0.6
-        self.assertEqual(history.snapshot_count, 0)
+        self.assertEqual(len(history), 0)
 
     def test_bartlett_ignores_missing_sensor_without_nan_spectrum(self):
         steering = steering_vectors_2d(2, 4, 32, 24, frequency_hz=2402e6, pixel_centers=True)
         vector = steering[:, :, 15, 10].copy()
         vector[0, 0] = np.nan
-        result = BLEBeamformer().process("partial", vector, np.full((2, 4), 2), time.monotonic(), steering, 2402e6, BLEBeamformingConfig())
+        result = AdvertiserBeamformer().process("partial", vector, np.full((2, 4), 2), time.monotonic(), steering.shape[2:], 2402e6, BeamformingConfig())
         self.assertTrue(np.isfinite(result.spectrum).all())
         self.assertEqual(np.unravel_index(result.spectrum.argmax(), result.spectrum.shape), (15, 10))
 
@@ -244,13 +252,13 @@ def test_bartlett_recovers_relative_hv_from_partial_array():
     target = (18, 8)
     jones = np.array([1.0, -0.6j])
     field = grid[:, :, target[0], target[1], None] * (antenna_response(np.array([center]))[0] @ jones)
-    processor = BLEBeamformer(clock=lambda: 1.0)
-    config = BLEBeamformingConfig(history_size=8, history_age=0.5, polarization=True)
+    processor = AdvertiserBeamformer(clock=lambda: 1.0)
+    config = BeamformingConfig(history_size=8, history_age=0.5)
     rng = np.random.default_rng(81)
     for i in range(8):
         routes = rng.integers(2, 4, (2, 4))
         routes[1, 3] = 2
         values = np.take_along_axis(field, (routes - 2)[..., None], axis=-1)[..., 0] * np.exp(0.7j * i)
-        result = processor.process("source", values / abs(values), routes, 1.0, grid, center, config, amplitude=abs(values), orientations=np.full((2, 4), Orientation(), object))
+        result = processor.process("source", values / abs(values), routes, 1.0, grid.shape[2:], center, config, amplitude=abs(values), orientations=np.full((2, 4), Orientation(), object))
     np.testing.assert_allclose(result.jones[target] / result.jones[target][0], jones, atol=0.015)
     assert np.unravel_index(result.spectrum.argmax(), result.spectrum.shape) == target

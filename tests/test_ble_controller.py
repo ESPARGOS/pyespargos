@@ -135,3 +135,23 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(controller.status, "lost reply")
         controller.close()
         self.assertEqual(board.config["gain_mode"], before["gain_mode"])
+
+
+@unittest.skipIf(QtWidgets is None, "Optional Qt dependencies unavailable")
+def test_camera_accepts_one_panel_on_independent_clocks():
+    from types import SimpleNamespace
+    import numpy as np
+    from demos.ble.camera.main import BLECamera
+    from demos.iq.camera.main import EspargosIQCamera
+    from demos.common.application import ESPARGOSApplication
+
+    layout = SimpleNamespace(apertures={"panel": object()}, indexing_matrix=np.arange(16).reshape(2, 8), occupancy_mask=np.ones((2, 8), bool), antennas=range(16), clock_groups=[object(), object()])
+    with patch("demos.common.application.espargos.Pool.from_config", return_value=layout):
+        for camera in (BLECamera, EspargosIQCamera):
+            app = camera.__new__(camera)
+            app.args = SimpleNamespace()
+            if camera is BLECamera:
+                assert ESPARGOSApplication._make_pool(app, layout={"boards": {}}, hosts=[]) is layout
+            else:
+                with unittest.TestCase().assertRaisesRegex(ValueError, "shared clock"):
+                    ESPARGOSApplication._make_pool(app, layout={"boards": {}}, hosts=[])

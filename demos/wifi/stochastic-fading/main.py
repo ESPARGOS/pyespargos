@@ -17,6 +17,7 @@ from demos.common.application import CombinedArrayMixin
 
 class EspargosDemoStochasticFading(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
     REQUIRES_LAYOUT = False
+    REQUIRES_SHARED_CLOCK = False
     RAYLEIGH_SIGMA = 1.0 / np.sqrt(2.0)
     DEFAULT_X_MAX = 4.0
     AXIS_SMOOTHING = 0.15

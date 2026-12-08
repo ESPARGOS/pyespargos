@@ -78,12 +78,12 @@ class BLEPacketIQ:
     def covariance(self):
         """Spatial second moments and sample counts, retaining every usable pair."""
         samples = self.samples[self.board_index].reshape(np.prod(self.samples.shape[1:-1]), self.samples.shape[-1])
-        valid = np.isfinite(samples)
-        x = np.where(valid, samples, 0)
-        counts = valid.astype(np.int64) @ valid.astype(np.int64).T
-        total = x @ x.conj().T
-        result = np.divide(total, counts, out=np.zeros(counts.shape, complex), where=counts > 0)
-        return result, counts
+        from .beamforming import CovarianceEstimate, MeasurementAxes
+
+        axes = MeasurementAxes(range(len(samples)), (self.frequency,), self.board_index)
+        estimate = CovarianceEstimate.from_samples(axes, samples[None])
+        counts = estimate.pair_counts[0]
+        return np.nan_to_num(estimate.mean()[0]), counts.copy()
 
 
 @dataclass(frozen=True)

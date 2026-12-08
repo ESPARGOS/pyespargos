@@ -347,7 +347,7 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         if layout or self.get_initial_config("boards"):
             pool = espargos.Pool.from_config(layout or self.initial_config, hosts=hosts or None)
             if isinstance(self, CombinedArrayMixin):
-                self._require_aperture(pool, coherent=self.REQUIRES_LAYOUT)
+                self._require_aperture(pool, coherent=self.REQUIRES_SHARED_CLOCK)
             return pool
         return espargos.Pool(hosts)
 
@@ -530,6 +530,7 @@ class CombinedArrayMixin:
     """
 
     REQUIRES_LAYOUT = True
+    REQUIRES_SHARED_CLOCK = True
 
     def _add_argparse_arguments(self, parser):
         super()._add_argparse_arguments(parser)

@@ -38,11 +38,6 @@ Common.ESPARGOSApplication {
             }
             Common.BeamformingSettings {
                 configManager: drawer.configManager
-                polarizationSupported: true
-                busy: bleController.busy || backend.initializing
-                onPolarizationRequested: mode => {
-                    if (mode !== "ignore") bleController.configureReceiver({polarization: 4})
-                }
             }
             Camera.CameraSettings { configManager: drawer.configManager }
         }

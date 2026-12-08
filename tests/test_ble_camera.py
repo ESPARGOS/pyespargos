@@ -7,7 +7,7 @@ import numpy as np
 
 from espargos.ble_packet import BLEPacket, BLE_PACKET_TYPE_HEADER, channel_frequency
 from espargos.ble_processing import Waveform, relative
-from espargos.array_processing import steering_vectors_2d
+from espargos.algorithms.beamforming import steering_vectors_2d
 
 
 def record(

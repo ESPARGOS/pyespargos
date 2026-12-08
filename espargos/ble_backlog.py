@@ -12,8 +12,7 @@ class BLEBacklog(SensorBacklog):
     This subscribes without selecting advertisers, changing receiver settings or
     computing phase. Variable-length packet captures are stored as BLEPacket
     objects in the optional ``packets`` field. Missing sensors contain None.
-    Use the shared filter chain to restrict sources or packet types. For the
-    short covariance/polarization window, use BLEPhaseHistory separately.
+    Use the shared filter chain to restrict sources or packet types.
     """
 
     FIELD_SPECS = {

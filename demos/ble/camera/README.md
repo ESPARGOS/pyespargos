@@ -42,8 +42,8 @@ measurements from each packet. Both settings can be changed in RX.
 
 RF input offers Iso, both antenna polarizations, Random and Ref. Random chooses
 an antenna input independently for every sensor capture. The firmware reports
-the effective input, and the camera combines the two polarizations' spatial
-powers separately to avoid mixing their unknown signal phases.
+which feed each sensor used. The camera uses those measurements to estimate
+direction and, when there is enough coverage, polarization.
 
 A direction just outside the configured camera field of view is labeled at the
 corresponding edge. Beamspace mode shows the shared azimuth and elevation coordinate diagram,
@@ -70,17 +70,13 @@ packet. Complete events are available immediately. The camera also accepts
 partial events once they settle. Scan requests and connection requests are excluded because
 their transmitters are not the advertiser named in the request.
 
-App settings offer Bartlett, MUSIC and Root-MUSIC. MUSIC uses a spatial
-spectrum, while Root-MUSIC shows estimated direction markers. With Multipath enabled, both use forward/backward spatial smoothing,
-and Root-MUSIC estimates multiple significant paths per advertiser. Smoothing
-uses overlapping 2×3 subarrays, trading angular resolution for robustness to
-coherent reflections. A reported path is not necessarily the direct path. The BLE backlog defaults to at most eight observations
-and half a second, whichever limit is reached first. Packets from different advertisers
-never share a covariance. Measured amplitudes are retained for multipath
-processing instead of reducing every sensor to unit magnitude. A single complete
-fixed-feed observation can already provide a spatial covariance, which keeps
-slow advertisers usable. Without polarization reconstruction, Random contributes
-only same-feed pairs. MUSIC waits until the backlog covers all sensor pairs.
+App settings offer Bartlett, MVDR, MUSIC and Root-MUSIC. The first three
+produce a spatial spectrum. Root-MUSIC fits directions on a rectangular
+aperture. Multipath lets the subspace methods resolve more than one arrival
+when the measurements support it. A strong reflection can produce its own
+peak. Each advertiser has a separate backlog of up to eight observations
+over half a second by default. A single fixed-feed packet can already
+provide a bearing.
 For slower advertisers or sparse random-feed coverage, increase
 `app.beamformer.backlog_age` and `app.beamformer.backlog_size`. A longer window
 also averages over more of a moving transmitter’s previous positions.
@@ -88,7 +84,7 @@ also averages over more of a moving transmitter’s previous positions.
 When processing falls behind, the camera keeps up to the configured packet count
 per selected advertiser, discarding the oldest pending observations first.
 Phase fitting does not block packet assembly or the UI, and unselected advertisers
-are discovered without computing their directions. All three beamformers use the selected packet history and the full usable
+are discovered without computing their directions. The beamformers use the selected packet history and the full usable
 packet IQ covariance. Independent packet phases are combined incoherently.
 
 Feed and gain changes retain reference calibration. With automatic gain control, the demo uses the gain reported for each packet
@@ -118,58 +114,24 @@ Select any number of advertisers in the overlay. Each keeps an independent
 short backlog, spatial result and MAC-labeled markers. Multiple markers with
 the same MAC are candidate paths from one advertiser, not extra transmitters.
 
-App → Polarization offers Ignore, Incorporate and Show. Incorporate uses both
-feeds and the shared frequency-dependent antenna Jones model before beamforming.
-Show additionally displays the same animated H/V polarization ellipses as WiFi.
-Selecting either enables Random RF input. Automatic gain is supported.
+Turn on **Show polarization** in the App drawer to overlay H/V ellipses.
+Choose **Random** in the RX drawer to collect both feeds. With a fixed feed
+on equally oriented antennas, the camera can still show the bearing.
 
-BLE packet RMS amplitudes are normalized for measured gain and retained
-alongside calibrated phases. Mixed-feed
-observations connect both feed domains across packets, removing each packet's
-unknown common complex scale. Bartlett uses antennas with measurements on both feeds in the current backlog.
-At least two antennas must contribute, and the observations must link the feed
-phases across packets. MUSIC and Root-MUSIC require connected coverage of all feeds. While coverage is incomplete, ordinary same-feed
-beamforming remains available. A recent polarization estimate survives a short
-coverage gap, but expires after the configured backlog age. Missing or fully
-unpolarized estimates do not draw stationary dots. Alternating
-the entire array between fixed feeds
-cannot establish their relative phase and is deliberately rejected. Increase
-the backlog age only if a slow advertiser does not provide enough observations.
+MUSIC and MVDR use the measured feed of each antenna. Even one packet can
+give a bearing and a polarization if its feed pattern distinguishes the two.
+Repeated packets with different patterns can resolve a direction that was
+ambiguous in the first packet. Switching the whole board between left and
+right feeds in unison leaves their relative phase unknown.
 
-Polarization is an estimate under a locally stable channel and the supplied
-antenna model, not a separate amplitude-calibrated polarization measurement.
-Independent advertisers are combined as coherency matrices for visualization,
-never by adding their complex fields. Overlapping mixed polarizations reduce
-the displayed polarization degree.
+Bartlett can fit a single mixed-feed packet or combine packets that share
+an antenna on the same feed. Root-MUSIC needs a complete rectangular part
+of the aperture. A longer backlog gives slow advertisers more time to
+provide the necessary measurements.
 
-MUSIC and Root-MUSIC allow different arbitrary complex H/V polarizations for
-resolved paths. Their path polarizations are fitted jointly after estimating
-directions, so a dot does not inherit another path's Bartlett sidelobes.
-The display keeps each ellipse's arbitrary common phase continuous across
-frames. This avoids animation jumps when H and V have nearly equal magnitude.
-The finite array aperture and antenna response model still limit accuracy.
-
-In Random mode, firmware chooses an antenna feed after each qualified packet,
-after storing that packet's metadata. Noise candidates retain the current feed.
-The wire record carries the
-actual feed used for that capture (2 or 3), separately from the requested Random
-mode (4). A random choice can repeat the previous feed. This is not forced
-alternation of the whole array.
-
-Fresh spectra use automatic exposure like the WiFi camera. Age opacity is
-applied after display contrast, with a 200 ms grace period for normal packet
-and UI scheduling gaps. A newer measurement replaces the previous direction
-immediately. Once a source has a polarization-corrected estimate, temporary
-feed-coverage gaps do not substitute an uncorrected spectrum with a different
-intensity and spatial response. The last valid result instead ages out normally.
-
-When polarization is set to Show, Grid spacing and Phasor speed control the dots.
-Zero speed pauses the animation. These controls share their implementation with
-the WiFi camera and do not reset the measurement backlog.
-
-Both MUSIC methods restrict automatic source selection to covariance modes
-within 10 dB of the strongest signal mode. This prevents weak calibration and
-random-feed reconstruction errors from consuming the noise subspace. It also
-limits the ability to distinguish much weaker reflected paths. For the subspace methods, random-feed
-polarization needs sufficient recent coverage of both feeds on every
-sensor. An undersized or very short backlog can produce gaps in that estimate.
+A new bearing can appear while the previous ellipse is still visible.
+The camera holds the ellipse for up to the backlog age after the last
+polarization measurement. Independent advertisers add in power. Where they
+overlap with different polarizations, the displayed degree of polarization
+falls. **Grid spacing** sets the distance between ellipses and **Phasor
+speed** controls the animation. Set the speed to zero to pause it.

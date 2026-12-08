@@ -133,6 +133,11 @@ class CameraModels(unittest.TestCase):
         power[7:9, 3:5] = 1
         _, paths = combine_board_spectra([(10, power, [])], 10, 1)
         np.testing.assert_allclose(paths, [[0, 0]])
+        # A subspace estimator can detect a second, off-grid alias. Its
+        # empty bearing list must survive presentation of the nonempty image.
+        image, paths = combine_board_spectra([(10, power, [])], 10, 1, bartlett=False)
+        self.assertEqual(image.max(), 1)
+        self.assertEqual(paths, [])
         power[7:9, :] = 1
         _, paths = combine_board_spectra([(10, power, [])], 10, 1)
         self.assertEqual(paths, [])
