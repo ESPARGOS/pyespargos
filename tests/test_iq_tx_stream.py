@@ -253,7 +253,7 @@ class StreamTests(TestCase):
             stream.finish()
 
     def test_ble_air_bytes_decode_independently(self):
-        from espargos.ble.decoder import decode
+        from espargos.packet_decoders import ble
 
         pdu = bytes.fromhex("0206475250534502")
         for channel in [37, 38, 39]:
@@ -267,13 +267,13 @@ class StreamTests(TestCase):
             phase = -np.cumsum(f) * 2 * np.pi * 0.25 / 4 + np.pi * np.arange(len(f))
             z = np.pad(150 * np.exp(1j * phase), (160, 64))
             raw = ((np.rint(z.real).astype(np.int32) & 1023) | ((np.rint(z.imag).astype(np.int32) & 1023) << 10)).astype(np.uint32)
-            packet = decode(raw, 8, channel, 0)
+            packet = ble(raw, channel=channel)
             self.assertIsNotNone(packet)
-            self.assertEqual(packet.flags, 3)
-            self.assertEqual(packet.prefix, pdu)
+            self.assertTrue(packet["crc_valid"])
+            self.assertEqual(packet["prefix"], pdu)
 
     def test_le2m_air_bytes_decode_independently(self):
-        from espargos.ble.decoder import decode
+        from espargos.packet_decoders import ble
         from espargos.iq.tx.sources import ble_le2m_packet
 
         pdu = bytes.fromhex("07080701475250534502")  # AUX_ADV_IND with AdvA.
@@ -290,10 +290,10 @@ class StreamTests(TestCase):
             phase = -np.cumsum(frequency) * 2 * np.pi * 0.25 / 4 + np.pi / 2 * np.arange(len(frequency))
             z = np.pad(150 * np.exp(1j * phase), (160, 64))
             raw = ((np.rint(z.real).astype(np.int32) & 1023) | ((np.rint(z.imag).astype(np.int32) & 1023) << 10)).astype(np.uint32)
-            packet = decode(raw, 4, channel, 1)
+            packet = ble(raw, sample_rate=8_000_000, channel=channel, phy=1)
             self.assertIsNotNone(packet)
-            self.assertEqual(packet.flags, 3)
-            self.assertEqual(packet.prefix, pdu)
+            self.assertTrue(packet["crc_valid"])
+            self.assertEqual(packet["prefix"], pdu)
         self.assertEqual(GFSK.le2m().symbol_rate_hz, 2_000_000)
         with self.assertRaises(ValueError):
             ble_le2m_packet(pdu, channel=37)

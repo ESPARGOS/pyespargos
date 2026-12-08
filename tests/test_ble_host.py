@@ -3,9 +3,52 @@
 import struct
 import numpy as np
 
-from ble_waveforms import interop_cases
+from pathlib import Path
+import sys
+
+# Exercise SDK packet records with the same RF fixtures as the shared decoder.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "external/espargos-packet-decoders/tests"))
+from ble_waveforms import waveform, coded_waveform
 from espargos.ble.packet import BLEPacket
 from espargos import BLECluster, SensorMessage, BoardRevisionDensiflorus
+
+
+def interop_cases():
+    """Valid/invalid advertisements and unknown-address packets across rates."""
+    for phy in (0, 1):
+        for divider in ((1, 2, 4, 8) if phy == 0 else (1, 2, 4)):
+            for address in (0x8E89BED6, 0x12345678):
+                for corrupt in (False, True) if address == 0x8E89BED6 else (False,):
+                    for cfo, dc in ((-100_000, 0), (0, 180 + 70j), (100_000, 0)):
+                        z, pdu = waveform(address, phy=phy, divider=divider, corrupt=corrupt, cfo=cfo, noise=0.04)
+                        z = np.pad(z + dc, (0, -len(z) % 8))
+                        raw = ((z.real.astype(np.int32) & 1023) | ((z.imag.astype(np.int32) & 1023) << 10)).astype("<u4")
+                        yield dict(raw=raw, pdu=pdu, address=address, phy=phy, divider=divider, valid=not corrupt)
+
+    # Long data PDUs, truncation and noise also exercise parser rejection paths.
+    for phy, divider in ((0, 8), (1, 4)):
+        for length in (0, 1, 27, 251, 255):
+            z, pdu = waveform(0x12345678, phy=phy, divider=divider, length=length)
+            raw = ((z.real.astype(np.int32) & 1023) | ((z.imag.astype(np.int32) & 1023) << 10)).astype("<u4")
+            yield dict(raw=raw, pdu=pdu, address=0x12345678, phy=phy, divider=divider, valid=True)
+        z, _ = waveform(0x8E89BED6, phy=phy, divider=divider)
+        raw = ((z.real.astype(np.int32) & 1023) | ((z.imag.astype(np.int32) & 1023) << 10)).astype("<u4")
+        yield dict(raw=raw[:300], pdu=b"", address=0, phy=phy, divider=divider, valid=False)
+        rng = np.random.default_rng(72)
+        for _ in range(30):
+            raw = ((rng.normal(0, 50, 16384).astype(np.int32) & 1023) | ((rng.normal(0, 50, 16384).astype(np.int32) & 1023) << 10)).astype("<u4")
+            yield dict(raw=raw, pdu=b"", address=0, phy=phy, divider=divider, valid=False)
+    for coding in (2, 8):
+        for divider in (4, 8):
+            for cfo in (-100000, 0, 100000):
+                for corrupt in (False, True):
+                    z, pdu = coded_waveform(coding=coding, divider=divider, cfo=cfo, noise=0.04, corrupt=corrupt)
+                    z = np.pad(z, (0, -len(z) % 8))
+                    if len(z) > 16384:
+                        continue
+                    raw = ((z.real.astype(np.int32) & 1023) | ((z.imag.astype(np.int32) & 1023) << 10)).astype("<u4")
+                    yield dict(raw=raw, pdu=pdu, address=0x8E89BED6, phy=0, divider=divider, valid=not corrupt, coding=coding)
+                    yield dict(raw=raw[: len(raw) // 2], pdu=b"", address=0, phy=0, divider=divider, valid=False, coding=coding)
 
 
 def test_host_decoder_interoperability():

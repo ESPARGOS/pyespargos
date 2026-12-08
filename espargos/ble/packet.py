@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from functools import cached_property
 import struct
-import numpy as np
 
 from espargos.hardware.packet_iq import complex_samples, unpack_words
 
@@ -85,20 +84,22 @@ class BLEPacket:
 
     def _decode_on_host(self, raw):
         # Original wire bytes remain unchanged, including local CRC provenance.
-        from .decoder import decode
+        from espargos.packet_decoders import ble
 
-        if self.if_hz != 2_000_000:
+        if self.if_hz != 2_000_000 or (self.phy == 1 and self.sample_rate < 8_000_000):
             return
         channel = 37 if self.channel < 37 and self.rf_switch == 1 and self.phy == 0 else self.channel
-        decoded = decode(np.ascontiguousarray(raw, dtype=np.uint32), 32_000_000 // self.sample_rate, channel, self.phy)
-        if decoded is None:
+        decoded = ble(memoryview(raw.astype("=u4", copy=False)), sample_rate=self.sample_rate, channel=channel, phy=self.phy)
+        if decoded is None or not decoded["identity_valid"] or (decoded["crc_checked"] and not decoded["crc_valid"]):
             return
-        self.access_address = decoded.access_address
-        self.packet_crc = decoded.packet_crc
-        self.packet_flags |= decoded.flags | 32
-        self.prefix = decoded.prefix
-        self.coding = decoded.coding
-        self.phy = decoded.phy
+        self.access_address = decoded["access_address"]
+        self.packet_crc = decoded["packet_crc"]
+        self.packet_flags |= 1 | 32
+        if decoded["crc_valid"]:
+            self.packet_flags |= 2
+        self.prefix = decoded["prefix"]
+        self.coding = decoded["coding"]
+        self.phy = decoded["phy"]
 
     @property
     def host_decoded(self):
