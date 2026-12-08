@@ -98,6 +98,47 @@ Calibrations in other clock groups remain usable.
 For board-local phase measurements in other modes, see :doc:`wifi-iq-reception`
 and :doc:`ble-reception`.
 
+Align two previously calibrated groups
+--------------------------------------
+
+Two subarrays can keep their internal phase and delay corrections when you
+measure one antenna from each against a common reference. Pick an anchor in
+each group that can receive the same broadband reference. A single tone
+cannot determine the relative delay. Both groups must use the same radio
+path, carrier, sample rate and clock group throughout the measurement.
+
+For example, on a fresh single-board pool with WiFi reference generation
+enabled, calibrate the two halves separately and then connect their references::
+
+   from espargos import Antenna, Pool
+
+   host = "192.168.1.2"
+   with Pool(host) as pool:
+       pool.configure(mode="wifi", channel=5, secondary_channel=0)
+       left = pool.select(antennas=[0, 1, 2, 3]).calibrate()
+       right = pool.select(antennas=[4, 5, 6, 7]).calibrate()
+       reference = pool.wifi.measure_reference(Antenna(host, 0), Antenna(host, 4))
+       combined = left.align(right, using=reference)
+
+       def receive(packet):
+           csi = pool.wifi.apply_calibration(packet, "lltf", calibration=combined)
+           print(csi.shape)
+
+       pool.wifi.frames.subscribe(receive, accept_when=lambda p: p.expected_sensors_present and p.has_lltf)
+       for _ in range(100):
+           pool.run()
+
+``measure_reference()`` measures the two anchors together. The original
+groups stay active in the pool. ``align()`` is an offline operation returning
+a new calibration in the anchors’ common reference. Pass that result to the
+consumer that needs it. You can also use it as one side of another alignment.
+Keep the original calibrations for analyses that use each subarray separately.
+
+The same composition works with measured RX or TX phase-and-delay corrections.
+Choose one group on each side with ``select()`` if a calibration contains
+several. An RX-to-TX delay measurement serves a different purpose and cannot
+connect two RX phase references.
+
 .. _calibration-antenna-selection:
 
 Choose what to calibrate
