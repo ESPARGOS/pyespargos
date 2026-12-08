@@ -39,7 +39,7 @@ internal calibration reference described in :doc:`wifi-reception`.
            for u, v in result.directions:
                print(f"Horizontal {u:+.2f}, vertical {v:+.2f}")
 
-       rx.frames.subscribe(receive, predicate=lambda p: p.expected_sensors_present and p.has_lltf and not p.is_calibration)
+       rx.frames.subscribe(receive, accept_when=lambda p: p.expected_sensors_present and p.has_lltf and not p.is_calibration)
        deadline = monotonic() + 10
        while monotonic() < deadline:
            pool.run()
@@ -158,7 +158,7 @@ up to eight bursts of 256 simultaneous samples to one estimate.
                i, j = np.unravel_index(power.argmax(), power.shape)
                print(f"Strongest direction: ({u[i]:+.2f}, {v[j]:+.2f})")
 
-       rx.chunks.subscribe(receive, predicate=lambda burst: burst.expected_sensors_present)
+       rx.chunks.subscribe(receive, accept_when=lambda burst: burst.expected_sensors_present)
        deadline = monotonic() + 10
        while monotonic() < deadline:
            pool.run()

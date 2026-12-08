@@ -400,7 +400,7 @@ class MIMORadar(ESPARGOSIQApplication):
         self._timing = self._pool.calibrate_tx_rx_delay()
 
         self._pool.iq.apply_config({"trigger": {"mode": "accumulate", "vector_chunks": 1, "interval_chunks": self._sampling.accumulation_chunks}})
-        self._callback = self._pool.iq.accumulations.subscribe(self._capture, predicate=lambda w: w.coverage_consistent)
+        self._callback = self._pool.iq.accumulations.subscribe(self._capture, accept_when=lambda w: w.coverage_consistent)
         self._set_running(True)
 
         status("Collecting the initial background…")

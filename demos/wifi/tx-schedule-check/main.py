@@ -70,7 +70,7 @@ class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
         self.txRxTimestampTableChanged.emit()
         self.receiver.frames.subscribe(
             self._on_csi_cluster,
-            predicate=lambda cluster: cluster.has_tx_report and np.sum(cluster.completion) >= np.prod(cluster.completion.shape) - 1,
+            accept_when=lambda cluster: cluster.has_tx_report and np.sum(cluster.completion) >= np.prod(cluster.completion.shape) - 1,
         )
         self.pooldrawer.calibrationStarted.connect(self._on_calibration_started)
         self.pooldrawer.calibrationFinished.connect(self._on_calibration_finished)

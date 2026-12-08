@@ -101,8 +101,7 @@ class ClusterAssembler(ABC):
         """Whether the owning pool is processing incoming data."""
         return self._owner.processing
 
-    def _subscribe(self, cluster_type, callback, predicate, delivery, mask=None):
-        handle = Subscription(self, cluster_type, callback, predicate, delivery, mask)
+    def _register_subscription(self, handle):
         with self._cluster_callbacks_lock:
             self._cluster_callbacks.append(handle)
         return handle
@@ -116,15 +115,15 @@ class ClusterAssembler(ABC):
 
     def add_cluster_callback(self, callback, callback_predicate=None):
         deprecated("add_callback", "source.subscribe()")
-        return self._subscribe(SensorCluster, callback, callback_predicate or (lambda c: c.is_complete), "legacy")
+        return self._register_subscription(Subscription(self, SensorCluster, callback_predicate or (lambda c: c.is_complete), None, on_first=callback, legacy=True))
 
     def remove_cluster_callback(self, callback):
         deprecated("remove_callback", "subscription.close()")
         return self._unsubscribe(callback)
 
     def replace_cluster_callback(self, callback, callback_function, callback_predicate=None):
-        deprecated("replace_callback", "subscription.predicate")
-        replacement = Subscription(self, SensorCluster, callback_function, callback_predicate or (lambda c: c.is_complete), "legacy", None)
+        deprecated("replace_callback", "subscription.accept_when")
+        replacement = Subscription(self, SensorCluster, callback_predicate or (lambda c: c.is_complete), None, on_first=callback_function, legacy=True)
         with self._cluster_callbacks_lock:
             self._cluster_callbacks[self._cluster_callbacks.index(callback)] = replacement
         return replacement

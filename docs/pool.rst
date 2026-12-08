@@ -139,8 +139,7 @@ Choose a source for the data you want. WiFi and WiFi IQ each expose
 
 For example, to display CSI as soon as four antennas hear a packet::
 
-    with pool.wifi.frames.subscribe(display, predicate=lambda p: p.completion.sum() >= 4,
-                                    delivery="updates"):
+    with pool.wifi.frames.subscribe(on_update=display, accept_when=lambda p: p.completion.sum() >= 4):
         pool.start_processing()
         input("Press Enter to stop. ")
 
@@ -148,9 +147,9 @@ The callback receives a CSI cluster. Its first snapshot can contain four antenna
 Treat it as read-only. When more reports arrive,
 the callback receives another snapshot with the same ``id`` and a higher
 ``revision``. The earlier snapshot retains its original measurements.
-Choose ``delivery="first"`` for a single early notification or use the
-default, ``"final"``, for one measurement when assembly finishes or times
-out. A final snapshot can have missing antennas. Pass ``antennas=pool.select(...)``
+Pass ``on_first`` to receive the first accepted snapshot, or ``on_final`` to
+receive the snapshot at completion or timeout. You can register both callbacks
+and ``on_update`` in one subscription. A positional callback receives the final snapshot. A final snapshot can have missing antennas. Pass ``antennas=pool.select(...)``
 to restrict the measurement and its completion check to a selection.
 Selection preserves the pool's board, row and column indices.
 

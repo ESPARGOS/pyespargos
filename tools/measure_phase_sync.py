@@ -102,7 +102,7 @@ def main():
                 for name, value in [("rx_t", c.sensor_timestamps), ("rssi", c.rssi), ("cfo", c.cfo), ("rx_gain", c.rx_gain), ("fft_gain", c.fft_gain)]:
                     records[name].append(np.asarray(value).reshape(8).copy())
 
-            cb = pool.frames.subscribe(collect, predicate=session.predicate("all"))
+            cb = pool.frames.subscribe(collect, accept_when=session.predicate("all"))
             start = time.monotonic()
             next_log = start
             last_packet_time = start

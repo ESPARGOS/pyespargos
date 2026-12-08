@@ -114,15 +114,22 @@ class SensorBacklog:
         selected_fields = set(self._field_specs) if fields is None else set(fields)
         self._initialize_storage(size=size, fields=selected_fields)
 
-    def _attach(self, source, callback, *, receiver_argument, predicate, antennas, delivery, callback_predicate, include_partial=False):
-        legacy = receiver_argument and predicate is None and antennas is None and delivery is None
+    def _attach(self, source, callback, *, receiver_argument, accept_when, antennas, delivery, callback_predicate, include_partial=False):
+        legacy = receiver_argument and accept_when is None and antennas is None and delivery is None
         if legacy or callback_predicate is not None or include_partial:
-            deprecated("Receiver-based backlog registration or legacy predicate", "a measurement source with predicate and delivery")
-            if predicate is not None:
-                raise ValueError("Supply only one predicate")
-            predicate = callback_predicate if callback_predicate is not None or include_partial else lambda c: c.expected_sensors_present
+            deprecated("Receiver-based backlog registration or callback_predicate", "a measurement source with accept_when and delivery")
+            if accept_when is not None:
+                raise ValueError("Supply only one accept_when")
+            accept_when = callback_predicate if callback_predicate is not None or include_partial else lambda c: c.expected_sensors_present
             delivery = "final" if include_partial and callback_predicate is None else "first"
-        self._callback_handle = source.subscribe(callback, predicate=predicate, antennas=antennas, delivery=delivery or "updates")
+        if delivery not in (None, "first", "updates", "final"):
+            raise ValueError("Backlog delivery must be first, updates, or final")
+        self._callback_handle = source.subscribe(
+            on_first=callback if delivery == "first" else None,
+            on_update=callback if delivery in (None, "updates") else None,
+            on_final=callback if delivery == "final" else None,
+            accept_when=accept_when, antennas=antennas,
+        )
 
     def close(self):
         """Detach this consumer from the receiver."""

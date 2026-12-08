@@ -31,7 +31,7 @@ class CSIBacklogFilter(BacklogFilter):
 
 
 def source_mac_matches(pattern):
-    """Build a host predicate matching the source MAC (hex digits without separators)."""
+    """Build a host accept_when matching the source MAC (hex digits without separators)."""
     return MACFilter(pattern)
 
 
@@ -62,7 +62,7 @@ class CSIBacklog(SensorBacklog):
     :param receiver: CSI receiver from which clusters are collected
     :param fields: Fields to store, or ``None`` for all available fields
     :param apply_calibration: Whether to apply the receiver's CSI calibration
-    :param predicate: Select which frames enter the backlog.
+    :param accept_when: Select which frames enter the backlog.
     :param size: Number of datapoints retained
     """
 
@@ -169,7 +169,7 @@ class CSIBacklog(SensorBacklog):
         callback_predicate=None,
         size=100,
         *,
-        predicate=None,
+        accept_when=None,
         antennas=None,
         delivery=None,
     ):
@@ -186,7 +186,7 @@ class CSIBacklog(SensorBacklog):
             size=size,
             logger=logging.getLogger("pyespargos.csi_backlog"),
         )
-        self._attach(source, self._on_new_csi, receiver_argument=source is not receiver, predicate=predicate, antennas=antennas, delivery=delivery, callback_predicate=callback_predicate)
+        self._attach(source, self._on_new_csi, receiver_argument=source is not receiver, accept_when=accept_when, antennas=antennas, delivery=delivery, callback_predicate=callback_predicate)
 
     @property
     def apply_calibration(self) -> bool:
@@ -203,16 +203,16 @@ class CSIBacklog(SensorBacklog):
             self._missing_calibration_warned = False
 
     def set_callback_predicate(self, callback_predicate=None) -> None:
-        deprecated("set_callback_predicate", "backlog.predicate")
-        self.predicate = callback_predicate or (lambda c: c.expected_sensors_present)
+        deprecated("set_callback_predicate", "backlog.accept_when")
+        self.accept_when = callback_predicate or (lambda c: c.expected_sensors_present)
 
     @property
-    def predicate(self):
-        return self._callback_handle.predicate
+    def accept_when(self):
+        return self._callback_handle.accept_when
 
-    @predicate.setter
-    def predicate(self, value):
-        self._callback_handle.predicate = value
+    @accept_when.setter
+    def accept_when(self, value):
+        self._callback_handle.accept_when = value
 
     def _deserialize_csi_field(
         self,

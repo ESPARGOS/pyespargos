@@ -84,7 +84,7 @@ on channel 37 and prints the address and name of each advertiser it sees.
        receiver = pool.ble
        receiver.apply_config({"phy": "LE1M", "decimation": 0})  # Auto
        receiver.packets.subscribe(
-           show_advertiser, delivery="first"
+           on_first=show_advertiser
        )
        pool.start_processing()
        input("Listening for BLE advertisements. Press Enter to stop. ")

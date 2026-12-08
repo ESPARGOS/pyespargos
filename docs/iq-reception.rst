@@ -65,7 +65,7 @@ An IQ stream carries blocks of samples. Receivers on a common sample grid
 can contribute to the same block. Equal sample indices from two independently clocked boards can refer to different instants.
 
 One IQ callback can serve the entire pool. Each synchronized capture
-identifies its ``clock_group``. Use ``predicate=lambda c: c.expected_sensors_present`` to require every active receiver in that group. For example, an application can process kit captures as they arrive::
+identifies its ``clock_group``. Use ``accept_when=lambda c: c.expected_sensors_present`` to require every active receiver in that group. For example, an application can process kit captures as they arrive::
 
    def receive(capture):
        if capture.clock_group == kit:
@@ -227,7 +227,7 @@ the output interval in units of 256 received samples. For example::
        "interval_chunks": 32768,
        "offset_chunks": 0,
    }})
-   receiver.accumulations.subscribe(handle_average, predicate=lambda w: w.coverage_consistent)
+   receiver.accumulations.subscribe(handle_average, accept_when=lambda w: w.coverage_consistent)
 
 This produces 1024-sample vectors at intervals of 32768 chunks.
 ``receiver.accumulations``
@@ -259,7 +259,7 @@ batches for readout. For example::
        "profiles_per_batch": 256,
        "batch_period_chunks": 24000,
    }})
-   receiver.accumulations.subscribe(handle_average, predicate=lambda w: w.coverage_consistent)
+   receiver.accumulations.subscribe(handle_average, accept_when=lambda w: w.coverage_consistent)
 
 This captures 256 profiles spaced 24 source chunks apart in each batch. Each
 callback delivers one profile of 1024 averaged complex samples per antenna.

@@ -25,7 +25,7 @@ from espargos.clustering import ClusterAssembler
 from espargos.sensor_calibration import SensorCalibration, compute_reference_path_delays
 from espargos.calibration import Calibration
 
-from .delivery import ClusterSource, deprecated
+from .delivery import Subscription, ClusterSource, deprecated
 from ._iq_calibration import reference as iq_reference
 from .control_legacy import check_iq_rx_settings
 from . import iq_tone
@@ -438,7 +438,7 @@ class IQReceiver(ClusterAssembler):
                     return self._complete(cluster) and np.all(counts == counts[0]) and np.all(hashes == hashes[0])
                 return self._complete(cluster)
 
-        return self._subscribe(source.cluster_type, callback, predicate, "legacy")
+        return self._register_subscription(Subscription(self, source.cluster_type, predicate, None, on_first=callback, legacy=True))
 
     def remove_callback(self, callback) -> bool:
         """Remove a callback previously returned by :meth:`add_callback`."""
@@ -481,7 +481,7 @@ class IQReceiver(ClusterAssembler):
         :meth:`acknowledge_signal_capture` after validating each accepted capture.
         """
 
-        deprecated("add_signal_capture_callback", "captures.subscribe()")
+        deprecated("add_signal_capture_callback", "signal_captures.subscribe()")
         return self._subscribe_capture(callback, auto_acknowledge)
 
     def _subscribe_capture(self, callback, auto_acknowledge):

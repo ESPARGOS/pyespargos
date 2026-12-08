@@ -67,10 +67,10 @@ class EspargosDemoSpeedtest(ESPARGOSWiFiApplication):
         if self._callback_handle is None:
             self._callback_handle = self.receiver.frames.subscribe(
                 self._on_csi,
-                predicate=self._make_predicate(),
+                accept_when=self._make_predicate(),
             )
         else:
-            self._callback_handle.predicate = self._make_predicate()
+            self._callback_handle.accept_when = self._make_predicate()
 
     def _on_csi(self, clustered_csi):
         with self._lock:

@@ -16,8 +16,8 @@ class _FakePool:
         self.callback = None
         self.chunks = SimpleNamespace(receiver=self, subscribe=self.subscribe)
 
-    def subscribe(self, callback, **kwargs):
-        self.callback = callback
+    def subscribe(self, *, on_update=None, on_first=None, **kwargs):
+        self.callback = on_update or on_first
         return SimpleNamespace(close=self.close)
 
     def close(self):

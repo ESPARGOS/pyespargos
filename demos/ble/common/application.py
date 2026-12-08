@@ -69,7 +69,7 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
     def _connected(self):
         self.receiver = self.controller.receiver
         self.receiver.settle_timeout = 0.05
-        self.receiver.packets.subscribe(self._discover, delivery="first")
+        self.receiver.packets.subscribe(on_first=self._discover)
         self.receiver.packets.subscribe(self._measure)
         self.ready = True
         self.initComplete.emit()

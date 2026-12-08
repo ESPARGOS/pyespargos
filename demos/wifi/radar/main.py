@@ -74,7 +74,7 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
         self.sensorCountChanged.emit()
         self.receiver.frames.subscribe(
             self._queueCSI,
-            predicate=lambda cluster: cluster.is_scheduled_tx and cluster.has_tx_report and np.any(cluster.completion),
+            accept_when=lambda cluster: cluster.is_scheduled_tx and cluster.has_tx_report and np.any(cluster.completion),
         )
 
     def onInitComplete(self):

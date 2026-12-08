@@ -43,7 +43,7 @@ def capture(host, seconds, rounds, output, routes):
                 stage["record_bytes"] += len(bytes(message.payload))
                 stage["crc_records"] += int(message.payload.crc_valid)
 
-        receiver.packets.subscribe(discover, delivery="first")
+        receiver.packets.subscribe(on_first=discover)
         receiver.packets.subscribe(complete)
         handle = board.ble.subscribe_packets(packet)
         try:

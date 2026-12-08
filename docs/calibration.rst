@@ -188,7 +188,7 @@ clock reference. Subset or multi-channel measurements retain separate groups.
        receiver.frames.subscribe(
            receive,
            antennas=pool.select(antennas=[0, 1, 2, 3]),
-           predicate=lambda c: c.lltf.valid_count == 4,
+           accept_when=lambda c: c.lltf.valid_count == 4,
        )
        for _ in range(100):
            pool.run(timeout=0.05)

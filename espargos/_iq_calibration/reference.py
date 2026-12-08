@@ -397,7 +397,7 @@ def collect(pool, count=16, timeout=3.0, seqs=None, mask=None):
         if len(clusters) >= count:
             event.set()
 
-    handle = pool.chunks.subscribe(cb, predicate=lambda c: np.all(c.completion[mask]), delivery="first")
+    handle = pool.chunks.subscribe(on_first=cb, accept_when=lambda c: np.all(c.completion[mask]))
     try:
         deadline = time.monotonic() + timeout
         while not event.is_set():

@@ -39,7 +39,7 @@ class IQBacklog(SensorBacklog):
 
     :param receiver: IQ receiver from which clusters are collected
     :param fields: Fields to store, or ``None`` for all available fields
-    :param predicate: Select which IQ clusters enter the backlog.
+    :param accept_when: Select which IQ clusters enter the backlog.
     :param size: Number of datapoints retained
     """
 
@@ -63,7 +63,7 @@ class IQBacklog(SensorBacklog):
         include_partial=False,
         size=100,
         *,
-        predicate=None,
+        accept_when=None,
         antennas=None,
         delivery=None,
     ):
@@ -75,7 +75,7 @@ class IQBacklog(SensorBacklog):
             size=size,
             logger=logging.getLogger("pyespargos.iq_backlog"),
         )
-        self._attach(source, self._on_new_cluster, receiver_argument=source is not receiver, predicate=predicate, antennas=antennas, delivery=delivery, callback_predicate=callback_predicate, include_partial=include_partial)
+        self._attach(source, self._on_new_cluster, receiver_argument=source is not receiver, accept_when=accept_when, antennas=antennas, delivery=delivery, callback_predicate=callback_predicate, include_partial=include_partial)
 
     def _on_new_cluster(self, iq_cluster):
         """Translate one delivered IQ cluster into a backlog datapoint."""

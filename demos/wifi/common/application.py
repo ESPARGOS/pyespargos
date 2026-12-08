@@ -169,7 +169,7 @@ class CSIBacklogMixin:
             delivery=self.backlog_delivery,
             fields={field for field in available if config["fields"].get(field, field in defaults)},
             size=config["size"],
-            predicate=backlog_cb_predicate,
+            accept_when=backlog_cb_predicate,
             apply_calibration=calibrate,
         )
         self.backlog_settings.set_backlog(self.backlog)

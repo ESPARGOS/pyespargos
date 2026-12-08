@@ -31,7 +31,7 @@ def pool(c):
     return SimpleNamespace(
         shape=c.shape,
         boards=[SimpleNamespace(iq=SimpleNamespace(get_config=lambda: {"config_generation": 1}))],
-        chunks=SimpleNamespace(subscribe=lambda cb, **kwargs: (cb(c), SimpleNamespace(close=lambda: None))[1]),
+        chunks=SimpleNamespace(subscribe=lambda on_first, **kwargs: (on_first(c), SimpleNamespace(close=lambda: None))[1]),
         processing=True,
     )
 

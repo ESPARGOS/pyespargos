@@ -17,16 +17,15 @@ class ClusterSource:
         self.receiver = receiver
         self.cluster_type = cluster_type
 
-    def subscribe(self, callback, *, antennas=None, predicate=None, delivery="final"):
-        """Deliver stable snapshots on first match, on updates, or at finalization.
+    def subscribe(self, on_final=None, *, on_first=None, on_update=None, antennas=None, accept_when=None):
+        """Subscribe to one or more events for each accepted acquisition.
 
-        The callback receives a cluster snapshot. Once its predicate matches,
-        an updates subscription receives each subsequent revision. Treat
-        snapshots as read-only because subscribers may share them.
-        Antenna selections preserve the pool's board/row/column indexing.
+        on_first runs once on admission. on_update receives every accepted
+        revision, including the first. on_final runs once at completion or
+        timeout, even if the last revision was already delivered. Callbacks
+        for coincident events run in that order and share a read-only snapshot.
+        Passing just a positional callback subscribes it to final snapshots.
         """
-        if delivery not in ("first", "updates", "final"):
-            raise ValueError("delivery must be first, updates, or final")
         mask = None
         if antennas is not None:
             if antennas._pool is not self.receiver._owner:
@@ -35,20 +34,23 @@ class ClusterSource:
             for antenna in antennas.antennas:
                 b = self.receiver._owner.hosts.index(antenna.host)
                 mask[(b, *self.receiver.board_revisions[b].antenna_id_to_row_col(antenna.antid))] = True
-        return self.receiver._subscribe(self.cluster_type, callback, predicate, delivery, mask)
+        return self.receiver._register_subscription(Subscription(self.receiver, self.cluster_type, accept_when, mask, on_first=on_first, on_update=on_update, on_final=on_final))
 
 
 class Subscription:
     """A non-owning subscription. Close it explicitly or use a with statement."""
 
-    def __init__(self, receiver, cluster_type, callback, predicate, delivery, mask):
-        if not callable(callback) or predicate is not None and not callable(predicate):
-            raise TypeError("callback and predicate must be callable")
+    def __init__(self, receiver, cluster_type, accept_when, mask, *, on_first=None, on_update=None, on_final=None, legacy=False):
+        callbacks = [cb for cb in (on_first, on_update, on_final) if cb is not None]
+        if not callbacks or not all(callable(cb) for cb in callbacks) or (accept_when is not None and not callable(accept_when)):
+            raise TypeError("Supply at least one callable event handler and a callable admission predicate")
         self._receiver = receiver
         self._type = cluster_type
-        self._callback = callback
-        self.predicate = predicate
-        self._delivery = delivery
+        self._first = on_first
+        self._update = on_update
+        self._final = on_final
+        self._legacy = legacy
+        self.accept_when = accept_when
         self._mask = mask
         self._selection_key = None if mask is None else mask.tobytes()
         self._seen = WeakKeyDictionary()
@@ -65,16 +67,17 @@ class Subscription:
     def _offer(self, cluster, final, snapshots, *, legacy=True):
         if not isinstance(cluster, self._type):
             return
-        previous = self._seen.get(cluster)
-        if previous is not None and (self._delivery != "updates" or previous == cluster.revision):
+        previous, finalized = self._seen.get(cluster, (None, False))
+        first = self._first if previous is None else None
+        update = self._update if previous != cluster.revision else None
+        finish = self._final if final and not finalized else None
+        if first is None and update is None and finish is None:
             return
-        if self._delivery == "legacy":
+        if self._legacy:
             if not legacy:
                 return
             delivered = cluster
         else:
-            if self._delivery == "final" and not final:
-                return
             key = self._selection_key
             if key not in snapshots:
                 if self._mask is None or np.any(cluster.completion & self._mask):
@@ -84,7 +87,9 @@ class Subscription:
             delivered = snapshots[key]
             if delivered is None:
                 return
-        if previous is None and self.predicate is not None and not self.predicate(delivered):
+        if previous is None and self.accept_when is not None and not self.accept_when(delivered):
             return
-        self._seen[cluster] = cluster.revision
-        self._callback(delivered)
+        self._seen[cluster] = (cluster.revision, finalized or final)
+        for callback in (first, update, finish):
+            if callback is not None:
+                callback(delivered)
