@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from .estimator import _Observation, _PILOTS, _PILOT_SIGNS, _POLARITY, _TONES
+from .estimator import _OFDMChannelEstimate, _PILOTS, _PILOT_SIGNS, _POLARITY, _TONES
 from .spatial import _configuration, _decode
 
 _HT_PILOTS = np.array([-21, -7, 7, 21])
@@ -54,7 +54,7 @@ def symbol_constellation(packets):
         return sections
     models = []
     for p in packets:
-        r = _Observation(p)
+        r = _OFDMChannelEstimate(p)
         a, b = r.fft(0), r.fft(64)
         if a is None or b is None:
             continue

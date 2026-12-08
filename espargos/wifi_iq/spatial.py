@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..packet_decoders import spatial_decode, spatial_layout
-from .estimator import _Observation
+from .estimator import _OFDMChannelEstimate
 
 
 def _configuration(header):
@@ -71,7 +71,7 @@ def measure(packet):
     header = packet.phy_header
     if header is None or packet.ofdm is None:
         return None
-    row = _Observation(packet)
+    row = _OFDMChannelEstimate(packet)
     if abs(header["training_start"] - row.start) > 4:
         return None
     settings = _configuration(header)

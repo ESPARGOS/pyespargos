@@ -36,7 +36,9 @@ def _codeword(symbols):
     return bits if not any(bits[-6:]) else None
 
 
-class _Observation:
+class _OFDMChannelEstimate:
+    """Refine one antenna's training estimate using decoded OFDM symbols."""
+
     def __init__(self, packet):
         self.packet = packet
         self.start, self.cfo, self.gain, h = packet.ofdm
@@ -168,7 +170,7 @@ def _payload(rows, plan):
 
 
 def refine_channels(packets, mode, channels):
-    rows = {pos: _Observation(p) for pos, p in packets.items()}
+    rows = {pos: _OFDMChannelEstimate(p) for pos, p in packets.items()}
     usable = {}
     for row in rows.values():
         plan = row.headers(mode == "payload")
