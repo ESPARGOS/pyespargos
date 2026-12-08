@@ -70,6 +70,7 @@ how to correct for the phase shifts and delays introduced by each sensor.
    :caption: Developer reference
    :maxdepth: 1
 
+   beamforming
    application-framework
    packet-decoders
    control-api

@@ -35,6 +35,9 @@ calibration measures and how to apply the corrections:
 In this example the callback receives matching samples from all eight antennas. :attr:`cluster.iq <espargos.iq_cluster.IQCluster.iq>` is a
 complex NumPy array with shape ``(boards, rows, columns, 256)``. For one board,
 that is ``(1, 2, 4, 256)``.
+To locate a weak source, you can integrate calibrated samples over several
+bursts. A longer window improves sensitivity and takes longer to follow a
+moving transmitter. See :doc:`beamforming` for an example that combines the latest eight bursts.
 
 .. note::
 

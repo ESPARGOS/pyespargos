@@ -213,6 +213,8 @@ shows the level at the ADC. For the same amplitude correction in SDK code,
 use ``espargos.wifi_iq.gain_normalized_csi(csi, rx_gain)``. For spatial CSI,
 pass the measurement's own ``rx_gain``. An antenna with an unknown gain or a
 custom expert gain table has no calibrated amplitude and yields NaN.
+For an example of estimating direction and polarization from calibrated
+antenna measurements in Python, see :doc:`beamforming`.
 
 Instantaneous CSI demo
 ~~~~~~~~~~~~~~~~~~~~~~

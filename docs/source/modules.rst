@@ -192,18 +192,18 @@ espargos.csi_processing
    :undoc-members:
    :show-inheritance:
 
-espargos.delay_estimation
--------------------------
+espargos.algorithms.delay_estimation
+------------------------------------
 
-.. automodule:: espargos.delay_estimation
+.. automodule:: espargos.algorithms.delay_estimation
    :members:
    :undoc-members:
    :show-inheritance:
 
-espargos.array_processing
--------------------------
+espargos.algorithms.beamforming
+-------------------------------
 
-.. automodule:: espargos.array_processing
+.. automodule:: espargos.algorithms.beamforming
    :members:
    :undoc-members:
    :show-inheritance:
@@ -426,19 +426,11 @@ espargos.delivery module
 .. automodule:: espargos.delivery
    :members: ClusterSource, Subscription
 
-espargos.ble_phase_history module
-------------------------------------
+espargos.beamforming
+--------------------
 
-.. automodule:: espargos.ble_phase_history
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-espargos.ble_beamforming
-------------------------
-
-.. automodule:: espargos.ble_beamforming
-   :members:
+.. automodule:: espargos.beamforming
+   :members: Beamformer, SnapshotBeamformer, BeamformingHistory, ComplexField, CovarianceEstimate, MeasurementAxes, beamform, BeamformingResult, fit_polarized_wave, PolarizedWaveFit, reconstruct_feeds, spectrum_peaks
 
 espargos.receiver_buffer
 ------------------------

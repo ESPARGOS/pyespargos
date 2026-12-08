@@ -199,15 +199,14 @@ covariances. Each packet can have a different common phase::
   the BLE band. ``group_delay()`` estimates a phase slope where the
   waveform has enough power and coherence. The result is useful for
   comparing paths and is too narrowband for precision ranging.
-* Use ``BLEBeamformer`` for Bartlett, MUSIC or Root-MUSIC. Pass the
-  originating board's phase, covariance, sample counts and actual channel
-  frequency. The result contains a spectrum or fitted directions.
-* If you select random polarization, use ``cluster.rf_switch_state`` for each
-  sensor's actual antenna feed. ``BLEPhaseHistory`` keeps observations for
-  one source and pairs measurements from the same polarization. Its
-  ``coherent_feeds()`` method needs overlapping observations that connect
-  both feeds across the array. ``phase.amplitude`` supplies gain-normalized
-  values for comparing the feeds.
+* With random polarization, read the actual feed for each antenna from
+  ``cluster.rf_switch_state``. A single mixed-feed packet can constrain the
+  direction and polarization of a plane wave. Several packets with overlapping
+  feed measurements can also recover the field at each antenna, including
+  reflections. See :doc:`beamforming` for the SDK interface.
 
 The BLE demos under ``demos/ble`` show discovery, phase by antenna and
-relative channel response. They use the same receiver API.
+relative channel response. The camera locates each advertiser separately on
+each board, then combines their power maps. Boards mounted in the same
+plane can share a camera layout even when they have independent clocks.
+Calibrate each board using its own clock group's reference.

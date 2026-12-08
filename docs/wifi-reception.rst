@@ -71,6 +71,9 @@ The following code example receives clustered CSI from one ESPARGOS device:
 
 The example requests L-LTF estimates for all supported OFDM packet formats.
 The callback skips packets without L-LTF CSI, such as 802.11b packets.
+To estimate direction from several packets, group the calibrated CSI by
+transmitter and clock group. See :doc:`beamforming` for how to combine
+measurements with missing antennas or different antenna feeds.
 
 :class:`Pool <espargos.pool.Pool>` manages connections and cleanup. :attr:`pool.wifi <espargos.pool.Pool.wifi>` supplies a shared
 :class:`WiFiTransceiver <espargos.wifi_transceiver.WiFiTransceiver>` for packet processing. For antenna selections, combined arrays and
