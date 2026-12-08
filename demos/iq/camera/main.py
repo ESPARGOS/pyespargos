@@ -290,7 +290,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
                     return
             self._latest_signal_position = (generation, capture, offset)
         elif isinstance(source, espargos.IQStreamBlock):
-            epoch = (source.config_generation.tobytes(), source.sync_info, source.center_freq_hz, source.sample_rate_hz, id(self.receiver.calibration), self._backlog_since)
+            epoch = (source.config_generation.tobytes(), source.sync_info, source.center_freq_hz, source.sample_rate_hz, self.receiver.phase_reference_id(source), self._backlog_since)
             source = self._stream_frames.add(source, epoch)
             if source is None:
                 return
@@ -359,7 +359,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             kind = "stream"
         elif isinstance(source, espargos.IQAccumCluster):
             kind = "accumulate"
-        noise_key = (kind, sample_rate, center, tuple(generations[:, 0]), id(correction))
+        noise_key = (kind, sample_rate, center, tuple(generations[:, 0]), self.receiver.phase_reference_id(source))
         visualization = dict(self.appconfig.get("visualization"))
         if preview:
             visualization["waterfall"] = False  # The full event supplies every waterfall row once.

@@ -33,13 +33,14 @@ class IQGroupResponse:
         return bool(np.all(valid | ~present))
 
     def weights(self, size):
-        if self._weights is None or self._weights.shape[-1] != size:
+        cached = self._weights
+        if cached is None or cached.shape[-1] != size:
             offsets = (np.arange(size) - size // 2) * (self.rate / size)
             weights = np.exp(1j * self.phase[..., None] - 2j * np.pi * self.delay[..., None] * offsets).astype(np.complex64)
             weights.flags.writeable = False
             self._weights = weights
             return weights
-        return self._weights
+        return cached
 
 
 def group_responses(calibration, boards, *, states=None):
