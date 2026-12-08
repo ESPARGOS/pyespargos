@@ -11,7 +11,19 @@ from functools import lru_cache
 import numpy as np
 from .. import constants
 
-__all__ = ["estimate_signal_count", "music_spectrum", "mvdr_spectrum", "steering_vectors_2d", "grid_direction_cosines", "plane_wave_power_bound", "mdl_source_count", "root_music_2d", "bartlett_fft_2d", "spatial_smoothing_2d", "resolved_signal_covariance"]
+__all__ = [
+    "estimate_signal_count",
+    "music_spectrum",
+    "mvdr_spectrum",
+    "steering_vectors_2d",
+    "grid_direction_cosines",
+    "plane_wave_power_bound",
+    "mdl_source_count",
+    "root_music_2d",
+    "bartlett_fft_2d",
+    "spatial_smoothing_2d",
+    "resolved_signal_covariance",
+]
 
 
 def steering_vectors_2d(n_rows, n_columns, resolution_azimuth, resolution_elevation, *, frequency_hz=None, pixel_centers=False):
