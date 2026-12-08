@@ -69,7 +69,7 @@ Common.ESPARGOSApplication {
 				currentValue: "FFT"
 			}
 
-            Label { text: "Resolve multiple arrivals"; visible: !beamformerType.hasDelay }
+            Label { text: "Multipath"; visible: !beamformerType.hasDelay }
             Switch {
                 visible: !beamformerType.hasDelay
                 property string configKey: "beamformer.resolve_multiple_arrivals"

@@ -114,7 +114,7 @@ Select any number of advertisers in the overlay. Each keeps an independent
 short backlog, spatial result and MAC-labeled markers. Multiple markers with
 the same MAC are candidate paths from one advertiser, not extra transmitters.
 
-Turn on **Show polarization** in the App drawer to overlay H/V ellipses.
+Turn on **Polarization** in the App drawer to overlay H/V ellipses.
 Choose **Random** in the RX drawer to collect both feeds. With a fixed feed
 on equally oriented antennas, the camera can still show the bearing.
 

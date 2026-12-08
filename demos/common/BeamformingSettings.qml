@@ -24,7 +24,7 @@ GridLayout {
         Component.onCompleted: root.configManager.register(this)
         onActivated: root.configManager.onControlChanged(this)
     }
-    Label { text: "Resolve multiple arrivals"; visible: smoothing.visible }
+    Label { text: "Multipath"; visible: smoothing.visible }
     Switch {
         id: smoothing
         visible: method.currentText !== "Bartlett"

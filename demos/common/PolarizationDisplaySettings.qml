@@ -16,7 +16,7 @@ GridLayout {
         ToolTip.visible: hover.hovered
         ToolTip.text: show.enabled ? "Draw polarization ellipses where the measurements resolve both components."
                                    : "Select random antenna feeds to receive data from both polarizations."
-        Label { text: "Show polarization"; Layout.preferredWidth: 120; enabled: show.enabled }
+        Label { text: "Polarization"; Layout.preferredWidth: 120; enabled: show.enabled }
         Switch {
             enabled: overlayModel.polarizationAvailable
             id: show
