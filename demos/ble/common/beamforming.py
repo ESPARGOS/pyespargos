@@ -52,7 +52,23 @@ class AdvertiserBeamformer:
         return False
 
     def process(
-        self, identity, vector, inputs, received, resolution, frequency, config: BeamformingConfig, *, amplitude=None, orientations=None, covariance=None, sample_counts=None, event_id=None, revision=0, phase_reference_id=None, return_polarization=True
+        self,
+        identity,
+        vector,
+        inputs,
+        received,
+        resolution,
+        frequency,
+        config: BeamformingConfig,
+        *,
+        amplitude=None,
+        orientations=None,
+        covariance=None,
+        sample_counts=None,
+        event_id=None,
+        revision=0,
+        phase_reference_id=None,
+        return_polarization=True
     ) -> DirectionEstimate:
         vector, inputs = np.asarray(vector), np.asarray(inputs)
         if vector.ndim != 2 or inputs.shape != vector.shape:

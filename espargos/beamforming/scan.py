@@ -83,7 +83,9 @@ class DirectionEstimator:
         # Selecting occupied cells flattens the steering grid. Keep its known
         # angular coordinates so a sparse scan can still report bearings.
         axes = None if self._occupied.all() else self.beamspace_axes
-        return beamform(measurement, self._steering, direction_axes=axes, method=self._method, band=band, count=count, orientations=orientations, source_count=self._source_count, spatial_smoothing=self._spatial_smoothing, return_polarization=return_polarization)
+        return beamform(
+            measurement, self._steering, direction_axes=axes, method=self._method, band=band, count=count, orientations=orientations, source_count=self._source_count, spatial_smoothing=self._spatial_smoothing, return_polarization=return_polarization
+        )
 
     def estimate_packets(self, csi, *, feeds, frequencies_hz, return_polarization=True):
         """Scan one packet (frequency, antenna) or a window (packet, frequency, antenna).
