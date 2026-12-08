@@ -230,7 +230,7 @@ def test_pilot_ignores_other_grid_even_when_generation_matches():
             callback(block)
         return SimpleNamespace(close=lambda: None)
 
-    receiver = SimpleNamespace(boards=[board], blocks=SimpleNamespace(subscribe=subscribe))
+    receiver = SimpleNamespace(boards=[board], stream_blocks=SimpleNamespace(subscribe=subscribe))
     _, epoch, _ = _observe(receiver, SimpleNamespace(active=[0], mask=mask), 2437000000, 16000, 0.1, 1, lambda x: x, "test")
     assert (epoch == 107).all()
 

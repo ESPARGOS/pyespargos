@@ -134,8 +134,8 @@ mistaken for part of the next.
 
 Choose a source for the data you want. WiFi and WiFi IQ each expose
 ``frames``, BLE exposes ``packets``, and IQ reception exposes ``chunks``,
-``blocks`` (continuous samples), and ``accumulations``. IQ also exposes
-``captures`` for complete signal-triggered events on a single board.
+``stream_blocks`` (continuous samples), and ``accumulations``. IQ also exposes
+``signal_captures`` for complete signal-triggered events on a single board.
 
 For example, to display CSI as soon as four antennas hear a packet::
 
