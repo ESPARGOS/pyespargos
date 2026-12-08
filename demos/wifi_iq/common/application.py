@@ -5,18 +5,8 @@ import sys
 import numpy as np
 
 from espargos import BufferPolicy
-from espargos.csi_backlog import CSIBacklogFilter
 from demos.wifi.common.application import CSIApplication
 from .receiver import WiFiIQControls
-
-
-class _StreamFilter(CSIBacklogFilter):
-    def __init__(self, number):
-        self.number = number
-
-    def matches(self, cluster):
-        measurement = cluster.spatial_csi
-        return measurement is not None and measurement.coefficients.shape[-2] >= self.number
 
 
 class ESPARGOSWiFiIQApplication(CSIApplication):
@@ -40,8 +30,14 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
         previous = getattr(self, "_stream_filter", None)
         if previous is not None:
             self.backlog.remove_filter(previous)
-        self._stream_filter = _StreamFilter(stream) if stream else None
+        self._stream_filter = None
         if stream:
+
+            def has_stream(cluster):
+                measurement = cluster.spatial_csi
+                return measurement is not None and measurement.coefficients.shape[-2] >= stream
+
+            self._stream_filter = has_stream
             fields.add("spatial_csi")
             self.backlog.add_filter(self._stream_filter)
         else:

@@ -12,13 +12,12 @@ class CSIBacklogSettings(PyQt6.QtCore.QObject):
         self.cfgman = ConfigManager(config, parent=self)
         self.cfgman.updateAppState.connect(self.onUpdateAppState)
         self.backlog = None
-        self.exclude_11b_filter = espargos.Exclude11bFilter()
 
     def set_backlog(self, backlog):
         self.backlog = backlog
 
         if self.cfgman.get("filters", "exclude_11b"):
-            backlog.add_filter(self.exclude_11b_filter)
+            backlog.add_filter(espargos.exclude_11b)
         self._read_config()
 
     def _read_config(self):
@@ -28,7 +27,7 @@ class CSIBacklogSettings(PyQt6.QtCore.QObject):
                 "size": self.backlog.size,
                 "fields": {name: name in fields for name in self.cfgman.get("fields")},
                 "filters": {
-                    "exclude_11b": self.exclude_11b_filter in self.backlog.filters,
+                    "exclude_11b": espargos.exclude_11b in self.backlog.filters,
                 },
             }
         )
@@ -56,9 +55,9 @@ class CSIBacklogSettings(PyQt6.QtCore.QObject):
             filters_cfg = newcfg["filters"]
             if "exclude_11b" in filters_cfg:
                 if bool(filters_cfg["exclude_11b"]):
-                    self.backlog.add_filter(self.exclude_11b_filter)
+                    self.backlog.add_filter(espargos.exclude_11b)
                 else:
-                    self.backlog.remove_filter(self.exclude_11b_filter)
+                    self.backlog.remove_filter(espargos.exclude_11b)
 
         self._read_config()
         self.cfgman.updateAppStateHandled.emit()

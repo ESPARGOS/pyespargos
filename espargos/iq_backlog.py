@@ -17,20 +17,11 @@ import logging
 
 import numpy as np
 
-from espargos.sensor_backlog import BacklogField, BacklogFilter, SensorBacklog
+from espargos.sensor_backlog import BacklogField, SensorBacklog
 
 from .iq_cluster import CHUNK_SAMPLES
 
-__all__ = ["IQBacklog", "IQBacklogFilter"]
-
-
-class IQBacklogFilter(BacklogFilter):
-    """Base class for filters applied to delivered IQ clusters."""
-
-    def matches(self, iq_cluster):
-        """Return whether an IQ cluster should enter the backlog."""
-
-        raise NotImplementedError("IQBacklogFilter subclasses must implement matches()")
+__all__ = ["IQBacklog"]
 
 
 class IQBacklog(SensorBacklog):

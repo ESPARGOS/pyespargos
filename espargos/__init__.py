@@ -36,7 +36,7 @@ from .board import (
     EspargosUnexpectedResponseError,
     SensorMessageSubscription,
 )
-from .csi_backlog import CSIBacklog, CSIBacklogFilter, Exclude11bFilter, MACFilter, source_mac_matches
+from .csi_backlog import CSIBacklog, exclude_11b, source_mac_matches
 from .csi_calibration import CSICalibration
 from .csi_cluster import CSICluster
 from .csi_association import FrameCandidate, FrameMatch, FrameSignature
@@ -53,7 +53,7 @@ from .sensor import (
     SensorMessageReassembler,
     SensorPacket,
 )
-from .sensor_backlog import BacklogField, BacklogFilter, SensorBacklog
+from .sensor_backlog import BacklogField, SensorBacklog
 from .sensor_calibration import ClockReferenceScope, SensorCalibration
 from .calibration import Antenna, CalibrationState, AntennaCorrection, CalibrationGroup, Calibration
 from . import waveforms, steering
@@ -68,7 +68,7 @@ from .wifi import (
 )
 from . import board_iq
 from .board_iq import IQCapability
-from .iq_backlog import IQBacklog, IQBacklogFilter
+from .iq_backlog import IQBacklog
 from .iq_cluster import CHUNK_SAMPLES, IQCluster
 from .iq_rx_stream import IQStreamBlock, IQStreamPacket
 from .iq_accum_cluster import IQAccumCluster

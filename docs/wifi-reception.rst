@@ -151,7 +151,7 @@ packets given by ``size``.
           fields=["lltf"],
           size=20,
       )
-      backlog.add_filter(espargos.Exclude11bFilter())
+      backlog.add_filter(espargos.exclude_11b)
       try:
           pool.start_processing()
 

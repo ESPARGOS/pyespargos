@@ -103,7 +103,7 @@ def test_mac_filter_uses_backlog_without_touching_radio():
     try:
         controls.setMacFilter("3C:DC:75:88:88:01")
         selected = backlog.add_filter.call_args.args[0]
-        assert selected.matches(Mock(source_mac="3cdc75888801"))
+        assert selected(Mock(source_mac="3cdc75888801"))
         controls.setMacFilter("invalid")
         assert controls.macFilter == "3c:dc:75:88:88:01"
         controls.setMacFilter("")

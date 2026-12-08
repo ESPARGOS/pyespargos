@@ -78,18 +78,14 @@ class BacklogTests(unittest.TestCase):
 class RawBacklogTests(unittest.TestCase):
     def test_raw_backlog_uses_common_storage_and_detaches(self):
         from espargos import BLEBacklog, Pool
-        from espargos.sensor_backlog import SensorBacklog, BacklogFilter
+        from espargos.sensor_backlog import SensorBacklog
         from test_ble_api import FakeBoard
-
-        class NoReference(BacklogFilter):
-            def matches(self, cluster):
-                return not cluster.is_calibration
 
         board = FakeBoard()
         with Pool([board]) as pool:
             backlog = BLEBacklog(pool.ble.packets, delivery="first", accept_when=lambda c: c.expected_sensors_present, size=2)
             self.assertIsInstance(backlog, SensorBacklog)
-            backlog.add_filter(NoReference())
+            backlog.add_filter(lambda packet: not packet.is_calibration)
             for sequence in range(1, 5):
                 for a in range(8):
                     board.emit(a, sequence=sequence, time_us=sequence * 5000, settings=37 | (1 if sequence == 4 else 2) << 8 | 40 << 16)

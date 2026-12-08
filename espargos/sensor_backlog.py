@@ -19,11 +19,8 @@ datapoint. Fields omitted from a datapoint receive their declared fill value,
 so partially available measurements cannot leave stale data behind when the
 ring buffer wraps.
 
-The filter-chain mechanics are also generic: :class:`BacklogFilter` instances
-registered with :meth:`SensorBacklog.add_filter` decide whether a completed
-measurement enters the backlog. What a filter inspects (e.g., a CSI cluster,
-a gain table report) is defined by the format-specific backlog, which consults
-the chain via :meth:`SensorBacklog._passes_filters` before appending.
+A filter registered with :meth:`SensorBacklog.add_filter` receives a cluster.
+The backlog stores it when every registered filter returns true.
 """
 
 from collections.abc import Callable, Mapping
@@ -36,7 +33,7 @@ from weakref import WeakKeyDictionary
 
 import numpy as np
 
-__all__ = ["BacklogField", "BacklogFilter", "SensorBacklog"]
+__all__ = ["BacklogField", "SensorBacklog"]
 
 
 @dataclass(frozen=True)
@@ -52,22 +49,6 @@ class BacklogField:
     dtype: Any
     per_sensor: bool
     fill_value: Any
-
-
-class BacklogFilter(object):
-    """Base class for filters that decide whether a measurement enters a backlog.
-
-    The object passed to :meth:`matches` is whatever the format-specific
-    backlog collects, for example a completed CSI cluster.
-    """
-
-    def __call__(self, measurement):
-        return self.matches(measurement)
-
-    def matches(self, measurement):
-        """Return whether a completed measurement should enter the backlog."""
-
-        raise NotImplementedError("BacklogFilter subclasses must implement matches()")
 
 
 class SensorBacklog:
@@ -99,7 +80,7 @@ class SensorBacklog:
         self._callbacks_lock = threading.Lock()
         self._callbacks: list[Callable[[], None]] = []
         self._filters_lock = threading.Lock()
-        self._filters: list[BacklogFilter] = []
+        self._filters: list[Callable[[Any], bool]] = []
         self._storage: dict[str, np.ndarray] = {}
         self._fields: set[str] = set()
         self._size = 0
@@ -252,7 +233,7 @@ class SensorBacklog:
                 return False
 
     def add_filter(self, backlog_filter) -> None:
-        """Add a measurement filter."""
+        """Store measurements for which this predicate and every other active filter return true."""
 
         if not callable(backlog_filter):
             raise TypeError("backlog_filter must be callable")

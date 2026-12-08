@@ -15,40 +15,24 @@ import re
 import numpy as np
 
 from . import csi_packet
-from .sensor_backlog import BacklogField, BacklogFilter, SensorBacklog
+from .sensor_backlog import BacklogField, SensorBacklog
 
-__all__ = ["CSIBacklog", "CSIBacklogFilter", "Exclude11bFilter", "MACFilter", "source_mac_matches"]
-
-
-class CSIBacklogFilter(BacklogFilter):
-    """Base class for filters applied to completed CSI clusters."""
-
-    def matches(self, clustered_csi):
-        """Return whether a CSI cluster should enter the backlog."""
-
-        raise NotImplementedError("CSIBacklogFilter subclasses must implement matches()")
+__all__ = ["CSIBacklog", "exclude_11b", "source_mac_matches"]
 
 
 def source_mac_matches(pattern):
-    """Build a host predicate matching the source MAC (hex digits without separators)."""
-    return MACFilter(pattern)
+    """Match the start of a source MAC address (lowercase hex digits without separators)."""
+    match = re.compile(pattern).match
+
+    def accepts(packet):
+        return packet.source_mac is not None and match(packet.source_mac) is not None
+
+    return accepts
 
 
-class MACFilter(CSIBacklogFilter):
-    """Match source MAC addresses against a regular expression."""
-
-    def __init__(self, filter_regex):
-        self._compiled_pattern = re.compile(filter_regex)
-
-    def matches(self, clustered_csi):
-        return clustered_csi.source_mac is not None and self._compiled_pattern.match(clustered_csi.source_mac) is not None
-
-
-class Exclude11bFilter(CSIBacklogFilter):
-    """Drop 802.11b DSSS packets."""
-
-    def matches(self, clustered_csi):
-        return not clustered_csi.is_11b
+def exclude_11b(packet):
+    """Accept packets that use a PHY other than 802.11b."""
+    return not packet.is_11b
 
 
 class CSIBacklog(SensorBacklog):
