@@ -44,17 +44,25 @@ def antenna_response(frequencies):
     return result
 
 
-def inverse_jones_response(orientations, frequencies):
-    """Return (rows, columns, subcarriers, H/V, R/L) inverse response matrices."""
+def _rotations(orientations):
     orientations = np.asarray(orientations)
-    matrices = antenna_response(frequencies)
-    if orientations.ndim != 2 or matrices.ndim != 3 or matrices.shape[-2:] != (2, 2):
-        raise ValueError("Expected 2D antenna orientations and a 1D subcarrier frequency grid")
+    if orientations.ndim != 2:
+        raise ValueError("Expected a two-dimensional array of antenna orientations")
     rotations = np.zeros((*orientations.shape, 2, 2))
     for index, orientation in np.ndenumerate(orientations):
         if orientation is not None:
             rotations[index] = orientation.rotation_matrix()
-    return np.einsum("mnpo,sof->mnspf", rotations, np.linalg.inv(matrices))
+    return rotations
+
+
+def jones_response(orientations, frequencies):
+    """Forward response (rows, columns, frequency, R/L feed, global H/V)."""
+    return np.einsum("sfo,mnpo->mnsfp", antenna_response(frequencies), _rotations(orientations))
+
+
+def inverse_jones_response(orientations, frequencies):
+    """Inverse response (rows, columns, frequency, global H/V, R/L feed)."""
+    return np.einsum("mnpo,sof->mnspf", _rotations(orientations), np.linalg.inv(antenna_response(frequencies)))
 
 
 def polarization_ellipse(coherency, previous=None):

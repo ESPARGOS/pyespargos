@@ -14,7 +14,7 @@ from . import wifi_tx_packet
 from . import sensor
 from . import sensor_backlog
 from . import sensor_cluster
-from . import array_processing
+from . import algorithms, array_processing
 from .array_geometry import AperturePose, ArrayGeometry, AntennaOrientation
 from . import polarization
 from . import csi_processing
@@ -112,6 +112,7 @@ from .ble_calibration import BLECalibration
 from .ble_processing import BLEPhase
 from .ble_iq import BLEPacketIQ, BLEChannelResponse
 from .ble_beamforming import BLEBeamformer, BLEBeamformingConfig, BLEBeamformingResult
+from .beamforming import Beamformer, beamform, beamform_snapshots, SnapshotBeamformer, BeamformingHistory, BeamformingResult, ComplexField, CovarianceEstimate, MeasurementAxes, fit_polarized_wave
 from .receiver_buffer import BufferPolicy, BufferStats
 from .configuration import ConfigurationContext, ConfigurationUpdate
 
