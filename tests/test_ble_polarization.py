@@ -2,7 +2,7 @@ import time
 import unittest
 from unittest.mock import patch
 import numpy as np
-from espargos.beamforming import BeamformingHistory, SpatialMeasurement, MeasurementAxes
+from espargos.beamforming import BeamformingHistory, DirectionEstimator, SpatialMeasurement, MeasurementAxes
 from espargos.beamforming import reconstruct_feeds
 from espargos.algorithms.beamforming import steering_vectors_2d, root_music_2d, spatial_smoothing_2d
 from espargos.polarization import antenna_response
@@ -56,7 +56,7 @@ class PolarizationTests(unittest.TestCase):
                         np.testing.assert_allclose(actual / actual[np.argmax(abs(jones))], jones / jones[np.argmax(abs(jones))], atol=0.01)
         self.assertEqual(len(processor._histories), 2)
 
-    def test_music_methods_allow_different_arbitrary_path_polarizations(self):
+    def test_spatial_smoothing_recovers_coherent_paths_with_different_polarizations(self):
         class Orientation:
             def rotation_matrix(self):
                 return np.eye(2)
@@ -69,25 +69,15 @@ class PolarizationTests(unittest.TestCase):
         cases = ([np.array([1, 0]), np.array([0, 1])], [np.array([1, 1j]) / np.sqrt(2), np.array([0.3 + 0.4j, 1])])
         for polarizations in cases:
             feeds = sum(grid[:, :, a, e, None] * (response @ p) * amplitude for (a, e), p, amplitude in zip(targets, polarizations, [1, 0.8 * np.exp(0.7j)]))
+            history = BeamformingHistory(size=32)
+            rng = np.random.default_rng(20)
+            for packet in range(32):
+                routes = rng.integers(2, 4, (2, 4))
+                field = np.take_along_axis(feeds, (routes - 2)[..., None], axis=-1)[..., 0] * np.exp(1j * rng.uniform(-np.pi, np.pi))
+                history.put(packet, SpatialMeasurement.from_frequency_response(field.reshape(1, -1), frequencies_hz=[2402e6], feeds=routes.ravel()))
             for method in ("MUSIC", "Root-MUSIC"):
-                processor = AdvertiserBeamformer(clock=lambda: 10.0)
-                rng = np.random.default_rng(20)
-                for _ in range(32):
-                    routes = rng.integers(2, 4, (2, 4))
-                    field = np.take_along_axis(feeds, (routes - 2)[..., None], axis=-1)[..., 0] * np.exp(1j * rng.uniform(-np.pi, np.pi))
-                    result = processor.process(
-                        "a",
-                        field / abs(field),
-                        routes,
-                        10,
-                        grid.shape[2:],
-                        2402e6,
-                        BeamformingConfig(method=method, history_size=32, history_age=1),
-                        amplitude=abs(field),
-                        orientations=orientations,
-                        covariance=np.outer(field.ravel(), field.ravel().conj()),
-                        sample_counts=np.full((8, 8), 800),
-                    )
+                estimator = DirectionEstimator((2, 4), method=method, orientations=orientations, resolution=grid.shape[2:], spatial_smoothing=True)
+                result = estimator.estimate(history)
                 with self.subTest(method=method, polarizations=polarizations):
                     self.assertIsNotNone(result.jones)
                     self.assertIsNotNone(result.path_jones)
@@ -187,12 +177,16 @@ class PolarizationTests(unittest.TestCase):
         steering = steering_vectors_2d(2, 4, 64, 48, frequency_hz=2402e6, pixel_centers=True)
         config = BeamformingConfig(method="Root-MUSIC")
         result = AdvertiserBeamformer().process("slow", field / abs(field), np.full((2, 4), 2), time.monotonic(), steering.shape[2:], 2402e6, config, amplitude=abs(field))
-        found = result.directions
-        self.assertIsNone(result.spectrum)
-        self.assertEqual(result.strengths.shape, (2,))
-        self.assertEqual(len(found), 2)
+        # One fixed mixture has rank one on the full aperture. The camera's
+        # source-count switch must not silently average translated subarrays.
+        measurement = SpatialMeasurement.from_iq(field.reshape(8, 1), frequency_hz=2402e6)
+        estimator = DirectionEstimator((2, 4), method="Root-MUSIC", spatial_smoothing=False)
+        expected = estimator.estimate(measurement)
+        self.assertEqual(len(result.directions), 1)
+        np.testing.assert_allclose(result.directions, expected.directions)
+        smoothed = DirectionEstimator((2, 4), method="Root-MUSIC", spatial_smoothing=True).estimate(measurement)
         for target in directions:
-            self.assertLess(np.min(np.linalg.norm(np.asarray(found) - target, axis=1)), 0.03)
+            self.assertLess(np.min(np.linalg.norm(smoothed.directions - target, axis=1)), 0.03)
 
     def test_music_ignores_weak_covariance_model_error(self):
         # A weak coherent residual should not become a second bright target.
