@@ -416,10 +416,10 @@ def test_switched_coherent_paths_with_different_missing_antennas_per_band(method
 
 
 def test_aperture_scan_tracks_the_selected_band_and_window():
-    from espargos.beamforming import Beamformer
+    from espargos.beamforming import DirectionEstimator
 
     frequency = 2630e6
-    scan = Beamformer((2, 4), method="Bartlett", resolution=(31, 23))
+    scan = DirectionEstimator((2, 4), method="Bartlett", resolution=(31, 23))
     history = BeamformingHistory()
     assert scan.estimate(history).spectrum is None
     for i, target in enumerate(((8, 10), (21, 12))):
@@ -441,12 +441,12 @@ def test_aperture_scan_tracks_the_selected_band_and_window():
 
 def test_packet_scan_reuses_rotated_aperture_across_revisions_and_retuning():
     from espargos.array_geometry import ArrayGeometry
-    from espargos.beamforming import Beamformer
+    from espargos.beamforming import DirectionEstimator
     from espargos.polarization import jones_response
 
     geometry = ArrayGeometry(["a", "b"], {0: {"top_left": [0, 0]}, 1: {"top_left": [0, 5], "rotation_deg": 90}})
     occupied = geometry.occupancy_mask
-    scan = Beamformer(geometry, resolution=(31, 23), multipath=False)
+    scan = DirectionEstimator(geometry, resolution=(31, 23), multipath=False)
     feeds = np.random.default_rng(42).integers(2, 4, occupied.sum())
     for frequency, target in ((2412e6, (10, 9)), (2412e6, (19, 13)), (2482e6, (17, 7))):
         grid = steering_vectors_2d(*occupied.shape, 31, 23, frequency_hz=frequency, pixel_centers=True)
@@ -459,3 +459,48 @@ def test_packet_scan_reuses_rotated_aperture_across_revisions_and_retuning():
         assert np.unravel_index(result.spectrum.argmax(), result.spectrum.shape) == target
         window = scan.estimate_packets(csi[None], feeds=feeds[None], frequencies_hz=[frequency, 2490e6])
         np.testing.assert_allclose(window.spectrum, result.spectrum)
+        measurement = ComplexField(MeasurementAxes(range(occupied.sum()), [frequency], 1), field[None], feeds)
+        np.testing.assert_array_equal(scan.estimate(measurement).directions, result.directions)
+        u, v = scan.direction_cosines
+        np.testing.assert_allclose(result.directions, [[u[target[0]], v[target[1]]]])
+
+
+def test_root_music_packet_window_resolves_two_arrivals_and_handles_missing_baselines():
+    from espargos.beamforming import DirectionEstimator
+    from espargos.constants import ANTENNA_SEPARATION, SPEED_OF_LIGHT
+
+    rng = np.random.default_rng(2026)
+    frequencies = np.linspace(2422e6, 2442e6, 53)
+    rows, cols = np.indices((2, 4))
+    directions = np.array([[-0.31, 0.22], [0.42, -0.29]])
+    offsets = cols.ravel()[:, None] * directions[:, 0] + rows.ravel()[:, None] * directions[:, 1]
+    manifold = np.exp(2j * np.pi * frequencies[:, None, None] * ANTENNA_SEPARATION / SPEED_OF_LIGHT * offsets)
+    sources = rng.normal(size=(8, 53, 2)) + 1j * rng.normal(size=(8, 53, 2))
+    samples = np.einsum("fak,pfk->pfa", manifold, sources)
+    samples += 0.04 * (rng.normal(size=samples.shape) + 1j * rng.normal(size=samples.shape))
+    samples[:, 26] = 0  # Unused center subcarrier
+    feeds = np.full((8, 8), 2)
+    estimator = DirectionEstimator((2, 4), method="Root-MUSIC")
+    for result in (estimator.estimate_packets(samples, frequencies_hz=frequencies, feeds=feeds), estimator.estimate_packets(samples[0], frequencies_hz=frequencies, feeds=feeds[0])):
+        assert result.spectrum is None
+        np.testing.assert_allclose(result.directions[np.argsort(result.directions[:, 0])], directions, atol=0.035)
+    samples[:, :, 4:] = np.nan  # Only one row remains.
+    assert not len(estimator.estimate_packets(samples, frequencies_hz=frequencies, feeds=feeds).directions)
+
+
+def test_root_music_uses_measured_orientation_on_opposite_panels():
+    from espargos import DirectionEstimator
+    from espargos.array_geometry import ArrayGeometry
+
+    layout = ArrayGeometry(["a", "b"], {0: {"top_left": [1, 1]}, 1: {"top_left": [3, 1], "rotation_deg": 180}})
+    scan = DirectionEstimator(layout, method="Root-MUSIC", multipath=False)
+    grid = steering_vectors_2d(4, 4, 31, 23, frequency_hz=2432e6, pixel_centers=True)
+    wave = grid[:, :, 17, 8].copy()
+    wave[2:] *= -1
+    feeds = np.full((1, 16), 2)
+    result = scan.estimate_packets(wave.reshape(1, 1, 16), feeds=feeds, frequencies_hz=[2432e6])
+    # The simulation and display grids differ. The roots are continuous.
+    np.testing.assert_allclose(result.directions, [[35 / 31 - 1, 17 / 23 - 1]], atol=1e-5)
+    layout = ArrayGeometry(["a", "b"], {0: {"top_left": [0, 0]}, 1: {"top_left": [3, 0]}})
+    with pytest.raises(ValueError, match="filled rectangle"):
+        DirectionEstimator(layout, method="Root-MUSIC")

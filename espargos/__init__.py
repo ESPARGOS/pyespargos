@@ -110,7 +110,7 @@ from .ble_receiver import BLEReceiver, BLECalibrationError
 from .ble_calibration import BLECalibration
 from .ble_processing import BLEPhase
 from .ble_iq import BLEPacketIQ, BLEChannelResponse
-from .beamforming import Beamformer, beamform, beamform_snapshots, SnapshotBeamformer, BeamformingHistory, BeamformingResult, ComplexField, CovarianceEstimate, MeasurementAxes, fit_polarized_wave
+from .beamforming import DirectionEstimator, beamform, beamform_snapshots, SnapshotBeamformer, BeamformingHistory, BeamformingResult, ComplexField, CovarianceEstimate, MeasurementAxes, fit_polarized_wave
 from .receiver_buffer import BufferPolicy, BufferStats
 from .configuration import ConfigurationContext, ConfigurationUpdate
 

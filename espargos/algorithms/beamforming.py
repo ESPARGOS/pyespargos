@@ -17,6 +17,7 @@ __all__ = [
     "mvdr_spectrum",
     "steering_vectors_2d",
     "grid_direction_cosines",
+    "direction_cosine_axis",
     "plane_wave_power_bound",
     "mdl_source_count",
     "root_music_2d",
@@ -24,6 +25,11 @@ __all__ = [
     "spatial_smoothing_2d",
     "resolved_signal_covariance",
 ]
+
+
+def direction_cosine_axis(count):
+    """Direction cosines at the centers of equally spaced spectrum pixels."""
+    return (2 * np.arange(count) + 1) / count - 1
 
 
 def steering_vectors_2d(n_rows, n_columns, resolution_azimuth, resolution_elevation, *, frequency_hz=None, pixel_centers=False):
@@ -37,7 +43,7 @@ def steering_vectors_2d(n_rows, n_columns, resolution_azimuth, resolution_elevat
     scale = np.pi if frequency_hz is None else 2 * np.pi * constants.ANTENNA_SEPARATION * frequency_hz / constants.SPEED_OF_LIGHT
 
     def axis(count):
-        return (2 * np.arange(count) + 1) / count - 1 if pixel_centers else np.linspace(-1, 1, count)
+        return direction_cosine_axis(count) if pixel_centers else np.linspace(-1, 1, count)
 
     phase_columns = np.outer(np.arange(n_columns), scale * axis(resolution_azimuth))
     phase_rows = np.outer(np.arange(n_rows), scale * axis(resolution_elevation))
@@ -404,8 +410,8 @@ def bartlett_fft_2d(covariance, rows, columns, resolution_azimuth, resolution_el
     horizontal[(np.arange(lag_rows) - row_offset) % ne] = np.fft.fft(lags.reshape(lag_rows, na), axis=1)
     power = np.fft.fft(horizontal, axis=0).real
     scale = constants.ANTENNA_SEPARATION * frequency_hz / constants.SPEED_OF_LIGHT
-    u = (2 * np.arange(resolution_azimuth) + 1) / resolution_azimuth - 1
-    v = (2 * np.arange(resolution_elevation) + 1) / resolution_elevation - 1
+    u = direction_cosine_axis(resolution_azimuth)
+    v = direction_cosine_axis(resolution_elevation)
     x, y = (u * scale * na) % na, (v * scale * ne) % ne
     x0, y0 = x.astype(int), y.astype(int)
     wx, wy = x - x0, y - y0

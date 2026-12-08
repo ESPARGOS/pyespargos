@@ -5,11 +5,13 @@ from operator import index
 import numpy as np
 
 from .._antenna_response import FREQUENCIES
-from ..algorithms.beamforming import steering_vectors_2d
+from ..algorithms.beamforming import direction_cosine_axis, steering_vectors_2d
 from ..array_geometry import AntennaOrientation, ArrayGeometry
 from ..constants import ANTENNA_SEPARATION
 from ..polarization import jones_response
-from .estimator import SnapshotBeamformer, beamform
+from .estimator import BeamformingResult, SnapshotBeamformer, _estimate_observations, beamform
+from .history import _Observation
+from .measurements import ComplexField, CovarianceEstimate, MeasurementAxes
 
 
 def _shape(value):
@@ -19,7 +21,7 @@ def _shape(value):
     return rows, columns
 
 
-class Beamformer:
+class DirectionEstimator:
     """Estimate arrival directions on a pool geometry or upright (rows, columns) grid.
 
     Supply calibrated samples in occupied grid order from one clock group.
@@ -43,15 +45,30 @@ class Beamformer:
             self._orientations = np.full(self._occupied.shape, AntennaOrientation.N, dtype=object) if orientations is None else np.array(orientations, dtype=object, copy=True)
             if self._orientations.shape != self._occupied.shape:
                 raise ValueError("Supply one antenna orientation per grid cell")
+        if method == "Root-MUSIC":
+            shape = self.root_music_shape(self._occupied)
+            if shape is None:
+                raise ValueError("2-D Root-MUSIC requires a filled rectangle with at least two rows and columns")
+            self._orientations = self._orientations[self._occupied].reshape(shape)
+            self._occupied = np.ones(shape, dtype=bool)
         self._method = method
         self._resolution = _shape(resolution)
         self._multipath = multipath
         self._grid_frequency = self._packet_frequencies = None
 
+    @staticmethod
+    def root_music_shape(occupied):
+        """Dimensions of the filled rectangular aperture, or None if Root-MUSIC cannot use it."""
+        rows, cols = np.nonzero(occupied)
+        if not len(rows):
+            return None
+        height, width = np.ptp(rows) + 1, np.ptp(cols) + 1
+        return (height, width) if min(height, width) >= 2 and height * width == len(rows) else None
+
     @property
     def direction_cosines(self):
         """Horizontal and vertical coordinates of the spectrum pixel centers."""
-        return tuple((2 * np.arange(n) + 1) / n - 1 for n in self._resolution)
+        return tuple(direction_cosine_axis(n) for n in self._resolution)
 
     def _steering(self, frequency):
         if self._grid_frequency != frequency:
@@ -63,13 +80,18 @@ class Beamformer:
     def estimate(self, measurement, *, count=None, band=0, return_polarization=True):
         """Scan a field, covariance or the last count acquisitions in a history."""
         orientations = self._orientations if self._occupied.all() else self._orientations[self._occupied]
-        return beamform(measurement, self._steering, method=self._method, band=band, count=count, orientations=orientations, multipath=self._multipath, return_polarization=return_polarization)
+        # Selecting occupied cells flattens the steering grid. Keep its known
+        # angular coordinates so a sparse scan can still report bearings.
+        axes = None if self._occupied.all() else self.direction_cosines
+        return beamform(measurement, self._steering, direction_axes=axes, method=self._method, band=band, count=count, orientations=orientations, multipath=self._multipath, return_polarization=return_polarization)
 
     def estimate_packets(self, csi, *, feeds, frequencies_hz, return_polarization=True):
         """Scan one packet (frequency, antenna) or a window (packet, frequency, antenna).
 
-        Supply one feed per antenna in each packet. MUSIC and MVDR combine
-        subcarriers within the measured frequency range of the antenna model.
+        Supply one feed per antenna in each packet. MUSIC and MVDR scan the
+        individual subcarriers. Root-MUSIC fits the pooled spatial covariance
+        at the band's mean RF frequency and returns directions and strengths.
+        Use a narrow enough band for one steering model across the aperture.
         """
         frequencies = np.asarray(frequencies_hz, dtype=float)
         if frequencies.ndim != 1 or not np.isfinite(frequencies).all() or np.any(frequencies <= 0):
@@ -79,6 +101,15 @@ class Beamformer:
             samples, feeds = samples[None], feeds[None]
         if samples.ndim != 3 or samples.shape[1] != frequencies.size:
             raise ValueError("Expected one CSI row per frequency in each packet")
+        if self._method == "Root-MUSIC":
+            if samples.shape[2] != self._occupied.size or feeds.shape != (len(samples), samples.shape[2]) or feeds.dtype.kind not in "ui" or samples.dtype.kind not in "fciu":
+                raise ValueError("Expected one CSI value and integer feed per occupied antenna")
+            covered = (frequencies >= FREQUENCIES[0]) & (frequencies <= FREQUENCIES[-1])
+            if not covered.any():
+                raise ValueError("No CSI frequencies fall within the measured antenna response")
+            if not covered.all():
+                samples, frequencies = samples[:, covered], frequencies[covered]
+            return self._root_packets(samples, feeds, frequencies, return_polarization)
         key = tuple(frequencies)
         if self._packet_frequencies != key:
             covered = (frequencies >= FREQUENCIES[0]) & (frequencies <= FREQUENCIES[-1])
@@ -94,3 +125,29 @@ class Beamformer:
             self._bands = selected
             self._packet_frequencies = key
         return self._packets.estimate(samples[:, self._bands], feeds, return_polarization=return_polarization)
+
+    def _root_packets(self, samples, feeds, frequencies, return_polarization):
+        # Use the same field and covariance representation as a captured BLE
+        # packet. Outer products preserve spatial phase at each subcarrier
+        # even when the packet has a large common timing offset.
+        valid = np.isfinite(samples) & (samples != 0) & np.isin(feeds[:, None], (2, 3))
+        coverage = valid.sum(axis=(0, 2))
+        if not coverage.any():
+            return BeamformingResult()
+        center = np.average(frequencies, weights=coverage)
+        axes = MeasurementAxes(range(samples.shape[2]), [center], coherence=None)
+        if np.all(feeds == feeds[:, :1]) and np.all(self._orientations == self._orientations.flat[0]):
+            values = np.where(valid, samples, np.nan).transpose(2, 0, 1)
+            covariance = CovarianceEstimate.from_samples(axes, values.reshape(1, samples.shape[2], -1))
+            return self.estimate(covariance, return_polarization=return_polarization)
+        # One measured field provides the phase reference between packets for
+        # feed reconstruction. Skip null tones, including the OFDM DC carrier.
+        candidates = np.flatnonzero(coverage == coverage.max())
+        anchor = candidates[np.argmin(abs(frequencies[candidates] - center))]
+        observations = []
+        for packet, mask, routes in zip(samples, valid, feeds):
+            values = np.where(mask, packet, np.nan)
+            field = ComplexField(axes, values[anchor : anchor + 1], routes)
+            covariance = CovarianceEstimate.from_samples(axes, values.T[None], feeds=routes)
+            observations.append(_Observation(field, covariance, 0))
+        return _estimate_observations(observations, self._steering, self._method, 0, self._orientations, self._multipath, return_polarization)

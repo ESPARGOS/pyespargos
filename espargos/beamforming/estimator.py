@@ -183,18 +183,18 @@ def beamform_snapshots(samples, feeds, positions, frequencies, response, u, v, *
     return estimator._estimate(samples, feeds, return_polarization, None)
 
 
-def _scan_grid(scan, steering, frequency, return_polarization):
+def _scan_grid(scan, steering, frequency, return_polarization, direction_grid):
     def project(kernel):
         return np.stack(list(_steering_forms(steering, kernel[0].transpose(2, 0, 1))), axis=-1)
 
     angular = AngularCost()
     angular.accumulate(scan, project)
-    if steering.ndim == 4 and min(steering.shape[:2]) >= 2:
-        return _adaptive_result(angular, *grid_direction_cosines(steering, frequency), return_polarization=return_polarization)
-    return _adaptive_result(angular, return_polarization=return_polarization)
+    if direction_grid is None and steering.ndim == 4 and min(steering.shape[:2]) >= 2:
+        direction_grid = grid_direction_cosines(steering, frequency)
+    return _adaptive_result(angular, *(direction_grid or ()), return_polarization=return_polarization)
 
 
-def _adaptive_observations(observations, steering, band, frequency, orientations, method, multipath, return_polarization):
+def _adaptive_observations(observations, steering, band, frequency, orientations, method, multipath, return_polarization, direction_grid):
     # Revisions and burst chunks have already been merged by the history.
     # Pool equal feed assignments before estimating their signal subspace.
     n = len(observations[0].estimate.axes.antennas)
@@ -227,15 +227,16 @@ def _adaptive_observations(observations, steering, band, frequency, orientations
             pairs = np.ix_(subset, subset)
             covariance = _pairwise_covariance(sums[pairs], counts[pairs])
             scan.observe(np.array([0]), subset, routes[subset] - 2, covariance[None], np.array([counts[pairs].max()]))
-    return _scan_grid(scan, steering, frequency, return_polarization)
+    return _scan_grid(scan, steering, frequency, return_polarization, direction_grid)
 
 
-def beamform(measurement, steering, *, method="Bartlett", band=0, orientations=None, multipath=True, count=None, return_polarization=True):
+def beamform(measurement, steering, *, method="Bartlett", band=0, orientations=None, multipath=True, count=None, return_polarization=True, direction_axes=None):
     """Estimate directions from a calibrated field, covariance or measurement history.
 
     Supply steering vectors in (rows, columns, azimuths, elevations) order.
     For an irregular aperture pass (antenna, azimuths, elevations) for a grid
-    spectrum. Root-MUSIC uses the largest complete rectangle in a partial grid. An
+    spectrum. Supply direction_axes=(u, v) to label its pixels in direction cosines.
+    Root-MUSIC uses the largest complete rectangle in a partial grid. An
     orientation per antenna enables H/V estimation for fields with known feeds.
     multipath enables spatial smoothing on rectangles and automatic signal rank
     for MUSIC. With multipath=False MUSIC fits one arrival. On a history,
@@ -254,9 +255,12 @@ def beamform(measurement, steering, *, method="Bartlett", band=0, orientations=N
         observations = (_Observation(None, measurement, 0),)
     else:
         raise TypeError("Expected a calibrated field, covariance or measurement history")
-    empty = BeamformingResult()
+    return _estimate_observations(observations, steering, method, band, orientations, multipath, return_polarization, direction_axes)
+
+
+def _estimate_observations(observations, steering, method, band, orientations, multipath, return_polarization, direction_axes=None):
     if not observations:
-        return empty
+        return BeamformingResult()
     first = observations[0]
     axes = (first.field or first.covariance).axes
     n = len(axes.antennas)
@@ -267,25 +271,40 @@ def beamform(measurement, steering, *, method="Bartlett", band=0, orientations=N
     array_shape = steering.shape[:-2]
     if steering.ndim not in (3, 4) or np.prod(array_shape) != n:
         raise ValueError("Steering must match the measured antenna grid")
+    direction_grid = None
+    if direction_axes is not None:
+        u, v = map(np.asarray, direction_axes)
+        if u.shape != (steering.shape[-2],) or v.shape != (steering.shape[-1],):
+            raise ValueError("Direction axes must match the steering grid")
+        direction_grid = np.meshgrid(u, v, indexing="ij", copy=False)
     rectangular = len(array_shape) == 2
     polarized_fields = orientations is not None and all(o.field is not None and o.field.feeds is not None for o in observations)
     if not rectangular and (method == "Root-MUSIC" or (polarized_fields and method == "Bartlett")):
         raise ValueError("Root-MUSIC and grid polarization correction need a rectangular layout")
     if orientations is not None and method in ("MUSIC", "MVDR") and all(o.estimate.feeds is not None for o in observations):
-        return _adaptive_observations(observations, steering, band, frequency, orientations, method, multipath, return_polarization)
+        return _adaptive_observations(observations, steering, band, frequency, orientations, method, multipath, return_polarization, direction_grid)
     if polarized_fields:
         polarized = _polarized_beams(observations, steering, band, frequency, orientations, method, multipath, return_polarization)
         if polarized is not None:
             return polarized
 
-    covariance, active = _observed_covariance(observations, band, method, array_shape)
-    return _covariance_beams(covariance, steering, observations, band, frequency, method, multipath, active=active)
+    covariance, active = _observed_covariance(observations, band, method, array_shape, orientations)
+    return _covariance_beams(covariance, steering, observations, band, frequency, method, multipath, active=active, direction_grid=direction_grid)
 
 
-def _observed_covariance(observations, band, method, array_shape):
+def _observed_covariance(observations, band, method, array_shape, orientations):
     """Select measured antenna pairs and retain their aperture indices."""
     estimate = CovarianceEstimate.combine(o.same_feed for o in observations)
     support = estimate.pair_counts[band]
+    sums = estimate.sums[band]
+    if method == "Root-MUSIC" and orientations is not None and all(o.estimate.feeds is not None for o in observations):
+        # Without a joint H/V field, a half turn reverses the voltage on
+        # either feed. Quarter-turned panels measure different mixtures of
+        # H/V, so their cross-panel baselines cannot enter a scalar fit.
+        rotations = np.array([orientation.rotation_matrix() for orientation in np.ravel(orientations)]).reshape(len(sums), 4)
+        relative = rotations @ rotations.T / 2
+        support = np.where(relative != 0, support, 0)
+        sums = sums * relative
     if not np.any(np.triu(support, k=1)):
         return None, None
     active = support.diagonal() > 0
@@ -300,7 +319,7 @@ def _observed_covariance(observations, band, method, array_shape):
         active = mask.ravel()
     if not active.all():
         support = support[np.ix_(active, active)]
-    sums = estimate.sums[band][np.ix_(active, active)]
+        sums = sums[np.ix_(active, active)]
     if method == "Bartlett" or np.any(support == 0):
         # Sum power from the observed apertures. This also supplies a
         # positive-semidefinite fallback for never-observed baselines.
@@ -379,7 +398,7 @@ def _filled_rectangle(mask, support=None):
     return best
 
 
-def _covariance_beams(covariance, steering, observations, band, frequency, method, multipath, *, active=None, field=None, jones=None):
+def _covariance_beams(covariance, steering, observations, band, frequency, method, multipath, *, active=None, field=None, jones=None, direction_grid=None):
     """Estimate a spatial spectrum or fitted paths from a spatial covariance."""
     if covariance is None or not np.any(covariance):
         return BeamformingResult()
@@ -421,10 +440,12 @@ def _covariance_beams(covariance, steering, observations, band, frequency, metho
         power = music_spectrum(covariance, grid, source_count=count)
         directions = np.empty((0, 2))
         path_jones = None
-        if physical_grid is not None:
+        if direction_grid is None and physical_grid is not None:
             # Read physical direction cosines from the supplied steering
             # vectors, supporting either endpoint or pixel-center grids.
-            u, v = grid_direction_cosines(physical_grid, frequency)
+            direction_grid = grid_direction_cosines(physical_grid, frequency)
+        if direction_grid is not None:
+            u, v = direction_grid
             power = np.where(u**2 + v**2 <= 1 + 1e-7, power, 0)
             peaks = spectrum_peaks(power, count)
             directions = np.column_stack((u[tuple(peaks.T)], v[tuple(peaks.T)]))
