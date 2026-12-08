@@ -88,6 +88,7 @@ from .iq_signal_capture import (
     IQSignalAssembler,
     IQSignalCapture,
 )
+from .iq_measurements import IQMeasurements
 from .iq_receiver import DECIM_TO_FS, SENSOR_COUNT, IQCalibrationError, IQReceiver, iq_receiver_config
 from .iq_transmitter import IQTransmitter
 from .clock_group import ClockGroup

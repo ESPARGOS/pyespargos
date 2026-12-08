@@ -50,7 +50,7 @@ def _observe(receiver, scope, center, rate, timeout, count, extract, description
             if len(frames) == count:
                 wake.set()
 
-    handle = (receiver.stream_blocks if rate <= 100000 else receiver.chunks).subscribe(on_first=collect, accept_when=lambda c: np.all(c.completion[scope.mask]))
+    handle = receiver.measurements["downsample" if rate <= 100000 else "interval"].subscribe(on_first=collect, accept_when=lambda c: np.all(c.completion[scope.mask]))
     try:
         deadline = time.monotonic() + timeout
         while not wake.is_set():

@@ -54,6 +54,8 @@ class IQStreamBlock(SensorCluster):
     A jump in :attr:`first_sample` exposes missing whole blocks.
     """
 
+    trigger_mode = "downsample"
+
     def __init__(self, packet, revisions):
         super().__init__(revisions)
         self._board_generations = {}

@@ -11,7 +11,7 @@ including REF path compensation. The 24-bit chunk counter is unwrapped into
 monotonic indices within each sample grid, including across counter wraps.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from collections import OrderedDict
 import threading
 import time
@@ -25,7 +25,7 @@ from espargos.clustering import ClusterAssembler
 from espargos.sensor_calibration import SensorCalibration, compute_reference_path_delays
 from espargos.calibration import Calibration
 
-from .delivery import ClusterSource
+from .iq_measurements import IQMeasurements
 from ._iq_calibration import reference as iq_reference
 from .control_legacy import check_iq_rx_settings
 from . import iq_tone
@@ -33,7 +33,7 @@ from .iq_accum_cluster import IQAccumCluster
 from .iq_rx_stream import IQ_RX_STREAM_RATES, IQStreamBlock, IQStreamPacket, receive_sample_rate
 from .iq_cluster import CHUNK_SAMPLES, IQCluster
 from .iq_packet import DECIM_TO_FS, IQ_SYNC_INFO_GRID_SYNCED, IQAccumPacket
-from .iq_signal_capture import IQSignalAssembler
+from .iq_signal_capture import IQSignalAssembler, IQSignalCapture
 
 __all__ = ["DECIM_TO_FS", "IQCalibrationError", "IQReceiver", "SENSOR_COUNT", "iq_receiver_config"]
 
@@ -65,44 +65,12 @@ class IQCalibrationError(RuntimeError):
     """Raised when the IQ fine time/phase calibration fails."""
 
 
-class _SignalCaptureCallbackHandle:
-    """Subscription to complete signal captures and their transport diagnostics."""
-
-    def __init__(self, receiver, callback, assembler, auto_acknowledge):
-        self.receiver = receiver
-        self.callback = callback
-        self.auto_acknowledge = auto_acknowledge
-        self.signal_assembler = assembler
-
-    def close(self):
-        return self.receiver._unsubscribe_capture(self)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        self.close()
-
-
-class _SignalCaptures:
-    def __init__(self, receiver):
-        self.receiver = receiver
-
-    def subscribe(self, callback, *, auto_acknowledge=True):
-        """Receive complete signal events from one board.
-
-        Pass auto_acknowledge=False to acknowledge accepted events with
-        receiver.acknowledge_signal_capture() after validating them. The
-        receiver still retires rejected events.
-        """
-        return self.receiver._subscribe_capture(callback, auto_acknowledge)
-
-
 class _BoardSignalTransport:
     """Validate and retire events in one controller's capture-ID namespace."""
 
-    def __init__(self, receiver, board):
+    def __init__(self, receiver, board, board_index=0):
         self.receiver = receiver
+        self.board_index = board_index
         self.board = board
         self._logger = receiver._logger
         self._signal_recovery_lock = threading.Lock()
@@ -119,7 +87,8 @@ class _BoardSignalTransport:
 
     @property
     def auto_maintenance(self):
-        return all(handle.auto_acknowledge for handle in self.receiver._signal_capture_consumers)
+        with self.receiver._cluster_callbacks_lock:
+            return all(h.auto_acknowledge or not h.accepts_signal_board(self.board_index) for h in self.receiver._cluster_callbacks)
 
     def acknowledge(self, generation, capture_id, context):
         """Best-effort automatic retirement without killing pool processing."""
@@ -322,12 +291,24 @@ class _BoardSignalTransport:
     def feed(self, cluster, receivers=None):
         """Validate one board-local chunk and retire completed captures."""
         for capture in self.assembler.add_cluster(cluster, receivers):
-            consumers = self.receiver._signal_capture_consumers.copy()
-            if all(handle.auto_acknowledge for handle in consumers):
+            capture = replace(capture, board=self.board, clock_group=self.receiver._board_clocks[self.board_index])
+            with self.receiver._cluster_callbacks_lock:
+                subscriptions = tuple(self.receiver._cluster_callbacks)
+            snapshots = {None: capture}
+            deliveries = []
+            for sub in subscriptions:
+                try:
+                    selected = sub.signal_snapshot(capture, self.board_index, snapshots)
+                except Exception:
+                    self._logger.exception("Could not select Signal capture %d for a subscriber", capture.capture_id)
+                    continue
+                if selected is not None:
+                    deliveries.append((sub, selected))
+            if all(sub.auto_acknowledge for sub, _ in deliveries):
                 self._signal_capture_accepted()
-                self.acknowledge(int(capture.config_generation.flat[0]), int(capture.capture_id), "acceptance")
-            for handle in consumers:
-                handle.callback(capture)
+                self.acknowledge(int(capture.config_generation.flat[0]), capture.capture_id, "acceptance")
+            for sub, selected in deliveries:
+                sub.deliver_signal(selected)
 
     def close(self):
         self._signal_watchdog_stop.set()
@@ -366,10 +347,7 @@ class IQReceiver(ClusterAssembler):
         gain_phase_compensation=True,
     ):
         super().__init__(owner)
-        self.chunks = ClusterSource(self, IQCluster)
-        self.stream_blocks = ClusterSource(self, IQStreamBlock)
-        self.accumulations = ClusterSource(self, IQAccumCluster)
-        self.signal_captures = _SignalCaptures(self)
+        self.measurements = IQMeasurements(self)
         self._expected = np.ones(self.shape, dtype=bool)
         self._board_clocks = tuple(owner._clock_by_host[b.host] for b in self.boards)
         self._group_rows = {g: np.array([clock == g for clock in self._board_clocks]) for g in owner.clock_groups}
@@ -397,8 +375,7 @@ class IQReceiver(ClusterAssembler):
             self._subscribe_sensor_messages(board_index, iq, iq.subscribe_chunks)
             self._subscribe_sensor_messages(board_index, iq, iq.subscribe_accumulations)
 
-        self._signal_capture_consumers = []
-        self._signal_transports = [_BoardSignalTransport(self, board) for board in self.boards]
+        self._signal_transports = [_BoardSignalTransport(self, board, i) for i, board in enumerate(self.boards)]
 
         for transport in self._signal_transports:
             transport.start_watchdog()
@@ -416,7 +393,10 @@ class IQReceiver(ClusterAssembler):
 
     def _expected_for(self, cluster):
         mask = self._expected.copy()
-        mask[~self._group_rows[cluster.clock_group]] = False
+        if isinstance(cluster, IQCluster) and cluster.signal_board_index is not None:
+            mask[np.arange(len(mask)) != cluster.signal_board_index] = False
+        else:
+            mask[~self._group_rows[cluster.clock_group]] = False
         return mask
 
     def _complete(self, cluster):
@@ -427,12 +407,12 @@ class IQReceiver(ClusterAssembler):
     def acknowledge_signal_capture(self, capture):
         """Release a retained Signal event after host-side validation."""
 
-        if len(self.boards) != 1:
-            raise ValueError("explicit Signal acknowledgement requires one board")
+        if not any(b is capture.board for b in self.boards):
+            raise ValueError("Signal capture belongs to another receiver")
         generations = np.unique(np.asarray(capture.config_generation, dtype=np.uint32))
         if generations.size != 1:
             raise ValueError("Signal capture has inconsistent configuration generations")
-        self.boards[0].iq.acknowledge_signal_capture(int(generations[0]), int(capture.capture_id))
+        capture.board.iq.acknowledge_signal_capture(int(generations[0]), int(capture.capture_id))
 
     def _expire_cluster_caches(self):
         super()._expire_cluster_caches()
@@ -440,23 +420,9 @@ class IQReceiver(ClusterAssembler):
             for transport in self._signal_transports:
                 transport.retry_pending()
 
-    def _subscribe_capture(self, callback, auto_acknowledge):
-        if len(self.boards) != 1:
-            raise ValueError("Signal capture consensus is local to one board's shared BOOT net; " "use one IQReceiver per board")
-        handle = _SignalCaptureCallbackHandle(self, callback, self._signal_transports[0].assembler, auto_acknowledge)
-        self._signal_capture_consumers.append(handle)
-        return handle
-
-    def _unsubscribe_capture(self, handle):
-        if handle not in self._signal_capture_consumers:
-            return False
-        self._signal_capture_consumers.remove(handle)
-        return True
-
     def _close(self):
         for transport in self._signal_transports:
             transport.close()
-        self._signal_capture_consumers.clear()
         super()._close()
 
     def clear_chunks(self):
@@ -828,9 +794,13 @@ class IQReceiver(ClusterAssembler):
             return False
         fire = np.asarray(source.fire_time_ns, dtype=np.uint64)
         phases = fit.model.phase_offsets
+        epochs = np.frombuffer(fit.epoch, np.uint64).reshape(phases.shape)
+        if isinstance(source, IQSignalCapture) and source.board is not None:
+            board_index = self.boards.index(source.board)
+            phases = phases[board_index : board_index + 1]
+            epochs = epochs[board_index : board_index + 1]
         if fire.shape != phases.shape:
             return False
-        epochs = np.frombuffer(fit.epoch, np.uint64).reshape(fire.shape)
         centers = np.asarray(source.center_freq_hz)
         rates = np.asarray(source.sample_rate_hz)
         present = getattr(source, "completion", None)

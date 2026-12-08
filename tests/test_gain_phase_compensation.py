@@ -14,7 +14,7 @@ class _FakePool:
 
     def __init__(self):
         self.callback = None
-        self.chunks = SimpleNamespace(receiver=self, subscribe=self.subscribe)
+        self.measurements = {"interval": SimpleNamespace(receiver=self, subscribe=self.subscribe, cluster_type=IQCluster)}
 
     def subscribe(self, *, on_update=None, on_first=None, **kwargs):
         self.callback = on_update or on_first
@@ -73,7 +73,7 @@ class IQGainPhaseTests(unittest.TestCase):
 
     def test_backlog_stores_cluster_data_without_another_correction(self):
         pool = _FakePool()
-        backlog = IQBacklog(pool.chunks, delivery="first", accept_when=lambda c: c.expected_sensors_present, fields={"iq"}, size=2)
+        backlog = IQBacklog(pool.measurements["interval"], delivery="first", accept_when=lambda c: c.expected_sensors_present, fields={"iq"}, size=2)
         iq = np.ones((1, 2, 4, CHUNK_SAMPLES), dtype=np.complex64)
         from espargos.sensor_cluster import ClusterID
 

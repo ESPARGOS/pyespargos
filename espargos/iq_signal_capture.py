@@ -18,7 +18,7 @@ whole event. This module never publishes a shortened intersection.
 """
 
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -51,8 +51,11 @@ class IQSignalCapture:
     ``iq`` and ``sample_rx_gain`` have shape
     ``(board, row, column, capture_sample)``. ``source_chunk_start`` and
     ``source_chunk_end`` retain each sensor's raw 24-bit grid range for
-    diagnostics. Active receivers share the same source range. Inactive antennas have NaN IQ.
+    diagnostics. The receiver supplies the originating Board in ``board``.
+    The leading IQ dimension is one even in a multi-board pool. Active receivers share the same source range. Inactive antennas have NaN IQ.
     """
+
+    trigger_mode = "signal"
 
     capture_id: int
     sample_rate_hz: int
@@ -64,6 +67,28 @@ class IQSignalCapture:
     source_chunk_end: np.ndarray
     iq: np.ndarray
     sample_rx_gain: np.ndarray
+
+    board: object = None
+    clock_group: object = None
+
+    @property
+    def completion(self):
+        return np.isfinite(self.iq[..., 0])
+
+    def _select(self, mask):
+        present = self.completion
+        if not (present & mask).any():
+            return None
+        if not (present & ~mask).any():
+            return self
+        return replace(
+            self,
+            iq=np.where(mask[..., None], self.iq, np.nan),
+            sample_rx_gain=np.where(mask[..., None], self.sample_rx_gain, 255),
+            fire_time_ns=np.where(mask, self.fire_time_ns, 0),
+            source_chunk_start=np.where(mask, self.source_chunk_start, 0),
+            source_chunk_end=np.where(mask, self.source_chunk_end, 0),
+        )
 
     @property
     def chunk_count(self) -> int:

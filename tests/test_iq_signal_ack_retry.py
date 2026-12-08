@@ -1,12 +1,14 @@
 """A lost final ACK must recover without waiting for another RF capture."""
 
 import logging
+import threading
 from types import SimpleNamespace
 from clock_group_helpers import connected_pool
 from unittest.mock import Mock, patch
 
 from espargos.clustering import ClusterAssembler
-from espargos.iq_receiver import IQReceiver, _BoardSignalTransport, _SignalCaptures
+from espargos.iq_receiver import IQReceiver, _BoardSignalTransport
+from espargos.iq_measurements import IQMeasurements
 
 
 def receiver(send):
@@ -20,12 +22,13 @@ def receiver(send):
 
 def test_manual_acknowledgement_lasts_only_for_its_registration():
     rx = receiver(Mock())
-    rx._signal_capture_consumers = []
-    rx.signal_captures = _SignalCaptures(rx)
+    rx._cluster_callbacks = []
+    rx._cluster_callbacks_lock = threading.Lock()
+    rx.measurements = IQMeasurements(rx)
     consumer = Mock()
-    first = rx.signal_captures.subscribe(consumer, auto_acknowledge=False)
-    second = rx.signal_captures.subscribe(consumer, auto_acknowledge=False)
-    automatic = rx.signal_captures.subscribe(consumer)
+    first = rx.measurements["signal"].subscribe(consumer, auto_acknowledge=False)
+    second = rx.measurements["signal"].subscribe(consumer, auto_acknowledge=False)
+    automatic = rx.measurements["signal"].subscribe(consumer)
     transport = rx._signal_transports[0]
     assert not transport.auto_maintenance
     assert first.close()
@@ -121,3 +124,37 @@ def test_late_older_event_does_not_clear_a_newer_pending_ack():
         assert not transport.acknowledge(7, 0, "acceptance")
         assert transport.acknowledge(7, 0xFFFFFFFE, "late rejection")
     assert send.call_args.args == (7, 0)
+
+
+def test_signal_subscriptions_select_and_acknowledge_independent_boards():
+    from test_iq_signal_capture import _Revision, _cluster, IQ_SIGNAL_BANK_CHUNKS
+    import numpy as np
+
+    boards = [SimpleNamespace(host=f"board{i}", iq=Mock(), revision=_Revision()) for i in range(2)]
+    pool = connected_pool(boards)
+    rx = IQReceiver(pool)
+    all_events, selected, previews = [], [], []
+    try:
+        rx.measurements.subscribe(all_events.append)
+        signal = rx.measurements["signal"]
+        signal.chunks.subscribe(previews.append)
+        manual = signal.subscribe(on_first=selected.append, antennas=pool.select(boards=["board1"], antennas=[2]), accept_when=lambda c: c.capture_id == 7, auto_acknowledge=False)
+        for event_id in (7, 8):
+            for offset in range(IQ_SIGNAL_BANK_CHUNKS):
+                chunk = _cluster(event_id, offset, chunk_count=IQ_SIGNAL_BANK_CHUNKS)
+                for transport in rx._signal_transports:
+                    transport.feed(chunk)
+
+        assert [(c.board.host, c.capture_id) for c in all_events] == [("board0", 7), ("board1", 7), ("board0", 8), ("board1", 8)]
+        assert all(c.trigger_mode == "signal" for c in all_events)
+        assert not previews  # Complete captures never go to the preview source.
+        (capture,) = selected
+        assert capture.board is boards[1] and np.flatnonzero(capture.completion).tolist() == [2]
+        assert all_events[1].completion.all()
+        assert boards[0].iq.acknowledge_signal_capture.call_count == 2
+        boards[1].iq.acknowledge_signal_capture.assert_called_once_with(7, 8)
+        rx.acknowledge_signal_capture(capture)
+        boards[1].iq.acknowledge_signal_capture.assert_called_with(7, 7)
+        manual.close()
+    finally:
+        rx._close()

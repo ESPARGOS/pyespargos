@@ -67,8 +67,8 @@ def test_free_running_antennas_deliver_independent_partial_blocks_immediately():
     receiver.board_revisions = (SimpleNamespace(antenna_id_to_row_col=lambda n: divmod(n, 4)),)
     receiver._expected = np.ones((1, 2, 4), dtype=bool)
     partial, complete = [], []
-    receiver.stream_blocks.subscribe(partial.append)
-    receiver.stream_blocks.subscribe(complete.append, accept_when=lambda c: c.expected_sensors_present)
+    receiver.measurements["downsample"].subscribe(partial.append)
+    receiver.measurements["downsample"].subscribe(complete.append, accept_when=lambda c: c.expected_sensors_present)
     packet = IQStreamPacket(record(grid=0))
     for antenna in [3, 5]:
         receiver._input_queue.put_nowait((0, SimpleNamespace(antenna_id=antenna, payload=packet)))
@@ -84,7 +84,7 @@ def test_delayed_reports_do_not_redeliver_an_array_block():
     receiver.board_revisions = (SimpleNamespace(antenna_id_to_row_col=lambda n: divmod(n, 4)),)
     receiver._expected = np.ones((1, 2, 4), dtype=bool)
     received = []
-    receiver.stream_blocks.subscribe(received.append)
+    receiver.measurements["downsample"].subscribe(received.append)
     packet = IQStreamPacket(record(grid=(1 << 18) | (1 << 16) | 7))
     reports = [(0, SimpleNamespace(antenna_id=a, payload=packet)) for a in range(8)]
     for batch in (reports, reports[:3], reports):
@@ -230,7 +230,7 @@ def test_pilot_ignores_other_grid_even_when_generation_matches():
             on_first(block)
         return SimpleNamespace(close=lambda: None)
 
-    receiver = SimpleNamespace(boards=[board], stream_blocks=SimpleNamespace(subscribe=subscribe))
+    receiver = SimpleNamespace(boards=[board], measurements={"downsample": SimpleNamespace(subscribe=subscribe)})
     _, epoch, _ = _observe(receiver, SimpleNamespace(active=[0], mask=mask), 2437000000, 16000, 0.1, 1, lambda x: x, "test")
     assert (epoch == 107).all()
 

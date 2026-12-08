@@ -19,7 +19,7 @@ import numpy as np
 
 from espargos.sensor_backlog import BacklogField, SensorBacklog
 
-from .iq_cluster import CHUNK_SAMPLES
+from .iq_cluster import CHUNK_SAMPLES, IQCluster
 
 __all__ = ["IQBacklog"]
 
@@ -55,6 +55,8 @@ class IQBacklog(SensorBacklog):
         antennas=None,
         delivery="updates",
     ):
+        if source.cluster_type is not IQCluster:
+            raise ValueError('IQBacklog stores chunks. Use measurements["interval"] or measurements["signal"].chunks')
         super().__init__(
             sensor_shape=source.receiver.shape,
             field_specs=self.FIELD_SPECS,

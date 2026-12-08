@@ -71,8 +71,8 @@ def test_raw_and_accumulation_callbacks_do_not_block_each_other():
     pool = iq_receiver()
     pool._expected = np.ones((1, 2, 4), dtype=bool)
     seen = []
-    pool.chunks.subscribe(on_first=lambda cluster: seen.append(("raw", cluster)), accept_when=lambda c: c.expected_sensors_present)
-    pool.accumulations.subscribe(on_first=lambda cluster: seen.append(("accum", cluster)), accept_when=lambda c: c.coverage_consistent)
+    pool.measurements["interval"].subscribe(on_first=lambda cluster: seen.append(("raw", cluster)), accept_when=lambda c: c.expected_sensors_present)
+    pool.measurements["accumulate"].subscribe(on_first=lambda cluster: seen.append(("accum", cluster)), accept_when=lambda c: c.coverage_consistent)
 
     raw = IQCluster(1, [_Revision()], gain_phase_compensation=False)
     raw.clock_group = pool._board_clocks[0]
@@ -94,7 +94,7 @@ def test_accumulation_callback_accepts_only_the_configured_receivers():
     receiver._expected[0, 0, 3] = False
     receiver._expected[0, 1, 0] = False
     seen = []
-    receiver.accumulations.subscribe(on_first=seen.append, accept_when=lambda c: c.coverage_consistent)
+    receiver.measurements["accumulate"].subscribe(on_first=seen.append, accept_when=lambda c: c.coverage_consistent)
     cluster = IQAccumCluster(_packet(0), [_Revision()])
     cluster.clock_group = receiver._board_clocks[0]
     for antid in (0, 1, 2, 5, 6, 7):
@@ -110,7 +110,7 @@ def test_mixed_accumulation_rejects_mismatched_coverage():
     receiver._expected = np.zeros((1, 2, 4), dtype=bool)
     receiver._expected[0, 0, :2] = True
     seen = []
-    receiver.accumulations.subscribe(on_first=seen.append, accept_when=lambda c: c.coverage_consistent)
+    receiver.measurements["accumulate"].subscribe(on_first=seen.append, accept_when=lambda c: c.coverage_consistent)
     cluster = IQAccumCluster(_packet(0), [_Revision()])
     cluster.clock_group = receiver._board_clocks[0]
     for antid in (0, 1):
@@ -186,7 +186,7 @@ def test_mixed_raw_cluster_is_released_after_all_receivers_arrive():
     receiver._expected = np.zeros((1, 2, 4), dtype=bool)
     receiver._expected[0, 0, :2] = True
     seen = []
-    receiver.chunks.subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
+    receiver.measurements["interval"].subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
     cluster = IQCluster(1, [_Revision()], gain_phase_compensation=False)
     cluster.clock_group = receiver._board_clocks[0]
     cluster._completion[0, 0, 0] = True
@@ -228,3 +228,34 @@ def test_batched_profile_reports_input_coverage_even_with_missing_sections():
     assert cluster.is_batched
     assert cluster.input_coverage[0, 0, 0] == 12 / 128
     assert cluster.input_coverage[0, 0, 1] == 0
+
+
+def test_mode_subscriptions_follow_reports_and_keep_previews_separate():
+    from espargos.iq_rx_stream import IQStreamBlock, IQStreamPacket
+    from test_iq_rx_stream import record
+
+    receiver = iq_receiver()
+    all_reports, by_mode, preview = [], {}, []
+    try:
+        receiver.measurements.subscribe(all_reports.append)
+        for mode in ("interval", "signal", "accumulate", "batched_accumulate", "downsample"):
+            by_mode[mode] = []
+            receiver.measurements[mode].subscribe(by_mode[mode].append)
+        receiver.measurements["signal"].chunks.subscribe(preview.append)
+        interval = IQCluster(1, [_Revision()])
+        signal = IQCluster(2, [_Revision()])
+        signal.signal_board_index = 0
+        average = IQAccumCluster(_packet(0), [_Revision()])
+        batch = IQAccumCluster(_packet(0), [_Revision()])
+        batch.is_batched = True
+        stream = IQStreamBlock(IQStreamPacket(record()), [_Revision()])
+        for cluster in (interval, batch, signal, stream, average):
+            cluster.clock_group = receiver._board_clocks[0]
+            receiver._try_callbacks(cluster, final=True)
+        assert [c.trigger_mode for c in all_reports] == ["interval", "batched_accumulate", "downsample", "accumulate"]
+        assert [c.id for c in preview] == [signal.id]
+        assert not by_mode["signal"]
+        for c in all_reports:
+            assert by_mode[c.trigger_mode] == [c]
+    finally:
+        receiver._close()

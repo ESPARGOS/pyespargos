@@ -70,6 +70,10 @@ class IQCluster(SensorCluster):
 
     _missing_values = {"_sample_rx_gain": 255, "_capture_id": 0xFFFFFFFF, "_capture_chunk_offset": 0xFFFFFFFF}
 
+    @property
+    def trigger_mode(self):
+        return "signal" if self.signal_board_index is not None else "interval"
+
     def _signal_board_view(self):
         """Expose only the triggering board to its eight-sensor event assembler."""
         if len(self.board_revisions) == 1:

@@ -26,6 +26,10 @@ class IQAccumCluster(SensorCluster):
     each controller maintains its own configuration counter.
     """
 
+    @property
+    def trigger_mode(self):
+        return "batched_accumulate" if self.is_batched else "accumulate"
+
     def __init__(self, first_packet, board_revisions, gain_phase_compensation=False):
         super().__init__(board_revisions)
         self.is_batched = bool(first_packet.flags & iq_packet.IQ_ACCUM_FLAG_BATCHED)

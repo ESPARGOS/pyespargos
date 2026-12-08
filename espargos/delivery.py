@@ -21,6 +21,9 @@ class ClusterSource:
         for coincident events run in that order and share a read-only snapshot.
         Passing just a positional callback subscribes it to final snapshots.
         """
+        return self.receiver._register_subscription(Subscription(self.receiver, self.cluster_type, accept_when, self._antenna_mask(antennas), on_first=on_first, on_update=on_update, on_final=on_final))
+
+    def _antenna_mask(self, antennas):
         mask = None
         if antennas is not None:
             if antennas._pool is not self.receiver._owner:
@@ -29,7 +32,7 @@ class ClusterSource:
             for antenna in antennas.antennas:
                 b = self.receiver._owner.hosts.index(antenna.host)
                 mask[(b, *self.receiver.board_revisions[b].antenna_id_to_row_col(antenna.antid))] = True
-        return self.receiver._register_subscription(Subscription(self.receiver, self.cluster_type, accept_when, mask, on_first=on_first, on_update=on_update, on_final=on_final))
+        return mask
 
 
 class Subscription:
