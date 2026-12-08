@@ -252,6 +252,44 @@ class Calibration:
                 groups.append(replace(group, corrections=selected))
         return Calibration(tuple(groups), self.diagnostics)
 
+    def align(self, other, *, using):
+        """Combine two disjoint phase-and-delay groups in the reference of two jointly measured anchors.
+
+        Each anchor must have the same hardware state in its original group
+        and in the reference measurement. The returned calibration is independent
+        of the pool. Aligning stored results neither measures nor changes hardware.
+        """
+        if any(len(result.groups) != 1 for result in (self, other, using)):
+            raise ValueError("Select exactly one calibration group for each input")
+        left, right, reference = self.groups[0], other.groups[0], using.groups[0]
+        if reference.clock_group is None or any(g.clock_group != reference.clock_group for g in (left, right)):
+            raise ValueError("Reference alignment requires one known, shared clock group")
+        if len(reference.corrections) != 2:
+            raise ValueError("The reference must contain two jointly measured anchors")
+        if {c.state.antenna for c in left.corrections}.intersection(c.state.antenna for c in right.corrections):
+            raise ValueError("The two calibration groups must have disjoint antennas")
+        paths = {(c.state.direction, c.state.frequency_hz, c.state.sample_rate_hz, dict(c.state.settings).get("mode")) for group in (left, right, reference) for c in group.corrections}
+        if len(paths) != 1:
+            raise ValueError("The groups must share an RF path, direction, frequency and sample rate")
+
+        anchors = {c.state.antenna: c for c in reference.corrections}
+        corrections = []
+        for group in (left, right):
+            matches = [c for c in group.corrections if c.state.antenna in anchors]
+            if len(matches) != 1:
+                raise ValueError("Measure one reference anchor from each calibration group")
+            original = matches[0]
+            measured = anchors[original.state.antenna]
+            if original.state != measured.state or original.state.sample_origin_ns != measured.state.sample_origin_ns:
+                raise ValueError(f"{original.state.antenna}: anchor state changed between measurements")
+            # The anchor's correction in the new reference divided by its
+            # original correction is the transform for every group member.
+            phase = measured.phase_rad - original.phase_rad
+            delay = measured.delay_s - original.delay_s
+            corrections.extend(replace(c, phase_rad=c.phase_rad + phase, delay_s=c.delay_s + delay) for c in group.corrections)
+        aligned = replace(reference, corrections=tuple(corrections))
+        return Calibration((aligned,), {"method": "reference-alignment", "sources": (self, other), "reference": using})
+
     def merge(self, newer):
         """Replace complete groups, rejecting partial overlap.
 
