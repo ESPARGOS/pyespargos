@@ -59,6 +59,10 @@ class BLEPacketIQ:
             samples[position][start:end] = values
         return replace(self, samples=samples)
 
+    def channel_response(self, nfft=128, *, correct_timing=True):
+        """Estimate relative channel response across the occupied BLE bandwidth."""
+        return channel_response(self, nfft, correct_timing=correct_timing)
+
     def phase(self):
         """Full-packet relative field summary, sharing the IQ alignment."""
         from .ble_processing import BLEPhase

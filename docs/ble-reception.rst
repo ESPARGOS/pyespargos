@@ -150,7 +150,7 @@ identifies the modem setting used during capture.
 Phase and calibration
 ---------------------
 
-For uncalibrated phase, call ``receiver.phase(cluster, calibrated=False)``.
+For uncalibrated phase, call ``receiver.packet_iq(cluster).phase()``.
 The result contains unit phasors, coherence and a validity mask in array order.
 Use the mask to exclude sensors with insufficient or incoherent waveform
 data. With automatic gain, calibrated phase also needs a stable measured
@@ -181,7 +181,7 @@ Alignment and beamforming
 
 The offsets in the figure describe where the packet lands in each capture
 window. The direction estimate uses RF phase after compensating for those
-offsets. Call ``receiver.packet_iq(cluster, calibrated=False)`` for aligned
+offsets. Call ``receiver.packet_iq(cluster)`` for aligned
 samples. With the default ``calibrated=True``, the method also applies each
 sensor's reference correction. Missing or poorly aligned captures stay out
 of the phase estimate.
@@ -191,11 +191,11 @@ samples from longer captures even if a third antenna captured less of the
 packet. To combine measurements from several packets, combine their
 covariances. Each packet can have a different common phase::
 
-   iq = receiver.packet_iq(cluster)
+   iq = receiver.apply_calibration(cluster)
    phase = iq.phase()
    covariance, sample_counts = iq.covariance()
 
-* Use ``receiver.channel_response(cluster)`` for relative response across
+* Use ``iq.channel_response()`` for relative response across
   the BLE band. ``group_delay()`` estimates a phase slope where the
   waveform has enough power and coherence. The result is useful for
   comparing paths and is too narrowband for precision ranging.

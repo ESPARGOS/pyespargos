@@ -14,6 +14,10 @@ import uuid
 import numpy as np
 
 
+class CalibrationError(RuntimeError):
+    """A reference measurement failed or does not cover the supplied capture."""
+
+
 @dataclass(frozen=True, order=True)
 class Antenna:
     """A controller address and its hardware antenna ID (not row/column)."""

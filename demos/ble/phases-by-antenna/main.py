@@ -28,7 +28,7 @@ class BLEPhaseApplication(CombinedArrayMixin, ESPARGOSBluetoothApplication):
         super()._connected()
 
     def process_cluster(self, cluster):
-        iq = self.controller.receiver.packet_iq(cluster, calibrated=self.appconfig.get("calibrated"))
+        iq = self.packet_iq(cluster)
         covariance, counts = iq.covariance()
         if not np.any(np.triu(counts, k=1)):
             return None

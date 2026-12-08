@@ -245,7 +245,7 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(len(clusters), 1)
         self.assertEqual(clusters[0].packet.channel, 38)
         with self.assertRaises(BLECalibrationError):
-            self.receiver.phase(clusters[0])
+            self.receiver.apply_calibration(clusters[0]).phase()
 
     def test_new_generation_continues_raw_delivery_and_rejects_stale_reports(self):
         seen = []
@@ -404,7 +404,7 @@ class CalibrationTests(unittest.TestCase):
             self.assertTrue(receiver.is_calibrated())
             self.assertEqual(board.config["rf_switch"], 2)
             first = message(generation=board.config["generation"])
-            cluster = BLECluster("event", 0, first.payload, receiver.board_revisions)
+            cluster = receiver._create_cluster("packets", "event", 0, first)
             for a in range(8):
                 cluster.add_message(0, message(a, generation=board.config["generation"]))
             self.assertTrue(calibration.matches(cluster))
@@ -414,7 +414,7 @@ class CalibrationTests(unittest.TestCase):
 
             iq = BLEPacketIQ(np.repeat(measured.relative_phasors[..., None], 128, axis=-1), 4e6, frequency, 2e6, np.zeros(receiver.shape), np.ones(receiver.shape), 0, (0, 0, 0))
             with patch("espargos.ble_iq.align_packet_iq", return_value=iq):
-                corrected = receiver.phase(cluster)
+                corrected = receiver.apply_calibration(cluster).phase()
                 self.assertEqual(corrected.relative_phasors.shape, receiver.shape)
                 # Recover the incident phase after removing receiver and REF-only propagation.
                 np.testing.assert_allclose(corrected.relative_phasors / corrected.relative_phasors.flat[0], np.exp(1j * arrival_phase), atol=1e-6)
@@ -422,15 +422,15 @@ class CalibrationTests(unittest.TestCase):
                     receiver.apply_config({"rf_switch": route, "rx_gain": gain})
                     self.assertTrue(receiver.is_calibrated())
                     settings = 37 | route << 8 | gain << 16
-                    changed = BLECluster("changed", 0, message(settings=settings, generation=board.config["generation"], actual_rf=2).payload, receiver.board_revisions)
+                    changed = receiver._create_cluster("packets", "changed", 0, message(settings=settings, generation=board.config["generation"], actual_rf=2))
                     for a in range(8):
                         changed.add_message(0, message(a, settings=settings, generation=board.config["generation"], actual_rf=2))
-                    changed_phase = receiver.phase(changed).relative_phasors
+                    changed_phase = receiver.apply_calibration(changed).phase().relative_phasors
                     np.testing.assert_allclose(changed_phase / changed_phase.flat[0], np.exp(1j * arrival_phase), atol=1e-6)
                 cluster = changed
                 cluster.get_packet(0, 3).receiver_epoch += 1
                 with self.assertRaises(BLECalibrationError):
-                    receiver.phase(cluster)
+                    receiver.apply_calibration(cluster).phase()
 
     def test_capture_changes_preserve_calibration_but_tuning_does_not(self):
         from espargos.ble_calibration import BLECalibration

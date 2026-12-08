@@ -176,7 +176,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
             return
         b = cluster.board_index
         try:
-            iq = self.receiver.packet_iq(cluster)
+            iq = self.receiver.apply_calibration(cluster)
             phase = iq.phase()
         except BLECalibrationError as error:
             if self.controller.busy or received < self._measurement_after:

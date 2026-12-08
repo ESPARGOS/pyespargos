@@ -123,6 +123,10 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
         if received >= self._after and not self.controller.busy:
             self.controller.report_error(message)
 
+    def packet_iq(self, cluster):
+        receiver = self.controller.receiver
+        return receiver.apply_calibration(cluster) if self.appconfig.get("calibrated") else receiver.packet_iq(cluster)
+
     def process_cluster(self, cluster):
         """Compute one display result on the worker thread."""
         raise NotImplementedError

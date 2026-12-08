@@ -298,8 +298,26 @@ class WiFiIQReceiver(ClusterAssembler):
         "dsss": BacklogField((35,), np.complex64, per_sensor=True, fill_value=np.nan),
     }
 
-    def calibration_for(self, cluster):
-        correction = self._corrections.get(cluster.board_index)
+    def apply_calibration(self, cluster, csi_format=None):
+        """Correct the common training field, or request the spatial channels explicitly."""
+        from ..calibration import CalibrationError
+
+        correction = self._calibration_for(cluster)
+        if correction is None:
+            raise CalibrationError("No matching WiFi IQ reference for this packet")
+        if csi_format is None:
+            csi_format = "dsss" if cluster.is_11b else "lltf"
+        if csi_format == "lltf" and cluster.has_lltf:
+            return correction.apply_lltf(cluster.deserialize_csi_lltf())
+        if csi_format == "dsss" and cluster.is_11b:
+            return correction.apply_dsss(cluster.deserialize_csi_dsss())
+        if csi_format == "spatial" and cluster.spatial_csi is not None:
+            return correction.apply_spatial(cluster.spatial_csi)
+        raise ValueError(f"Packet does not contain {csi_format} CSI")
+
+    def _calibration_for(self, cluster):
+        """Look up the packet’s reference and account for each reporting antenna’s gain."""
+        correction = cluster._reference
         return correction.for_cluster(cluster) if correction is not None else None
 
     def __init__(self, owner):
@@ -486,7 +504,9 @@ class WiFiIQReceiver(ClusterAssembler):
                 if len(self._window_timing) > 4 * len(self.boards):
                     self._window_timing.popitem(last=False)
             timing = self._window_timing[session]
-        return WiFiIQCluster(key, self.board_revisions, timing, "training" if frame.rf_switch == 1 else self.estimator)
+        cluster = WiFiIQCluster(key, self.board_revisions, timing, "training" if frame.rf_switch == 1 else self.estimator)
+        cluster._reference = correction
+        return cluster
 
     def _on_cluster_updated(self, name, key, cluster):
         if self._superseded(cluster.board_index, cluster.frame.clock_epoch, cluster.frame.generation):
@@ -569,6 +589,7 @@ class WiFiIQReceiver(ClusterAssembler):
             with ExitStack() as restore:
                 correction = self._measure_reference(board_index, timeout, restore)
             self._corrections[board_index] = correction
+            return correction
 
     def _measure_reference(self, board_index, timeout, restore):
         board = self.boards[board_index]

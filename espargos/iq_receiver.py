@@ -23,7 +23,7 @@ from espargos import constants
 from espargos.board import EspargosHTTPStatusError
 from espargos.clustering import ClusterAssembler
 from espargos.sensor_calibration import SensorCalibration, compute_reference_path_delays
-from espargos.calibration import Calibration
+from espargos.calibration import Calibration, CalibrationError
 
 from .iq_measurements import IQMeasurements
 from ._iq_calibration import reference as iq_reference
@@ -61,7 +61,7 @@ def iq_receiver_config(config, antenna_id=0):
     raise ValueError(f"IQ config has no receiver entry for antenna {antenna_id}")
 
 
-class IQCalibrationError(RuntimeError):
+class IQCalibrationError(CalibrationError):
     """Raised when the IQ fine time/phase calibration fails."""
 
 

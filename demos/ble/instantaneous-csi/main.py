@@ -33,7 +33,7 @@ class BLEChannelApplication(ESPARGOSBluetoothApplication):
         return len(self.get_initial_config("pool", "hosts"))
 
     def process_cluster(self, cluster):
-        response = self.controller.receiver.channel_response(cluster, calibrated=self.appconfig.get("calibrated"), correct_timing=self.appconfig.get("correct_timing"), nfft=int(self.appconfig.get("nfft")))
+        response = self.packet_iq(cluster).channel_response(correct_timing=self.appconfig.get("correct_timing"), nfft=int(self.appconfig.get("nfft")))
 
         board = cluster.board_index
         valid = self._valid_bins(response)[board].reshape(8, -1)

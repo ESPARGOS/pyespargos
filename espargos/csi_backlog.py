@@ -234,8 +234,8 @@ class CSIBacklog(SensorBacklog):
 
         calibration = None
         if self._apply_calibration:
-            if hasattr(self._receiver, "calibration_for"):
-                calibration = self._receiver.calibration_for(clustered_csi)
+            if hasattr(self._receiver, "_calibration_for"):
+                calibration = self._receiver._calibration_for(clustered_csi)
                 if calibration is None:
                     return
             else:

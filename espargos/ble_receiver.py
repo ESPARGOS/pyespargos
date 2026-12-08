@@ -6,13 +6,14 @@ import numpy as np
 
 from .delivery import ClusterSource
 from .clustering import ClusterAssembler
+from .calibration import CalibrationError
 from .ble_cluster import BLECluster
 from .ble_association import packet_candidates
 
 __all__ = ["BLEReceiver", "BLECalibrationError"]
 
 
-class BLECalibrationError(RuntimeError):
+class BLECalibrationError(CalibrationError):
     """No applicable BLE phase calibration is available."""
 
 
@@ -78,7 +79,9 @@ class BLEReceiver(ClusterAssembler):
         return candidates[0].event_key if candidates else proposed_key
 
     def _create_cluster(self, cache_name, cluster_key, board_index, first_message):
-        return BLECluster(cluster_key, board_index, first_message.payload, self.board_revisions)
+        cluster = BLECluster(cluster_key, board_index, first_message.payload, self.board_revisions)
+        cluster._reference = self._calibrations.get(board_index)
+        return cluster
 
     def _expire_cluster_caches(self):
         # A busy advertiser can fill the cache before the time limit. Offer
@@ -198,43 +201,21 @@ class BLEReceiver(ClusterAssembler):
                     self._generations[b] = state["generation"]
                     self._epochs = {k: v for k, v in self._epochs.items() if k[0] != b}
 
-    def phase(self, cluster, *, calibrated=True):
-        """Estimate array-shaped phase, optionally applying a current calibration.
-
-        Raises BLECalibrationError if the event's receiver context does not match
-        the stored reference measurement. Raw packet callbacks remain available.
-        """
-        return self.packet_iq(cluster, calibrated=calibrated).phase()
-
-    def packet_iq(self, cluster, *, calibrated=True):
-        """Return aligned full-packet IQ with gain and optional REF correction.
-
-        Integer and fractional capture timing and its IF phase are corrected
-        separately for every packet. Packets retain an arbitrary common phase.
-        Use spatial covariance to combine them, not coherent sample averaging.
-        """
+    def packet_iq(self, cluster):
+        """Time-align this packet across receivers and return its uncalibrated IQ."""
         from .ble_iq import align_packet_iq
 
-        if not calibrated:
-            return align_packet_iq(cluster)
+        return align_packet_iq(cluster)
+
+    def apply_calibration(self, cluster):
+        """Time-align the packet and apply its measured reference to the full IQ waveform."""
         if (cluster.packet.settings >> 24) & 0xFF == 1:
             if any(not p.gain_reported for a in range(8) if (p := cluster.get_packet(cluster.board_index, a)) is not None):
                 raise BLECalibrationError("BLE AGC phase requires packet gain metadata. Update sensor firmware")
-        # Snapshot the applicable calibration before processing. A live RF
-        # switch can install a new generation while this packet is being aligned.
-        with self._state_lock:
-            calibration = self._calibrations.get(cluster.board_index)
-        if calibration is None:
-            raise BLECalibrationError("Calibrate BLE receivers before using corrected IQ")
-        if not calibration.matches(cluster):
-            raise BLECalibrationError("The BLE packet and calibration use different receiver settings or epochs")
-        return align_packet_iq(cluster).corrected(calibration.model)
-
-    def channel_response(self, cluster, *, calibrated=True, correct_timing=True, nfft=128):
-        """Relative channel response across the BLE band, not OFDM subcarriers."""
-        from .ble_iq import channel_response
-
-        return channel_response(self.packet_iq(cluster, calibrated=calibrated), nfft, correct_timing=correct_timing)
+        calibration = getattr(cluster, "_reference", None)
+        if calibration is None or not calibration.matches(cluster):
+            raise BLECalibrationError("No matching BLE reference for this packet’s settings and receiver epochs")
+        return self.packet_iq(cluster).corrected(calibration.model)
 
     def calibrate(self, *, board_index=0, samples=8, timeout=8.0, reference_address=None):
         """Measure narrowband phase on REF and restore the previous antenna input.

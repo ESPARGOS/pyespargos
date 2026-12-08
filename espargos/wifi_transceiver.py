@@ -21,13 +21,9 @@ from . import wifi
 from .clustering import ClusterAssembler
 from .sensor_calibration import ClockReferenceScope
 from .sensor_cluster import SensorCluster
-from .calibration import Antenna
+from .calibration import Antenna, CalibrationError
 
 __all__ = ["WiFiTransceiver", "CalibrationError"]
-
-
-class CalibrationError(RuntimeError):
-    """Raised when ESPARGOS calibration cannot collect usable calibration CSI."""
 
 
 # WiFi configuration fields that legitimately differ between boards. Pool-wide
@@ -137,7 +133,7 @@ class WiFiTransceiver(ClusterAssembler):
                 raise ValueError("Calibration antennas must belong to this pool")
         self._invalidate_association_timebase("calibration explicitly invalidated", antennas=antennas)
 
-    def calibration_for(self, cluster, *, calibration=None):
+    def _calibration_for(self, cluster, *, calibration=None):
         """Return the correction for the reporting antennas, or None without a common reference."""
         from .csi_scoped_calibration import WiFiPacketCalibrations
 
@@ -150,9 +146,9 @@ class WiFiTransceiver(ClusterAssembler):
         formats = {"lltf": "lltf", "ht20": "ht20ltf", "ht40": "ht40ltf", "he20": "he20ltf"}
         if csi_format not in formats or not getattr(cluster, "has_" + formats[csi_format]):
             raise ValueError(f"Packet does not contain {csi_format} CSI")
-        correction = self.calibration_for(cluster, calibration=calibration)
+        correction = self._calibration_for(cluster, calibration=calibration)
         if correction is None:
-            raise KeyError("No common WiFi calibration for the reporting antennas on this channel")
+            raise CalibrationError("No common WiFi calibration for the reporting antennas on this channel")
         return correction.apply(csi_format, getattr(cluster, "deserialize_csi_" + formats[csi_format])())
 
     def set_rf_switch(self, state: sensor.RFSwitchState | dict[int, sensor.RFSwitchState]):
