@@ -69,15 +69,7 @@ Common.ESPARGOSApplication {
 				currentValue: "FFT"
 			}
 
-            Label { text: "Multipath"; visible: !beamformerType.hasDelay }
-            Switch {
-                visible: !beamformerType.hasDelay
-                property string configKey: "beamformer.resolve_multiple_arrivals"
-                property string configProp: "checked"
-                Component.onCompleted: appDrawer.configManager.register(this)
-                onToggled: appDrawer.configManager.onControlChanged(this)
-            }
-
+            Common.MultipathSettings { configManager: appDrawer.configManager; visible: !beamformerType.hasDelay }
             Common.PolarizationDisplaySettings { configManager: appDrawer.configManager }
 
 			Label { text: "Azimuth pixels"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: advancedSettings.checked }

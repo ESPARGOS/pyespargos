@@ -24,16 +24,6 @@ GridLayout {
         Component.onCompleted: root.configManager.register(this)
         onActivated: root.configManager.onControlChanged(this)
     }
-    Label { text: "Multipath"; visible: smoothing.visible }
-    Switch {
-        id: smoothing
-        visible: method.currentText !== "Bartlett"
-        property string configKey: "beamformer.resolve_multiple_arrivals"
-        property string configProp: "checked"
-        Component.onCompleted: root.configManager.register(this)
-        onToggled: root.configManager.onControlChanged(this)
-        ToolTip.visible: hovered
-        ToolTip.text: "Use the packet history to resolve additional arrivals when the measurements support them."
-    }
+    MultipathSettings { configManager: root.configManager; visible: method.currentText !== "Bartlett" }
     PolarizationDisplaySettings { configManager: root.configManager }
 }

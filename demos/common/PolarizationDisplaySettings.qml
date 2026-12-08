@@ -14,8 +14,11 @@ GridLayout {
         spacing: root.columnSpacing
         HoverHandler { id: hover }
         ToolTip.visible: hover.hovered
-        ToolTip.text: show.enabled ? "Draw polarization ellipses where the measurements resolve both components."
-                                   : "Select random antenna feeds to receive data from both polarizations."
+        ToolTip.text: show.enabled
+            ? "Draw an ellipse at each measured direction. Its tilt and shape show how the electric field rotates.\n"
+              + "Turn off to hide the ellipses. Direction estimation still uses the antenna feed selections."
+            : "Polarization needs measurements from both antenna feeds. Select Random for the RF input\n"
+              + "and collect more packets."
         Label { text: "Polarization"; Layout.preferredWidth: 120; enabled: show.enabled }
         Switch {
             enabled: overlayModel.polarizationAvailable
