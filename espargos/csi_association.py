@@ -39,6 +39,8 @@ __all__ = [
     "FRAME_TIMESTAMP_TOLERANCE_NS",
     "FrameCandidate",
     "FrameMatch",
+    "FrameIdentity",
+    "FrameIdentityMatch",
     "FrameSignature",
     "frame_reference_timestamp_ns",
     "is_control_frame",
@@ -105,7 +107,7 @@ class FrameSignature:
 
 @dataclass(frozen=True)
 class FrameMatch:
-    """Successful comparison of two frame identities."""
+    """Successful comparison of two candidate reports."""
 
     timestamp_residual_ns: int | None
 
@@ -115,7 +117,7 @@ class FrameCandidate:
     """One cluster candidate: a signature plus its timestamp-matching policy.
 
     ``instance_id`` makes newly created cluster keys unique. :meth:`match` does
-    not compare it. Instead, identities match through their signatures and,
+    not compare it. Candidates match through their signatures and,
     when both belong to the same timing reference, their calibrated timestamps.
     """
 
@@ -135,7 +137,7 @@ class FrameCandidate:
         return self.signature.frame_key
 
     def match(self, other: "FrameCandidate") -> FrameMatch | None:
-        """Compare two identities using exact metadata and, when required, time."""
+        """Compare two candidates using exact metadata and, when required, time."""
 
         if self.signature != other.signature:
             return None
@@ -148,6 +150,11 @@ class FrameCandidate:
         if residual_ns > FRAME_TIMESTAMP_TOLERANCE_NS:
             return None
         return FrameMatch(timestamp_residual_ns=residual_ns)
+
+
+# Published names for the same association types.
+FrameIdentity = FrameCandidate
+FrameIdentityMatch = FrameMatch
 
 
 def frame_reference_timestamp_ns(
