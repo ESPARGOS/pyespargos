@@ -59,3 +59,21 @@ def test_late_antenna_cannot_resurrect_evicted_cluster(evict):
         pool.run(0)
         np.testing.assert_array_equal(before, log.get("completion"))
         assert log.version == version
+
+
+def test_timeout_notifies_final_even_after_the_last_revision_was_seen():
+    board = FakeBoard()
+    events = []
+    with Pool([board]) as pool:
+        source = pool.ble.packets
+        source.subscribe(on_first=lambda c: events.append(("first", c)), on_update=lambda c: events.append(("update", c)), on_final=lambda c: events.append(("final", c)))
+        board.emit(0)
+        pool.run(0)
+        pool.ble.settle_timeout = 0
+        pool.run(0)
+        pool.run(0)
+    assert [kind for kind, _ in events] == ["first", "update", "final"]
+    first, update, final = (cluster for _, cluster in events)
+    assert first is update
+    assert final.settled and not final.complete
+    assert final.id is first.id and final.revision == first.revision

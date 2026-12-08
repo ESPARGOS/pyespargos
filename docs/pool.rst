@@ -149,9 +149,13 @@ the callback receives another snapshot with the same ``id`` and a higher
 ``revision``. The earlier snapshot retains its original measurements.
 Pass ``on_first`` to receive the first accepted snapshot, or ``on_final`` to
 receive the snapshot at completion or timeout. You can register both callbacks
-and ``on_update`` in one subscription. A positional callback receives the final snapshot. A final snapshot can have missing antennas. Pass ``antennas=pool.select(...)``
-to restrict the measurement and its completion check to a selection.
-Selection preserves the pool's board, row and column indices.
+and ``on_update`` in one subscription. A positional callback receives the final snapshot.
+
+A final snapshot can have missing antennas. Pass ``antennas=pool.select(...)``
+to restrict delivery to a selection. The snapshot keeps the pool's board, row
+and column indices. Use ``expected_sensors_present`` to check whether every
+expected antenna in that selection reported. Use ``complete`` when you need
+a measurement from every sensor in the pool.
 
 A subscription works without a backlog. A backlog using updates replaces
 the existing packet's row while it remains in the buffer. Its ``version``

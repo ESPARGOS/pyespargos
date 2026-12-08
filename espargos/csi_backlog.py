@@ -31,7 +31,7 @@ class CSIBacklogFilter(BacklogFilter):
 
 
 def source_mac_matches(pattern):
-    """Build a host accept_when matching the source MAC (hex digits without separators)."""
+    """Build a host predicate matching the source MAC (hex digits without separators)."""
     return MACFilter(pattern)
 
 
