@@ -14,7 +14,7 @@ import platform
 import time
 
 import numpy as np
-from espargos.array_processing import bartlett_fft_2d, mdl_source_count, root_music_2d, steering_vectors_2d
+from espargos.algorithms.beamforming import bartlett_fft_2d, mdl_source_count, root_music_2d, steering_vectors_2d
 
 FREQUENCY = 2472e6
 

@@ -215,9 +215,9 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
 
         if display_mode in ["mvdr", "music"]:
             if display_mode == "music":
-                superres_delays, superres_pdps = espargos.delay_estimation.fdomain_to_tdomain_pdp_music(csi_backlog, chunksize=min(36, csi_backlog.shape[-1]))
+                superres_delays, superres_pdps = espargos.algorithms.delay_estimation.fdomain_to_tdomain_pdp_music(csi_backlog, chunksize=min(36, csi_backlog.shape[-1]))
             else:
-                superres_delays, superres_pdps = espargos.delay_estimation.fdomain_to_tdomain_pdp_mvdr(csi_backlog, chunksize=min(36, csi_backlog.shape[-1]))
+                superres_delays, superres_pdps = espargos.algorithms.delay_estimation.fdomain_to_tdomain_pdp_mvdr(csi_backlog, chunksize=min(36, csi_backlog.shape[-1]))
 
             superres_pdps_flat = np.reshape(superres_pdps, (-1, superres_pdps.shape[-1]))
             superres_pdps_flat_active = superres_pdps_flat[valid_antennas]

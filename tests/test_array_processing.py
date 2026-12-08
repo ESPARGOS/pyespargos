@@ -2,7 +2,7 @@
 
 import unittest
 import numpy as np
-from espargos.array_processing import music_spectrum, steering_vectors_2d
+from espargos.algorithms.beamforming import music_spectrum, steering_vectors_2d
 
 
 class MusicTests(unittest.TestCase):

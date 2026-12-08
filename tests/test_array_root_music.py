@@ -1,5 +1,5 @@
 import numpy as np
-from espargos.array_processing import root_music_2d, bartlett_fft_2d, mdl_source_count, steering_vectors_2d
+from espargos.algorithms.beamforming import root_music_2d, bartlett_fft_2d, mdl_source_count, steering_vectors_2d
 
 F = 299792458 / (2 * 0.06)
 
