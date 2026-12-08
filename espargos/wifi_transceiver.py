@@ -76,7 +76,7 @@ class WiFiTransceiver(ClusterAssembler):
         self._expected = np.ones(self.shape, dtype=bool)
         # Matching timestamps within FRAME_TIMESTAMP_TOLERANCE_NS is not transitive, so it cannot define dictionary-key equality.
         # Group candidates by exact Wi-Fi frame key, then check signatures and timestamp tolerance within that group.
-        self._association_index: dict[str, dict[wifi.WiFiFrameKey, set[wifi.WiFiFrameKey | csi_association.FrameIdentity]]] = {}
+        self._association_index: dict[str, dict[wifi.WiFiFrameKey, set[wifi.WiFiFrameKey | csi_association.FrameCandidate]]] = {}
 
         self._ota_cache_timeout = ota_cache_timeout
         self._emit_calibration_csi = False
@@ -589,7 +589,7 @@ class WiFiTransceiver(ClusterAssembler):
         self,
         board_index: int,
         sensor_message: sensor.SensorMessage,
-    ) -> csi_association.FrameIdentity | None:
+    ) -> csi_association.FrameCandidate | None:
         """Build one generic identity, or decline unsafe control association."""
 
         self._association_stats["observations"] += 1
@@ -601,7 +601,7 @@ class WiFiTransceiver(ClusterAssembler):
                 self._association_stats["dropped_without_calibration"] += 1
                 return None
             self._association_serial += 1
-            return csi_association.FrameIdentity(
+            return csi_association.FrameCandidate(
                 instance_id=self._association_serial,
                 signature=signature,
             )
@@ -611,7 +611,7 @@ class WiFiTransceiver(ClusterAssembler):
             self._association_stats["dropped_without_timestamp"] += 1
             return None
         self._association_serial += 1
-        return csi_association.FrameIdentity(
+        return csi_association.FrameCandidate(
             instance_id=self._association_serial,
             signature=signature,
             timestamp_ns=reference_timestamp_ns,
@@ -634,7 +634,7 @@ class WiFiTransceiver(ClusterAssembler):
         self,
         board_index: int,
         sensor_message: sensor.SensorMessage,
-    ) -> wifi.WiFiFrameKey | csi_association.FrameIdentity | None:
+    ) -> wifi.WiFiFrameKey | csi_association.FrameCandidate | None:
         self._observe_sensor_clock(board_index, sensor_message)
         stream_packet = sensor_message.payload
         if isinstance(stream_packet, csi_packet.CSIPacket):
@@ -664,7 +664,7 @@ class WiFiTransceiver(ClusterAssembler):
         sensor_message,
     ):
         candidates = []
-        is_csi = isinstance(proposed_key, csi_association.FrameIdentity)
+        is_csi = isinstance(proposed_key, csi_association.FrameCandidate)
         frame_key = proposed_key.frame_key if is_csi else proposed_key
         index = self._association_index.get(cache_name, {})
 
@@ -673,18 +673,18 @@ class WiFiTransceiver(ClusterAssembler):
             match = None
             if is_csi:
                 anchor = cluster.frame_identity
-                if isinstance(anchor, csi_association.FrameIdentity):
+                if isinstance(anchor, csi_association.FrameCandidate):
                     local_anchor = cluster._clock_anchors.get(proposed_key.reference_id)
                     if local_anchor is not None:
                         match = local_anchor.match(proposed_key)
                     elif anchor.signature == proposed_key.signature and not csi_association.is_control_frame(sensor_message.payload):
-                        match = csi_association.FrameIdentityMatch(None)
+                        match = csi_association.FrameMatch(None)
                 else:
                     # A cluster created from a WiFi TX report has no RX timestamp until CSI arrives.
-                    match = csi_association.FrameIdentityMatch(None)
-            elif isinstance(existing_key, csi_association.FrameIdentity):
+                    match = csi_association.FrameMatch(None)
+            elif isinstance(existing_key, csi_association.FrameCandidate):
                 # WiFi TX reports have no RX timestamp, so require a unique matching CSI cluster.
-                match = csi_association.FrameIdentityMatch(None)
+                match = csi_association.FrameMatch(None)
             if match is None:
                 continue
             position = cluster.get_sensor_position(board_index, sensor_message.antenna_id)
@@ -701,7 +701,7 @@ class WiFiTransceiver(ClusterAssembler):
             match, existing_key, cluster = candidates[0]
             if is_csi:
                 cluster._clock_anchors.setdefault(proposed_key.reference_id, proposed_key)
-            if is_csi and not isinstance(cluster.frame_identity, csi_association.FrameIdentity):
+            if is_csi and not isinstance(cluster.frame_identity, csi_association.FrameCandidate):
                 cluster.frame_identity = proposed_key
             self._association_stats["observations_matched"] += 1
             if match.timestamp_residual_ns is not None:
@@ -723,18 +723,18 @@ class WiFiTransceiver(ClusterAssembler):
     def _create_cluster(
         self,
         cache_name: str,
-        cluster_key: wifi.WiFiFrameKey | csi_association.FrameIdentity,
+        cluster_key: wifi.WiFiFrameKey | csi_association.FrameCandidate,
         board_index: int,
         first_message: sensor.SensorMessage,
     ) -> csi_cluster.CSICluster:
-        frame_key = cluster_key.frame_key if isinstance(cluster_key, csi_association.FrameIdentity) else cluster_key
+        frame_key = cluster_key.frame_key if isinstance(cluster_key, csi_association.FrameCandidate) else cluster_key
         cluster = csi_cluster.CSICluster(
             frame_key,
             self.board_revisions,
             gain_phase_compensation=self._gain_phase_enabled,
             frame_identity=cluster_key,
         )
-        cluster._clock_anchors = {cluster_key.reference_id: cluster_key} if isinstance(cluster_key, csi_association.FrameIdentity) else {}
+        cluster._clock_anchors = {cluster_key.reference_id: cluster_key} if isinstance(cluster_key, csi_association.FrameCandidate) else {}
         return cluster
 
     def _on_cluster_updated(

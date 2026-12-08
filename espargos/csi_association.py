@@ -10,7 +10,7 @@ The model deliberately separates two questions:
   they came from the same transmission. ACKs have little identifying metadata,
   and broken transmitters may reuse the same sequence number indefinitely.
 
-* ``FrameIdentity``: **Which particular transmission could this be?**
+* ``FrameCandidate``: **Which particular transmission could this be?**
 
   It wraps the signature with the association policy for one cluster candidate.
   With a common REFTX calibration, it also contains a calibrated timestamp and
@@ -23,7 +23,7 @@ Across independent references, ordinary frames can match by signature alone.
 Control frames such as ACKs need a shared timing reference. An observation
 that fits several transmissions is ambiguous and is discarded.
 
-The approximate 1 us comparison lives in :meth:`FrameIdentity.match`, not in
+The approximate 1 us comparison lives in :meth:`FrameCandidate.match`, not in
 Python equality. "Within 1 us" is not transitive and therefore cannot safely
 define hashing or ``__eq__``.
 """
@@ -37,8 +37,8 @@ from . import wifi
 __all__ = [
     "CONTROL_FRAME_TYPE",
     "FRAME_TIMESTAMP_TOLERANCE_NS",
-    "FrameIdentity",
-    "FrameIdentityMatch",
+    "FrameCandidate",
+    "FrameMatch",
     "FrameSignature",
     "frame_reference_timestamp_ns",
     "is_control_frame",
@@ -104,14 +104,14 @@ class FrameSignature:
 
 
 @dataclass(frozen=True)
-class FrameIdentityMatch:
+class FrameMatch:
     """Successful comparison of two frame identities."""
 
     timestamp_residual_ns: int | None
 
 
 @dataclass(frozen=True)
-class FrameIdentity:
+class FrameCandidate:
     """One cluster candidate: a signature plus its timestamp-matching policy.
 
     ``instance_id`` makes newly created cluster keys unique. :meth:`match` does
@@ -134,7 +134,7 @@ class FrameIdentity:
 
         return self.signature.frame_key
 
-    def match(self, other: "FrameIdentity") -> FrameIdentityMatch | None:
+    def match(self, other: "FrameCandidate") -> FrameMatch | None:
         """Compare two identities using exact metadata and, when required, time."""
 
         if self.signature != other.signature:
@@ -142,12 +142,12 @@ class FrameIdentity:
         if self.reference_id != other.reference_id:
             return None
         if self.reference_id is None:
-            return FrameIdentityMatch(timestamp_residual_ns=None)
+            return FrameMatch(timestamp_residual_ns=None)
 
         residual_ns = abs(self.timestamp_ns - other.timestamp_ns)
         if residual_ns > FRAME_TIMESTAMP_TOLERANCE_NS:
             return None
-        return FrameIdentityMatch(timestamp_residual_ns=residual_ns)
+        return FrameMatch(timestamp_residual_ns=residual_ns)
 
 
 def frame_reference_timestamp_ns(

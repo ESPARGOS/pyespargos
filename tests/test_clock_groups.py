@@ -8,7 +8,7 @@ import pytest
 
 from espargos import ClockGroup, Pool
 from espargos.calibration import Antenna, AntennaCorrection, Calibration, CalibrationGroup, CalibrationState
-from espargos.csi_association import FrameIdentity, FrameSignature
+from espargos.csi_association import FrameCandidate, FrameSignature
 from espargos.iq_packet import IQ_SYNC_INFO_GRID_SYNCED
 from espargos.iq_receiver import IQReceiver
 from espargos.wifi import WiFiFrameKey
@@ -128,7 +128,7 @@ def test_csi_matches_time_only_within_the_measured_reference(control):
     msg = SimpleNamespace(antenna_id=0, payload=SimpleNamespace(frame_ctrl=SimpleNamespace(type=1 if control else 2)))
 
     def obs(serial, time, reference):
-        return FrameIdentity(serial, sig, time, reference)
+        return FrameCandidate(serial, sig, time, reference)
 
     first = obs(1, 8000, "kit")
     cluster = rx._create_cluster("ota", first, 0, msg)
@@ -150,7 +150,7 @@ def test_csi_matches_time_only_within_the_measured_reference(control):
         second = rx._create_cluster("ota", distant, 1, msg)
         cache[distant] = second
         rx._on_cluster_cached("ota", distant, second)
-        assert match(FrameIdentity(6, sig), 2) is None
+        assert match(FrameCandidate(6, sig), 2) is None
 
 
 def test_independent_monitors_use_their_own_controller():
