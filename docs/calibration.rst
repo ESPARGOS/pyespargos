@@ -39,6 +39,7 @@ The result follows the signal you received.
   shifted bins as ``spectrum=values`` to correct the spectrum directly.
 * BLE returns aligned full-packet IQ. Call ``.phase()`` on the result for
   relative antenna phase or ``.channel_response()`` for its frequency response.
+
 The receiver uses the reference captured with the measurement. Pass
 ``calibration=result`` to select an explicit reference, for example after
 aligning two WiFi groups. When no applicable reference exists,
@@ -194,7 +195,11 @@ for a selection. Both return a :class:`Calibration <espargos.calibration.Calibra
 and save it in :attr:`pool.calibrations <espargos.pool.Pool.calibrations>`.
 Selecting sensors alone changes no settings.
 
-**Recalibrate whole groups.** After measuring ``[0, 1, 2]`` as one group:
+BLE and WiFi IQ retain one live packet reference per board and mode. A new
+measurement replaces that reference for future packets. Saved packets keep
+their original reference.
+
+**Recalibrate whole phase-and-delay groups.** After measuring ``[0, 1, 2]`` as one group:
 
 .. list-table::
    :header-rows: 1

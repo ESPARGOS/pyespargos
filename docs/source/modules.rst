@@ -49,13 +49,6 @@ espargos.pool
 
    The measurement boards grouped by clock source. See :ref:`pool-clock-groups`.
 
-.. py:attribute:: Pool.calibrations
-   :type: espargos.calibration.Calibration
-
-   Stored RX and TX calibration groups. Successful measurements update this
-   collection. Use :meth:`select() <espargos.calibration.Calibration.select>`
-   to obtain corrections for particular antennas.
-
 espargos.wifi_transceiver
 -------------------------
 
