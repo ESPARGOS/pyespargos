@@ -18,7 +18,6 @@ import PyQt6.QtCore
 from demos.common.application import ESPARGOSApplication
 
 from espargos import Pool, iq_tone
-from espargos.iq_cluster import CHUNK_SAMPLES
 from espargos.iq_rx_stream import receive_sample_rate
 from espargos.iq_receiver import IQReceiver, iq_receiver_config
 
@@ -61,7 +60,6 @@ class IQController(PyQt6.QtCore.QObject):
         self.logger = logger if logger is not None else logging.getLogger("pyespargos.iq_application")
         # GUI toggle: apply the fine calibration to displayed data
         self.apply_calibration = False
-        self._correction_cache = {}
         # reference-tone control: coalescing worker so the controller RPC never
         # blocks the GUI thread and rapid slider/field edits collapse to the last
         self._tone_state_lock = threading.Lock()
@@ -129,7 +127,6 @@ class IQController(PyQt6.QtCore.QObject):
         return True
 
     def _end_reference(self, succeeded):
-        self._correction_cache = {}
         if succeeded:
             self._calibration_error = ""
         self._set_sync_needed(not succeeded)
@@ -214,7 +211,6 @@ class IQController(PyQt6.QtCore.QObject):
                     return
                 self.apply_capture_patch(config)
             self._check_calibration_config(config)
-            self._correction_cache.clear()
             self.configApplied.emit(config)
             self.configChanged.emit(config)
         except Exception as e:
@@ -308,28 +304,8 @@ class IQController(PyQt6.QtCore.QObject):
 
     @PyQt6.QtCore.pyqtSlot(bool)
     def set_apply_calibration(self, enable):
-        """GUI toggle: apply the fine calibration to displayed data (demos
-        check this via :meth:`display_correction`)."""
+        """Apply the capture's reference to displayed phase measurements."""
         self.apply_calibration = bool(enable)
-
-    def cal_correction(self, board_index, antenna_id, n=CHUNK_SAMPLES):
-        """Per-fftshifted-bin correction for (board, firmware antenna id) at
-        FFT size n, from the pool's stored calibration; None if not
-        calibrated."""
-        corrections = self._correction_cache.get(n)
-        if corrections is None:
-            corrections = self.receiver.cal_correction(n)
-            if corrections is None:
-                return None
-            self._correction_cache[n] = corrections
-        row, col = self.receiver.boards[board_index].revision.antenna_id_to_row_col(antenna_id)
-        return corrections[board_index, row, col]
-
-    def display_correction(self, board_index, antenna_id, n=CHUNK_SAMPLES):
-        """Return a display correction while the current capture is calibrated."""
-        if not self.apply_calibration or self.syncNeeded:
-            return None
-        return self.cal_correction(board_index, antenna_id, n)
 
     # ---- reference tone ----
 

@@ -69,6 +69,7 @@ def test_signal_analyzer_splits_accumulation_into_display_sections():
     fake = SimpleNamespace(
         _pending_lock=threading.Lock(),
         _pending_clusters={0: (0.0, _cluster())},
+        display_mode="power",
         _display_epoch=None,
         _display_epoch_time=0.0,
         active_board=0,

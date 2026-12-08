@@ -93,6 +93,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
         self._pending_clusters = {}
         self._display_config = {}
         self._display_schedule = None
+        self._display_weights = None
         self._display_epoch = None
         self._stream_epochs = deque(maxlen=8)
         self._display_epoch_time = -1.0
@@ -216,6 +217,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
             return
         self.active_board = index
         self._stream_epochs.clear()
+        self._display_weights = None
         self._display_epoch = None
         self.block_acc = {}
         self.last_display_block = -1
@@ -387,10 +389,18 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
             else:
                 present = cluster.completion
                 epoch = ("raw", int(cluster.sync_info[present][0]) & 0xFFFF, int(cluster.sample_rate_hz[present][0]), bool(cluster.flags[present][0] & 256))
+            reference = None
+            if self.display_mode == "phase" and self.iqcontrol is not None and self.iqcontrol.apply_calibration:
+                reference = self.receiver.phase_reference_id(cluster)
+                epoch += (reference, self.fft_size)
             if epoch != self._display_epoch:
                 if arrived < self._display_epoch_time:
                     continue
                 self._display_epoch = epoch
+                self._display_weights = None
+                if reference is not None:
+                    weights = self.receiver.correction_for(cluster, self.fft_size)[board]
+                    self._display_weights = np.stack([weights[pos] for pos in positions])
                 self.block_acc = {}
                 self.block_time = {}
                 self.last_display_block = -1
@@ -536,11 +546,8 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
             spectra = np.fft.fftshift(np.fft.fft(np.asarray(windows) * self._win, axis=-1), axes=-1)
             masks = np.asarray(masks)
             if mode == "phase":
-                if self.iqcontrol is not None:
-                    for a in range(SENSOR_COUNT):
-                        corr = self.iqcontrol.display_correction(self.active_board, a, self.fft_size)
-                        if corr is not None:
-                            spectra[:, a] *= corr
+                if self._display_weights is not None:
+                    spectra *= self._display_weights
                 spectra *= np.conj(spectra[:, :1])
                 pooled = pool_complex_to_width(spectra, self.display_width)
                 pixels = (PHASE_MAPPER.cmap(PHASE_MAPPER.norm(np.angle(pooled))) * 255).astype(np.uint8)

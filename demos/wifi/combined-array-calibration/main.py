@@ -120,45 +120,18 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
     def onCSI(self, clustered_csi):
         preamble_format = self._configured_preamble_format()
 
-        if self.receiver.calibration is None:
+        try:
+            csi = self.receiver.apply_calibration(clustered_csi, preamble_format)
+        except (ValueError, espargos.CalibrationError):
             return
-
-        # Deserialize CSI based on preamble format
-        if preamble_format == "lltf":
-            if not clustered_csi.has_lltf:
-                self.logger.warning("Received CSI without LLTF data; skipping calibration update.")
-                return
-            csi = clustered_csi.deserialize_csi_lltf()
-            csi = self.receiver.calibration.apply_lltf(csi)
-            espargos.csi_processing.remove_mean_sto(csi)
-            espargos.csi_processing.interpolate_lltf_gap(csi)
-        elif preamble_format == "ht20":
-            if not clustered_csi.has_ht20ltf:
-                self.logger.warning("Received CSI without HT20-LTF data; skipping calibration update.")
-                return
-            csi = clustered_csi.deserialize_csi_ht20ltf()
-            csi = self.receiver.calibration.apply_ht20(csi)
-            espargos.csi_processing.remove_mean_sto(csi)
-            espargos.csi_processing.interpolate_ht20ltf_gap(csi)
-        elif preamble_format == "ht40":
-            if not clustered_csi.has_ht40ltf:
-                self.logger.warning("Received CSI without HT40-LTF data; skipping calibration update.")
-                return
-            csi = clustered_csi.deserialize_csi_ht40ltf()
-            csi = self.receiver.calibration.apply_ht40(csi)
-            espargos.csi_processing.remove_mean_sto(csi)
-            espargos.csi_processing.interpolate_ht40ltf_gap(csi)
-        elif preamble_format == "he20":
-            if not clustered_csi.has_he20ltf:
-                self.logger.warning("Received CSI without HE20-LTF data; skipping calibration update.")
-                return
-            csi = clustered_csi.deserialize_csi_he20ltf()
-            csi = self.receiver.calibration.apply_he20(csi)
-            espargos.csi_processing.remove_mean_sto(csi)
-            espargos.csi_processing.interpolate_he20ltf_gaps(csi)
-
-        else:
-            raise ValueError(f"Unsupported preamble format: {preamble_format}")
+        espargos.csi_processing.remove_mean_sto(csi)
+        interpolate = {
+            "lltf": espargos.csi_processing.interpolate_lltf_gap,
+            "ht20": espargos.csi_processing.interpolate_ht20ltf_gap,
+            "ht40": espargos.csi_processing.interpolate_ht40ltf_gap,
+            "he20": espargos.csi_processing.interpolate_he20ltf_gaps,
+        }
+        interpolate[preamble_format](csi)
 
         # Update calibration values with exponential decay filter
         update_rate = self.appconfig.get("update_rate")

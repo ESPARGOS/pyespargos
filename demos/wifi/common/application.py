@@ -134,7 +134,7 @@ class ESPARGOSWiFiApplication(CSIApplication):
     def _on_pool_calibration_finished(self, success: bool, _error_message: str):
         self.progressChanged.emit()
         if hasattr(self, "backlog"):
-            self.backlog.apply_calibration = bool(success and self.receiver.calibration is not None)
+            self.backlog.apply_calibration = bool(success)
             self.backlog.clear()
 
 

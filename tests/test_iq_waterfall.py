@@ -22,6 +22,8 @@ class WaterfallTests(unittest.TestCase):
             _fft_scale=1024,
             display_width=1,
             iqcontrol=None,
+            display_mode="power",
+            _display_weights=None,
             block_acc={},
             block_time={},
             complete_only=False,
@@ -142,7 +144,7 @@ class WaterfallTests(unittest.TestCase):
         self.app.display_width = 256
         render = self.module.EspargosSignalAnalyzer._render_block_rows
         for offset, correction in ((0, None), (1, 1j)):
-            self.app.iqcontrol = SimpleNamespace(display_correction=lambda *args: correction)
+            self.app._display_weights = correction
             with patch.object(self.module.time, "monotonic", return_value=offset):
                 render(self.app, [(offset * 4 + k, self.chunk) for k in range(4)], "phase")
             with patch.object(self.module.time, "monotonic", return_value=offset + 0.21):
