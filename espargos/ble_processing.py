@@ -167,14 +167,14 @@ class BLEPhase:
     ``valid`` is independent of the cluster's capture-completion mask. A received
     packet can fail waveform alignment. Invalid positions contain NaN. Vectors
     use the conventional complex receive-phase sign, conjugate to native taps.
-    ``amplitude`` retains RMS waveform magnitudes referred to gain index zero
+    ``rms_amplitude`` retains RMS waveform magnitudes referred to gain index zero
     for polarization reconstruction when measured gain is available. It is separate from the unit phasors and fit coherence.
     """
 
-    vector: np.ndarray
+    relative_phasors: np.ndarray
     coherence: np.ndarray
     valid: np.ndarray
-    amplitude: np.ndarray | None = None
+    rms_amplitude: np.ndarray | None = None
 
 
 def estimate_phase(cluster):

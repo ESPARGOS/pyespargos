@@ -30,8 +30,8 @@ def reference_response(phase):
     from espargos.ble_iq import BLEChannelResponse
 
     offsets = np.linspace(-0.5e6, 0.5e6, 33)
-    response = np.broadcast_to(phase.vector[..., None], (*phase.vector.shape, len(offsets)))
-    return BLEChannelResponse(offsets, response, np.ones(response.shape), np.ones(phase.vector.shape))
+    response = np.broadcast_to(phase.relative_phasors[..., None], (*phase.relative_phasors.shape, len(offsets)))
+    return BLEChannelResponse(offsets, response, np.ones(response.shape), np.ones(phase.relative_phasors.shape))
 
 
 class FakeBoard(Board):
@@ -118,7 +118,7 @@ class ClusterTests(unittest.TestCase):
             cluster.add_message(0, message(a))
         with patch("espargos.ble_iq.waveform", return_value=Waveform(np.ones(600, complex), 100, 500, 4, 0)), patch("espargos.ble_iq.align_waveforms", return_value=WaveformAlignment(0, 0.4, 0.99)):
             phase = estimate_phase(cluster)
-        self.assertEqual(phase.vector.shape, cluster.shape)
+        self.assertEqual(phase.relative_phasors.shape, cluster.shape)
         self.assertTrue(phase.valid.all())
         self.assertTrue(cluster.is_complete)
         cluster.packet.phy = 3
@@ -335,14 +335,14 @@ class GainMetadataTests(unittest.TestCase):
         with patch("espargos.ble_iq.waveform", side_effect=wave), patch("espargos.ble_iq.align_waveforms", return_value=WaveformAlignment(0, 0, 1)):
             phase = estimate_phase(cluster)
         expected *= np.conj(expected.flat[0])
-        np.testing.assert_allclose(phase.vector, expected, atol=1e-6)
-        np.testing.assert_allclose(phase.amplitude, amplitudes, atol=1e-6)
+        np.testing.assert_allclose(phase.relative_phasors, expected, atol=1e-6)
+        np.testing.assert_allclose(phase.rms_amplitude, amplitudes, atol=1e-6)
         cluster.get_packet(0, 7).rx_gain = None
         with patch("espargos.ble_iq.waveform", side_effect=wave), patch("espargos.ble_iq.align_waveforms", return_value=WaveformAlignment(0, 0, 1)):
             partial = estimate_phase(cluster)
         position = cluster.get_sensor_position(0, 7)
         self.assertFalse(partial.valid[position])
-        self.assertTrue(np.isnan(partial.amplitude[position]))
+        self.assertTrue(np.isnan(partial.rms_amplitude[position]))
         self.assertEqual(partial.valid.sum(), 7)
 
 
@@ -411,12 +411,12 @@ class CalibrationTests(unittest.TestCase):
             measured = BLEPhase(np.exp(1j * (receiver_phase + arrival_phase)), np.ones(receiver.shape), np.ones(receiver.shape, bool))
             from espargos.ble_iq import BLEPacketIQ
 
-            iq = BLEPacketIQ(np.repeat(measured.vector[..., None], 128, axis=-1), 4e6, frequency, 2e6, np.zeros(receiver.shape), np.ones(receiver.shape), 0, (0, 0, 0))
+            iq = BLEPacketIQ(np.repeat(measured.relative_phasors[..., None], 128, axis=-1), 4e6, frequency, 2e6, np.zeros(receiver.shape), np.ones(receiver.shape), 0, (0, 0, 0))
             with patch("espargos.ble_iq.align_packet_iq", return_value=iq):
                 corrected = receiver.phase(cluster)
-                self.assertEqual(corrected.vector.shape, receiver.shape)
+                self.assertEqual(corrected.relative_phasors.shape, receiver.shape)
                 # Recover the incident phase after removing receiver and REF-only propagation.
-                np.testing.assert_allclose(corrected.vector / corrected.vector.flat[0], np.exp(1j * arrival_phase), atol=1e-6)
+                np.testing.assert_allclose(corrected.relative_phasors / corrected.relative_phasors.flat[0], np.exp(1j * arrival_phase), atol=1e-6)
                 for route, gain in ((3, 40), (4, 25), (2, 60)):
                     receiver.apply_config({"rf_switch": route, "rx_gain": gain})
                     self.assertTrue(receiver.is_calibrated())
@@ -424,7 +424,7 @@ class CalibrationTests(unittest.TestCase):
                     changed = BLECluster("changed", 0, message(settings=settings, generation=board.config["generation"], actual_rf=2).payload, receiver.board_revisions)
                     for a in range(8):
                         changed.add_message(0, message(a, settings=settings, generation=board.config["generation"], actual_rf=2))
-                    changed_phase = receiver.phase(changed).vector
+                    changed_phase = receiver.phase(changed).relative_phasors
                     np.testing.assert_allclose(changed_phase / changed_phase.flat[0], np.exp(1j * arrival_phase), atol=1e-6)
                 cluster = changed
                 cluster.get_packet(0, 3).receiver_epoch += 1

@@ -107,7 +107,7 @@ def calibrate(receiver, board_index, samples, timeout, reference_address):
                 if not np.any(valid & (counts < samples)):
                     return
                 epochs.update(context)
-                vector = phase.vector[board_index]
+                vector = phase.relative_phasors[board_index]
                 phase_sum[valid] += vector[valid] * vector[0, 0].conj()
                 counts[valid] += 1
                 responses.append(channel_response(iq))

@@ -49,7 +49,7 @@ def analyze(path):
                     rssi=float(np.median(rssis)),
                     samples_per_sensor=float(np.isfinite(iq.samples).sum() / 8),
                     latency=event["latency"],
-                    vector=phase.vector.ravel(),
+                    vector=phase.relative_phasors.ravel(),
                     routes=cluster.rf_switch_state.ravel(),
                 )
             )

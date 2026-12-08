@@ -24,7 +24,7 @@ class TimingTests(unittest.TestCase):
         with patch("espargos.ble_iq.waveform", side_effect=lambda packet, *a, **kw: packet.wave):
             iq = align_packet_iq(cluster)
         np.testing.assert_array_equal(iq.valid.ravel(), [False] + [True] * 7)
-        np.testing.assert_allclose(np.angle(iq.phase().vector.ravel()[1:]), np.arange(7) * 0.2, atol=0.002)
+        np.testing.assert_allclose(np.angle(iq.phase().relative_phasors.ravel()[1:]), np.arange(7) * 0.2, atol=0.002)
         response = channel_response(iq)
         np.testing.assert_array_equal(np.any(response.coherence > 0.8, axis=-1), iq.valid)
 
@@ -97,7 +97,7 @@ class TimingTests(unittest.TestCase):
                     iq = align_packet_iq(cluster)
                     self.assertTrue(iq.valid.all())
                     self.assertGreater(iq.samples.shape[-1], 800)
-                    vector = iq.phase().vector.ravel()
+                    vector = iq.phase().relative_phasors.ravel()
                     np.testing.assert_allclose(vector, np.exp(1j * phases), atol=0.004)
                     np.testing.assert_allclose(iq.delays.ravel(), -origins / 2, atol=0.002)
 

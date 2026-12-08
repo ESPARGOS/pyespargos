@@ -197,13 +197,13 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
                 self._beamformers[b] = AdvertiserBeamformer()
             result = self._beamformers[b].process(
                 identity,
-                phase.vector[b].ravel()[order],
+                phase.relative_phasors[b].ravel()[order],
                 cluster.rf_switch_state[b].ravel()[order],
                 received,
                 resolution,
                 channel_frequency(packet.channel),
                 config,
-                amplitude=phase.amplitude[b].ravel()[order] if phase.amplitude is not None else None,
+                amplitude=phase.rms_amplitude[b].ravel()[order] if phase.rms_amplitude is not None else None,
                 orientations=orientations,
                 covariance=covariance[np.ix_(order.ravel(), order.ravel())],
                 sample_counts=sample_counts[np.ix_(order.ravel(), order.ravel())],
@@ -217,7 +217,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
             # A sparse random-feed window may temporarily lack coverage. Keep
             # the last usable frame until its normal age limit expires.
             if np.any(power > 0):
-                dual_feed = phase.amplitude is not None and self._beamformers[b].has_both_feeds(identity)
+                dual_feed = phase.rms_amplitude is not None and self._beamformers[b].has_both_feeds(identity)
                 self.spectrumArrived.emit((identity, b), (power * float(np.min(phase.coherence[b][phase.valid[b]])), directions, jones, dual_feed), received)
 
     @QtCore.pyqtSlot(object, object, float)
