@@ -148,7 +148,7 @@ def estimate(clusters, positions, primary, secondary, minimum=5):
     raise CalibrationError(f"Channel {primary}/{secondary}: need {minimum} complete reference packets for the selected {len(positions)} antennas; received {len(matching)} matching packets")
 
 
-def calibrate(pool, *, antennas, duration=2, cable_lengths=None, cable_velocity_factors=None, run_in_thread=True):
+def calibrate(pool, *, antennas, duration=2, cable_lengths=None, cable_velocity_factors=None, run_in_thread=True, reference_only=False):
     """Measure the selected WiFi antennas on their existing channels.
 
     One reference capture per channel, without retuning receivers. ``duration``
@@ -165,9 +165,13 @@ def calibrate(pool, *, antennas, duration=2, cable_lengths=None, cable_velocity_
     positions = {a: (indices[a.host], *pool.boards[indices[a.host]].revision.antenna_id_to_row_col(a.antid)) for a in selected}
     # Keep the array-shaped model’s original time origin at its first measured position.
     selected.sort(key=positions.__getitem__)
-    pool._owner.calibrations._check_replacement((a, "rx", current[a].frequency_hz) for a in selected)
-    pool._invalidate_association_timebase("new WiFi calibration started", warn=False, invalidate_scoped=False, antennas=selected)
-    current = states(pool)
+    if reference_only:
+        if len(selected) != 2 or len({(current[a].frequency_hz, current[a].settings) for a in selected}) != 1:
+            raise ValueError("Select two distinct WiFi anchors on the same channel")
+    else:
+        pool._owner.calibrations._check_replacement((a, "rx", current[a].frequency_hz) for a in selected)
+        pool._invalidate_association_timebase("new WiFi calibration started", warn=False, invalidate_scoped=False, antennas=selected)
+        current = states(pool)
     groups = {}
     for a in selected:
         cfg = dict(current[a].settings)
@@ -216,7 +220,8 @@ def calibrate(pool, *, antennas, duration=2, cable_lengths=None, cable_velocity_
             measured.append(CalibrationGroup(tuple(corrections), clock_group=clock))
             for a, d, phi in zip(members, delay, phase):
                 measured_times[a] = CSIAlignment(measured[-1].reference_id, (primary, secondary), float(d), float(phi))
-    pool._clear_cluster_cache("ota")
+    if not reference_only:
+        pool._clear_cluster_cache("ota")
     after = states(pool)
     if any(after.get(a) != current[a] for a in selected):
         from .wifi_transceiver import CalibrationError
@@ -228,7 +233,8 @@ def calibrate(pool, *, antennas, duration=2, cable_lengths=None, cable_velocity_
             from .wifi_transceiver import CalibrationError
 
             raise CalibrationError("WiFi clock changed while publishing the calibration")
-        pool._measured_times.update(measured_times)
-        pool._refresh_dense_calibration(cable_lengths, cable_velocity_factors)
+        if not reference_only:
+            pool._measured_times.update(measured_times)
+            pool._refresh_dense_calibration(cable_lengths, cable_velocity_factors)
     result = Calibration(tuple(measured), {"method": "wifi-reference"})
     return result

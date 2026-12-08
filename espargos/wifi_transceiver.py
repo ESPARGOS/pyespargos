@@ -459,6 +459,21 @@ class WiFiTransceiver(ClusterAssembler):
         antennas = list(self.get_calibration_states())
         return self._owner.select(antennas=antennas).calibrate(duration=duration)
 
+    def measure_reference(self, first: Antenna, second: Antenna, *, duration=2):
+        """Measure the relative WiFi phase and delay of two anchors without replacing their groups."""
+        from .csi_scoped_calibration import calibrate
+
+        owner = self._owner
+        antennas = (first, second)
+        with owner._lock:
+            if first == second or any(a not in owner.antennas for a in antennas):
+                raise ValueError("Supply two distinct anchor antennas belonging to the pool")
+            owner.open()
+            owner._read_clocks()
+            clock = owner._selected_clock(antennas)
+            with owner._using_clock(clock):
+                return calibrate(self, antennas=antennas, duration=duration, run_in_thread=not self.processing, reference_only=True, **owner.reference_cables)
+
     @property
     def calibration(self) -> csi_calibration.CSICalibration | None:
         """

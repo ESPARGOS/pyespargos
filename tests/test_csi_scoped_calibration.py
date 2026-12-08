@@ -147,6 +147,25 @@ class ScopedCSITests(unittest.TestCase):
         b.wifi_rx.set_reference_config.assert_called_with({"channel-primary": 6, "channel-secondary": 0})
         b.wifi_rx.set_channel_overrides.assert_not_called()
 
+    def test_reference_capture_keeps_active_groups_and_timing(self):
+        p, board = self.fake_pool()
+        antennas = [Antenna("a", i) for i in range(4)]
+        with patch("espargos.csi_scoped_calibration.compute_reference_path_delays", return_value=np.zeros((1, 2, 4))), patch("espargos.csi_scoped_calibration.estimate", side_effect=lambda c, pos, p, s: (np.zeros(len(pos)), np.zeros(len(pos)))):
+            left = calibrate(p, antennas=antennas[:2], duration=0.001)
+            right = calibrate(p, antennas=antennas[2:], duration=0.001)
+            active = p._owner.calibrations = left.merge(right)
+            times = dict(p._measured_times)
+            p._refresh_dense_calibration.reset_mock()
+            reference = calibrate(p, antennas=antennas[1:3], duration=0.001, reference_only=True)
+            result = left.align(right, using=reference)
+        result.require_coherent([states(p)[a] for a in antennas])
+        self.assertIs(p._owner.calibrations, active)
+        self.assertEqual(p._measured_times, times)
+        p._refresh_dense_calibration.assert_not_called()
+        board.wifi_rx.set_rf_switch.assert_called_with(2)
+        with self.assertRaisesRegex(ValueError, "same channel"):
+            calibrate(p, antennas=[antennas[0], Antenna("a", 7)], reference_only=True)
+
     def test_failure_restores_without_publishing(self):
         p, b = self.fake_pool()
         with patch("espargos.csi_scoped_calibration.compute_reference_path_delays", return_value=np.zeros((1, 2, 4))), patch("espargos.csi_scoped_calibration.estimate", side_effect=CalibrationError("missing")):
