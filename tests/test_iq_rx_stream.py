@@ -309,7 +309,7 @@ def test_partial_path_change_preserves_only_definitively_rejected_boards(rejecti
     with pytest.raises(RuntimeError, match="second"):
         receiver.apply_config({"capture_path": "wifi"})
     changed_hosts = ["first"] if rejection in (400, 409) else ["first", "second"]
-    models.without.assert_called_once_with({Antenna(host, a) for host in changed_hosts for a in range(8)})
+    models.without.assert_called_once_with({Antenna(host, a) for host in changed_hosts for a in range(8)}, mode=None)
     assert np.isnan(receiver._fit().model.phase_offsets[0]).all()
     assert np.isnan(receiver._fit().model.phase_offsets[1]).all() == ("second" in changed_hosts)
 

@@ -79,7 +79,10 @@ def refresh(owner, timeout):
         final = [_rpc(b, "iq/tx") for b in boards]
         if any((x["boot_id"], x["origin_ns"]) != (y["boot_id"], y["origin_ns"]) for old, new in zip(after, final) for x, y in zip(old["sensors"], new["sensors"])):
             raise RuntimeError("Sensor restarted while transferring calibration")
-        owner._phase_delay_calibration = updated
+        with owner._calibration_lock:
+            if owner._phase_delay_calibration is not calibration:
+                raise RuntimeError("A calibration was invalidated while transferring sample origins")
+            owner._phase_delay_calibration = updated
         receiver = owner._receivers.get("iq")
         for group, fit in (receiver._fits.items() if receiver is not None else ()):
             if fit.model is None:
@@ -100,7 +103,7 @@ def refresh(owner, timeout):
             fit.grid_origin = grid
         return updated
     except Exception:
-        owner._phase_delay_calibration = owner._phase_delay_calibration.without(owner.antennas)
+        owner._forget_calibration(owner.antennas)
         for b in boards:
             try:
                 _rpc(b, "iq/tx", {"muted": True})

@@ -688,7 +688,7 @@ class IQReceiver(ClusterAssembler):
             rejected = {b.host for b, error in zip(self.boards, errors) if isinstance(error, EspargosHTTPStatusError) and error.status in (400, 409)}
             changed = {antenna for antenna in invalid if antenna.host not in rejected}
             if changed:
-                self._owner._phase_delay_calibration = self._owner._phase_delay_calibration.without(changed)
+                self._owner._forget_calibration(changed)
                 self._invalidate_rx_phases(changed)
         failed = [f"{self.boards[i].host}: {e}" for i, e in enumerate(errors) if e is not None]
         if failed:
@@ -814,6 +814,11 @@ class IQReceiver(ClusterAssembler):
         """Whether every reporting antenna shares a reference valid for this capture."""
         return self._reference_for(capture) is not None
 
+    def phase_reference_id(self, capture):
+        """Identify the measured phase reference shared by these receivers, or None."""
+        match = self._reference_for(capture)
+        return match[0].reference_id if match is not None else None
+
     def correction_for(self, capture, fft_size, *, calibration=None):
         """Read-only FFT-shifted correction factors, or None without a matching reference."""
         if not isinstance(fft_size, (int, np.integer)) or fft_size < 1:
@@ -877,7 +882,7 @@ class IQReceiver(ClusterAssembler):
             try:
                 return self._sync(center_hz, rx_gain, attempts, cable_lengths, cable_velocity_factors, timeout, iq_ready_timeout, scope=scope, publish=True)
             except Exception:
-                self._owner._phase_delay_calibration = self._owner._phase_delay_calibration.without(antennas)
+                self._owner._forget_calibration(antennas)
                 raise
 
     def _sync(self, center_hz=None, rx_gain=None, attempts=5, cable_lengths=None, cable_velocity_factors=None, timeout=3.0, iq_ready_timeout=3.0, *, scope=None, publish=False):
@@ -992,5 +997,5 @@ class IQReceiver(ClusterAssembler):
 
         if publish:
             result = snapshot(self, scope=scope)
-            self._owner._phase_delay_calibration = self._owner._phase_delay_calibration.merge(result)
+            self._owner._publish_calibration(result)
         return calibration

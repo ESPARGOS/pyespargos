@@ -455,6 +455,7 @@ class WiFiTransceiver(ClusterAssembler):
         if enabled == self._gain_phase_enabled:
             return
         self._gain_phase_enabled = enabled
+        self.invalidate_calibration()
         self._clear_cluster_cache(_CACHE_OTA)
         self._clear_cluster_cache(_CACHE_CALIBRATION)
 
@@ -526,6 +527,7 @@ class WiFiTransceiver(ClusterAssembler):
             had_calibration = self._calibration is not None
             self._calibration = None
             if invalidate_scoped:
+                self._owner._forget_calibration(affected, mode="wifi")
                 self._wifi_calibration_epoch += 1
                 for a in affected:
                     self._wifi_calibration_epochs[a] = self._wifi_calibration_epoch
@@ -644,6 +646,8 @@ class WiFiTransceiver(ClusterAssembler):
 
         for existing_key in index.get(frame_key, ()):
             cluster = cache[existing_key]
+            if cluster._capture_states is not self._capture_states:
+                continue
             match = None
             if is_csi:
                 anchor = cluster.frame_identity
@@ -686,6 +690,8 @@ class WiFiTransceiver(ClusterAssembler):
             return existing_key
 
         if proposed_key in cache:
+            if cache[proposed_key]._capture_states is not self._capture_states:
+                return None
             if is_csi and proposed_key.reference_id is not None:
                 self._association_stats["dropped_ambiguous"] += 1
                 return None

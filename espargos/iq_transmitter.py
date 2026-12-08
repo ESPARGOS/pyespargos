@@ -367,7 +367,7 @@ class IQTransmitter:
                 raise ValueError("Scheduled updates require running TX with unchanged replay length")
             # Resizing restarts these antennas. Invalidate all affected corrections
             # together before the controller workers start changing modes.
-            self.owner._phase_delay_calibration = self.owner._phase_delay_calibration.without(Antenna(self.boards[i].host, a) for i, antennas in resize_groups for a in antennas)
+            self.owner._forget_calibration(Antenna(self.boards[i].host, a) for i, antennas in resize_groups for a in antennas)
 
         def apply_board(i, board):
             scene = {}

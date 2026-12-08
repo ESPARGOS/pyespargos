@@ -258,12 +258,24 @@ class Calibration:
         except KeyError:
             return False
 
-    def without(self, antennas):
-        """Discard both directions for antennas whose RF state changed."""
+    def without(self, antennas, *, mode=None):
+        """Forget the selected antennas while keeping unrelated groups and roles."""
         removed = set(antennas)
-        covered = {c.state.antenna for g in self.phase_delay_groups for c in g.corrections}
-        covered.update(a for ref in self.packet_references for a in ref.antennas)
-        return self.select(antennas=covered - removed)
+        if not removed or not any((mode is None or group.mode == mode) and removed.intersection(group.antennas) for group in self.groups):
+            return self
+        groups = []
+        for group in self.groups:
+            if mode is not None and group.mode != mode:
+                groups.append(group)
+            elif isinstance(group, PacketReference):
+                members = tuple(a for a in group.antennas if a not in removed)
+                if members:
+                    groups.append(replace(group, antennas=members))
+            else:
+                remaining = tuple(c for c in group.corrections if c.state.antenna not in removed)
+                if remaining:
+                    groups.append(replace(group, corrections=remaining))
+        return Calibration(tuple(groups), self.diagnostics)
 
     def retime(self, states):
         """Transfer IQ corrections to new sample origins without remeasuring RF.
