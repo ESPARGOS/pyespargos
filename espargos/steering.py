@@ -18,6 +18,18 @@ class Beamspace:
     azimuth_deg: float = 0
     elevation_deg: float = 0
 
+    @classmethod
+    def from_coordinates(cls, u, v):
+        """Construct a front-facing direction from normalized horizontal and vertical beamspace coordinates."""
+        u, v = _finite(u, "u"), _finite(v, "v")
+        radius = math.hypot(u, v)
+        if radius > 1 + 4 * math.ulp(1.0):
+            raise ValueError("Beamspace coordinates must lie in the unit disk")
+        if radius > 1:
+            u, v = u / radius, v / radius
+        forward = math.sqrt(max(0.0, 1 - u * u - v * v))
+        return cls(math.degrees(math.atan2(u, forward)), math.degrees(math.asin(v)))
+
     def coefficients(self, position, frequency, waveform=None):
         """Use the radio center frequency. The optional waveform argument is ignored."""
         az = _finite(self.azimuth_deg, "azimuth_deg")

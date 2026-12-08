@@ -220,3 +220,13 @@ def test_half_rate_reciprocity_is_rejected_before_hardware_changes():
     with pytest.raises(ValueError, match="tx_method='monitor'"):
         reciprocity.calibrate(pool, scope=scope)
     assert calls == ["get_iq_tx"]
+
+
+def test_beamspace_coordinates_and_angles_steer_to_the_same_direction():
+    for azimuth, elevation in [(0, 0), (50, -20), (-90, 0), (0, 90)]:
+        az, el = np.deg2rad([azimuth, elevation])
+        direction = Beamspace.from_coordinates(np.sin(az) * np.cos(el), np.sin(el))
+        position = np.array([0.06, 0.12])
+        np.testing.assert_allclose(direction.coefficients(position, 2.4e9), Beamspace(azimuth, elevation).coefficients(position, 2.4e9))
+    with pytest.raises(ValueError):
+        Beamspace.from_coordinates(0.8, 0.8)
