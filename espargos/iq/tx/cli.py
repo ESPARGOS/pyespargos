@@ -114,7 +114,3 @@ def main(argv=None):
         return 1
     finally:
         pool.close()
-
-
-if __name__ == "__main__":
-    sys.exit(main())

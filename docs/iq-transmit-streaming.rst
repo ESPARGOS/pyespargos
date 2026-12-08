@@ -108,7 +108,7 @@ they are not already aligned.
 On **TX Streaming**, select **Raw IQ** and **8 kSa/s** for the test file above.
 Run the client on the host computer::
 
-   python -m espargos.tx_stream 192.168.1.2 --file samples.cs8
+   python -m espargos.iq.tx 192.168.1.2 --file samples.cs8
 
 The client uses the prepared beam and current modulation settings. It reads
 standard input if you omit ``--file``. UDP is the default transport. For a
