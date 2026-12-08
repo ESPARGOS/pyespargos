@@ -12,7 +12,11 @@ schedule does not disable reception for the whole schedule. See
 :doc:`wifi-transmission` for sending packets.
 
 For CSI estimated in Python from packet waveforms, see :doc:`wifi-iq-reception`.
-Both receivers use the same CSI backlog and MAC filters.
+Both receivers use the same CSI backlog. To deliver packets from one transmitter
+to a host callback, pass ``accept_when=espargos.source_mac_matches("3cdc75888801$")``
+when subscribing. The pattern matches lowercase hexadecimal digits without separators.
+In regular WiFi mode, ``pool.wifi.set_mac_filter(...)`` also lets you filter
+on the sensors to reduce traffic to the host.
 
 WiFi Settings
 -------------
