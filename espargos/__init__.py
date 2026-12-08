@@ -41,7 +41,7 @@ from .csi_calibration import CSICalibration
 from .csi_cluster import CSICluster
 from .csi_association import FrameCandidate, FrameMatch, FrameSignature
 from .csi_packet import CSIPacket
-from .wifi_transceiver import WiFiTransceiver, CalibrationError
+from .wifi_transceiver import WiFiTransceiver
 from .wifi_tx import WiFiTxConfig
 from .wifi_tx_packet import WiFiTxReportPacket
 from .revisions import BoardRevision, BoardRevisionDensiflorus
@@ -55,7 +55,7 @@ from .sensor import (
 )
 from .sensor_backlog import BacklogField, SensorBacklog
 from .sensor_calibration import ClockReferenceScope, SensorCalibration
-from .calibration import Antenna, CalibrationState, AntennaCorrection, CalibrationGroup, Calibration
+from .calibration import Antenna, CalibrationState, AntennaCorrection, CalibrationGroup, Calibration, CalibrationError, PacketReference
 from . import waveforms, steering
 from .sensor_cluster import ClusterCollisionError, SensorCluster
 from .wifi import (

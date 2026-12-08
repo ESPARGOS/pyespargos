@@ -128,6 +128,19 @@ class CalibrationGroup:
     reference_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     clock_group: ClockGroup | None = None
 
+    @property
+    def antennas(self):
+        return tuple(c.state.antenna for c in self.corrections)
+
+    @property
+    def mode(self):
+        state = self.corrections[0].state
+        return dict(state.settings).get("mode", "iq_" + state.direction)
+
+    @property
+    def frequency_hz(self):
+        return self.corrections[0].state.frequency_hz
+
     def __post_init__(self):
         object.__setattr__(self, "corrections", tuple(self.corrections))
         states = [c.state for c in self.corrections]
@@ -159,20 +172,39 @@ class Calibration:
     substitutes zero correction. Different frequencies and subsets can coexist.
     """
 
-    groups: tuple[CalibrationGroup, ...] = ()
+    groups: tuple[CalibrationGroup | PacketReference, ...] = ()
     diagnostics: Mapping = field(default_factory=dict)
-    packet_references: tuple[PacketReference, ...] = ()
+
+    @property
+    def phase_delay_groups(self):
+        return tuple(group for group in self.groups if isinstance(group, CalibrationGroup))
+
+    @property
+    def packet_references(self):
+        return tuple(group for group in self.groups if isinstance(group, PacketReference))
+
+    def _select_packet(self, receiver, mode, cluster):
+        board = receiver.boards[cluster.board_index]
+        measured = getattr(cluster, "_reference", None)
+        if measured is not None:
+            for ref in self.packet_references:
+                if ref.mode == mode and ref.reference_id == measured.reference_id and ref.antennas[0].host == board.host:
+                    mask = np.zeros(cluster.shape, bool)
+                    for antenna in ref.antennas:
+                        mask[cluster.get_sensor_position(cluster.board_index, antenna.antid)] = True
+                    if (mask & cluster.completion).any():
+                        return cluster if not (~mask & cluster.completion).any() else cluster.snapshot(mask, cluster.completion)
+        raise CalibrationError("The supplied calibration does not cover this packet's reference and antennas")
 
     def __post_init__(self):
         object.__setattr__(self, "groups", tuple(self.groups))
         object.__setattr__(self, "diagnostics", MappingProxyType(dict(self.diagnostics)))
-        object.__setattr__(self, "packet_references", tuple(self.packet_references))
-        states = [c.state for g in self.groups for c in g.corrections]
+        states = [c.state for g in self.phase_delay_groups for c in g.corrections]
         if len(set(states)) != len(states):
             raise ValueError("Ambiguous calibration: duplicate antenna states")
 
     def correction(self, state):
-        for group in self.groups:
+        for group in self.phase_delay_groups:
             for correction in group.corrections:
                 if correction.state == state:
                     return correction
@@ -200,7 +232,7 @@ class Calibration:
         clock = None
         for state in states:
             self.correction(state)
-            group = next(g for g in self.groups if any(c.state == state for c in g.corrections))
+            group = next(g for g in self.phase_delay_groups if any(c.state == state for c in g.corrections))
             if group.clock_group is not None:
                 if clock is not None and clock != group.clock_group:
                     raise ValueError(f"Sensors are in independent clock groups {clock.hosts} and {group.clock_group.hosts}")
@@ -212,7 +244,7 @@ class Calibration:
     def _check_replacement(self, keys):
         """Reject partial replacement before a measurement changes hardware."""
         keys = set(keys)
-        for group in self.groups:
+        for group in self.phase_delay_groups:
             members = {(c.state.antenna, c.state.direction, c.state.frequency_hz) for c in group.corrections}
             if members & keys and not members <= keys:
                 missing = ", ".join(f"{a.host}/{a.antid} ({direction}, {frequency:g} Hz)" for a, direction, frequency in sorted(members - keys))
@@ -229,7 +261,7 @@ class Calibration:
     def without(self, antennas):
         """Discard both directions for antennas whose RF state changed."""
         removed = set(antennas)
-        covered = {c.state.antenna for g in self.groups for c in g.corrections}
+        covered = {c.state.antenna for g in self.phase_delay_groups for c in g.corrections}
         covered.update(a for ref in self.packet_references for a in ref.antennas)
         return self.select(antennas=covered - removed)
 
@@ -243,7 +275,7 @@ class Calibration:
         """
         states = {(s.antenna, s.direction): s for s in states}
         groups = []
-        for group in self.groups:
+        for group in self.phase_delay_groups:
             corrections = []
             for c in group.corrections:
                 old = c.state
@@ -277,12 +309,12 @@ class Calibration:
                 corrections.append(replace(c, state=new, delay_s=c.delay_s + ticks / 80e6))
             if corrections:
                 groups.append(replace(group, corrections=tuple(corrections)))
-        return Calibration(tuple(groups), self.diagnostics, self.packet_references)
+        return Calibration(tuple(groups) + self.packet_references, self.diagnostics)
 
     def select(self, antennas=None, direction=None, frequency_hz=None):
         antennas = None if antennas is None else set(antennas)
         groups = []
-        for group in self.groups:
+        for group in self.phase_delay_groups:
             selected = tuple(c for c in group.corrections if (antennas is None or c.state.antenna in antennas) and (direction is None or c.state.direction == direction) and (frequency_hz is None or c.state.frequency_hz == frequency_hz))
             if selected:
                 groups.append(replace(group, corrections=selected))
@@ -293,7 +325,7 @@ class Calibration:
             members = tuple(a for a in ref.antennas if antennas is None or a in antennas)
             if members:
                 packets.append(replace(ref, antennas=members))
-        return Calibration(tuple(groups), self.diagnostics, tuple(packets))
+        return Calibration((*groups, *packets), self.diagnostics)
 
     def align(self, other, *, using):
         """Combine two disjoint phase-and-delay groups in the reference of two jointly measured anchors.
@@ -344,9 +376,9 @@ class Calibration:
             s = c.state
             return s.antenna, s.direction, s.frequency_hz
 
-        replaced = {key(c) for g in newer.groups for c in g.corrections}
+        replaced = {key(c) for g in newer.phase_delay_groups for c in g.corrections}
         self._check_replacement(replaced)
-        groups = [group for group in self.groups if not any(key(c) in replaced for c in group.corrections)]
+        groups = [group for group in self.phase_delay_groups if not any(key(c) in replaced for c in group.corrections)]
         replaced_packets = {(ref.mode, ref.antennas[0].host) for ref in newer.packet_references}
         packets = tuple(ref for ref in self.packet_references if (ref.mode, ref.antennas[0].host) not in replaced_packets)
-        return Calibration(tuple(groups) + newer.groups, newer.diagnostics, packets + newer.packet_references)
+        return Calibration((*groups, *packets, *newer.groups), newer.diagnostics)

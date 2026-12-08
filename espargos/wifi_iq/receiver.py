@@ -258,7 +258,7 @@ class _PhaseCorrection:
         frame = cluster.frame
         if cluster.timing is not self.timing or frame.rf_switch == 1 or (frame.clock_epoch, frame.frequency, frame.generation) != (self.clock_epoch, self.frequency, self.generation):
             return None
-        usable = cluster.completion & (self.epochs == cluster.epochs) & np.isfinite(cluster.rx_gain)
+        usable = cluster.completion & np.isfinite(self.gains) & (self.epochs == cluster.epochs) & np.isfinite(cluster.rx_gain)
         if not usable.any():
             return None
         if np.array_equal(usable, cluster.completion) and np.array_equal(self.gains[usable], cluster.rx_gain[usable]):
@@ -301,10 +301,12 @@ class WiFiIQReceiver(ClusterAssembler):
         "dsss": BacklogField((35,), np.complex64, per_sensor=True, fill_value=np.nan),
     }
 
-    def apply_calibration(self, cluster, csi_format=None):
+    def apply_calibration(self, cluster, csi_format=None, *, calibration=None):
         """Correct the common training field, or request the spatial channels explicitly."""
         from ..calibration import CalibrationError
 
+        if calibration is not None:
+            cluster = calibration._select_packet(self, "wifi_iq", cluster)
         correction = self._calibration_for(cluster)
         if correction is None:
             raise CalibrationError("No matching WiFi IQ reference for this packet")

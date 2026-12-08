@@ -6,6 +6,7 @@ import numpy as np
 class IQGroupResponse:
     def __init__(self, group, boards):
         first = group.corrections[0].state
+        self.group = group
         self.center = first.frequency_hz
         self.rate = first.sample_rate_hz
         self.reference_id = group.reference_id
@@ -41,10 +42,17 @@ class IQGroupResponse:
         return self._weights
 
 
-def group_responses(calibration, boards):
+def group_responses(calibration, boards, *, states=None):
+    from dataclasses import replace
+
     by_clock = {}
-    for group in calibration.groups:
+    for group in calibration.phase_delay_groups:
         state = group.corrections[0].state
         if state.direction == "rx" and state.sample_origin_ns is not None:
+            if states is not None:
+                members = tuple(c for c in group.corrections if c.state in states)
+                if not members:
+                    continue
+                group = replace(group, corrections=members)
             by_clock.setdefault(group.clock_group, []).append(IQGroupResponse(group, boards))
     return {clock: tuple(groups) for clock, groups in by_clock.items()}

@@ -106,7 +106,7 @@ def measure(owner, antennas, path, reference_delays_s, timeout, *, method="per_t
         random.shuffle(probe_tx)
     calibration = owner.refresh_calibration(timeout)
     scoped = calibration.select(antennas=rx, direction="rx").merge(calibration.select(antennas=tx, direction="tx"))
-    corrections = {(c.state.antenna, c.state.direction): c for g in scoped.groups for c in g.corrections}
+    corrections = {(c.state.antenna, c.state.direction): c for g in scoped.phase_delay_groups for c in g.corrections}
     if any((a, role) not in corrections for ants, role in [(rx, "rx"), (tx, "tx")] for a in ants):
         raise ValueError("Calibrate all selected IQ receivers and transmitters first")
     TxRxDelayCalibration(scoped, {a: 0.0 for a in tx})  # Validate coherent group scope before transmitting.

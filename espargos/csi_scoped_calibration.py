@@ -136,7 +136,7 @@ class WiFiPacketCalibrations:
 
     def __init__(self, boards, calibration, states):
         self.by_channel = {}
-        for group in calibration.groups:
+        for group in calibration.phase_delay_groups:
             members = [c for c in group.corrections if states.get(c.state.antenna) == c.state]
             if members:
                 settings = dict(members[0].state.settings)

@@ -415,6 +415,6 @@ def configure(selection, *, mode=None, **options):
                 owner._refresh_receivers()
             if owner._tx is not None and not owner._tx.closed:
                 owner._tx.read()
-        if switched and owner.calibrations.groups:
+        if switched and owner._phase_delay_calibration.groups:
             owner.refresh_calibration()
     return selection

@@ -20,7 +20,7 @@ def refresh(owner, timeout):
     configs = [b.iq.get_config() for b in boards]
     before = [_rpc(b, "iq/tx") for b in boards]
     calibration = owner._phase_delay_calibration
-    known = {(c.state.antenna, c.state.direction) for g in calibration.groups for c in g.corrections}
+    known = {(c.state.antenna, c.state.direction) for g in calibration.phase_delay_groups for c in g.corrections}
     receivers = [(bi, a) for bi, (b, config) in enumerate(zip(boards, configs)) for a, mode in enumerate(config["modes"]) if mode == "iq_rx" and (Antenna(b.host, a), "rx") in known]
     states = []
     capture = _Captures(boards)
@@ -36,7 +36,7 @@ def refresh(owner, timeout):
         after = [_rpc(b, "iq/tx") for b in boards]
         rebooted = {Antenna(b.host, a) for bi, b in enumerate(boards) for a in range(8) if before[bi]["sensors"][a]["boot_id"] != after[bi]["sensors"][a]["boot_id"]}
         # A reboot invalidates both RX and TX calibration, even if one is inactive.
-        for g in calibration.groups:
+        for g in calibration.phase_delay_groups:
             for c in g.corrections:
                 bi = owner.hosts.index(c.state.antenna.host)
                 if c.state.boot_id != after[bi]["sensors"][c.state.antenna.antid]["boot_id"]:

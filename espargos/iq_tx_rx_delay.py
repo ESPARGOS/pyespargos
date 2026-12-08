@@ -29,10 +29,10 @@ class TxRxDelayCalibration:
         The original RX/TX measurements must still cover these antennas.
         """
         groups = {}
-        for g in calibration.groups:
+        for g in calibration.phase_delay_groups:
             groups.setdefault(g.reference_id, []).extend(g.corrections)
         retained = []
-        for group in self.calibration.groups:
+        for group in self.calibration.phase_delay_groups:
             current = groups.get(group.reference_id)
             if current is None:
                 raise ValueError("TX–RX timing requires the original calibration groups")
@@ -54,7 +54,7 @@ class TxRxDelayCalibration:
         if set(delays) != transmitters:
             raise ValueError("Provide a delay for each calibrated transmitter")
         object.__setattr__(self, "delays_s", MappingProxyType(delays))
-        groups = self.calibration.groups
+        groups = self.calibration.phase_delay_groups
         if sorted(g.corrections[0].state.direction for g in groups) != ["rx", "tx"]:
             raise ValueError("Select one coherent RX group and one coherent TX group")
         if len({c.state.frequency_hz for g in groups for c in g.corrections}) != 1:
@@ -75,7 +75,7 @@ class TxRxDelayCalibration:
 
     def response(self, transmitter, frequencies_hz):
         """Remove hardware delay at absolute RF frequencies, without shifting carrier phase."""
-        center = self.calibration.groups[0].corrections[0].state.frequency_hz
+        center = self.calibration.phase_delay_groups[0].corrections[0].state.frequency_hz
         return self.correction(transmitter, np.asarray(frequencies_hz) - center)
 
     def correction(self, transmitter, baseband_frequencies_hz):

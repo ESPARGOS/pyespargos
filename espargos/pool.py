@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from contextvars import ContextVar
 from contextlib import contextmanager
 import logging
@@ -17,7 +16,7 @@ from .array_geometry import ArrayGeometry
 from .board import Board
 from . import board as board_module
 from .clock_group import ClockGroup
-from .calibration import Antenna, Calibration
+from .calibration import Antenna, Calibration, CalibrationError
 from .iq_rx_stream import receive_sample_rate
 from .iq_transmitter import IQTransmitter
 from .iq_tx_control import _rpc, _wait
@@ -306,7 +305,10 @@ class AntennaSelection:
         for mode, bi, members in packets:
             receiver = owner.get_receiver(mode)
             receiver.calibrate(board_index=bi, antennas=[a.antid for a in members])
-            result = result.merge(Calibration(packet_references=(receiver._packet_reference(bi),)))
+            reference = receiver._packet_reference(bi)
+            if reference is None:
+                raise CalibrationError(f"{owner.boards[bi].host}: {mode} settings changed while measuring the reference")
+            result = result.merge(Calibration((reference,)))
         if owner._tx is not None and not owner._tx.closed:
             owner._tx.read()
         return result
@@ -548,7 +550,8 @@ class Pool(AntennaSelection):
                     reference = receiver._packet_reference(bi)
                     if reference is not None:
                         packets.append(reference)
-        return replace(self._phase_delay_calibration, packet_references=tuple(packets)) if packets else self._phase_delay_calibration
+        stored = self._phase_delay_calibration
+        return Calibration((*stored.groups, *packets), stored.diagnostics) if packets else stored
 
     def _refresh_receivers(self, configs=None):
         """Snapshot operating roles outside the callback thread."""
@@ -652,10 +655,10 @@ class Pool(AntennaSelection):
             raise ValueError("timeout must be positive and finite")
         with self._lock:
             self.open()
-            if not self.calibrations.groups:
+            if not self._phase_delay_calibration.groups:
                 return self.calibrations
             self._read_clocks()
-            if not self.calibrations.groups:
+            if not self._phase_delay_calibration.groups:
                 return self.calibrations
             for group in self.calibrations.groups:
                 if group.clock_group is not None:

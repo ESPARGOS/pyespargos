@@ -216,8 +216,10 @@ class BLEReceiver(ClusterAssembler):
 
         return align_packet_iq(cluster)
 
-    def apply_calibration(self, cluster):
+    def apply_calibration(self, cluster, *, calibration=None):
         """Time-align the packet and apply its measured reference to the full IQ waveform."""
+        if calibration is not None:
+            cluster = calibration._select_packet(self, "ble", cluster)
         if (cluster.packet.settings >> 24) & 0xFF == 1:
             if any(not p.gain_reported for a in range(8) if (p := cluster.get_packet(cluster.board_index, a)) is not None):
                 raise BLECalibrationError("BLE AGC phase requires packet gain metadata. Update sensor firmware")

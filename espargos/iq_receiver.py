@@ -792,14 +792,20 @@ class IQReceiver(ClusterAssembler):
 
         return self._fit().center_frequency
 
-    def _reference_for(self, capture):
+    def _reference_for(self, capture, calibration=None):
         if isinstance(capture, IQStreamBlock) and not capture.synchronized:
             return None
         rows = slice(None)
         if isinstance(capture, IQSignalCapture) and capture.board is not None:
             board = self.boards.index(capture.board)
             rows = slice(board, board + 1)
-        for group in getattr(capture, "_references", ()):
+        groups = getattr(capture, "_references", ())
+        if calibration is not None:
+            from ._iq_calibration.response import group_responses
+
+            states = {c.state for ref in groups for c in ref.group.corrections}
+            groups = group_responses(calibration, self.boards, states=states).get(capture.clock_group, ())
+        for group in groups:
             if group.matches(capture, rows):
                 return group, rows
         return None
@@ -808,18 +814,18 @@ class IQReceiver(ClusterAssembler):
         """Whether every reporting antenna shares a reference valid for this capture."""
         return self._reference_for(capture) is not None
 
-    def correction_for(self, capture, fft_size):
+    def correction_for(self, capture, fft_size, *, calibration=None):
         """Read-only FFT-shifted correction factors, or None without a matching reference."""
         if not isinstance(fft_size, (int, np.integer)) or fft_size < 1:
             raise ValueError("FFT size must be a positive integer")
-        match = self._reference_for(capture)
+        match = self._reference_for(capture, calibration)
         if match is None:
             return None
         group, rows = match
         weights = group.weights(fft_size)
         return weights if rows == slice(None) else weights[rows]
 
-    def apply_calibration(self, capture, *, spectrum=None):
+    def apply_calibration(self, capture, *, spectrum=None, calibration=None):
         """Return calibrated IQ samples, or correct a supplied FFT-shifted spectrum.
 
         The first three axes are boards, rows and columns. For a supplied
@@ -830,7 +836,7 @@ class IQReceiver(ClusterAssembler):
         values = capture.iq if time_domain else np.asarray(spectrum)
         if values.ndim < 4 or values.shape[:3] != capture.completion.shape:
             raise ValueError("Expected board, row and column axes followed by samples or frequency bins")
-        weights = self.correction_for(capture, values.shape[-1])
+        weights = self.correction_for(capture, values.shape[-1], calibration=calibration)
         if weights is None:
             raise IQCalibrationError("No common IQ calibration for the reporting antennas at this frequency, sample rate and capture epoch")
         if time_domain:

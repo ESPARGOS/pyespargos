@@ -31,7 +31,7 @@ or measuring another reference. An event received before calibration remains
 available as raw data.
 
 Call ``receiver.apply_calibration(capture)`` when you need corrected data.
-The result follows the signal you received:
+The result follows the signal you received.
 
 * Native WiFi and WiFi IQ return channel coefficients. Pass a format such
   as ``"ht20"`` for native CSI or ``"spatial"`` for WiFi IQ spatial streams.
@@ -39,9 +39,14 @@ The result follows the signal you received:
   shifted bins as ``spectrum=values`` to correct the spectrum directly.
 * BLE returns aligned full-packet IQ. Call ``.phase()`` on the result for
   relative antenna phase or ``.channel_response()`` for its frequency response.
-* For transmission, the SDK checks the active transmitters when applying a
-  beam. A stored receive capture and a command about to start playback need
-  different checks because the latter depends on the hardware *now*.
+The receiver uses the reference captured with the measurement. Pass
+``calibration=result`` to select an explicit reference, for example after
+aligning two WiFi groups. When no applicable reference exists,
+``apply_calibration()`` raises ``espargos.CalibrationError``. Raw measurements
+are still available.
+
+For transmission, the SDK checks the active transmitters when applying a
+beam. The command depends on the replay engines' current sample origins.
 
 A selection can leave out antennas that receive other signals or perform
 another role. Calibrating two selections independently gives each its own
@@ -62,10 +67,8 @@ separate IQ RX and TX groups.
    two arrays mean that those antennas were calibrated together. Gray antennas
    are not covered. The examples are independent of one another.
 
-A :class:`Calibration <espargos.calibration.Calibration>` contains one or more
-:class:`CalibrationGroup <espargos.calibration.CalibrationGroup>` objects.
-Each group shares a phase reference, RX/TX role, frequency and
-sample rate. Any subset of a group keeps its reference.
+A :class:`Calibration <espargos.calibration.Calibration>` contains the references measured for the selected antennas.
+Each group shares a phase reference, radio mode and frequency. Any subset of a group keeps its reference.
 
 To use several boards as one coherent array, calibrate them together against
 a common reference. Storing independent measurements in the same object does
@@ -97,7 +100,7 @@ You can see which boards and how many antennas each measurement covers::
 
    result = pool.calibrate()
    for group in result.groups:
-       print(group.clock_group.hosts, len(group.corrections))
+       print(group.mode, group.clock_group.hosts, group.antennas)
 
 Each measurement uses its clock group's master as the reference source.
 To select the antennas mounted on one panel, use
@@ -134,7 +137,7 @@ in BLE mode, you can measure just those receivers::
    selected = pool.select(antennas=[0, 1, 2, 3, 6])
    result = selected.calibrate()
 
-The WiFi measurement and BLE packet reference remain separate. The other
+The WiFi measurement and BLE packet reference appear separately in ``result.groups``. The other
 sensors keep their roles. A board's reference routing and capture settings
 can change briefly during acquisition.
 
