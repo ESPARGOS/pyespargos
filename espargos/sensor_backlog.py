@@ -128,7 +128,8 @@ class SensorBacklog:
             on_first=callback if delivery == "first" else None,
             on_update=callback if delivery in (None, "updates") else None,
             on_final=callback if delivery == "final" else None,
-            accept_when=accept_when, antennas=antennas,
+            accept_when=accept_when,
+            antennas=antennas,
         )
 
     def close(self):
