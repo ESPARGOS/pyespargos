@@ -158,7 +158,7 @@ gain for each packet.
 
 To use the built-in LE 1M reference, choose **LE 1M / Coded** and set
 **Reference Generation** to **During Calibration** in **Bluetooth LE
-Settings**. Put all eight sensors on the board in BLE mode and start pool
+Settings**. Put the participating sensors in BLE mode and start pool
 processing, then call ``receiver.calibrate(board_index=0)``. Calibration covers one board at a time. Its :doc:`clock group <clock-groups>`
 master supplies the built-in reference. The call uses the REF input, then restores the original input. Automatic gain switches
 to manual during the measurement. Expert gain keeps the selected gain words.
@@ -182,8 +182,8 @@ Alignment and beamforming
 The offsets in the figure describe where the packet lands in each capture
 window. The direction estimate uses RF phase after compensating for those
 offsets. Call ``receiver.packet_iq(cluster)`` for aligned
-samples. With the default ``calibrated=True``, the method also applies each
-sensor's reference correction. Missing or poorly aligned captures stay out
+samples, or ``receiver.apply_calibration(cluster)`` to apply the measured
+phase and delay as well. Missing or poorly aligned captures stay out
 of the phase estimate.
 
 ``iq.covariance()`` uses the overlap for each antenna pair. This preserves

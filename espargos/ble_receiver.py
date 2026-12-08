@@ -127,7 +127,7 @@ class BLEReceiver(ClusterAssembler):
                 elif not 0 < (p.sequence - previous[1]) & 0xFFFFFFFF < 0x80000000:
                     return None
             calibration = self._calibrations.get(board_index)
-            if calibration is not None and calibration.epochs[message.antenna_id] != (p.clock_epoch, p.receiver_epoch):
+            if calibration is not None and message.antenna_id in calibration.epochs and calibration.epochs[message.antenna_id] != (p.clock_epoch, p.receiver_epoch):
                 # apply_config clears packet sequencing, but a preserved
                 # calibration still has to witness the same hardware epoch.
                 self._invalidate_board(board_index)
@@ -225,7 +225,7 @@ class BLEReceiver(ClusterAssembler):
         comes from the dedicated reference controller or the local board. Supply
         ``reference_address`` when using an external reference generator.
 
-        Requires all eight sensors on this board in BLE mode, LE1M or LE2M,
+        Requires active BLE receivers on this board, LE1M or LE2M,
         and a reference signal on the selected channel. Existing stream processing
         must be running. Acquisition temporarily selects manual gain using the
         configured rx_gain index. The previous gain mode and RF input are restored

@@ -33,7 +33,7 @@ class BLECalibration:
         for a in range(8):
             p = cluster.get_packet(self.board_index, a)
             settings = self.settings[a] if isinstance(self.settings, tuple) else self.settings
-            if p is not None and (p.generation != self.generation or p.settings != settings or getattr(p, "capture_phy", p.phy) != self.phy or (p.clock_epoch, p.receiver_epoch) != self.epochs[a]):
+            if p is not None and (p.generation != self.generation or p.settings != settings or getattr(p, "capture_phy", p.phy) != self.phy or (p.clock_epoch, p.receiver_epoch) != self.epochs.get(a)):
                 return False
         return True
 
@@ -53,8 +53,10 @@ def calibrate(receiver, board_index, samples, timeout, reference_address):
         config = board.ble.get_config()
         if config["phy"] not in ("LE1M", "LE2M"):
             raise BLECalibrationError("BLE phase calibration requires LE1M or LE2M")
-        if not np.all(receiver._expected[board_index]):
-            raise BLECalibrationError("BLE phase calibration currently requires all eight sensors on the board")
+        expected = receiver._expected[board_index].copy()
+        if not expected.any():
+            raise BLECalibrationError("Select at least one active BLE receiver")
+        anchor = tuple(np.argwhere(expected)[0])
         controller = receiver._owner.master_for(receiver._owner._clock_by_host[board.host]) if reference_address is None else None
         if controller is not None and controller is not board:
             from .controller_reference import prepare_packet_reference
@@ -92,8 +94,8 @@ def calibrate(receiver, board_index, samples, timeout, reference_address):
                 return
             iq = align_packet_iq(cluster)
             phase = iq.phase()
-            valid = phase.valid[board_index]
-            if not valid[0, 0]:
+            valid = phase.valid[board_index] & expected
+            if not valid[anchor]:
                 return
             context = {a: (p.clock_epoch, p.receiver_epoch) for a in range(8) if (p := cluster.get_packet(board_index, a)) is not None}
             with lock:
@@ -108,10 +110,10 @@ def calibrate(receiver, board_index, samples, timeout, reference_address):
                     return
                 epochs.update(context)
                 vector = phase.relative_phasors[board_index]
-                phase_sum[valid] += vector[valid] * vector[0, 0].conj()
+                phase_sum[valid] += vector[valid] * vector[anchor].conj()
                 counts[valid] += 1
                 responses.append(channel_response(iq))
-                if np.all(counts >= samples):
+                if np.all(counts[expected] >= samples):
                     ready.set()
 
         # Expert words can select a different analog signal path.
@@ -134,10 +136,10 @@ def calibrate(receiver, board_index, samples, timeout, reference_address):
                     observed = counts.tolist()
                 raise BLECalibrationError(f"Insufficient BLE reference measurements on {board.host} " f"(usable packets by row: {observed}, need {samples} per antenna). " "Check reference generation and routing")
             with lock:
-                mean = phase_sum / counts
+                mean = phase_sum[expected] / counts[expected]
                 if np.min(abs(mean)) < 0.85:
                     raise BLECalibrationError(f"BLE reference phase is unstable on {board.host}. Check the reference path and receiver gain")
-                timing, phases = fit_reference_response(responses, board_index)
+                timing, phases = fit_reference_response(responses, board_index, expected)
         finally:
             handle.close()
             with receiver._state_lock:
@@ -163,7 +165,7 @@ def calibrate(receiver, board_index, samples, timeout, reference_address):
         return result
 
 
-def fit_reference_response(responses, board_index):
+def fit_reference_response(responses, board_index, expected=None):
     """Fit the residual REF phase and slope after packet timing alignment.
 
     Like WiFi calibration, remove the timing slope before estimating constant
@@ -173,9 +175,11 @@ def fit_reference_response(responses, board_index):
     """
     offsets = responses[0].offsets_hz
     shape = responses[0].response.shape[:-1]
-    timing, phases = np.zeros(shape), np.zeros(shape)
+    expected = np.ones(shape[1:], bool) if expected is None else expected
+    anchor_pos = board_index, *np.argwhere(expected)[0]
+    timing, phases = np.full(shape, np.nan), np.full(shape, np.nan)
     for position in np.ndindex(shape):
-        if position[0] != board_index:
+        if position[0] != board_index or not expected[position[1:]]:
             continue
         values, weights = [], []
         usable_packets = 0
@@ -183,9 +187,9 @@ def fit_reference_response(responses, board_index):
             if not np.array_equal(response.offsets_hz, offsets):
                 raise ValueError("Reference frequency grids must agree")
             # Remove the packet gauge even if its reference antenna changed.
-            anchor = response.response[board_index, 0, 0]
+            anchor = response.response[anchor_pos]
             h = np.divide(response.response[position], anchor, out=np.full(anchor.shape, np.nan + 1j * np.nan), where=np.isfinite(anchor) & (abs(anchor) > 0))
-            weight = response.coherence[position] * response.coherence[board_index, 0, 0]
+            weight = response.coherence[position] * response.coherence[anchor_pos]
             valid = np.isfinite(h) & (abs(h) > 0) & (weight > 0.8)
             usable_packets += bool(np.any(valid))
             values.append(np.divide(h, abs(h), out=np.zeros_like(h), where=valid))
