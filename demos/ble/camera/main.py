@@ -15,9 +15,10 @@ from demos.common.application import CombinedArrayMixin
 from demos.ble.common.application import ESPARGOSBluetoothApplication
 from demos.common.camera.view import CameraView
 from demos.common.camera.video import CameraUnavailableError
+from demos.common.camera.paths import render_estimate
 from demos.common.camera.overlay import CameraOverlayModel
 from demos.ble.common.controller import BLEController
-from demos.ble.common.beamforming import AdvertiserBeamformer, combine_board_spectra, processing_config, render_spectrum, render_polarization, measurement_opacity, spectrum_intensity
+from demos.ble.common.beamforming import AdvertiserBeamformer, combine_board_spectra, processing_config, measurement_opacity, spectrum_intensity
 from espargos.ble_packet import channel_frequency
 from espargos.ble_receiver import BLECalibrationError
 from espargos.polarization import polarization_ellipse
@@ -116,6 +117,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
 
     def _clear_display(self):
         self._measurement_after = time.monotonic()
+        self.overlay.set_polarization_available(False)
         self._spectra.clear()
         self._polarizations.clear()
         self._polarization_field = None
@@ -210,13 +212,13 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
                 coherence=(self.pool.hosts[b], self._calibration_epoch),
                 return_polarization=self.overlay.polarizationVisible,
             )
-            power = render_spectrum(result, resolution)
+            power, jones = render_estimate(result, resolution, path_polarization=self.overlay.polarizationVisible)
             directions = result.directions.tolist()
-            jones = render_polarization(result, resolution)
             # A sparse random-feed window may temporarily lack coverage. Keep
             # the last usable frame until its normal age limit expires.
             if np.any(power > 0):
-                self.spectrumArrived.emit((identity, b), (power * float(np.min(phase.coherence[b][phase.valid[b]])), directions, jones), received)
+                dual_feed = phase.amplitude is not None and self._beamformers[b].has_both_feeds(identity)
+                self.spectrumArrived.emit((identity, b), (power * float(np.min(phase.coherence[b][phase.valid[b]])), directions, jones, dual_feed), received)
 
     @QtCore.pyqtSlot(object, object, float)
     def _spectrum(self, identity, result, received):
@@ -228,11 +230,13 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
             received = max(received, self._spectra[identity][0])
         if time.monotonic() - received >= float(self.appconfig.get("visualization", "max_age")):
             return
-        power, directions, jones = result
+        power, directions, jones, dual_feed = result
         if power.shape != (self.overlay.resolutionAzimuth, self.overlay.resolutionElevation):
             return
-        self._spectra[identity] = (received, power, directions)
-        if jones is not None:
+        self._spectra[identity] = (received, power, directions, dual_feed)
+        if not dual_feed:
+            self._polarizations.pop(identity, None)
+        elif jones is not None:
             self._polarizations[identity] = (received, jones)
 
     @QtCore.pyqtSlot(int, str)
@@ -249,12 +253,13 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
         selected = self.advertisers.selected
         shape = (self.overlay.resolutionAzimuth, self.overlay.resolutionElevation)
         self._spectra = {key: value for key, value in self._spectra.items() if key[0] in selected and now - value[0] < maximum_age and value[1].shape == shape}
+        self.overlay.set_polarization_available(not self.controller.busy and any(record[3] for record in self._spectra.values()))
         image = np.zeros(shape)
         directions, labels = [], []
         if not self.controller.busy:
             by_source = {}
             for (source, board), record in self._spectra.items():
-                by_source.setdefault(source, []).append(record)
+                by_source.setdefault(source, []).append(record[:3])
             for source, records in by_source.items():
                 intensity, paths = combine_board_spectra(records, now, maximum_age, bartlett=self.appconfig.get("beamformer", "type") == "Bartlett")
                 image += intensity
@@ -268,7 +273,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
                 backlog_age = float(self.appconfig.get("beamformer", "backlog_age"))
                 for key, (timestamp, jones) in self._polarizations.items():
                     if now - timestamp < backlog_age:
-                        received, power, _ = self._spectra[key]
+                        received, power, _, _ = self._spectra[key]
                         sources.append((jones, power * measurement_opacity(now - received, maximum_age)))
             if not sources:
                 dominant = np.zeros((*shape, 2), complex)

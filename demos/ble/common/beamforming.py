@@ -3,8 +3,8 @@
 from dataclasses import dataclass
 
 import numpy as np
-from espargos.beamforming import Beamformer, BeamformingHistory, BeamformingResult, ComplexField, CovarianceEstimate, MeasurementAxes, spectrum_peaks
-from espargos.polarization import polarization_ellipse
+from espargos.algorithms.beamforming import direction_cosine_axis
+from espargos.beamforming import DirectionEstimator, BeamformingHistory, BeamformingResult, ComplexField, CovarianceEstimate, MeasurementAxes, spectrum_peaks
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,19 @@ class AdvertiserBeamformer:
 
     def clear(self):
         self._histories.clear()
+
+    def has_both_feeds(self, identity):
+        """Check the valid antenna fields in this advertiser's estimation window."""
+        history = self._histories.get(identity)
+        if history is None:
+            return False
+        feeds = set()
+        for field in history.fields():
+            valid = np.any(np.isfinite(field.values) & (field.values != 0), axis=0)
+            feeds.update(field.feeds[valid])
+            if 2 in feeds and 3 in feeds:
+                return True
+        return False
 
     def process(
         self, identity, vector, inputs, received, resolution, frequency, config: BeamformingConfig, *, amplitude=None, orientations=None, covariance=None, sample_counts=None, event_id=None, revision=0, coherence=None, return_polarization=True
@@ -76,7 +89,7 @@ class AdvertiserBeamformer:
             return BeamformingResult()
         key = (vector.shape, tuple(resolution), config.method, config.multipath)
         if self._scan_key != key or self._orientation_map is not orientations:
-            self._scan = Beamformer(vector.shape, resolution=resolution, orientations=orientations, method=config.method, multipath=config.multipath)
+            self._scan = DirectionEstimator(vector.shape, resolution=resolution, orientations=orientations, method=config.method, multipath=config.multipath)
             self._scan_key = key
             self._orientation_map = orientations
         # A phase-only packet lacks the amplitude ratios needed to fit H/V.
@@ -86,31 +99,6 @@ class AdvertiserBeamformer:
 
 def processing_config(config):
     return BeamformingConfig(method=config["type"], history_size=int(config["backlog_size"]), history_age=float(config["backlog_age"]), multipath=bool(config.get("multipath", True)))
-
-
-def render_spectrum(result, shape, width=0.025):
-    """Draw fitted paths as finite-width blobs for the camera overlay."""
-    if result.spectrum is not None:
-        return result.spectrum
-    u = (2 * np.arange(shape[0]) + 1) / shape[0] - 1
-    v = (2 * np.arange(shape[1]) + 1) / shape[1] - 1
-    power = np.zeros(shape)
-    for (x, y), weight in zip(result.directions, result.strengths / max(np.max(result.strengths, initial=0), 1e-30)):
-        power += weight * np.exp(-((u[:, None] - x) ** 2 + (v[None, :] - y) ** 2) / (2 * width**2))
-    return power
-
-
-def render_polarization(result, shape, width=0.025):
-    """Show a resolved path's fitted polarization, not its Bartlett sidelobes."""
-    if result.path_jones is None:
-        return result.jones
-    u = (2 * np.arange(shape[0]) + 1) / shape[0] - 1
-    v = (2 * np.arange(shape[1]) + 1) / shape[1] - 1
-    coherency = np.zeros((*shape, 2, 2), complex)
-    for (x, y), strength, jones in zip(result.directions, result.strengths, result.path_jones):
-        weight = strength * np.exp(-((u[:, None] - x) ** 2 + (v[None, :] - y) ** 2) / (2 * width**2))
-        coherency += weight[..., None, None] * np.outer(jones, jones.conj())
-    return polarization_ellipse(coherency)
 
 
 def measurement_opacity(age, max_age):
@@ -157,7 +145,7 @@ def combine_board_spectra(records, now, max_age, *, bartlett=True):
         # even if one of two spatial aliases falls closer to a grid point.
         directions = records[0][2]
     else:
-        u, v = ((2 * np.arange(size) + 1) / size - 1 for size in power.shape)
+        u, v = map(direction_cosine_axis, power.shape)
         physical = np.where(u[:, None] ** 2 + v**2 <= 1, power, -np.inf)
         count = max(1, max(len(paths) for _, _, paths in records))
         if count == 1:

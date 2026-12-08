@@ -15,3 +15,7 @@ selections over time. When the data only supports a bearing, the camera shows
 the direction without an ellipse.
 
 See [WiFi IQ reception](../../../docs/wifi-iq-reception.rst) for capture and calibration details and [Shared packet decoders](../../../docs/packet-decoders.rst) for building the decoder from source.
+
+On a filled rectangular array, **Root-MUSIC** displays fitted arrival directions
+as markers. A partial packet window can contribute if its measured baselines
+cover at least two rows and two columns.

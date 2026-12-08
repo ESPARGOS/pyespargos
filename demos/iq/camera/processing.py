@@ -12,7 +12,8 @@ try:
 except ImportError:
     from numpy.fft import fft as _fft
 
-from espargos.algorithms.beamforming import root_music_2d, bartlett_fft_2d
+from demos.common.camera.paths import path_marker
+from espargos.algorithms.beamforming import direction_cosine_axis, root_music_2d, bartlett_fft_2d
 from espargos import constants
 
 __all__ = ["NoiseFloor", "channelize", "covariance_bands", "direction_grid", "locate", "peak_directions", "flash_image", "spatial_noise_power"]
@@ -162,21 +163,20 @@ def direction_grid(rows, columns, frequency_hz, resolution_azimuth, resolution_e
 
 @lru_cache(maxsize=16)
 def _display_grid(azimuth, elevation):
-    u = (2 * np.arange(azimuth) + 1) / azimuth - 1
-    v = (2 * np.arange(elevation) + 1) / elevation - 1
+    u, v = direction_cosine_axis(azimuth), direction_cosine_axis(elevation)
     return u, v, u[:, None] ** 2 + v[None, :] ** 2 > 1
 
 
-def locate(covariance, steering, method="MUSIC", *, snapshots=1024, source_count=None, dynamic_range_db=12.0, marker_width_deg=None, cells=None, min_purity=0.0):
+def locate(covariance, steering, method="Root-MUSIC", *, snapshots=1024, source_count=None, dynamic_range_db=12.0, marker_width_deg=None, cells=None, min_purity=0.0):
     """Locate using algebraic roots or a spatial FFT, then render the result.
 
-    MUSIC pixels are Gaussian markers of estimated roots, not a sampled
+    Root-MUSIC pixels are Gaussian markers of estimated roots, not a sampled
     pseudospectrum or a confidence interval. Purity measures plane-wave fit;
     a reflection may fit just as well as a direct arrival.
     """
     g = steering
     u, v, outside = _display_grid(*g.shape[:2])
-    if method == "MUSIC":
+    if method == "Root-MUSIC":
         if cells is not None:
             raise ValueError("2-D root-MUSIC requires a filled rectangle. Select Bartlett for this layout.")
         directions, powers, purity = root_music_2d(covariance, g.rows, g.columns, frequency_hz=g.frequency_hz, snapshots=snapshots, source_count=source_count, dynamic_range_db=dynamic_range_db)
@@ -188,9 +188,7 @@ def locate(covariance, steering, method="MUSIC", *, snapshots=1024, source_count
         if marker_width_deg is not None:
             sigma = max(np.sin(np.radians(marker_width_deg)), 0.01)
         for (x, y), power in zip(directions, powers):
-            horizontal = np.exp(-0.5 * ((u - x) / sigma) ** 2)
-            vertical = np.exp(-0.5 * ((v - y) / sigma) ** 2)
-            np.maximum(spectrum, power * horizontal[:, None] * vertical, out=spectrum)
+            np.maximum(spectrum, power * path_marker(u, v, (x, y), sigma), out=spectrum)
     else:
         spectrum = bartlett_fft_2d(covariance, g.rows, g.columns, *g.shape[:2], frequency_hz=g.frequency_hz, cells=cells)
         spectrum /= len(covariance) ** 2  # Unit gain for a plane wave, as in the MUSIC power fit.
@@ -252,8 +250,7 @@ def flash_image(spectrum, width_degrees=4.0, azimuth_only=False, *, array_rows=2
     """
     peaks = peak_directions(spectrum, 0.1 * np.max(spectrum), limit=4, array_rows=2 if azimuth_only else array_rows)
     result = np.zeros_like(spectrum)
-    x = (2 * np.arange(spectrum.shape[0]) + 1) / spectrum.shape[0] - 1
-    y = (2 * np.arange(spectrum.shape[1]) + 1) / spectrum.shape[1] - 1
+    x, y, _ = _display_grid(*spectrum.shape)
     z2 = 1 - x[:, None] ** 2 - y[None, :] ** 2
     for u, v in peaks:
         if azimuth_only:

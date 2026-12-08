@@ -63,7 +63,7 @@ Common.ESPARGOSApplication {
 					{ value: "Bartlett", text: "Bartlett (all delay taps)"},
 					{ value: "MVDR", text: "MVDR"},
 					{ value: "MUSIC", text: "MUSIC"}
-				]
+				].concat(rootMusicAvailable ? [{ value: "Root-MUSIC", text: "Root-MUSIC" }] : [])
 				textRole: "text"
 				valueRole: "value"
 				currentValue: "FFT"

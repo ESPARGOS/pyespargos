@@ -88,14 +88,14 @@ class CameraModels(unittest.TestCase):
         import numpy as np
 
         now = time.monotonic()
-        overlay = SimpleNamespace(resolutionAzimuth=16, resolutionElevation=8, polarizationVisible=False, publish_markers=Mock(), publish_spatial_intensity=Mock())
+        overlay = SimpleNamespace(set_polarization_available=Mock(), resolutionAzimuth=16, resolutionElevation=8, polarizationVisible=False, publish_markers=Mock(), publish_spatial_intensity=Mock())
         state = SimpleNamespace(
             controller=SimpleNamespace(busy=False),
             advertisers=SimpleNamespace(selected={"public:a"}, refresh=Mock()),
             _last_list_update=now,
             appconfig=SimpleNamespace(get=lambda *args: 1.0),
             overlay=overlay,
-            _spectra={("public:a", 0): (now, np.full((16, 8), 2.0), [])},
+            _spectra={("public:a", 0): (now, np.full((16, 8), 2.0), [], False)},
             _polarizations={},
         )
         for age, expected in ((0, 1), (0.08, 1), (0.19, 1), (0.6, 0.5), (1, 0)):
@@ -105,7 +105,7 @@ class CameraModels(unittest.TestCase):
         # Freshness does not hold an old direction when a new measurement arrives.
         moved = np.zeros((16, 8))
         moved[12, 6] = 1
-        state._spectra = {("public:a", 0): (now + 1, moved, [])}
+        state._spectra = {("public:a", 0): (now + 1, moved, [], False)}
         with patch("demos.ble.camera.main.time.monotonic", return_value=now + 1):
             BLECamera.updateSpatialSpectrum(state)
         np.testing.assert_array_equal(overlay.publish_spatial_intensity.call_args.args[0], moved)
@@ -147,7 +147,7 @@ class CameraModels(unittest.TestCase):
 
         now = time.monotonic()
         config = SimpleNamespace(get=lambda section, key: 0.25 if section == "beamformer" else 1.0)
-        overlay = SimpleNamespace(resolutionAzimuth=16, resolutionElevation=8, polarizationVisible=True, publish_markers=Mock(), publish_spatial_intensity=Mock(), publish_polarization=Mock())
+        overlay = SimpleNamespace(set_polarization_available=Mock(), resolutionAzimuth=16, resolutionElevation=8, polarizationVisible=True, publish_markers=Mock(), publish_spatial_intensity=Mock(), publish_polarization=Mock())
         state = SimpleNamespace(
             controller=SimpleNamespace(busy=False),
             advertisers=SimpleNamespace(selected={"public:a"}),
@@ -161,8 +161,8 @@ class CameraModels(unittest.TestCase):
         )
         jones = np.broadcast_to(np.array([1, 1j]) / np.sqrt(2), (16, 8, 2))
         power = np.ones((16, 8))
-        BLECamera._spectrum(state, ("public:a", 0), (power, [[0, 0]], jones), now)
-        BLECamera._spectrum(state, ("public:a", 0), (power, [[0, 0]], None), now + 0.05)
+        BLECamera._spectrum(state, ("public:a", 0), (power, [[0, 0]], jones, True), now)
+        BLECamera._spectrum(state, ("public:a", 0), (power, [[0, 0]], None, True), now + 0.05)
         self.assertEqual(state._polarizations[("public:a", 0)][0], now)
         with patch("demos.ble.camera.main.time.monotonic", return_value=now + 0.1):
             BLECamera.updateSpatialSpectrum(state)
@@ -186,14 +186,14 @@ class CameraModels(unittest.TestCase):
         import numpy as np
 
         now = time.monotonic()
-        overlay = SimpleNamespace(resolutionAzimuth=96, resolutionElevation=64, polarizationVisible=False, publish_markers=Mock(), publish_spatial_intensity=Mock())
+        overlay = SimpleNamespace(set_polarization_available=Mock(), resolutionAzimuth=96, resolutionElevation=64, polarizationVisible=False, publish_markers=Mock(), publish_spatial_intensity=Mock())
         state = SimpleNamespace(
             _last_list_update=now,
             appconfig=SimpleNamespace(get=lambda *args: 60),
             advertisers=SimpleNamespace(selected={"source"}),
             overlay=overlay,
             controller=SimpleNamespace(busy=False),
-            _spectra={("source", 0): (now, np.ones((128, 96)), [])},
+            _spectra={("source", 0): (now, np.ones((128, 96)), [], False)},
             _polarizations={("source", 0): None},
             _measurement_after=now - 1,
         )
@@ -202,7 +202,7 @@ class CameraModels(unittest.TestCase):
         image = overlay.publish_spatial_intensity.call_args.args[0]
         self.assertEqual(image.shape, (96, 64))
         self.assertFalse(image.any())
-        BLECamera._spectrum(state, ("source", 0), (np.ones((128, 96)), [], None), now)
+        BLECamera._spectrum(state, ("source", 0), (np.ones((128, 96)), [], None, False), now)
         self.assertFalse(state._spectra)
 
 

@@ -67,7 +67,7 @@ def render_bands(tiles, covariances, segments, shape, frequencies, min_bins, bea
         return None, None
     method = beamformer["type"]
     mode = visualization["display_mode"]
-    render_roots = method == "MUSIC" and mode == "flashes"
+    render_roots = method == "Root-MUSIC" and mode == "flashes"
     min_purity = beamformer["min_purity"]
     options = dict(cells=cells, min_purity=min_purity, dynamic_range_db=beamformer.get("source_dynamic_range_db", 12.0), marker_width_deg=visualization["flash_width_deg"] if render_roots else None)
 

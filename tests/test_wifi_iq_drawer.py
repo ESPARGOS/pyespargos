@@ -159,6 +159,7 @@ def test_camera_expires_last_packet_and_clears_power_display_only_once():
         CSICamera.updateSpatialSpectrum(app)
         CSICamera.updateSpatialSpectrum(app)
     app.get_backlog_csi.assert_called_once()
+    app.overlay.set_polarization_available.assert_called_once_with(False)
     app.overlay.publish_receiver_statistics.assert_called_once_with(-np.inf, "dBFS", 0)
     name, rgba = app.overlay.publish_image.call_args.args
     assert name == "spatial" and rgba.shape == (8, 16, 4) and not rgba.any()
@@ -166,8 +167,7 @@ def test_camera_expires_last_packet_and_clears_power_display_only_once():
 
 
 @pytest.mark.parametrize("offset", [0, 1])
-@pytest.mark.parametrize("one_packet", [False, True])
-@pytest.mark.parametrize("method", ["Bartlett", "FFT", "MUSIC", "MVDR"])
+@pytest.mark.parametrize(("one_packet", "method"), [(one, method) for one in (False, True) for method in ("Bartlett", "FFT", "MUSIC", "MVDR")] + [(False, "Root-MUSIC")])
 def test_camera_renders_known_wifi_iq_polarization_with_missing_feed(offset, one_packet, method):
     import numpy as np
     from espargos.algorithms.beamforming import steering_vectors_2d
@@ -224,6 +224,7 @@ def test_camera_renders_known_wifi_iq_polarization_with_missing_feed(offset, one
     app.correct_polarization = lambda c, fmt: WiFiIQCamera.correct_polarization(app, c, fmt)
     WiFiIQCamera.updateSpatialSpectrum(app)
     assert np.unravel_index(app.beamspace_power.argmax(), grid.shape[-2:]) == target
+    app.overlay.set_polarization_available.assert_called_once_with(True)
     vertical, horizontal = app.overlay.publish_polarization.call_args.args
     np.testing.assert_allclose(vertical[target] / horizontal[target], incident[1], atol=0.03)
 

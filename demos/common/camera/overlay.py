@@ -13,6 +13,7 @@ class CameraOverlayModel(QtCore.QObject):
     resolutionElevationChanged = QtCore.pyqtSignal()
     azimuthCorrectionChanged = QtCore.pyqtSignal()
     elevationCorrectionChanged = QtCore.pyqtSignal()
+    polarizationAvailableChanged = QtCore.pyqtSignal()
     polarizationVisibleChanged = QtCore.pyqtSignal()
     gridSpacingChanged = QtCore.pyqtSignal()
     polarizationSpeedChanged = QtCore.pyqtSignal()
@@ -21,6 +22,7 @@ class CameraOverlayModel(QtCore.QObject):
     def __init__(self, appconfig, parent=None, update_signal=None):
         super().__init__(parent)
         self.appconfig = appconfig
+        self._polarization_available = False
         self._markers = []
         self._images = OverlayImages()
         self._image_revision = {"spatial": 0, "polarization": 0}
@@ -126,10 +128,20 @@ class CameraOverlayModel(QtCore.QObject):
     def elevation_correction(self):
         return float(self.appconfig.get("visualization", "elevation_correction"))
 
+    def set_polarization_available(self, available):
+        if self._polarization_available != available:
+            self._polarization_available = bool(available)
+            self.polarizationAvailableChanged.emit()
+            self.polarizationVisibleChanged.emit()
+
+    @QtCore.pyqtProperty(bool, notify=polarizationAvailableChanged)
+    def polarizationAvailable(self):
+        return self._polarization_available
+
     @QtCore.pyqtProperty(bool, notify=polarizationVisibleChanged)
     def polarizationVisible(self):
         config = self.appconfig.get("beamformer")
-        return config.get("type") in self.polarization_methods and config.get("polarization_mode") == "show"
+        return self._polarization_available and config.get("type") in self.polarization_methods and config.get("polarization_mode") == "show"
 
     @QtCore.pyqtProperty(float, notify=gridSpacingChanged)
     def gridSpacing(self):

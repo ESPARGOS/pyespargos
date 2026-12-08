@@ -10,6 +10,7 @@ import PyQt6.QtCore
 
 import espargos
 from demos.common.application import CombinedArrayMixin
+from demos.common.camera.paths import render_estimate
 from demos.common.camera.video import CameraUnavailableError
 from demos.common.camera.view import CameraView
 from demos.wifi.common.application import CSIBacklogMixin, SingleCSIFormatMixin
@@ -86,6 +87,9 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
         self.camera_view = CameraView(self.appconfig, parent=self, update_signal=self.appConfigChanged)
         video_camera = self.camera_view.initialize()
         self.initialize_pool(backlog_cb_predicate=self._cb_predicate)
+        root_music_available = espargos.DirectionEstimator.root_music_shape(self.pool.geometry.occupancy_mask) is not None
+        if not root_music_available and self.appconfig.get("beamformer", "type") == "Root-MUSIC":
+            self.appconfig.set({"beamformer": {"type": "MUSIC"}})
         self.overlay = CSIOverlay(self.appconfig, parent=self, update_signal=self.appConfigChanged)
         self.overlay.attach_to_engine(self.engine)
         self.initialize_qml(
@@ -94,6 +98,7 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
                 "CameraView": self.camera_view,
                 "overlayModel": self.overlay,
                 "WebCam": video_camera,
+                "rootMusicAvailable": root_music_available,
             },
         )
 
@@ -105,6 +110,7 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
         return super().exec()
 
     def _clear_measurements(self):
+        self.overlay.set_polarization_available(False)
         if not self._has_image:
             return
         self._has_image = False
@@ -112,15 +118,12 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
         self.overlay.publish_image("spatial", np.zeros((height, width, 4), np.uint8))
         self.overlay.publish_receiver_statistics(-np.inf, self.power_unit, 0)
         self.overlay.publish_mac_addresses(())
-        if self.overlay.polarizationVisible:
-            blank = np.zeros((width, height), complex)
-            self.overlay.publish_polarization(blank, blank)
 
     def _snapshot_beamformer(self, method):
         shape = self.steering_vectors_2d.shape[-2:]
         key = (method, self.pool.geometry, shape)
         if key != getattr(self, "_snapshot_key", None):
-            self._snapshot_scan = espargos.Beamformer(self.pool.geometry, method=method, resolution=shape)
+            self._snapshot_scan = espargos.DirectionEstimator(self.pool.geometry, method=method, resolution=shape)
             self._snapshot_key = key
         return self._snapshot_scan
 
@@ -159,7 +162,7 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
             self.overlay.publish_mac_addresses("{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}".format(*mac) for mac in macs)
 
         beamformer_type = self.appconfig.get("beamformer", "type")
-        use_covariance = beamformer_type in ("MUSIC", "MVDR")
+        use_covariance = beamformer_type in ("MUSIC", "MVDR", "Root-MUSIC")
         if not use_covariance:
             espargos.csi_processing.remove_mean_sto(csi)
         if self.additional_calibration is not None:
@@ -169,6 +172,11 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
                 np.exp(-1.0j * np.angle(self.additional_calibration)),
             )
         csi = self.normalize_channel(csi, levels)
+        dual_feed = False
+        if receiver_state is not None and np.any(receiver_state == 2) and np.any(receiver_state == 3):
+            present = np.any(np.isfinite(csi) & (csi != 0), axis=-1)
+            dual_feed = np.any(present & (receiver_state == 2)) and np.any(present & (receiver_state == 3))
+        self.overlay.set_polarization_available(dual_feed)
         if not use_covariance:
             csi = np.nan_to_num(csi, nan=0.0)
             csi = espargos.csi_processing.shift_to_firstpeak_sync(csi, peak_threshold=0.4 if csi_format == "lltf" else 0.1)
@@ -177,7 +185,7 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
         occupied = self.pool.geometry.occupancy_mask
         beam_frequency_space = None
         match beamformer_type:
-            case "MUSIC" | "MVDR":
+            case "MUSIC" | "MVDR" | "Root-MUSIC":
                 samples = self.pool.geometry.in_grid_order(csi)
                 scan = self._snapshot_beamformer(beamformer_type)
                 if receiver_state is None:
@@ -189,16 +197,16 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
                     routes = self.pool.geometry.in_grid_order(receiver_state)
                     frequencies = csi_frequencies(csi_format, *self._polarization_channels())
                     result = scan.estimate_packets(samples.swapaxes(1, 2), feeds=routes, frequencies_hz=frequencies, return_polarization=self.overlay.polarizationVisible)
-                if result.spectrum is None:
+                if result.spectrum is None and not len(result.directions):
                     self._clear_measurements()
                     return
-                self.beamspace_power = result.spectrum
+                shape = self.steering_vectors_2d.shape[-2:]
+                self.beamspace_power, field = render_estimate(result, shape, path_polarization=self.overlay.polarizationVisible and beamformer_type == "Root-MUSIC")
                 if self.overlay.polarizationVisible:
-                    field = result.jones
                     if field is None:
-                        field = np.zeros((*result.spectrum.shape, 2), complex)
+                        field = np.zeros((*shape, 2), complex)
                     if not self.appconfig.get("beamformer", "normalize_polarization"):
-                        field = field * np.sqrt(result.spectrum)[..., None]
+                        field = field * np.sqrt(self.beamspace_power)[..., None]
                     self.overlay.publish_polarization(field[..., 1], field[..., 0])
 
             # Option 2: Beamspace via FFT

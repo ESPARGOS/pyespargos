@@ -123,7 +123,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             "auto_threshold": True,
         },
         "beamformer": {
-            "type": "MUSIC",
+            "type": "Root-MUSIC",
             "interval_bursts": 16,
             "stream_frames": 16,
             "accumulation_windows": 1,
@@ -160,6 +160,8 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         CameraView.configure_rendering()
         parser = argparse.ArgumentParser(description="ESPARGOS Demo: IQ camera overlay for arbitrary signals", add_help=False)
         super().__init__(argv, argparse_parent=parser)
+        if self.appconfig.get("beamformer", "type") == "MUSIC":
+            self.appconfig.set({"beamformer": {"type": "Root-MUSIC"}})
         if self.args.no_camera:
             self.appconfig.set({"camera": {"enable": False}})
 
@@ -390,7 +392,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             event_count = int(beamformer["accumulation_windows"])
             event_id = received_at
         part_id = source.chunk_index if isinstance(source, espargos.IQCluster) else None
-        args = (samples, self._correction, window, (self.n_rows, self.n_cols), center, sample_rate, noise_key, dict(beamformer), visualization, now, backlog_since, event_id, event_count, self._occupied_cells, part_id)
+        args = (samples, self._correction, window, self._aperture_shape, center, sample_rate, noise_key, dict(beamformer), visualization, now, backlog_since, event_id, event_count, self._occupied_cells, part_id)
         result = self._dsp_executor.submit(process_capture, *args).result()
         self.dsp_ms = result["dsp_ms"]
         with self._lock:
@@ -446,7 +448,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             self.overlay.publish_spatial_spectrum(image, peak, opacity)
             visible = peak * 10.0 ** (-self.appconfig.get("visualization", "dynamic_range_db") / 10.0)
             markers = opacity > 0.1 and self.appconfig.get("visualization", "markers") and self.appconfig.get("visualization", "display_mode") != "azimuth"
-            self.overlay.publish_markers(peak_directions(image, visible, array_rows=self.n_rows) if markers else [])
+            self.overlay.publish_markers(peak_directions(image, visible, array_rows=self._aperture_shape[0]) if markers else [])
         if waterfall_dirty:
             self.overlay.publish_waterfall(*span, row_us)
         if strongest is not None:
@@ -621,8 +623,10 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         self.initComplete.connect(self._start_iq_camera)
         self.initialize_pool(calibrate=False)
         occupied = self.pool.geometry.occupancy_mask
-        self._occupied_cells = None if occupied.all() else tuple(np.flatnonzero(occupied))
-        if self._occupied_cells is not None:
+        root_shape = espargos.DirectionEstimator.root_music_shape(occupied)
+        self._aperture_shape = root_shape or occupied.shape
+        self._occupied_cells = None if root_shape or occupied.all() else tuple(np.flatnonzero(occupied))
+        if root_shape is None:
             self.appconfig.set({"beamformer": {"type": "Bartlett"}})
         self.overlay = IQCameraOverlay(self.appconfig, parent=self, update_signal=self.appConfigChanged)
         self.overlay.attach_to_engine(self.engine)
@@ -630,7 +634,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             pathlib.Path(__file__).resolve().parent / "Main.qml",
             context_props={
                 "iqcontrol": None,
-                "rootMusicAvailable": self._occupied_cells is None,
+                "rootMusicAvailable": root_shape is not None,
                 "CameraView": self.camera_view,
                 "overlayModel": self.overlay,
                 "WebCam": self.video_camera,

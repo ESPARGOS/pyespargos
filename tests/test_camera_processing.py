@@ -26,7 +26,7 @@ class CameraProcessingTests(unittest.TestCase):
         grid = direction_grid(2, 4, 2500e6, 64, 32)
         field = steering_vectors_2d(2, 4, 64, 32, frequency_hz=2500e6, pixel_centers=True)[:, :, 38, 18].ravel()
         covariance = np.outer(field, field.conj())
-        for method in ("MUSIC", "Bartlett"):
+        for method in ("Root-MUSIC", "Bartlett"):
             image, purity = locate(covariance, grid, method)
             louder, same_purity = locate(4 * covariance, grid, method)
             np.testing.assert_allclose(louder, 4 * image, atol=1e-8)
@@ -46,7 +46,7 @@ class CameraProcessingTests(unittest.TestCase):
         np.testing.assert_array_equal(np.unravel_index(spectrum.argmax(), spectrum.shape), target)
         self.assertAlmostEqual(purity, 1)
         with self.assertRaisesRegex(ValueError, "filled rectangle"):
-            locate(covariance, grid, "MUSIC", cells=cells)
+            locate(covariance, grid, "Root-MUSIC", cells=cells)
 
     def test_dc_rejection(self):
         samples = np.ones((8, 4, 256), complex)

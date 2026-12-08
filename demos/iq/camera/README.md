@@ -44,7 +44,7 @@ including quiet rows before and after the trigger.
   more bandwidth. Short packets can fall between snapshots.
   **App → Covariance backlog** selects 1–100 recent bursts (default 16). All processed
   chunks from the same scheduled burst count as one entry, even if a chunk
-  is missing. A longer backlog gives MUSIC or Bartlett more observations in
+  is missing. A longer backlog gives Root-MUSIC or Bartlett more observations in
   each selected band and responds more slowly to changes in direction.
 * **Accumulate** combines observations coherently at the configured period.
   For **Accumulate** and **Batched Accumulate**, **Recent windows** selects
@@ -82,7 +82,7 @@ between receivers even when their independent noise dominates total power.
 
 ## Reading the overlay
 
-MUSIC fits arrival directions in overlapping frequency bands. Bartlett measures
+Root-MUSIC fits arrival directions in overlapping frequency bands. Bartlett measures
 the power of a beam aimed in each direction. The camera adds directional power
 across the selected bandwidth, sharing each FFT bin between overlapping bands.
 A wideband source can contribute across many bands. Different bearings can
@@ -109,7 +109,7 @@ center FFT bins. A tone at the center frequency needs
 `app.beamformer.reject_dc=false`, or a small offset in tuning.
 `app.beamformer.persistence_s` controls how quickly new direction estimates
 replace earlier ones. `app.visualization.display_mode=spectrum` shows the
-full Bartlett response or the MUSIC roots.
+full Bartlett response or the Root-MUSIC roots.
 
 ## Camera alignment and interpretation
 
@@ -140,7 +140,7 @@ projection, marker projection, texture delivery, overlay shaders and common
 Qt properties. This demo, `demos/wifi/camera` and `demos/ble/camera` use those components.
 Layouts with gaps use Bartlett. The 2-D root-MUSIC method requires a filled rectangle.
 
-MUSIC estimates directions from polynomial roots and Bartlett uses a spatial
+Root-MUSIC estimates directions from polynomial roots and Bartlett uses a spatial
 FFT. Both use physical antenna spacing and the selected frequency. IQ capture controls and
 waterfall rendering come from `demos/iq/common`. Only IQ emission detection,
 its presentation policy and acquisition management live here.

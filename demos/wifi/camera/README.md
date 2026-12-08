@@ -28,3 +28,7 @@ polarization** to draw ellipses where the measurements resolve both components.
 You can change the display without changing the RF inputs.
 
 For packet IQ, run the [WiFi IQ camera](../../wifi_iq/camera).
+
+On a filled rectangular array, **Root-MUSIC** displays fitted arrival directions
+as markers. A partial packet window can contribute if its measured baselines
+cover at least two rows and two columns.

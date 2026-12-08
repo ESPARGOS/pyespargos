@@ -131,7 +131,7 @@ def test_stream_resolves_weak_plane_wave_above_unequal_receiver_noise():
 
     independent = noise((8, 384, bins)) * np.linspace(0.7, 1.3, 8)[:, None, None]
     shared = 0.23 * steering[:, None, None] * noise((384, bins))
-    for method in ("MUSIC", "Bartlett"):
+    for method in ("Root-MUSIC", "Bartlett"):
         beamformer = dict(config["beamformer"], type=method)
         processor = CaptureProcessor()
 
