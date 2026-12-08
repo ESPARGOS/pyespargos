@@ -50,7 +50,7 @@ def _observe(receiver, scope, center, rate, timeout, count, extract, description
             if len(frames) == count:
                 wake.set()
 
-    handle = (receiver.blocks if rate <= 100000 else receiver.chunks).subscribe(collect, predicate=lambda c: np.all(c.completion[scope.mask]), delivery="first")
+    handle = (receiver.stream_blocks if rate <= 100000 else receiver.chunks).subscribe(collect, predicate=lambda c: np.all(c.completion[scope.mask]), delivery="first")
     try:
         deadline = time.monotonic() + timeout
         while not wake.is_set():

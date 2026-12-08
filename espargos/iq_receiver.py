@@ -361,9 +361,9 @@ class IQReceiver(ClusterAssembler):
     ):
         super().__init__(owner)
         self.chunks = ClusterSource(self, IQCluster)
-        self.blocks = ClusterSource(self, IQStreamBlock)
+        self.stream_blocks = ClusterSource(self, IQStreamBlock)
         self.accumulations = ClusterSource(self, IQAccumCluster)
-        self.captures = _SignalCaptures(self)
+        self.signal_captures = _SignalCaptures(self)
         self._expected = np.ones(self.shape, dtype=bool)
         self._board_clocks = tuple(owner._clock_by_host[b.host] for b in self.boards)
         self._group_rows = {g: np.array([clock == g for clock in self._board_clocks]) for g in owner.clock_groups}
@@ -422,7 +422,7 @@ class IQReceiver(ClusterAssembler):
         return self._legacy_iq_callback(self.chunks, callback, callback_predicate, include_partial)
 
     def add_stream_callback(self, callback, callback_predicate=None, *, include_partial=False):
-        return self._legacy_iq_callback(self.blocks, callback, callback_predicate, include_partial)
+        return self._legacy_iq_callback(self.stream_blocks, callback, callback_predicate, include_partial)
 
     def _legacy_iq_callback(self, source, callback, predicate, include_partial):
         deprecated("IQ receiver callback registration", "source.subscribe()")
@@ -790,7 +790,7 @@ class IQReceiver(ClusterAssembler):
     def enter_iq_mode(self, timeout=3.0):
         """Enter and synchronize IQ sampling. An already running grid is kept."""
         if any(board.iq.get_config()["mode"] != "iq" for board in self.boards):
-            self.sync(timeout=timeout)
+            self.calibrate(timeout=timeout)
 
     def _fanout(self, fn, only=None):
         """Run fn(board) on all (or selected) boards concurrently and return the
@@ -916,7 +916,7 @@ class IQReceiver(ClusterAssembler):
         bin_frequencies = fit.center_frequency + (np.arange(fft_size) - fft_size // 2) / fft_size * fit.sample_rate
         return fit.model.phase_time_correction(bin_frequencies)
 
-    def sync(self, center_hz=None, rx_gain=None, attempts=5, cable_lengths=None, cable_velocity_factors=None, timeout=3.0, iq_ready_timeout=3.0):
+    def calibrate(self, center_hz=None, rx_gain=None, attempts=5, cable_lengths=None, cable_velocity_factors=None, timeout=3.0, iq_ready_timeout=3.0):
         """Calibrate IQ receivers and return the dense receive model.
 
         Prefer ``pool.calibrate()`` for antenna selections and mixed RX/TX roles.
@@ -1053,7 +1053,7 @@ class IQReceiver(ClusterAssembler):
             self._owner.calibrations = self._owner.calibrations.merge(result)
         return calibration
 
-    calibrate = sync
+    sync = calibrate
 
     def calibrate_tx(self, **kwargs):
         """Calibrate configured IQ roles through the owning pool.

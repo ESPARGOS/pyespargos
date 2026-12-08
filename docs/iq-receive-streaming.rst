@@ -73,7 +73,7 @@ address.
        pool.configure(mode="iq_rx", frequency_hz=2437e6,
                       sample_rate_hz=16000, rx_gain=30, output="antenna_r")
        pool.calibrate()
-       pool.iq.blocks.subscribe(report)
+       pool.iq.stream_blocks.subscribe(report)
        pool.start_processing()
        input("Receiving. Press Enter to stop. ")
 
@@ -97,7 +97,7 @@ the callback registration in the example above:
            phase = np.angle(calibrated * calibrated[0, 0, 0].conj())
            print(phase[..., 80])  # +2 kHz at 16 kSa/s
 
-   receiver.blocks.subscribe(compare_phase)
+   receiver.stream_blocks.subscribe(compare_phase)
 
 Choose a fixed gain before calibrating for phase measurements. Each receiver
 is measured at its operating gain. An automatic gain change can shift phase

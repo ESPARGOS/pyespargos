@@ -165,7 +165,7 @@ on a common grid. See :ref:`iq-batched-accumulate` for the schedule and callback
 
 **Signal** waits for a signal to cross a threshold, then captures the same
 event on all sensors in IQ RX mode. This is useful for short bursts such as WiFi
-traffic. Use ``receiver.captures.subscribe()`` to receive complete captures.
+traffic. Use ``receiver.signal_captures.subscribe()`` to receive complete captures.
 
 .. note::
 

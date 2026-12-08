@@ -72,7 +72,7 @@ class IQPoolReadyTests(unittest.TestCase):
             calls.append(True)
             called.set()
 
-        pool.sync = sync
+        pool.calibrate = sync
         rearmed = []
         pool.board.iq.rearm_signal_capture = lambda: rearmed.append(True)
         reason = "array source epoch mismatch in Signal event 12"
@@ -92,7 +92,7 @@ class IQPoolReadyTests(unittest.TestCase):
     def test_valid_signal_capture_breaks_epoch_mismatch_streak(self):
         pool = self._recovery_pool()
         called = threading.Event()
-        pool.sync = called.set
+        pool.calibrate = called.set
         reason = "array source epoch mismatch in Signal event 20"
         pool._signal_capture_rejected(reason)
         pool._signal_capture_rejected(reason)
@@ -105,7 +105,7 @@ class IQPoolReadyTests(unittest.TestCase):
         pool = self._recovery_pool()
         synced = threading.Event()
         reset = threading.Event()
-        pool.sync = synced.set
+        pool.calibrate = synced.set
         pool.board.iq.rearm_signal_capture = reset.set
         pool._signal_capture_rejected("settled incomplete sensor set in Signal event 7, offset 0")
         self.assertTrue(reset.wait(1.0))

@@ -593,9 +593,9 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         self.engine.rootContext().setContextProperty("iqcontrol", self.iqcontrol)
         self.receiver.chunks.subscribe(self._on_iq_cluster, predicate=lambda c: c.complete)
         self.receiver.accumulations.subscribe(self._on_capture, predicate=lambda w: w.coverage_consistent)
-        self.receiver.blocks.subscribe(self._on_capture, predicate=lambda b: b.complete)
+        self.receiver.stream_blocks.subscribe(self._on_capture, predicate=lambda b: b.complete)
         if len(self.pool.boards) == 1:
-            self.receiver.captures.subscribe(self._on_capture)
+            self.receiver.signal_captures.subscribe(self._on_capture)
         self._processor.start()
         self.iqcontrol.sync_async()
         self._manager.start()

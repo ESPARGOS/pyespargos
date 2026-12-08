@@ -263,7 +263,7 @@ the latest receive model, with NaN outside its selection.
 it on an FFT grid. For stored groups or a different sensor order, use
 :meth:`Calibration.response() <espargos.calibration.Calibration.response>` instead.
 
-The lower-level :meth:`receiver.sync() <espargos.iq_receiver.IQReceiver.sync>`
+The lower-level :meth:`receiver.calibrate() <espargos.iq_receiver.IQReceiver.calibrate>`
 returns a :class:`SensorCalibration <espargos.sensor_calibration.SensorCalibration>`.
 Prefer the pool API for selections and mixed RX/TX roles.
 

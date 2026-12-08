@@ -77,7 +77,7 @@ class IQController(PyQt6.QtCore.QObject):
         self._reading_config = False
         self._io_workers = []
         self._closing = False
-        self.receiver.blocks.subscribe(self._observe_capture)
+        self.receiver.stream_blocks.subscribe(self._observe_capture)
         self.receiver.chunks.subscribe(self._observe_capture)
         self.receiver.accumulations.subscribe(self._observe_capture)
 

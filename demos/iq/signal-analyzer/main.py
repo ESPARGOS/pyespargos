@@ -597,7 +597,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
         # bounded settling window, independent of calibration/library consumers.
         self.receiver.chunks.subscribe(self._on_iq_cluster, delivery="updates")
         self.receiver.accumulations.subscribe(self._on_iq_cluster, delivery="updates")
-        self.receiver.blocks.subscribe(self._on_iq_cluster)
+        self.receiver.stream_blocks.subscribe(self._on_iq_cluster)
 
         self.iqcontrol.sync_async()
         self.start_render()

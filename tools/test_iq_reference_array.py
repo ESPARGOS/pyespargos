@@ -90,7 +90,7 @@ def main():
                     result = {"frequency_mhz": frequency, "decimation": decimation, "cycle": cycle}
                     try:
                         start = time.monotonic()
-                        pool.sync()
+                        pool.calibrate()
                         result["sync_seconds"] = time.monotonic() - start
                         actual = board.iq.get_config()
                         for key in ("receivers", "rf_switch", "adc_decimation", "trigger"):
