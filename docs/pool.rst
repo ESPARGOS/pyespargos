@@ -162,6 +162,18 @@ changes on replacement and its ``total_appended`` counts distinct rows.
 Keep callbacks short because receivers share a worker. For a slow recorder,
 inspect ``buffer_stats.dropped`` and ``buffer_stats.expired`` on its receiver.
 
+When updating code that used ``receiver.add_callback(callback, predicate)``,
+use ``source.subscribe(on_first=callback, accept_when=predicate)`` to keep
+receiving one callback when the predicate first passes. For example, the
+former default of waiting for all WiFi receivers is::
+
+    subscription = pool.wifi.frames.subscribe(
+        on_first=receive_csi, accept_when=lambda frame: frame.expected_sensors_present,
+    )
+
+Call ``subscription.close()`` to unsubscribe. For a live plot that should
+fill in as more antennas report, choose ``on_update`` instead.
+
 Connection ownership
 --------------------
 

@@ -17,7 +17,7 @@ With *pyespargos*, you can
 * **Capture raw I/Q samples.** Record synchronized complex baseband samples from all antennas for non-Wi-Fi signals and radar measurements. See [ESP-SDR](https://espargos.net/espsdr/).
 * **Transmit waveforms.** With transmit authorization, you can schedule Wi-Fi packets, replay stored I/Q waveforms, or stream live samples and digital symbols for beamforming. See [I/Q transmit streaming](docs/iq-transmit-streaming.rst).
 
-The library communicates with the controller, groups measurements across sensors and boards, and calibrates phase and timing. It also provides array-processing utilities for tasks such as angle-of-arrival estimation.
+The library communicates with the controller, groups measurements across sensors and boards, and calibrates phase and timing. The [direction-finding guide](docs/beamforming.rst) shows how to estimate a bearing from one Wi-Fi packet or integrate raw I/Q bursts to locate a weak source.
 The [documentation](https://espargos.net/docs/) includes runnable examples and the API reference.
 
 <p align="center"><a href="https://espargos.net/espargos-one/"><img src="img/espargos-one-banner.svg" width="900" alt="ESPARGOS One: Digital Phased Array for 2.4 GHz"></a></p>

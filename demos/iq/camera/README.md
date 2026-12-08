@@ -9,7 +9,7 @@ at WiFi channel 10 on a single ESPARGOS board, run:
 ./demos/iq/camera/main.py -s 172.16.0.212 -o app.capture.rf_freq_hz=2457000000
 ```
 
-Use `-c config/special-8x4-horizontal-kit.yml` for the combined array.
+Use `-c config/aperture-kit-8x4.yml` for the combined array.
 Use `--no-camera` to show the overlay on black. Without a frequency override,
 the demo starts at 2472 MHz.
 
@@ -44,10 +44,10 @@ including quiet rows before and after the trigger.
   more bandwidth. Short packets can fall between snapshots.
   **App → Backlog** selects 1–100 recent bursts (default 16). All processed
   chunks from the same scheduled burst count as one entry, even if a chunk
-  is missing. A longer backlog gives Root-MUSIC or Bartlett more observations in
-  each selected band and responds more slowly to changes in direction.
+  is missing. A longer backlog averages more observations in each band and follows
+  changes in direction more slowly.
 * **Accumulate** combines observations coherently at the configured period.
-  For **Accumulate** and **Batched Accumulate**, **Recent windows** selects
+  For **Accumulate** and **Batched Accumulate**, **Windows** selects
   how many completed windows contribute to the covariance (1–100, default 1).
 * **Digital downsampling** continuously receives narrowband IQ on the Bluetooth
   capture path. Select an output rate of 16, 32, 64, 80 or 100 kSa/s in **RX**.
@@ -86,7 +86,9 @@ Bartlett, MVDR and MUSIC scan directions in each frequency band. Bartlett measur
 beam power, MVDR suppresses power arriving from competing directions, and MUSIC
 looks for directions consistent with the estimated signal subspace. Root-MUSIC
 fits directions directly. For either MUSIC method, enable **Multipath** to estimate
-the number of arrivals or disable it to assume one. The camera adds directional power
+the number of arrivals or disable it to assume one. See the
+[direction-finding guide](../../../docs/beamforming.rst) for a comparison on
+the same measurements. The camera adds directional power
 across the selected bandwidth, sharing each FFT bin between overlapping bands.
 A wideband source can contribute across many bands. Different bearings can
 appear if parts of the spectrum arrive along different paths.

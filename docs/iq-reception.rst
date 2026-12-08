@@ -21,7 +21,7 @@ calibration measures and how to apply the corrections:
 
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="iq_rx", frequency_hz=2437e6,
-                       sample_rate_hz=80e6, output="antenna_r")
+                       sample_rate_hz=80e6, input="right")
        receiver = pool.iq
        receiver.apply_config({"trigger": {
            "mode": "interval", "interval_chunks": 16384,
@@ -37,7 +37,7 @@ complex NumPy array with shape ``(boards, rows, columns, 256)``. For one board,
 that is ``(1, 2, 4, 256)``.
 To locate a weak source, you can integrate calibrated samples over several
 bursts. A longer window improves sensitivity and takes longer to follow a
-moving transmitter. See :doc:`beamforming` for an example that combines the latest eight bursts.
+moving transmitter. See :ref:`direction-iq` for a complete example.
 
 .. note::
 

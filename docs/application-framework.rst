@@ -67,8 +67,10 @@ loads the layout and cable lengths. Pass ``-c FILE`` for an assembled array or
 ``-s HOST`` for one board in its standard orientation.
 
 Instantaneous CSI accepts boards from several apertures or clock groups.
-Camera demos expect a single aperture covering all boards on one shared
-clock. The WiFi IQ camera currently accepts one receiving board. See
+The WiFi CSI and raw IQ cameras use one aperture on a shared clock.
+The WiFi IQ camera accepts one receiving board. The BLE camera estimates
+a direction on each board and combines the resulting power maps, so its
+boards can have independent clocks. See
 :doc:`array-layouts` for layouts and :doc:`combined-arrays` for wiring.
 
 CSI plots and cameras
@@ -77,9 +79,10 @@ CSI plots and cameras
 Both WiFi applications derive from ``CSIApplication``. Add ``CSIBacklogMixin``
 to keep recent packets in ``self.backlog`` and ``SingleCSIFormatMixin`` to
 read a training field with ``get_backlog_csi()``. Put the mixins before the
-receiver application in the inheritance list. The WiFi IQ receiver currently
-supplies the legacy long training field (L-LTF). The modem receiver also
-offers HT and HE formats.
+receiver application in the inheritance list. The WiFi IQ demos can use
+the 802.11b channel estimate, OFDM common preamble, or training for a
+selected spatial stream. The modem receiver exposes its L-LTF, HT and
+HE training fields.
 
 The two camera entry points are ``wifi/camera/main.py`` and
 ``wifi_iq/camera/main.py``. To change how both display CSI, edit
