@@ -35,7 +35,7 @@ def snapshot(pool, tx_result=None, method="rx", scope=None):
                 if center != model.phase_reference_frequency or rate != fit.sample_rate:
                     continue
                 origin = None if fit.grid_origin is None else int(fit.grid_origin[pos])
-                state = CalibrationState(antenna, "rx", center, rate, sensor["boot_id"], int(epochs[pos]), sample_origin_ns=origin)
+                state = CalibrationState(antenna, "rx", center, rate, sensor["boot_id"], int(epochs[pos]), sample_origin_ns=origin, valid_from_generation=configs[bi].get("config_generation"))
                 phase = -model.phase_offsets[pos] - 2 * np.pi * center * model.reference_path_delays[pos]
                 delay = model.reference_path_delays[pos] - model.timing_offsets[pos]
                 rx.append(AntennaCorrection(state, float(phase), float(delay)))

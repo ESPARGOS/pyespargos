@@ -64,6 +64,7 @@ class CalibrationState:
     epoch: int
     settings: tuple = ()
     sample_origin_ns: int | None = field(default=None, compare=False)
+    valid_from_generation: int | None = field(default=None, compare=False)
 
     def __post_init__(self):
         if self.direction not in ("rx", "tx"):
@@ -72,6 +73,8 @@ class CalibrationState:
             raise ValueError("frequency and sample rate must be positive and finite")
         if not isinstance(self.boot_id, Integral) or not isinstance(self.epoch, Integral) or self.boot_id < 0 or self.epoch < 0:
             raise ValueError("boot ID and epoch must be nonnegative")
+        if self.valid_from_generation is not None and not 0 <= self.valid_from_generation <= 0xFFFFFFFF:
+            raise ValueError("Invalid capture configuration generation")
         hash(self.settings)
         if self.sample_origin_ns is not None and not isinstance(self.sample_origin_ns, Integral):
             raise ValueError("Sample origin must be an integer timestamp")
@@ -97,7 +100,7 @@ class CalibrationState:
         else:
             base = (packet.source_chunk_index - packet.chunk_counter) & 0xFFFFFF
             origin = packet.fire_time_ns - round(base * 256e9 / packet.sample_rate_hz)
-        return cls(Antenna(host, antid), "rx", packet.center_freq_hz, packet.sample_rate_hz, boot_id, packet.fire_time_ns, sample_origin_ns=origin)
+        return cls(Antenna(host, antid), "rx", packet.center_freq_hz, packet.sample_rate_hz, boot_id, packet.fire_time_ns, sample_origin_ns=origin, valid_from_generation=getattr(packet, "config_generation", None))
 
 
 @dataclass(frozen=True)

@@ -95,14 +95,14 @@ def test_delayed_reports_do_not_redeliver_an_array_block():
     assert received[0].complete
 
 
-def bind_reference(receiver, source, fire, rate, center, ids=range(8)):
+def bind_reference(receiver, source, fire, rate, center, ids=range(8), valid_from=None):
     from espargos.calibration import Antenna, AntennaCorrection, CalibrationGroup
     from espargos._iq_calibration.response import IQGroupResponse
 
     corrections = []
     for a in ids:
         epoch = int(fire.flat[a])
-        state = CalibrationState(Antenna("board0", a), "rx", center, rate, 7, epoch, sample_origin_ns=epoch)
+        state = CalibrationState(Antenna("board0", a), "rx", center, rate, 7, epoch, sample_origin_ns=epoch, valid_from_generation=valid_from)
         corrections.append(AntennaCorrection(state, a * 0.1, a * 1e-9))
     group = CalibrationGroup(tuple(corrections), clock_group=receiver._board_clocks[0])
     source._references = (IQGroupResponse(group, receiver.boards),)
@@ -127,6 +127,17 @@ def test_calibration_follows_each_present_antenna_on_a_partial_grid():
     assert not IQReceiver.calibration_applies_to(receiver, block)
     with pytest.raises(ValueError, match="synchronized"):
         CalibrationState.from_iq_packet("array", 2, IQStreamPacket(record()), boot_id=4)
+
+
+def test_buffered_samples_preceding_reference_switch_are_rejected_across_counter_wrap():
+    receiver = iq_receiver()
+    packet = IQStreamPacket(record(grid=(1 << 18) | (1 << 16) | 7))
+    block = IQStreamBlock(packet, receiver.board_revisions)
+    block.add_message(0, SimpleNamespace(antenna_id=2, payload=packet))
+    bind_reference(receiver, block, block.fire_time_ns, packet.sample_rate_hz, packet.center_freq_hz, valid_from=0xFFFFFFFF)
+    for generation, expected in [(0xFFFFFFFE, False), (0xFFFFFFFF, True), (0, True)]:
+        block.config_generation[block.completion] = generation
+        assert receiver.calibration_applies_to(block) == expected
 
 
 def test_narrowband_noise_phase_fit():

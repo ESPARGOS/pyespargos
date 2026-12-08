@@ -15,6 +15,7 @@ class IQGroupResponse:
         self.phase = np.full(shape, np.nan)
         self.delay = np.full(shape, np.nan)
         by_host = {board.host: (i, board.revision) for i, board in enumerate(boards)}
+        self.generations = None
         for correction in group.corrections:
             state = correction.state
             bi, revision = by_host[state.antenna.host]
@@ -22,6 +23,11 @@ class IQGroupResponse:
             self.epochs[pos] = state.epoch
             self.phase[pos] = correction.phase_rad
             self.delay[pos] = correction.delay_s
+            # Exclude buffered captures from before the reference input was restored.
+            if state.valid_from_generation is not None:
+                if self.generations is None:
+                    self.generations = np.full(shape, -1, np.int64)
+                self.generations[pos] = state.valid_from_generation
         self._weights = None
 
     def matches(self, capture, rows):
@@ -30,6 +36,10 @@ class IQGroupResponse:
         if not present.any() or epochs.shape != present.shape:
             return False
         valid = np.isfinite(self.phase[rows]) & (epochs == capture.fire_time_ns) & (capture.center_freq_hz == self.center) & (capture.sample_rate_hz == self.rate)
+        if self.generations is not None:
+            start = self.generations[rows]
+            distance = (np.asarray(capture.config_generation, np.int64) - start) & 0xFFFFFFFF
+            valid &= (start < 0) | (distance < 0x80000000)
         return bool(np.all(valid | ~present))
 
     def weights(self, size):
