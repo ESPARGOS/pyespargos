@@ -25,9 +25,7 @@ def test_receiver_edits_coalesce_off_gui_and_replace_trigger_mode():
             finished.set()
 
     receiver = SimpleNamespace(
-        chunks=SimpleNamespace(subscribe=lambda cb: None),
-        accumulations=SimpleNamespace(subscribe=lambda cb: None),
-        stream_blocks=SimpleNamespace(subscribe=lambda cb: None),
+        measurements=SimpleNamespace(subscribe=lambda cb: None),
         calibration=SimpleNamespace(phase_offsets=[0.0]),
         calibration_center_frequency=2472000000,
         calibration_sample_rate=80000000,
@@ -54,7 +52,7 @@ def test_receiver_edits_coalesce_off_gui_and_replace_trigger_mode():
 def test_closed_controller_does_not_start_hardware_edits():
     app = QCoreApplication.instance() or QCoreApplication([])
     calls = []
-    receiver = SimpleNamespace(chunks=SimpleNamespace(subscribe=lambda cb: None), accumulations=SimpleNamespace(subscribe=lambda cb: None), stream_blocks=SimpleNamespace(subscribe=lambda cb: None))
+    receiver = SimpleNamespace(measurements=SimpleNamespace(subscribe=lambda cb: None))
     controller = IQController(SimpleNamespace(iq=receiver, configure=lambda **cfg: calls.append(cfg)))
     controller.close()
     controller.apply_config_json('{"rx_gain":40}')
@@ -70,7 +68,7 @@ def test_shutdown_waits_for_calibration_before_pool_can_close():
         entered.set()
         assert release.wait(2)
 
-    receiver = SimpleNamespace(chunks=SimpleNamespace(subscribe=lambda cb: None), accumulations=SimpleNamespace(subscribe=lambda cb: None), stream_blocks=SimpleNamespace(subscribe=lambda cb: None))
+    receiver = SimpleNamespace(measurements=SimpleNamespace(subscribe=lambda cb: None))
     controller = IQController(SimpleNamespace(iq=receiver, boards=[], calibrate=calibrate))
     controller.sync_async()
     assert entered.wait(1)
@@ -106,9 +104,7 @@ def test_slow_receiver_snapshot_does_not_block_qt():
 
     receiver = SimpleNamespace(
         get_config=get_config,
-        chunks=SimpleNamespace(subscribe=lambda _: None),
-        accumulations=SimpleNamespace(subscribe=lambda _: None),
-        stream_blocks=SimpleNamespace(subscribe=lambda _: None),
+        measurements=SimpleNamespace(subscribe=lambda _: None),
         calibration=None,
         calibration_center_frequency=None,
         calibration_sample_rate=None,
@@ -138,9 +134,7 @@ def test_invalidated_sensor_marks_sync_needed_without_another_capture():
     app = QCoreApplication.instance() or QCoreApplication([])
     calibration = SimpleNamespace(phase_offsets=np.zeros((1, 2, 4)))
     receiver = SimpleNamespace(
-        chunks=SimpleNamespace(subscribe=lambda _: None),
-        accumulations=SimpleNamespace(subscribe=lambda _: None),
-        stream_blocks=SimpleNamespace(subscribe=lambda _: None),
+        measurements=SimpleNamespace(subscribe=lambda _: None),
         calibration=calibration,
         calibration_center_frequency=2457000000,
         calibration_sample_rate=80000000,
@@ -171,9 +165,7 @@ def test_calibration_waits_for_preceding_receiver_edits():
         calibrated.set()
 
     receiver = SimpleNamespace(
-        chunks=SimpleNamespace(subscribe=lambda _: None),
-        stream_blocks=SimpleNamespace(subscribe=lambda _: None),
-        accumulations=SimpleNamespace(subscribe=lambda _: None),
+        measurements=SimpleNamespace(subscribe=lambda _: None),
         apply_config=apply,
         calibration=None,
         calibration_center_frequency=None,

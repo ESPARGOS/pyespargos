@@ -207,28 +207,28 @@ def test_signal_previews_use_one_grid_and_never_rewind_a_complete_capture():
         cluster.signal_board_index = 0
         return cluster
 
-    camera._on_iq_cluster(part(10, 0))  # Between preview offsets.
+    camera._on_signal_preview(part(10, 0))  # Between preview offsets.
     mismatched = part(10, 4)
     mismatched._source_chunk_index.flat[0] += 1
-    camera._on_iq_cluster(mismatched)
+    camera._on_signal_preview(mismatched)
     assert camera._pending.empty()
     unsynchronized = part(10, 4)
     unsynchronized._sync_info[:] = 0
-    camera._on_iq_cluster(unsynchronized)
+    camera._on_signal_preview(unsynchronized)
     assert camera._pending.empty()
 
     first = part(10, 4)
-    camera._on_iq_cluster(first)
-    camera._on_iq_cluster(part(10, 12))
+    camera._on_signal_preview(first)
+    camera._on_signal_preview(part(10, 12))
     assert camera._pending.get_nowait()[1] is first
     complete = IQSignalCapture(10, 80_000_000, 2457000000, first.config_generation, first.fire_time_ns, 0, first.source_chunk_index, first.source_chunk_index + 55, first.iq.repeat(56, axis=-1), first.sample_rx_gain.repeat(56, axis=-1))
     camera._on_capture(complete)
-    camera._on_iq_cluster(part(11, 4))
+    camera._on_signal_preview(part(11, 4))
     assert camera._pending.get_nowait()[1] is complete
-    camera._on_iq_cluster(part(10, 20))
+    camera._on_signal_preview(part(10, 20))
     assert camera._pending.empty()
     newer = part(11, 12)
-    camera._on_iq_cluster(newer)
+    camera._on_signal_preview(newer)
     assert camera._pending.get_nowait()[1] is newer
     camera._on_capture(complete)
     assert camera._pending.empty()

@@ -595,9 +595,9 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
         self.engine.rootContext().setContextProperty("iqcontrol", self.iqcontrol)
         # Observe each cluster from its first arrival; the display has its own
         # bounded settling window, independent of calibration/library consumers.
-        self.receiver.chunks.subscribe(on_update=self._on_iq_cluster)
-        self.receiver.accumulations.subscribe(on_update=self._on_iq_cluster)
-        self.receiver.stream_blocks.subscribe(self._on_iq_cluster)
+        # Draw Signal chunks as they arrive, including previews of incomplete events.
+        self.receiver.measurements.subscribe(on_update=self._on_iq_cluster, accept_when=lambda m: m.trigger_mode != "signal")
+        self.receiver.measurements["signal"].chunks.subscribe(on_update=self._on_iq_cluster)
 
         self.iqcontrol.sync_async()
         self.start_render()

@@ -253,22 +253,19 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
 
     # ---- capture events (pool processing thread) ----
 
-    def _on_iq_cluster(self, cluster):
-        if _is_signal_preview(cluster):
-            if self.appconfig.get("beamformer", "signal_triggers") > 1:
-                return
-            # A 56-chunk event takes about 110 ms to arrive. Sample the live
-            # transfer while leaving verification and ACK of the full event to
-            # the receiver. A preview must never displace a queued full capture.
-            offset = int(cluster.capture_chunk_offset.flat[0])
-            if offset % SIGNAL_PREVIEW_STRIDE != SIGNAL_PREVIEW_STRIDE // 2 or self._pending.full():
-                return
-            if not cluster.complete or not np.all(cluster.source_chunk_index == cluster.source_chunk_index.flat[0]):
-                return
-            sync = int(cluster.sync_info.flat[0])
-            if not sync & IQ_SYNC_INFO_GRID_SYNCED or not np.all(cluster.sync_info == sync):
-                return
-        elif not np.all(cluster.capture_id == 0xFFFFFFFF):
+    def _on_signal_preview(self, cluster):
+        if self.appconfig.get("beamformer", "signal_triggers") > 1:
+            return
+        # A 56-chunk event takes about 110 ms to arrive. Sample the live
+        # transfer while leaving verification and ACK of the full event to
+        # the receiver. A preview must never displace a queued full capture.
+        offset = int(cluster.capture_chunk_offset.flat[0])
+        if offset % SIGNAL_PREVIEW_STRIDE != SIGNAL_PREVIEW_STRIDE // 2 or self._pending.full():
+            return
+        if not cluster.complete or not np.all(cluster.source_chunk_index == cluster.source_chunk_index.flat[0]):
+            return
+        sync = int(cluster.sync_info.flat[0])
+        if not sync & IQ_SYNC_INFO_GRID_SYNCED or not np.all(cluster.sync_info == sync):
             return
         self._on_capture(cluster)
 
@@ -591,11 +588,17 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         self.iqcontrol.configApplied.connect(self._capture_config_applied)
         self.iqcontrol.configChanged.connect(self._update_capture_trigger)
         self.engine.rootContext().setContextProperty("iqcontrol", self.iqcontrol)
-        self.receiver.chunks.subscribe(self._on_iq_cluster, accept_when=lambda c: c.expected_sensors_present)
-        self.receiver.accumulations.subscribe(self._on_capture, accept_when=lambda w: w.coverage_consistent)
-        self.receiver.stream_blocks.subscribe(self._on_capture, accept_when=lambda b: b.expected_sensors_present)
+
+        def usable(measurement):
+            if measurement.trigger_mode == "signal":
+                return len(self.pool.boards) == 1
+            if isinstance(measurement, espargos.IQAccumCluster):
+                return measurement.coverage_consistent
+            return measurement.expected_sensors_present
+
+        self.receiver.measurements.subscribe(self._on_capture, accept_when=usable)
         if len(self.pool.boards) == 1:
-            self.receiver.signal_captures.subscribe(self._on_capture)
+            self.receiver.measurements["signal"].chunks.subscribe(self._on_signal_preview, accept_when=lambda c: c.expected_sensors_present)
         self._processor.start()
         self.iqcontrol.sync_async()
         self._manager.start()
