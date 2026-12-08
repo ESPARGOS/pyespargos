@@ -47,12 +47,17 @@ class Beamspace:
         object.__setattr__(direction, "v", v)
         return direction
 
-    def coefficients(self, position, frequency, waveform=None):
-        """Use the radio center frequency. The optional waveform argument is ignored."""
+    def weight_at(self, position, frequency_hz):
+        """Return the unit-magnitude complex transmit weight for one antenna.
+
+        Project its horizontal and vertical position (metres) onto this
+        direction. At the carrier frequency, the projected distance sets
+        the phase relative to an antenna at the aperture origin.
+        """
         if position is None or not np.isfinite(position).all():
             raise ValueError("Beamspace steering requires antenna geometry; use Pool.from_config()")
         delay = (position[0] * self.u + position[1] * self.v) / SPEED_OF_LIGHT
-        return np.exp(-2j * np.pi * frequency * delay)
+        return np.exp(-2j * np.pi * frequency_hz * delay)
 
 
 @dataclass(frozen=True)
@@ -74,7 +79,7 @@ class Weights:
 def antenna_weight(steering, antenna, position, frequency_hz):
     """Resolve one contribution on the calibrated sample grid."""
     if isinstance(steering, Beamspace):
-        return steering.coefficients(position, frequency_hz)
+        return steering.weight_at(position, frequency_hz)
     if isinstance(steering, Weights):
         return steering.values.get(antenna, 1)
     return 1
