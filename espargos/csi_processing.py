@@ -19,7 +19,6 @@ __all__ = [
     "csi_interp_eigenvec",
     "csi_interp_eigenvec_per_subcarrier",
     "coherent_average_csi",
-    "csi_interp_iterative",
     "csi_interp_iterative_by_array",
     "estimate_phase_time_offsets",
     "extract_ht20_subcarriers_from_ht40",
@@ -38,7 +37,6 @@ __all__ = [
     "interpolate_lltf_gap",
     "mask_csi_by_feed",
     "estimate_channel_by_feed",
-    "interpolate_csi_by_feed",
     "remove_mean_sto",
     "scale_csi_by_reported_gain",
     "separate_feeds",
@@ -476,9 +474,6 @@ def coherent_average_csi(csi: np.ndarray, weights: np.ndarray = None, iterations
     return field.reshape(csi.shape[1:])
 
 
-csi_interp_iterative = coherent_average_csi
-
-
 def csi_interp_iterative_by_array(csi: np.ndarray, weights: np.ndarray = None, iterations=10):
     """
     Interpolates CSI data (frequency-domain or time-domain) using an iterative algorithm.
@@ -634,9 +629,6 @@ def estimate_channel_by_feed(csi_data, rf_switch_state, *, iterations=5):
     averaged = field.reshape(separated.shape[1:])
     averaged.reshape(len(paired), -1)[~paired] = 0
     return averaged
-
-
-interpolate_csi_by_feed = estimate_channel_by_feed
 
 
 def separate_feeds(csi_data: np.ndarray, rf_switch_state: np.ndarray):

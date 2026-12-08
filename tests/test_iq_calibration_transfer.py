@@ -2,7 +2,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from espargos.calibration import Antenna, Calibration, CalibrationGroup, CalibrationState, AntennaCorrection
-from espargos.iq_timing import TXRXDelayCalibration
+from espargos.iq_tx_rx_delay import TxRxDelayCalibration
 
 
 def model(direction="rx"):
@@ -60,7 +60,7 @@ def test_timing_preserved_only_for_same_measured_groups():
     rx = model()
     tx = model("tx")
     cal = rx.merge(tx)
-    timing = TXRXDelayCalibration(cal, {Antenna("board", 0): 123e-9})
+    timing = TxRxDelayCalibration(cal, {Antenna("board", 0): 123e-9})
     states = [replace(c.state, epoch=1037, sample_origin_ns=137) for g in cal.groups for c in g.corrections]
     updated = cal.retime(states)
     assert timing.for_calibration(updated).delays_s == timing.delays_s

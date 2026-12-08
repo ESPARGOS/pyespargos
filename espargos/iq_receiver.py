@@ -1053,17 +1053,3 @@ class IQReceiver(ClusterAssembler):
             self._owner.calibrations = self._owner.calibrations.merge(result)
         return calibration
 
-    sync = calibrate
-
-    def calibrate_tx(self, **kwargs):
-        """Calibrate configured IQ roles through the owning pool.
-
-        Boards share a clock and a forward RF reference network. The
-        procedure synchronizes RX first, then measures interlaced TX pilots.
-        User waveforms and settings are restored. Failure leaves TX muted.
-        See :mod:`espargos._iq_calibration.orchestration`.
-        """
-        method = kwargs.pop("method", "reciprocity")
-        if kwargs.keys() - {"path"}:
-            raise TypeError("Use pool.calibrate() and configure reference cables on the pool")
-        return self._owner.calibrate(tx_method=method, **kwargs)

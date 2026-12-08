@@ -39,8 +39,6 @@ __all__ = [
     "FRAME_TIMESTAMP_TOLERANCE_NS",
     "FrameCandidate",
     "FrameMatch",
-    "FrameIdentity",
-    "FrameIdentityMatch",
     "FrameSignature",
     "frame_reference_timestamp_ns",
     "is_control_frame",
@@ -150,11 +148,6 @@ class FrameCandidate:
         if residual_ns > FRAME_TIMESTAMP_TOLERANCE_NS:
             return None
         return FrameMatch(timestamp_residual_ns=residual_ns)
-
-
-# Published names for the same association types.
-FrameIdentity = FrameCandidate
-FrameIdentityMatch = FrameMatch
 
 
 def frame_reference_timestamp_ns(

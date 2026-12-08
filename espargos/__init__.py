@@ -14,11 +14,10 @@ from . import wifi_tx_packet
 from . import sensor
 from . import sensor_backlog
 from . import sensor_cluster
-from . import algorithms, array_processing
+from . import algorithms
 from .array_geometry import AperturePose, ArrayGeometry, AntennaOrientation
 from . import polarization
 from . import csi_processing
-from . import delay_estimation
 from . import pool
 from . import revisions
 from . import sensor_calibration
@@ -40,7 +39,7 @@ from .board import (
 from .csi_backlog import CSIBacklog, CSIBacklogFilter, Exclude11bFilter, MACFilter, source_mac_matches
 from .csi_calibration import CSICalibration
 from .csi_cluster import CSICluster
-from .csi_association import FrameCandidate, FrameMatch, FrameSignature, FrameIdentity, FrameIdentityMatch
+from .csi_association import FrameCandidate, FrameMatch, FrameSignature
 from .csi_packet import CSIPacket
 from .wifi_transceiver import WiFiTransceiver, CalibrationError
 from .wifi_tx import WiFiTxConfig

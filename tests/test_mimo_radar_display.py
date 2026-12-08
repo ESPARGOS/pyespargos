@@ -41,12 +41,12 @@ def test_leakage_alignment_brings_a_nearby_target_into_view():
     delay = 2 * 156 / radar.C - p.virtual_positions[:, 0, None] * np.sin(np.deg2rad(24)) / radar.C
     target = np.exp(-2j * np.pi * (p.frequency + p.offsets) * delay) * mask
     velocity = p.velocities[np.argmin(abs(p.velocities - 0.75))]
-    from espargos.iq_timing import TXRXDelayCalibration
+    from espargos.iq_tx_rx_delay import TxRxDelayCalibration
     from test_iq_timing import calibration
 
     cal = calibration()
     transmitter = cal.select(direction="tx").groups[0].corrections[0].state.antenna
-    timing = TXRXDelayCalibration.from_reference(cal, measured_delay_s=2 * 150 / radar.C)
+    timing = TxRxDelayCalibration.from_reference(cal, measured_delay_s=2 * 150 / radar.C)
     correction = timing.correction(transmitter, p.offsets)
     for i in range(3 * p.history):
         p.push((reference + target * np.exp(-2j * np.pi * 2 * p.frequency * velocity / radar.C * i * p.dt)) * correction, i * radar.INTERVAL)
