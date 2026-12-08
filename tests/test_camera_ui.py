@@ -226,7 +226,8 @@ def test_instantaneous_csi_rejects_reference_only_and_expires_curves():
     quality[0, 0, 0] = 1
     response = BLEChannelResponse(np.array([-1e5, 0, 1e5]), h, quality, np.ones(h.shape[:-1]))
     app = SimpleNamespace(controller=SimpleNamespace(receiver=Mock()), appconfig=ConfigManager(demo.DEFAULT_CONFIG), _valid_bins=demo._valid_bins, boardCount=2, _plot_references={}, _after=0, _received_at=time.monotonic())
-    app.controller.receiver.channel_response.return_value = response
+    app.packet_iq = lambda cluster: demo.packet_iq(app, cluster)
+    app.controller.receiver.apply_calibration.return_value.channel_response.return_value = response
     cluster = SimpleNamespace(board_index=0, rf_switch_state=np.full((1, 2, 4), 2))
     assert demo.process_cluster(app, cluster) is None
     app.appconfig.set({"min_antennas": 3})
@@ -287,6 +288,7 @@ def test_ble_chart_reference_survives_alignment_changes_and_temporary_loss():
     demo = module.BLEChannelApplication
     receiver = Mock()
     app = SimpleNamespace(controller=SimpleNamespace(receiver=receiver), appconfig=ConfigManager(demo.DEFAULT_CONFIG), _valid_bins=demo._valid_bins, boardCount=1, _plot_references={}, _after=0)
+    app.packet_iq = lambda cluster: demo.packet_iq(app, cluster)
     field = np.array([1, 2j, -0.5, 0.3j, 0.2, -0.1, 0.8j, 0.5])[:, None] * np.ones((8, 3))
 
     def packet(stamp, anchor, missing=()):
@@ -294,7 +296,7 @@ def test_ble_chart_reference_survives_alignment_changes_and_temporary_loss():
         for sensor in missing:
             values[sensor] = np.nan
         response = values.reshape(1, 2, 4, 3)
-        receiver.channel_response.return_value = BLEChannelResponse(np.arange(3), response, np.ones(response.shape), np.ones((1, 2, 4)))
+        receiver.apply_calibration.return_value.channel_response.return_value = BLEChannelResponse(np.arange(3), response, np.ones(response.shape), np.ones((1, 2, 4)))
         result = demo.process_cluster(app, SimpleNamespace(board_index=0, rf_switch_state=np.full((1, 2, 4), 2)))
         channels = result[-1]
         np.testing.assert_allclose(channels, values)

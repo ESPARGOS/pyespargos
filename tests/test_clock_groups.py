@@ -85,7 +85,7 @@ def test_clock_change_invalidates_only_affected_measurements(caplog):
     def result(group):
         return CalibrationGroup(tuple(AntennaCorrection(CalibrationState(Antenna(h, 0), "rx", 2.4e9, 20e6, 1, 1), 0, 0) for h in group.hosts), clock_group=group)
 
-    pool.calibrations = Calibration((result(pair), result(lone)))
+    pool._phase_delay_calibration = Calibration((result(pair), result(lone)))
     pool._read_clocks()
     boards[1].wifi_rx.get_config.return_value["calib-source"] = 1
     pool._read_clocks()

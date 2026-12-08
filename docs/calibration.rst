@@ -122,8 +122,21 @@ independently, call ``pool.select(boards=group.boards).calibrate()`` for each
 group. A lost timing reference invalidates measurements that depend on it.
 Calibrations in other clock groups remain usable.
 
-For board-local phase measurements in other modes, see :doc:`wifi-iq-reception`
-and :doc:`ble-reception`.
+BLE and WiFi IQ currently measure a separate reference on each board. Two
+boards can receive reference packets from the same clock master and still
+have independent packet calibrations. Their packet receivers establish
+relative antenna phase *within* each board. For details see
+:doc:`wifi-iq-reception` and :doc:`ble-reception`.
+
+For example, with sensors 0 and 1 already in WiFi mode and 2, 3 and 6
+in BLE mode, you can measure just those receivers::
+
+   selected = pool.select(antennas=[0, 1, 2, 3, 6])
+   result = selected.calibrate()
+
+The WiFi measurement and BLE packet reference remain separate. The other
+sensors keep their roles. A board's reference routing and capture settings
+can change briefly during acquisition.
 
 Align two previously calibrated groups
 --------------------------------------
@@ -172,7 +185,7 @@ Choose what to calibrate
 ------------------------
 
 :meth:`pool.calibrate() <espargos.pool.Pool.calibrate>` calibrates the configured
-roles: reception for WiFi and IQ RX sensors, transmission for IQ TX sensors.
+roles, including WiFi CSI, WiFi IQ, BLE and raw IQ reception, and IQ transmission.
 Use :meth:`pool.select(...).calibrate() <espargos.pool.AntennaSelection.calibrate>`
 for a selection. Both return a :class:`Calibration <espargos.calibration.Calibration>`
 and save it in :attr:`pool.calibrations <espargos.pool.Pool.calibrations>`.

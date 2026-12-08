@@ -6,7 +6,7 @@ import numpy as np
 
 from .delivery import ClusterSource
 from .clustering import ClusterAssembler
-from .calibration import CalibrationError
+from .calibration import Antenna, CalibrationError, PacketReference
 from .ble_cluster import BLECluster
 from .ble_association import packet_candidates
 
@@ -169,6 +169,15 @@ class BLEReceiver(ClusterAssembler):
             for b in indices:
                 self._invalidate_board(b)
 
+    def _packet_reference(self, board_index):
+        with self._state_lock:
+            model = self._calibrations.get(board_index)
+            if model is None:
+                return None
+            host = self.boards[board_index].host
+            antennas = tuple(Antenna(host, a) for a in sorted(model.epochs))
+            return PacketReference("ble", self._owner._clock_by_host[host], antennas, model.model.phase_reference_frequency, model.reference_id, model)
+
     def is_calibrated(self, board_index=0):
         with self._state_lock:
             return board_index in self._calibrations
@@ -217,7 +226,7 @@ class BLEReceiver(ClusterAssembler):
             raise BLECalibrationError("No matching BLE reference for this packet’s settings and receiver epochs")
         return self.packet_iq(cluster).corrected(calibration.model)
 
-    def calibrate(self, *, board_index=0, samples=8, timeout=8.0, reference_address=None):
+    def calibrate(self, *, board_index=0, samples=8, timeout=8.0, reference_address=None, antennas=None):
         """Measure narrowband phase on REF and restore the previous antenna input.
 
         Each antenna needs ``samples`` measurements with the same reference antenna.
@@ -226,8 +235,8 @@ class BLEReceiver(ClusterAssembler):
         ``reference_address`` when using an external reference generator.
 
         Requires active BLE receivers on this board, LE1M or LE2M,
-        and a reference signal on the selected channel. Existing stream processing
-        must be running. Acquisition temporarily selects manual gain using the
+        and a reference signal on the selected channel. Acquisition also processes packets when called
+        without a background worker. Acquisition temporarily selects manual gain using the
         configured rx_gain index. The previous gain mode and RF input are restored
         on success and failure. PCB reference propagation delays are
         removed using the board revision. No persistent settings or TX policy change.
@@ -237,4 +246,4 @@ class BLEReceiver(ClusterAssembler):
         with self._owner._lock:
             if reference_address is None:
                 self._owner._read_clocks()
-            return calibrate(self, board_index, samples, timeout, reference_address)
+            return calibrate(self, board_index, samples, timeout, reference_address, antennas)

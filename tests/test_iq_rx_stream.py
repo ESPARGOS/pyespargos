@@ -299,7 +299,7 @@ def test_partial_path_change_preserves_only_definitively_rejected_boards(rejecti
     boards[1].iq.set_config.side_effect = EspargosHTTPStatusError(rejection) if rejection else TimeoutError("response lost")
     models = Mock()
     receiver = IQReceiver(connected_pool(boards))
-    receiver._owner.calibrations = models
+    receiver._owner._phase_delay_calibration = models
     request.addfinalizer(receiver._close)
     receiver._fit().model = SimpleNamespace(phase_offsets=np.zeros((2, 2, 4)))
     with pytest.raises(RuntimeError, match="second"):

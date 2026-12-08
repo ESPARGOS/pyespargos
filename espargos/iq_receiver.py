@@ -533,7 +533,7 @@ class IQReceiver(ClusterAssembler):
         from ._iq_calibration.response import group_responses
 
         clock = self._board_clocks[board_index]
-        active = self._owner.calibrations
+        active = self._owner._phase_delay_calibration
         cached = self._capture_calibration
         if cached is None or cached[0] is not active:
             cached = active, group_responses(active, self.boards)
@@ -688,7 +688,7 @@ class IQReceiver(ClusterAssembler):
             rejected = {b.host for b, error in zip(self.boards, errors) if isinstance(error, EspargosHTTPStatusError) and error.status in (400, 409)}
             changed = {antenna for antenna in invalid if antenna.host not in rejected}
             if changed:
-                self._owner.calibrations = self._owner.calibrations.without(changed)
+                self._owner._phase_delay_calibration = self._owner._phase_delay_calibration.without(changed)
                 self._invalidate_rx_phases(changed)
         failed = [f"{self.boards[i].host}: {e}" for i, e in enumerate(errors) if e is not None]
         if failed:
@@ -871,7 +871,7 @@ class IQReceiver(ClusterAssembler):
             try:
                 return self._sync(center_hz, rx_gain, attempts, cable_lengths, cable_velocity_factors, timeout, iq_ready_timeout, scope=scope, publish=True)
             except Exception:
-                self._owner.calibrations = self._owner.calibrations.without(antennas)
+                self._owner._phase_delay_calibration = self._owner._phase_delay_calibration.without(antennas)
                 raise
 
     def _sync(self, center_hz=None, rx_gain=None, attempts=5, cable_lengths=None, cable_velocity_factors=None, timeout=3.0, iq_ready_timeout=3.0, *, scope=None, publish=False):
@@ -986,5 +986,5 @@ class IQReceiver(ClusterAssembler):
 
         if publish:
             result = snapshot(self, scope=scope)
-            self._owner.calibrations = self._owner.calibrations.merge(result)
+            self._owner._phase_delay_calibration = self._owner._phase_delay_calibration.merge(result)
         return calibration

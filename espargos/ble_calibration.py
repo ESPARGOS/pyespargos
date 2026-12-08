@@ -1,7 +1,9 @@
 """Reference acquisition and validity for narrowband BLE phase measurements."""
 
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from uuid import uuid4
+from time import monotonic
 import threading
 import re
 import numpy as np
@@ -26,6 +28,7 @@ class BLECalibration:
     settings: int | tuple[int, ...]
     phy: int
     epochs: dict
+    reference_id: str = field(default_factory=lambda: uuid4().hex)
 
     def matches(self, cluster):
         if cluster.board_index != self.board_index or cluster.is_calibration:
@@ -41,21 +44,18 @@ class BLECalibration:
         return self.model.phase_time_correction(np.array([channel_frequency(cluster.packet.channel)]))[..., 0]
 
 
-def calibrate(receiver, board_index, samples, timeout, reference_address):
+def calibrate(receiver, board_index, samples, timeout, reference_address, antennas):
+    from .calibration import selected_receivers
     from .ble_receiver import BLECalibrationError
 
     if not isinstance(samples, int) or samples < 2 or not np.isfinite(timeout) or timeout <= 0:
         raise ValueError("Calibration requires at least two samples and a positive timeout")
-    if not receiver.processing:
-        raise RuntimeError("Start pool processing before BLE reference acquisition")
     board = receiver.boards[board_index]
     with receiver._control_lock, ExitStack() as restore:
         config = board.ble.get_config()
         if config["phy"] not in ("LE1M", "LE2M"):
             raise BLECalibrationError("BLE phase calibration requires LE1M or LE2M")
-        expected = receiver._expected[board_index].copy()
-        if not expected.any():
-            raise BLECalibrationError("Select at least one active BLE receiver")
+        expected = selected_receivers(receiver, board_index, antennas)
         anchor = tuple(np.argwhere(expected)[0])
         controller = receiver._owner.master_for(receiver._owner._clock_by_host[board.host]) if reference_address is None else None
         if controller is not None and controller is not board:
@@ -97,7 +97,7 @@ def calibrate(receiver, board_index, samples, timeout, reference_address):
             valid = phase.valid[board_index] & expected
             if not valid[anchor]:
                 return
-            context = {a: (p.clock_epoch, p.receiver_epoch) for a in range(8) if (p := cluster.get_packet(board_index, a)) is not None}
+            context = {a: (p.clock_epoch, p.receiver_epoch) for a in range(8) if expected[board.revision.antenna_id_to_row_col(a)] and (p := cluster.get_packet(board_index, a)) is not None}
             with lock:
                 if ready.is_set():
                     return
@@ -131,7 +131,13 @@ def calibrate(receiver, board_index, samples, timeout, reference_address):
                 generation = state["generation"]
                 receiver._generations[board_index] = generation
                 receiver._epochs = {k: v for k, v in receiver._epochs.items() if k[0] != board_index}
-            if not ready.wait(timeout):
+            deadline = monotonic() + timeout
+            while not ready.is_set() and (remaining := deadline - monotonic()) > 0:
+                if receiver.processing:
+                    ready.wait(remaining)
+                else:
+                    receiver._owner.run(timeout=min(remaining, 0.05))
+            if not ready.is_set():
                 with lock:
                     observed = counts.tolist()
                 raise BLECalibrationError(f"Insufficient BLE reference measurements on {board.host} " f"(usable packets by row: {observed}, need {samples} per antenna). " "Check reference generation and routing")

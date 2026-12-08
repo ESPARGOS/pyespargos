@@ -19,7 +19,7 @@ def refresh(owner, timeout):
     boards = owner.boards
     configs = [b.iq.get_config() for b in boards]
     before = [_rpc(b, "iq/tx") for b in boards]
-    calibration = owner.calibrations
+    calibration = owner._phase_delay_calibration
     known = {(c.state.antenna, c.state.direction) for g in calibration.groups for c in g.corrections}
     receivers = [(bi, a) for bi, (b, config) in enumerate(zip(boards, configs)) for a, mode in enumerate(config["modes"]) if mode == "iq_rx" and (Antenna(b.host, a), "rx") in known]
     states = []
@@ -79,7 +79,7 @@ def refresh(owner, timeout):
         final = [_rpc(b, "iq/tx") for b in boards]
         if any((x["boot_id"], x["origin_ns"]) != (y["boot_id"], y["origin_ns"]) for old, new in zip(after, final) for x, y in zip(old["sensors"], new["sensors"])):
             raise RuntimeError("Sensor restarted while transferring calibration")
-        owner.calibrations = updated
+        owner._phase_delay_calibration = updated
         receiver = owner._receivers.get("iq")
         for group, fit in (receiver._fits.items() if receiver is not None else ()):
             if fit.model is None:
@@ -100,7 +100,7 @@ def refresh(owner, timeout):
             fit.grid_origin = grid
         return updated
     except Exception:
-        owner.calibrations = owner.calibrations.without(owner.antennas)
+        owner._phase_delay_calibration = owner._phase_delay_calibration.without(owner.antennas)
         for b in boards:
             try:
                 _rpc(b, "iq/tx", {"muted": True})

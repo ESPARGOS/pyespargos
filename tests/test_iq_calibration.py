@@ -69,7 +69,7 @@ class CalibrationTests(unittest.TestCase):
         board = SimpleNamespace(host="array", api_version=(4, 4), iq=SimpleNamespace(get_config=lambda: config))
         owner = connected_pool([board])
         owner._read_clocks = Mock()
-        owner.calibrations = self.result
+        owner._phase_delay_calibration = self.result
         with patch("espargos.pool._rpc", return_value={}) as rpc:
             with self.assertRaisesRegex(ValueError, "complete calibration group"):
                 AntennaSelection(owner, [self.states[0].antenna]).calibrate()
@@ -86,14 +86,14 @@ class CalibrationTests(unittest.TestCase):
         separate = Calibration(tuple(CalibrationGroup((AntennaCorrection(s, 0, 0),)) for s in states))
         tx = SimpleNamespace(owner=SimpleNamespace(calibrations=separate), boards=[SimpleNamespace(host="array")], states=[dict(sensors=sensors)])
         tx.owner = connected_pool(tx.boards)
-        tx.owner.calibrations = separate
+        tx.owner._phase_delay_calibration = separate
         signals = TXSignals(tx)
         signals._items = [TXSignal(signals, _SignalSettings(CW(), 0.1, tuple(s.antenna for s in states), Beamspace.from_coordinates(0, 0)))]
         with self.assertRaisesRegex(ValueError, "independent calibration references"):
             signals._check_beam_calibration()
-        tx.owner.calibrations = Calibration((CalibrationGroup(tuple(g.corrections[0] for g in separate.groups)),))
+        tx.owner._phase_delay_calibration = Calibration((CalibrationGroup(tuple(g.corrections[0] for g in separate.groups)),))
         signals._check_beam_calibration()
-        tx.owner.calibrations = Calibration()
+        tx.owner._phase_delay_calibration = Calibration()
         signals._check_beam_calibration(preparing=True)
         with self.assertRaises(KeyError):
             signals._check_beam_calibration()

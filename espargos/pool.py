@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from contextvars import ContextVar
 from contextlib import contextmanager
 import logging
@@ -233,12 +234,17 @@ class AntennaSelection:
         owner._refresh_receivers(configs)
         selected = set(self.antennas)
         roles = {Antenna(b.host, a): c["modes"][a] for b, c in zip(owner.boards, configs) for a in range(8)}
-        if any(roles[a] == "ble" for a in selected):
-            raise ValueError("Use pool.ble.calibrate() for narrowband BLE phase calibration")
-        if any(roles[a] == "wifi_iq" for a in selected):
-            raise ValueError("Use pool.wifi_iq.calibrate() for WiFi IQ phase calibration")
-        iq_selected = {a for a in selected if roles[a] != "wifi"}
-        wifi_selected = selected - iq_selected
+        wifi_selected = {a for a in selected if roles[a] == "wifi"}
+        iq_selected = {a for a in selected if roles[a] in ("iq_rx", "iq_tx")}
+        packets = []
+        for bi, board in enumerate(owner.boards):
+            for mode in ("ble", "wifi_iq"):
+                members = [a for a in selected if a.host == board.host and roles[a] == mode]
+                if members:
+                    packets.append((mode, bi, members))
+        unsupported = {roles[a] for a in selected} - {"wifi", "iq_rx", "iq_tx", "wifi_iq", "ble"}
+        if unsupported:
+            raise ValueError(f"No calibration for sensor modes {sorted(unsupported)}")
         # Validate every role before either IQ or WiFi acquisition starts.
         tx_states = [_rpc(b, "iq/tx") for b in owner.boards] if iq_selected else []
         keys = []
@@ -281,9 +287,9 @@ class AntennaSelection:
                     owner.iq._sync(center_hz=next(iter(centers)), scope=scope, publish=False, **cables)
                     measured = snapshot(owner.iq, scope=scope)
             except Exception:
-                owner.calibrations = owner.calibrations.without(iq_selected)
+                owner._phase_delay_calibration = owner._phase_delay_calibration.without(iq_selected)
                 raise
-            owner.calibrations = owner.calibrations.merge(measured)
+            owner._phase_delay_calibration = owner._phase_delay_calibration.merge(measured)
             result = result.merge(measured)
             if owner._receivers.get("wifi") is not None:
                 owner._receivers.get("wifi").invalidate_calibration(antennas=iq_selected)
@@ -293,10 +299,14 @@ class AntennaSelection:
             try:
                 measured = calibrate(owner.wifi, antennas=wifi_selected, duration=duration, run_in_thread=not owner.wifi.processing, **owner.reference_cables)
             except Exception:
-                owner.calibrations = owner.calibrations.without(wifi_selected)
+                owner._phase_delay_calibration = owner._phase_delay_calibration.without(wifi_selected)
                 raise
-            owner.calibrations = owner.calibrations.merge(measured)
+            owner._phase_delay_calibration = owner._phase_delay_calibration.merge(measured)
             result = result.merge(measured)
+        for mode, bi, members in packets:
+            receiver = owner.get_receiver(mode)
+            receiver.calibrate(board_index=bi, antennas=[a.antid for a in members])
+            result = result.merge(Calibration(packet_references=(receiver._packet_reference(bi),)))
         if owner._tx is not None and not owner._tx.closed:
             owner._tx.read()
         return result
@@ -365,7 +375,7 @@ class Pool(AntennaSelection):
         self._processing_stop = Event()
         self._processing_stop.set()
         self._processing_thread = None
-        self.calibrations = Calibration()
+        self._phase_delay_calibration = Calibration()
         super().__init__(self, [Antenna(h, a) for h in self.hosts for a in range(8)])
 
     @classmethod
@@ -467,7 +477,7 @@ class Pool(AntennaSelection):
 
     def _invalidate_clock(self, group):
         antennas = self.select(boards=group.hosts).antennas
-        self.calibrations = self.calibrations.without(antennas)
+        self._phase_delay_calibration = self._phase_delay_calibration.without(antennas)
         if (wifi := self._receivers.get("wifi")) is not None:
             wifi.invalidate_calibration(antennas=antennas)
         if (iq := self._receivers.get("iq")) is not None:
@@ -526,6 +536,19 @@ class Pool(AntennaSelection):
                 self._invalidate_clock(group)
             for board in self.boards:
                 board.reboot()
+
+    @property
+    def calibrations(self):
+        """Snapshot the active phase/delay groups and board-local packet references."""
+        packets = []
+        for mode in ("ble", "wifi_iq"):
+            receiver = self._receivers.get(mode)
+            if receiver is not None:
+                for bi in range(len(self.boards)):
+                    reference = receiver._packet_reference(bi)
+                    if reference is not None:
+                        packets.append(reference)
+        return replace(self._phase_delay_calibration, packet_references=tuple(packets)) if packets else self._phase_delay_calibration
 
     def _refresh_receivers(self, configs=None):
         """Snapshot operating roles outside the callback thread."""

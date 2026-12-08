@@ -3,6 +3,8 @@
 from collections import OrderedDict, deque
 from contextlib import ExitStack
 from copy import copy
+from uuid import uuid4
+from ..calibration import Antenna, PacketReference, selected_receivers
 from dataclasses import dataclass, replace
 import threading
 import time
@@ -240,6 +242,7 @@ class WiFiIQCluster(SensorCluster):
 
 class _PhaseCorrection:
     def __init__(self, cluster, weights, *, epochs=None, gains=None):
+        self.reference_id = uuid4().hex
         self.clock_epoch = cluster.frame.clock_epoch
         self.frequency = cluster.frame.frequency
         self.epochs = (cluster.epochs if epochs is None else epochs).copy()
@@ -548,6 +551,15 @@ class WiFiIQReceiver(ClusterAssembler):
         self._estimator = mode
         self._clear_cluster_cache("packets")
 
+    def _packet_reference(self, board_index):
+        model = self._corrections.get(board_index)
+        if model is None or not self.has_calibration(board_index):
+            return None
+        board = self.boards[board_index]
+        gains = model.gains[board_index]
+        members = tuple(Antenna(board.host, a) for a in range(8) if np.isfinite(gains[board.revision.antenna_id_to_row_col(a)]))
+        return PacketReference("wifi_iq", self._owner._clock_by_host[board.host], members, model.frequency, model.reference_id, model)
+
     def has_calibration(self, board_index=0):
         correction = self._corrections.get(board_index)
         if correction is None or not correction.epochs_valid:
@@ -580,21 +592,21 @@ class WiFiIQReceiver(ClusterAssembler):
                     self._corrections.pop(board_index, None)
             return after
 
-    def calibrate(self, board_index=0, timeout=10):
+    def calibrate(self, board_index=0, timeout=10, *, antennas=None):
         """Measure relative L-LTF phase using the dedicated or local WiFi IQ reference generator."""
         if not np.isfinite(timeout) or timeout <= 0:
             raise ValueError("Calibration timeout must be positive")
         with self._owner._lock, self._calibration_lock:
             self._owner._read_clocks()
             with ExitStack() as restore:
-                correction = self._measure_reference(board_index, timeout, restore)
+                correction = self._measure_reference(board_index, timeout, restore, antennas)
             self._corrections[board_index] = correction
             return correction
 
-    def _measure_reference(self, board_index, timeout, restore):
+    def _measure_reference(self, board_index, timeout, restore, antennas):
         board = self.boards[board_index]
         config = board.wifi_iq.get_config()
-        expected = self._expected[board_index].copy()
+        expected = selected_receivers(self, board_index, antennas)
         ids = [a for a in range(8) if expected[board.revision.antenna_id_to_row_col(a)]]
         if not ids or not self._normal_gain(config, ids):
             raise ValueError("WiFi IQ calibration requires active receivers in automatic or manual gain mode")

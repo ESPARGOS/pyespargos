@@ -171,7 +171,7 @@ of the covariance matrix.
                       sample_rate_hz=20e6, rx_gain=64, input="right")
        rx = pool.iq
        rx.apply_config({"trigger": {"mode": "interval", "interval_chunks": 16384, "burst_chunks": 1}})
-       pool.calibrate()
+       reference = pool.calibrate().groups[0]
        estimator = DirectionEstimator(pool.geometry, method="Bartlett")
        history = BeamformingHistory(size=8)
        u, v = estimator.beamspace_axes
@@ -183,7 +183,7 @@ of the covariance matrix.
            aligned = rx.apply_calibration(burst)
            samples = pool.geometry.in_grid_order(aligned[None])[0]
            measurement = SpatialMeasurement.from_iq(samples, frequency_hz=frequency,
-                                                    phase_reference_id=burst.clock_group)
+                                                    phase_reference_id=reference.reference_id)
            history.put(burst.id, measurement)
            result = estimator.estimate(history)
            if result.spectrum is not None:

@@ -18,6 +18,22 @@ class CalibrationError(RuntimeError):
     """A reference measurement failed or does not cover the supplied capture."""
 
 
+def selected_receivers(receiver, board_index, antenna_ids):
+    """Board-shaped selection of active receivers for a packet reference measurement."""
+    active = receiver._expected[board_index]
+    if antenna_ids is None:
+        mask = active.copy()
+    else:
+        mask = np.zeros_like(active)
+        for a in antenna_ids:
+            if not isinstance(a, Integral) or not 0 <= a < 8:
+                raise ValueError("Select hardware antenna IDs 0–7")
+            mask[receiver.board_revisions[board_index].antenna_id_to_row_col(a)] = True
+    if not mask.any() or (mask & ~active).any():
+        raise ValueError("Select active receivers on the board being calibrated")
+    return mask
+
+
 @dataclass(frozen=True, order=True)
 class Antenna:
     """A controller address and its hardware antenna ID (not row/column)."""
@@ -124,6 +140,18 @@ class CalibrationGroup:
 
 
 @dataclass(frozen=True)
+class PacketReference:
+    """One board's BLE or WiFi IQ reference, including its packet-specific model."""
+
+    mode: str
+    clock_group: ClockGroup
+    antennas: tuple[Antenna, ...]
+    frequency_hz: float
+    reference_id: str
+    model: object = field(repr=False, compare=False)
+
+
+@dataclass(frozen=True)
 class Calibration:
     """An immutable collection of scoped RX and/or TX calibration groups.
 
@@ -133,10 +161,12 @@ class Calibration:
 
     groups: tuple[CalibrationGroup, ...] = ()
     diagnostics: Mapping = field(default_factory=dict)
+    packet_references: tuple[PacketReference, ...] = ()
 
     def __post_init__(self):
         object.__setattr__(self, "groups", tuple(self.groups))
         object.__setattr__(self, "diagnostics", MappingProxyType(dict(self.diagnostics)))
+        object.__setattr__(self, "packet_references", tuple(self.packet_references))
         states = [c.state for g in self.groups for c in g.corrections]
         if len(set(states)) != len(states):
             raise ValueError("Ambiguous calibration: duplicate antenna states")
@@ -199,7 +229,9 @@ class Calibration:
     def without(self, antennas):
         """Discard both directions for antennas whose RF state changed."""
         removed = set(antennas)
-        return self.select(antennas={c.state.antenna for g in self.groups for c in g.corrections} - removed)
+        covered = {c.state.antenna for g in self.groups for c in g.corrections}
+        covered.update(a for ref in self.packet_references for a in ref.antennas)
+        return self.select(antennas=covered - removed)
 
     def retime(self, states):
         """Transfer IQ corrections to new sample origins without remeasuring RF.
@@ -245,7 +277,7 @@ class Calibration:
                 corrections.append(replace(c, state=new, delay_s=c.delay_s + ticks / 80e6))
             if corrections:
                 groups.append(replace(group, corrections=tuple(corrections)))
-        return Calibration(tuple(groups), self.diagnostics)
+        return Calibration(tuple(groups), self.diagnostics, self.packet_references)
 
     def select(self, antennas=None, direction=None, frequency_hz=None):
         antennas = None if antennas is None else set(antennas)
@@ -254,7 +286,14 @@ class Calibration:
             selected = tuple(c for c in group.corrections if (antennas is None or c.state.antenna in antennas) and (direction is None or c.state.direction == direction) and (frequency_hz is None or c.state.frequency_hz == frequency_hz))
             if selected:
                 groups.append(replace(group, corrections=selected))
-        return Calibration(tuple(groups), self.diagnostics)
+        packets = []
+        for ref in self.packet_references:
+            if direction == "tx" or frequency_hz is not None and frequency_hz != ref.frequency_hz:
+                continue
+            members = tuple(a for a in ref.antennas if antennas is None or a in antennas)
+            if members:
+                packets.append(replace(ref, antennas=members))
+        return Calibration(tuple(groups), self.diagnostics, tuple(packets))
 
     def align(self, other, *, using):
         """Combine two disjoint phase-and-delay groups in the reference of two jointly measured anchors.
@@ -263,7 +302,7 @@ class Calibration:
         and in the reference measurement. The returned calibration is independent
         of the pool. Aligning stored results neither measures nor changes hardware.
         """
-        if any(len(result.groups) != 1 for result in (self, other, using)):
+        if any(len(result.groups) != 1 or result.packet_references for result in (self, other, using)):
             raise ValueError("Select exactly one calibration group for each input")
         left, right, reference = self.groups[0], other.groups[0], using.groups[0]
         if reference.clock_group is None or any(g.clock_group != reference.clock_group for g in (left, right)):
@@ -308,4 +347,6 @@ class Calibration:
         replaced = {key(c) for g in newer.groups for c in g.corrections}
         self._check_replacement(replaced)
         groups = [group for group in self.groups if not any(key(c) in replaced for c in group.corrections)]
-        return Calibration(tuple(groups) + newer.groups, newer.diagnostics)
+        replaced_packets = {(ref.mode, ref.antennas[0].host) for ref in newer.packet_references}
+        packets = tuple(ref for ref in self.packet_references if (ref.mode, ref.antennas[0].host) not in replaced_packets)
+        return Calibration(tuple(groups) + newer.groups, newer.diagnostics, packets + newer.packet_references)

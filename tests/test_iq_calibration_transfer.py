@@ -80,7 +80,7 @@ def test_pool_retune_discards_both_directions_before_restoring_frequency():
         pool = Pool("board").open()
         pool.boards[0].iq.config["modes"] = ["iq_rx"] * 8
         pool.boards[0].iq.config["receivers"][0]["rf_freq_hz"] = 2385e6
-        pool.calibrations = model().merge(model("tx"))
+        pool._phase_delay_calibration = model().merge(model("tx"))
         pool.select(antennas=[0]).configure(rx_gain=25)
         assert len(pool.calibrations.groups) == 2
         pool.select(antennas=[0]).configure(frequency_hz=2386e6)
@@ -103,7 +103,7 @@ def test_pool_switch_keeps_active_frequency_and_both_directions():
         pool = Pool("board").open()
         pool.boards[0].iq.config["modes"] = ["iq_rx"] * 8
         pool.boards[0].iq.config["receivers"][0]["rf_freq_hz"] = 2385e6
-        pool.calibrations = model().merge(model("tx"))
+        pool._phase_delay_calibration = model().merge(model("tx"))
         with patch.object(pool, "refresh_calibration") as refresh:
             pool.select(antennas=[0]).configure(mode="iq_tx")
             refresh.assert_called_once()

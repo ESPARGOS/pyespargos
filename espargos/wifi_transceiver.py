@@ -713,7 +713,7 @@ class WiFiTransceiver(ClusterAssembler):
         cluster._capture_states = self._capture_states
         cluster._packet_calibrations = None
         if self._capture_states:
-            active = self._owner.calibrations
+            active = self._owner._phase_delay_calibration
             cached = self._packet_calibrations
             if cached is None or cached[0] is not active or cached[1] is not self._capture_states:
                 cached = active, self._capture_states, WiFiPacketCalibrations(self.boards, active, self._capture_states)

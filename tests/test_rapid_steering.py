@@ -327,7 +327,7 @@ def test_geometric_steering_requires_one_reference_per_signal(scene):
     for board, antenna in zip(tx.boards, (a, b)):
         state = CalibrationState.from_tx_status(board.host, board.state["sensors"][antenna.antid])
         groups.append(CalibrationGroup((AntennaCorrection(state, 0, 0),)))
-    tx.owner.calibrations = Calibration(tuple(groups))
+    tx.owner._phase_delay_calibration = Calibration(tuple(groups))
     direction = Beamspace.from_angles(azimuth_deg=20)
     with pytest.raises(ValueError, match="independent calibration references"):
         tx.prepare_steering([(32, {combined: direction})])

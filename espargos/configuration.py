@@ -381,7 +381,7 @@ def configure(selection, *, mode=None, **options):
                     iq["modes"] = list(modes)
             plans.append((bi, board, ids, before, modes, iq, updates))
         # No writes occur until every board and mode planner has validated.
-        owner.calibrations = owner.calibrations.without(invalidated)
+        owner._phase_delay_calibration = owner._phase_delay_calibration.without(invalidated)
         iq_receiver = owner._receivers.get("iq")
         if iq_receiver is not None and invalidated:
             iq_receiver._invalidate_rx_phases(invalidated)
@@ -399,7 +399,7 @@ def configure(selection, *, mode=None, **options):
                     if update.after_modes:
                         update.after_modes()
         except Exception:
-            owner.calibrations = owner.calibrations.without(selection.antennas)
+            owner._phase_delay_calibration = owner._phase_delay_calibration.without(selection.antennas)
             for _, board, *_ in plans:
                 try:
                     _rpc(board, "iq/tx", {"muted": True})
