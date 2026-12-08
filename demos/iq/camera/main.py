@@ -124,6 +124,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         },
         "beamformer": {
             "type": "Root-MUSIC",
+            "resolve_multiple_arrivals": True,
             "interval_bursts": 16,
             "stream_frames": 16,
             "accumulation_windows": 1,
@@ -160,8 +161,6 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         CameraView.configure_rendering()
         parser = argparse.ArgumentParser(description="ESPARGOS Demo: IQ camera overlay for arbitrary signals", add_help=False)
         super().__init__(argv, argparse_parent=parser)
-        if self.appconfig.get("beamformer", "type") == "MUSIC":
-            self.appconfig.set({"beamformer": {"type": "Root-MUSIC"}})
         if self.args.no_camera:
             self.appconfig.set({"camera": {"enable": False}})
 
@@ -629,7 +628,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         root_shape = espargos.DirectionEstimator.root_music_shape(occupied)
         self._aperture_shape = root_shape or occupied.shape
         self._occupied_cells = None if root_shape or occupied.all() else tuple(np.flatnonzero(occupied))
-        if root_shape is None:
+        if root_shape is None and self.appconfig.get("beamformer", "type") == "Root-MUSIC":
             self.appconfig.set({"beamformer": {"type": "Bartlett"}})
         self.overlay = IQCameraOverlay(self.appconfig, parent=self, update_signal=self.appConfigChanged)
         self.overlay.attach_to_engine(self.engine)

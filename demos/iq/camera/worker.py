@@ -66,6 +66,7 @@ def render_bands(tiles, covariances, segments, shape, frequencies, min_bins, bea
     if not tiles:
         return None, None
     method = beamformer["type"]
+    multiple = method in ("MUSIC", "Root-MUSIC") and beamformer.get("resolve_multiple_arrivals", True)
     mode = visualization["display_mode"]
     render_roots = method == "Root-MUSIC" and mode == "flashes"
     resolution = beamformer["resolution_azimuth"], beamformer["resolution_elevation"]
@@ -90,7 +91,7 @@ def render_bands(tiles, covariances, segments, shape, frequencies, min_bins, bea
         frequency = (frequencies[first] + frequencies[stop - 1]) / 2
         spectrum, purity = None, 0.0
         if direct:
-            spectrum, purity = locate(covariance, shape, resolution, frequency, method, snapshots=snapshots, **options)
+            spectrum, purity = locate(covariance, shape, resolution, frequency, method, snapshots=snapshots, source_count=None if multiple else 1, **options)
         if purity <= 0 or purity < min_purity:
             # A few much louder samples carry less independent evidence.
             # Neighboring frequency bins of the Hann window also share noise.
@@ -101,7 +102,7 @@ def render_bands(tiles, covariances, segments, shape, frequencies, min_bins, bea
             if resolved is None:
                 continue
             signal, rank = resolved
-            spectrum, purity = locate(signal, shape, resolution, frequency, method, snapshots=snapshots, source_count=rank, **options)
+            spectrum, purity = locate(signal, shape, resolution, frequency, method, snapshots=snapshots, source_count=rank if multiple else 1, **options)
             if purity <= 0 or purity < min_purity:
                 continue
         if not np.any(spectrum):

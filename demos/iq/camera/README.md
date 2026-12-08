@@ -34,7 +34,7 @@ including quiet rows before and after the trigger.
   The camera can already show a direction from synchronized chunks while
   the complete capture is arriving. The receiver adapts the trigger threshold
   to the observed noise. Uncheck **Automatic trigger threshold** in RX to
-  set it manually. **App → Covariance backlog** selects 1–16 recent signal triggers.
+  set it manually. **App → Backlog** selects 1–16 recent signal triggers.
   With one trigger (the default), the final estimate uses the whole capture.
   With several triggers, the camera pools the completed captures and skips previews.
 * **Interval** is the default on a combined array. It samples all boards on a
@@ -42,7 +42,7 @@ including quiet rows before and after the trigger.
   across independent controllers. The default interval of 4096 chunks at
   80 MS/s gives one snapshot every 13.1 ms. A shorter interval samples more often and uses
   more bandwidth. Short packets can fall between snapshots.
-  **App → Covariance backlog** selects 1–100 recent bursts (default 16). All processed
+  **App → Backlog** selects 1–100 recent bursts (default 16). All processed
   chunks from the same scheduled burst count as one entry, even if a chunk
   is missing. A longer backlog gives Root-MUSIC or Bartlett more observations in
   each selected band and responds more slowly to changes in direction.
@@ -73,7 +73,7 @@ between Signal and Interval at the same receiver settings preserves calibration.
 
 For a weak, persistent source, use **Digital downsampling** if the signal fits
 in the stream bandwidth, or **Interval** for wider signals. Increase the backlog and
-enable **Limit search band** if you know the frequencies of interest.
+enable **Limit band** if you know the frequencies of interest.
 A continuous stream covers only the selected bandwidth around the tuning
 frequency. For a wideband emitter, try 100 kSa/s first. At lower rates the
 same backlog contains fewer independent observations, and a weak direction
@@ -82,8 +82,11 @@ between receivers even when their independent noise dominates total power.
 
 ## Reading the overlay
 
-Root-MUSIC fits arrival directions in overlapping frequency bands. Bartlett measures
-the power of a beam aimed in each direction. The camera adds directional power
+Bartlett, MVDR and MUSIC scan directions in each frequency band. Bartlett measures
+beam power, MVDR suppresses power arriving from competing directions, and MUSIC
+looks for directions consistent with the estimated signal subspace. Root-MUSIC
+fits directions directly. For either MUSIC method, enable **Multipath** to estimate
+the number of arrivals or disable it to assume one. The camera adds directional power
 across the selected bandwidth, sharing each FFT bin between overlapping bands.
 A wideband source can contribute across many bands. Different bearings can
 appear if parts of the spectrum arrive along different paths.
@@ -109,7 +112,7 @@ center FFT bins. A tone at the center frequency needs
 `app.beamformer.reject_dc=false`, or a small offset in tuning.
 `app.beamformer.persistence_s` controls how quickly new direction estimates
 replace earlier ones. `app.visualization.display_mode=spectrum` shows the
-full Bartlett response or the Root-MUSIC roots.
+directional spectrum or the fitted Root-MUSIC directions.
 
 ## Camera alignment and interpretation
 
@@ -138,7 +141,7 @@ because this demo does not decode WiFi.
 `demos/common/camera` owns video capture, camera settings, camera/beamspace
 projection, marker projection, texture delivery, overlay shaders and common
 Qt properties. This demo, `demos/wifi/camera` and `demos/ble/camera` use those components.
-Layouts with gaps use Bartlett. The 2-D root-MUSIC method requires a filled rectangle.
+Layouts with gaps support Bartlett, MVDR and MUSIC. The 2-D root-MUSIC method requires a filled rectangle.
 
 Root-MUSIC estimates directions from polynomial roots and Bartlett uses a spatial
 FFT. Both use physical antenna spacing and the selected frequency. IQ capture controls and

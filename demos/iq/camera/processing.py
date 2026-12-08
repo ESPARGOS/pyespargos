@@ -12,7 +12,7 @@ except ImportError:
     from numpy.fft import fft as _fft
 
 from demos.common.camera.paths import path_marker
-from espargos.algorithms.beamforming import beamspace_axis, root_music_2d, bartlett_fft_2d
+from espargos.algorithms.beamforming import beamspace_axis, root_music_2d, bartlett_fft_2d, mdl_source_count, music_spectrum, mvdr_spectrum, steering_vectors_2d
 from espargos import constants
 
 __all__ = ["NoiseFloor", "channelize", "covariance_bands", "locate", "peak_directions", "flash_image", "spatial_noise_power"]
@@ -148,7 +148,7 @@ def _display_grid(azimuth, elevation):
 
 
 def locate(covariance, aperture, resolution, frequency_hz, method="Root-MUSIC", *, snapshots=1024, source_count=None, dynamic_range_db=12.0, marker_width_deg=None, cells=None, min_purity=0.0):
-    """Locate using algebraic roots or a spatial FFT, then render the result.
+    """Estimate arrival directions and weight the image by received power.
 
     Root-MUSIC pixels are Gaussian markers of estimated roots, not a sampled
     pseudospectrum or a confidence interval. Purity measures plane-wave fit;
@@ -168,7 +168,31 @@ def locate(covariance, aperture, resolution, frequency_hz, method="Root-MUSIC", 
             sigma = max(np.sin(np.radians(marker_width_deg)), 0.01)
         for (x, y), power in zip(directions, powers):
             np.maximum(spectrum, power * path_marker(u, v, (x, y), sigma), out=spectrum)
-    else:
+    elif method in ("MUSIC", "MVDR"):
+        values = np.linalg.eigvalsh(covariance)
+        total = values.sum()
+        if total <= 0 or len(values) < 2:
+            return np.zeros(resolution), 0.0
+        grid = steering_vectors_2d(*aperture, *resolution, frequency_hz=frequency_hz, pixel_centers=True).reshape(-1, *resolution)
+        if cells is not None:
+            grid = grid[list(cells)]
+        if method == "MUSIC":
+            count = mdl_source_count(values, snapshots, dynamic_range_db=dynamic_range_db) if source_count is None else source_count
+            if count == 0:
+                return np.zeros(resolution), 0.0
+            spectrum = music_spectrum(covariance, grid, source_count=count)
+        else:
+            spectrum = mvdr_spectrum(covariance / total, grid)
+        spectrum[outside] = 0
+        peak = np.unravel_index(spectrum.argmax(), spectrum.shape)
+        steering = grid[:, peak[0], peak[1]]
+        # Adaptive peak heights have arbitrary scale. Measure the directional
+        # power at the peak so independent frequency bands add in power units.
+        n = len(steering)
+        peak_power = max(0.0, (np.vdot(steering, covariance @ steering).real / n - values[0]) / n)
+        purity = n * peak_power / total
+        spectrum *= peak_power / spectrum[peak]
+    elif method == "Bartlett":
         spectrum = bartlett_fft_2d(covariance, *aperture, *resolution, frequency_hz=frequency_hz, cells=cells)
         spectrum /= len(covariance) ** 2  # Unit gain for a plane wave.
         i, j = np.unravel_index(np.argmax(spectrum), spectrum.shape)
@@ -179,6 +203,8 @@ def locate(covariance, aperture, resolution, frequency_hz, method="Root-MUSIC", 
             a = a[list(cells)]
         values, vectors = np.linalg.eigh(covariance)
         purity = float(abs(a.conj() @ vectors[:, -1]) ** 2 / len(a) * values[-1] / max(values.sum(), 1e-30))
+    else:
+        raise ValueError(f"Unknown beamforming method {method!r}")
     spectrum[outside] = 0
     return spectrum, purity
 

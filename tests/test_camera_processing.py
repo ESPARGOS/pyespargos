@@ -25,13 +25,13 @@ class CameraProcessingTests(unittest.TestCase):
     def test_direction_map_preserves_source_power(self):
         field = steering_vectors_2d(2, 4, 64, 32, frequency_hz=2500e6, pixel_centers=True)[:, :, 38, 18].ravel()
         covariance = np.outer(field, field.conj())
-        for method in ("Root-MUSIC", "Bartlett"):
+        for method in ("Root-MUSIC", "Bartlett", "MUSIC", "MVDR"):
             image, purity = locate(covariance, (2, 4), (64, 32), 2500e6, method)
             louder, same_purity = locate(4 * covariance, (2, 4), (64, 32), 2500e6, method)
             np.testing.assert_allclose(louder, 4 * image, atol=1e-8)
             self.assertAlmostEqual(purity, same_purity)
 
-    def test_sparse_bartlett_keeps_physical_spacing_and_full_purity(self):
+    def test_sparse_scans_keep_physical_spacing_and_full_purity(self):
         rows, cols, na, ne, frequency = 4, 9, 64, 48, 2437e6
         occupied = np.zeros((rows, cols), bool)
         occupied[:2, :4] = occupied[:2, 5:] = occupied[2:, :4] = True
@@ -40,9 +40,10 @@ class CameraProcessingTests(unittest.TestCase):
         steering = steering_vectors_2d(rows, cols, na, ne, frequency_hz=frequency, pixel_centers=True)
         a = steering[occupied][:, *target]
         covariance = np.outer(a, a.conj())
-        spectrum, purity = locate(covariance, (rows, cols), (na, ne), frequency, "Bartlett", cells=cells)
-        np.testing.assert_array_equal(np.unravel_index(spectrum.argmax(), spectrum.shape), target)
-        self.assertAlmostEqual(purity, 1)
+        for method in ("Bartlett", "MUSIC", "MVDR"):
+            spectrum, purity = locate(covariance, (rows, cols), (na, ne), frequency, method, cells=cells)
+            np.testing.assert_array_equal(np.unravel_index(spectrum.argmax(), spectrum.shape), target)
+            self.assertAlmostEqual(purity, 1)
         with self.assertRaisesRegex(ValueError, "filled rectangle"):
             locate(covariance, (rows, cols), (na, ne), frequency, "Root-MUSIC", cells=cells)
 

@@ -34,28 +34,31 @@ Common.ESPARGOSApplication {
             implicitWidth: 400
 
             Label { text: "Beamforming"; color: "#9fb3c8"; Layout.columnSpan: 2 }
-            Label { text: "Method"; color: "white" }
+            Label { text: "Method"; color: "white"; Layout.preferredWidth: 120 }
             ComboBox {
+                id: methodSelector
                 Layout.fillWidth: true
                 property string configKey: "beamformer.type"
                 property string configProp: "currentValue"
-                textRole: "text"
-                valueRole: "value"
-                model: rootMusicAvailable ? [{text: "Root-MUSIC", value: "Root-MUSIC"}, {text: "Bartlett", value: "Bartlett"}]
-                                          : [{text: "Bartlett", value: "Bartlett"}]
+                model: ["Bartlett", "MVDR", "MUSIC"].concat(rootMusicAvailable ? ["Root-MUSIC"] : [])
                 Component.onCompleted: drawer.configManager.register(this)
                 onActivated: drawer.configManager.onControlChanged(this)
             }
 
-            Label { text: "Limit search band"; color: "white" }
+            Common.MultipathSettings { configManager: drawer.configManager; method: methodSelector.currentText }
+
+            Label { text: "Limit band"; color: "white" }
             Switch {
                 id: limitBand
+                Accessible.name: "Limit beamforming to the selected frequency range"
+                ToolTip.visible: hovered
+                ToolTip.text: Accessible.name
                 property string configKey: "beamformer.band_limit"
                 property string configProp: "checked"
                 Component.onCompleted: drawer.configManager.register(this)
                 onToggled: drawer.configManager.onControlChanged(this)
             }
-            Label { text: "Search band [MHz]"; color: "white"; visible: limitBand.checked }
+            Label { text: "Range [MHz]"; color: "white"; visible: limitBand.checked }
             RowLayout {
                 visible: limitBand.checked
                 Layout.fillWidth: true
@@ -75,7 +78,7 @@ Common.ESPARGOSApplication {
                 FrequencyField { configKey: "beamformer.band_high_mhz"; Accessible.name: "Upper frequency in MHz" }
             }
             Label {
-                text: "Covariance backlog"
+                text: "Backlog"
                 Layout.columnSpan: 2
                 color: "#9fb3c8"
                 visible: backend.captureTriggerMode === "interval" || backend.captureTriggerMode === "signal" || drawer.accumulating || backend.captureTriggerMode === "downsample"
@@ -89,20 +92,20 @@ Common.ESPARGOSApplication {
                 Component.onCompleted: drawer.configManager.register(this)
                 onEdited: drawer.configManager.onControlChanged(this)
             }
-            Label { text: "Recent bursts"; color: "white"; visible: backend.captureTriggerMode === "interval" }
+            Label { text: "Bursts"; color: "white"; visible: backend.captureTriggerMode === "interval" }
             BacklogSlider {
                 visible: backend.captureTriggerMode === "interval"
                 configKey: "beamformer.interval_bursts"
                 to: 100
             }
-            Label { text: "Recent signal triggers"; color: "white"; visible: backend.captureTriggerMode === "signal" }
+            Label { text: "Triggers"; color: "white"; visible: backend.captureTriggerMode === "signal" }
             BacklogSlider {
                 visible: backend.captureTriggerMode === "signal"
                 configKey: "beamformer.signal_triggers"
                 to: 16
             }
 
-            Label { text: "Recent windows"; color: "white"; visible: drawer.accumulating }
+            Label { text: "Windows"; color: "white"; visible: drawer.accumulating }
             BacklogSlider {
                 visible: drawer.accumulating
                 configKey: "beamformer.accumulation_windows"
@@ -118,6 +121,7 @@ Common.ESPARGOSApplication {
                 valueWidthSample: "888"
             }
 
+            Label { text: "Display"; color: "#9fb3c8"; Layout.columnSpan: 2 }
             Label { text: "Direction labels"; color: "white" }
             Switch {
                 property string configKey: "visualization.markers"
