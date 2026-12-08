@@ -124,10 +124,10 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
 
     def _snapshot_beamformer(self, method):
         shape = self.steering_vectors_2d.shape[-2:]
-        multiple = self.appconfig.get("beamformer", "resolve_multiple_arrivals")
+        multiple = method in ("MUSIC", "Root-MUSIC") and self.appconfig.get("beamformer", "resolve_multiple_arrivals")
         key = (method, self.pool.geometry, shape, multiple)
         if key != getattr(self, "_snapshot_key", None):
-            self._snapshot_scan = espargos.DirectionEstimator(self.pool.geometry, method=method, resolution=shape, source_count=None if multiple else 1, spatial_smoothing=multiple)
+            self._snapshot_scan = espargos.DirectionEstimator(self.pool.geometry, method=method, resolution=shape, source_count=None if multiple else 1, spatial_smoothing=False)
             self._snapshot_key = key
         return self._snapshot_scan
 

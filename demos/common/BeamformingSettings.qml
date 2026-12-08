@@ -13,7 +13,7 @@ GridLayout {
     Label { text: "Beamforming"; color: "#9fb3c8"; Layout.columnSpan: 2 }
     Label { text: "Method"; Layout.preferredWidth: 120 }
     ComboBox {
-        id: method
+        id: methodSelector
         objectName: "beamformingMethod"
         Layout.preferredWidth: 180
         model: ["Bartlett", "MVDR", "MUSIC", "Root-MUSIC"]
@@ -24,6 +24,6 @@ GridLayout {
         Component.onCompleted: root.configManager.register(this)
         onActivated: root.configManager.onControlChanged(this)
     }
-    MultipathSettings { configManager: root.configManager; visible: method.currentText !== "Bartlett" }
+    MultipathSettings { configManager: root.configManager; method: methodSelector.currentText }
     PolarizationDisplaySettings { configManager: root.configManager }
 }

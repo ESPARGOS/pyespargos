@@ -102,9 +102,10 @@ class AdvertiserBeamformer:
         event_id = object() if event_id is None else event_id
         if not backlog.put(event_id, measurement, acquired_at=received, revision=revision):
             return DirectionEstimate()
-        key = (vector.shape, tuple(resolution), config.method, config.resolve_multiple_arrivals)
+        multiple = config.method in ("MUSIC", "Root-MUSIC") and config.resolve_multiple_arrivals
+        key = (vector.shape, tuple(resolution), config.method, multiple)
         if self._scan_key != key or self._orientation_map is not orientations:
-            self._scan = DirectionEstimator(vector.shape, resolution=resolution, orientations=orientations, method=config.method, source_count=None if config.resolve_multiple_arrivals else 1, spatial_smoothing=config.resolve_multiple_arrivals)
+            self._scan = DirectionEstimator(vector.shape, resolution=resolution, orientations=orientations, method=config.method, source_count=None if multiple else 1, spatial_smoothing=False)
             self._scan_key = key
             self._orientation_map = orientations
         # A phase-only packet lacks the amplitude ratios needed to fit H/V.

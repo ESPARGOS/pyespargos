@@ -5,13 +5,14 @@ import QtQuick.Layouts
 RowLayout {
     id: root
     required property var configManager
+    required property string method
+    visible: method === "MUSIC" || method === "Root-MUSIC"
     Layout.columnSpan: 2
     spacing: 16
 
     HoverHandler { id: hover }
     ToolTip.visible: hover.hovered
-    ToolTip.text: "Estimate how many directions the signal arrives from. Where the array geometry allows,\n"
-                + "spatial smoothing helps separate a reflection from the direct path. Turn off to assume one arrival."
+    ToolTip.text: "Estimate the number of arrivals from the measurements. Turn off to assume one arrival."
 
     Label { text: "Multipath"; Layout.preferredWidth: 120 }
     Switch {

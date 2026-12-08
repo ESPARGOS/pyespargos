@@ -72,8 +72,8 @@ their transmitters are not the advertiser named in the request.
 
 App settings offer Bartlett, MVDR, MUSIC and Root-MUSIC. The first three
 produce a spatial spectrum. Root-MUSIC fits directions on a rectangular
-aperture. Multipath lets the subspace methods resolve more than one arrival
-when the measurements support it. A strong reflection can produce its own
+aperture. With Multipath enabled, MUSIC and Root-MUSIC estimate the number of arrivals.
+With it disabled, they assume one. A strong reflection can produce its own
 peak. Each advertiser has a separate backlog of up to eight observations
 over half a second by default. A single fixed-feed packet can already
 provide a bearing.

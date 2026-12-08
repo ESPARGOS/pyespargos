@@ -61,7 +61,7 @@ Common.ESPARGOSApplication {
 				currentValue: "Bartlett"
 			}
 
-            Common.MultipathSettings { configManager: appDrawer.configManager; visible: !beamformerType.hasDelay }
+            Common.MultipathSettings { configManager: appDrawer.configManager; method: beamformerType.currentText }
             Common.PolarizationDisplaySettings { configManager: appDrawer.configManager }
 
 			Label { text: "Azimuth pixels"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: advancedSettings.checked }
