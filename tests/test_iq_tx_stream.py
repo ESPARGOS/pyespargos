@@ -734,7 +734,7 @@ class MultiArrayStreamTests(TestCase):
         modes = [dict(mode="cs8"), dict(mode="single_carrier", modulation=SingleCarrier.psk31()), dict(mode="gfsk", modulation=GFSK.le1m())]
         for settings in modes:
             with self.subTest(mode=settings["mode"]):
-                steering = Beamspace(azimuth_deg=17)
+                steering = Beamspace.from_angles(azimuth_deg=17)
                 with IQTxStream(self.tx, steering=steering, **settings) as stream:
                     if stream.mode == "gfsk":
                         stream.write_packet(b"abcd", gap_us=20000)
@@ -810,7 +810,7 @@ class MultiArrayStreamTests(TestCase):
         corrections = self.tx.owner.calibrations.groups[0].corrections
         self.tx.owner.calibrations = Calibration(tuple(CalibrationGroup(tuple(c for c in corrections if c.state.antenna.host == d.board.host)) for d in self.devices))
         with self.assertRaisesRegex(ValueError, "independent calibration references"):
-            IQTxStream(self.tx, steering=Beamspace())
+            IQTxStream(self.tx, steering=Beamspace.from_coordinates(0, 0))
         self.assertFalse(any(d.wire_frames for d in self.devices))
 
     def test_failed_arm_joins_other_arrays_before_closing_them(self):

@@ -13,9 +13,8 @@ from espargos.waveforms import CW
 
 
 def steering(positions, u, v, frequency):
-    az = np.degrees(np.arctan2(u, np.sqrt(1 - u * u - v * v)))
-    el = np.degrees(np.arcsin(v))
-    values = [Beamspace(az, el).coefficients(p, frequency, CW(0)) for p in positions.reshape(-1, 2)]
+    direction = Beamspace.from_coordinates(u, v)
+    values = [direction.coefficients(p, frequency, CW(0)) for p in positions.reshape(-1, 2)]
     shape = positions.shape[:-1]
     return np.rad2deg(np.angle(values)).reshape(shape)
 

@@ -88,7 +88,7 @@ class CalibrationTests(unittest.TestCase):
         tx.owner = connected_pool(tx.boards)
         tx.owner.calibrations = separate
         signals = TXSignals(tx)
-        signals._items = [TXSignal(signals, _SignalSettings(CW(), 0.1, tuple(s.antenna for s in states), Beamspace()))]
+        signals._items = [TXSignal(signals, _SignalSettings(CW(), 0.1, tuple(s.antenna for s in states), Beamspace.from_coordinates(0, 0)))]
         with self.assertRaisesRegex(ValueError, "independent calibration references"):
             signals._check_beam_calibration()
         tx.owner.calibrations = Calibration((CalibrationGroup(tuple(g.corrections[0] for g in separate.groups)),))

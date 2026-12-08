@@ -195,9 +195,9 @@ The sensors reuse the waveform when you change its direction or amplitude.
    beam = tx.signals.add(
        waveform=CW(offset_hz=1e6),
        amplitude=0.05,
-       steering=Beamspace(azimuth_deg=20, elevation_deg=0),
+       steering=Beamspace.from_angles(azimuth_deg=20, elevation_deg=0),
    )
-   beam.steering = Beamspace(azimuth_deg=-15, elevation_deg=5)
+   beam.steering = Beamspace.from_angles(azimuth_deg=-15, elevation_deg=5)
 
 Azimuth and elevation are both 0° at boresight.
 
@@ -291,7 +291,7 @@ remains on a sensor, it replays silence.
 We can batch several edits into one update::
 
    with tx.update():
-       first.steering = Beamspace(azimuth_deg=15)
+       first.steering = Beamspace.from_angles(azimuth_deg=15)
        second.amplitude = 0.03
 
 The library validates the whole configuration before sending waveform commands.

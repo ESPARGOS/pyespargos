@@ -181,8 +181,8 @@ Use a pool configured for 16 MSa/s IQ transmission and a NumPy array
    pool.start_transmission()
    try:
        with beam.open_stream() as stream:
-           stream.write(iq[:500], steering=Beamspace(azimuth_deg=-20))
-           stream.write(iq[500:900], steering=Beamspace(azimuth_deg=30))
+           stream.write(iq[:500], steering=Beamspace.from_angles(azimuth_deg=-20))
+           stream.write(iq[500:900], steering=Beamspace.from_angles(azimuth_deg=30))
            stream.play()
    finally:
        pool.stop_transmission()

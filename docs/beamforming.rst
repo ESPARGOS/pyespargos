@@ -51,7 +51,7 @@ planar array, :math:`\psi_x = (2\pi d_x/\lambda)u` and
 :math:`\psi_y = (2\pi d_y/\lambda)v`, where :math:`d_x, d_y` are the antenna
 spacings. Normalization gives the same bearing at every frequency. To steer a
 transmit beam in that direction, use ``steering.Beamspace.from_coordinates(u, v)``.
-If you already have angles, use ``steering.Beamspace(azimuth_deg=..., elevation_deg=...)``.
+If you already have angles, use ``steering.Beamspace.from_angles(azimuth_deg=..., elevation_deg=...)``.
 
 The estimator returns a ``DirectionEstimate``. A reflection can give a second bearing. If MUSIC finds no
 unique bearing, inspect ``result.spectrum`` to see which directions fit.

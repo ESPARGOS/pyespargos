@@ -83,7 +83,7 @@ class SignalTests(unittest.TestCase):
         tx.states[0]["sample_rate_hz"] = 16_000_000
         selected = (Antenna("board0", 2),)
         source = Stream(sample_rate_hz=8000)
-        direction = Beamspace(azimuth_deg=30)
+        direction = Beamspace.from_angles(azimuth_deg=30)
         beam = tx.configure_stream(source, steering=direction, antennas=selected, amplitude=0.25)
         antennas, records = tx._apply_signals.call_args.args[0][0][0]
         self.assertEqual(antennas, [2])
@@ -123,8 +123,8 @@ class SignalTests(unittest.TestCase):
     def test_steering_changes_preserve_source(self):
         tx = transmitter()
         source = IQSamples(np.ones(1024, complex) * 0.5)
-        signal = tx.signals.add(waveform=source, steering=Beamspace())
-        signal.steering = Beamspace(azimuth_deg=30)
+        signal = tx.signals.add(waveform=source, steering=Beamspace.from_coordinates(0, 0))
+        signal.steering = Beamspace.from_angles(azimuth_deg=30)
         self.assertIs(signal.waveform, source)
         record = tx.signals._compile()[0][0][0][1][0][1]
         self.assertNotEqual(record["imag"][1], 0)
@@ -145,7 +145,7 @@ class SignalTests(unittest.TestCase):
             tx.signals.add(waveform=CW(), antennas=[Antenna("board0", 2)])
         tx.positions = None
         with self.assertRaisesRegex(ValueError, "geometry"):
-            tx.signals.add(waveform=CW(), steering=Beamspace())
+            tx.signals.add(waveform=CW(), steering=Beamspace.from_coordinates(0, 0))
 
     def test_scheduled_update_passes_boundary(self):
         tx = transmitter()
@@ -166,7 +166,7 @@ class SignalTests(unittest.TestCase):
         tx.mute = Mock()
         with patch("espargos.iq_transmitter._waveform") as send:
             s = tx.signals.add(waveform=CW())
-            s.steering = Beamspace(azimuth_deg=20)
+            s.steering = Beamspace.from_angles(azimuth_deg=20)
         self.assertFalse(tx._edit_replay.call_args.args[-1])
         self.assertEqual(send.call_count, 2)
 

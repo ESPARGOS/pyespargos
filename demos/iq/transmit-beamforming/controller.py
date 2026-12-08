@@ -323,10 +323,8 @@ class IQTxController(QObject):
                 source = cached[1]
             else:
                 source = synthesized_waveform(beam)
-            u, v = beam["u"], beam["v"]
-            az = np.degrees(np.arctan2(u, np.sqrt(max(0, 1 - u * u - v * v))))
-            el = np.degrees(np.arcsin(np.clip(v, -1, 1)))
-            sources.append(dict(waveform=source, amplitude=beam["amplitude"] / len(beams), steering=Beamspace(azimuth_deg=az, elevation_deg=el)))
+            direction = Beamspace.from_coordinates(beam["u"], beam["v"])
+            sources.append(dict(waveform=source, amplitude=beam["amplitude"] / len(beams), steering=direction))
         with self.session.update(samples=samples):
             while len(self.session.signals) > len(sources):
                 self.session.signals[-1].remove()
