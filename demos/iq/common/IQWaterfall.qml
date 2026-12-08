@@ -31,7 +31,6 @@ Rectangle {
         id: timeLabel
         anchors.left: title.left
         anchors.top: title.bottom
-        height: text ? implicitHeight : 0
         text: root.timeDescription
         color: "#b5c3cf"
         font.pixelSize: 10
@@ -40,7 +39,7 @@ Rectangle {
 	Image {
 		anchors.left: parent.left
 		anchors.right: parent.right
-		anchors.top: timeLabel.bottom
+		anchors.top: timeLabel.text ? timeLabel.bottom : title.bottom
 		anchors.bottom: frequencyLabels.top
 		anchors.margins: 7
 		cache: false

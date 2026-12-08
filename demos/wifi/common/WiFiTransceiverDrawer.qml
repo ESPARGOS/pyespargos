@@ -287,7 +287,7 @@ Drawer {
                 property var encode: function(v) { return Math.round(v) }
                 property var decode: function(v) { return Math.max(-128, Math.min(127, Number(v ?? 0))) }
                 Component.onCompleted: poolConfigManager.register(this)
-                onValueChanged: poolConfigManager.onControlChanged(this)
+                onValueChanged: poolConfigManager?.onControlChanged(this)
                 from: -128
                 to: 127
                 value: 0
