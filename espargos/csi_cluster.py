@@ -85,7 +85,7 @@ class CSICluster(SensorCluster):
         self.retry = frame_key.retry
 
         self._host_timestamp = time.time()
-        self._csi_packets = [[[None for _ in range(constants.ANTENNAS_PER_ROW)] for _ in range(constants.ROWS_PER_BOARD)] for _ in self.board_revisions]
+        self._csi_packets = np.full(self.shape, None, dtype=object)
         self._tx_report = None
         self._tx_index = -1
 
@@ -102,11 +102,6 @@ class CSICluster(SensorCluster):
 
     _missing_values = {"_rf_switch_state": 255}
 
-    def snapshot(self, mask, expected):
-        view = super().snapshot(mask, expected)
-        view._csi_packets = [[[packet if mask is None or mask[b, r, a] else None for a, packet in enumerate(row)] for r, row in enumerate(board)] for b, board in enumerate(self._csi_packets)]
-        return view
-
     def _compensate_gain_phase(self, values):
         if not self._gain_phase_enabled:
             return values
@@ -118,7 +113,7 @@ class CSICluster(SensorCluster):
         """Return the CSI packet already stored for one sensor, if any."""
 
         row, col = self.board_revisions[board_index].esp_num_to_row_col(esp_num)
-        return self._csi_packets[board_index][row][col]
+        return self._csi_packets[board_index, row, col]
 
     def add_message(self, board_index: int, sensor_message: sensor.SensorMessage) -> bool:
         """Add CSI or WiFi transmit metadata for this cluster's Wi-Fi frame."""
@@ -127,7 +122,7 @@ class CSICluster(SensorCluster):
         board_index, row, col = self.get_sensor_position(board_index, sensor_message.antenna_id)
 
         if isinstance(stream_packet, csi_packet.CSIPacket):
-            existing_csi = self._csi_packets[board_index][row][col]
+            existing_csi = self._csi_packets[board_index, row, col]
             if existing_csi is not None:
                 if bytes(existing_csi) == bytes(stream_packet):
                     return False
@@ -183,9 +178,7 @@ class CSICluster(SensorCluster):
 
         board_index, row, col = sensor_position
 
-        # Store CSI data to pre-allocated memory
-        self._csi_packets[board_index][row][col] = serialized_csi
-        # self.complex_csi_all[board_num, row, col] = csi_cplx # TODO: Will not work for V3 :(
+        self._csi_packets[board_index, row, col] = serialized_csi
 
         # Signed metadata fields are stored as unsigned due to ctypes packing limitations.
         rx_ctrl = csi_packet.WiFiPacketRxControlV3(serialized_csi.rx_ctrl)
@@ -674,22 +667,13 @@ class CSICluster(SensorCluster):
         """
         return self._noise_floor
 
-    # Internal helper functions
     def _foreach_complete_sensor(self, callback):
-        for b, board in enumerate(self._csi_packets):
-            for r, row in enumerate(board):
-                for a, serialized_csi in enumerate(row):
-                    if serialized_csi is not None:
-                        callback(b, r, a, serialized_csi)
+        for (board, row, col), packet in np.ndenumerate(self._csi_packets):
+            if packet is not None:
+                callback(board, row, col, packet)
 
     def _first_complete_sensor(self):
-        for board in self._csi_packets:
-            for row in board:
-                for serialized_csi in row:
-                    if serialized_csi is not None:
-                        return serialized_csi
-
-        return None
+        return next((packet for packet in self._csi_packets.flat if packet is not None), None)
 
     @staticmethod
     def _is_he_format(bb_format: int) -> bool:
