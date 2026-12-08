@@ -133,9 +133,8 @@ mistaken for part of the next.
    event and keeps a gap for the sensor that missed event B.
 
 Choose a source for the data you want. WiFi and WiFi IQ each expose
-``frames``, BLE exposes ``packets``, and IQ reception exposes ``chunks``,
-``stream_blocks`` (continuous samples), and ``accumulations``. IQ also exposes
-``signal_captures`` for complete signal-triggered events on a single board.
+``frames``, BLE exposes ``packets``, and IQ exposes ``measurements``. Select a trigger mode with
+``pool.iq.measurements["interval"]``, for example, or subscribe to all modes.
 
 For example, to display CSI as soon as four antennas hear a packet::
 

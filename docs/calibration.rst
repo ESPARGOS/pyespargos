@@ -253,7 +253,7 @@ matches the capture:
            spectrum *= receiver.cal_correction(fft_size=cluster.iq.shape[-1], clock_group=cluster.clock_group)
            print(spectrum.shape)
 
-       receiver.chunks.subscribe(receive)
+       receiver.measurements["interval"].subscribe(receive)
        for _ in range(100):
            pool.run(timeout=0.05)
 

@@ -240,6 +240,12 @@ espargos.iq_receiver
    :undoc-members:
    :show-inheritance:
 
+espargos.iq_measurements
+------------------------
+
+.. autoclass:: espargos.iq_measurements.IQMeasurements
+   :members: subscribe
+
 espargos.iq_transmitter
 -----------------------
 

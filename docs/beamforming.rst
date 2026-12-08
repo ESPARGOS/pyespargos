@@ -165,7 +165,7 @@ up to eight bursts of 256 simultaneous samples to one estimate.
                i, j = np.unravel_index(power.argmax(), power.shape)
                print(f"Strongest direction: ({u[i]:+.2f}, {v[j]:+.2f})")
 
-       rx.chunks.subscribe(receive, accept_when=lambda burst: burst.expected_sensors_present)
+       rx.measurements["interval"].subscribe(receive, accept_when=lambda burst: burst.expected_sensors_present)
        deadline = monotonic() + 10
        while monotonic() < deadline:
            pool.run()

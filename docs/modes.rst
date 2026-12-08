@@ -85,7 +85,7 @@ aperture kit and raw IQ on the other 28 antennas::
        pool.configure(mode="iq_rx", frequency_hz=2437e6, sample_rate_hz=80e6)
        pool.select(antennas=[1]).configure(mode="wifi", channel=6)
 
-       pool.iq.chunks.subscribe(handle_iq)
+       pool.iq.measurements["interval"].subscribe(handle_iq)
        pool.wifi.frames.subscribe(handle_csi)
        pool.start_processing()
        input("Press Enter to stop\n")
