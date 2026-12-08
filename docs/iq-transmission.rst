@@ -271,8 +271,11 @@ Waveforms can still be prepared before calibration. Explicit
 :class:`Weights <espargos.steering.Weights>` leave phase alignment to the caller.
 
 :class:`Beamspace <espargos.steering.Beamspace>` uses the antenna positions
-from :meth:`Pool.from_config() <espargos.pool.Pool.from_config>`. For a custom
-geometry, calculate one complex weight per antenna and pass the mapping to
+from :meth:`Pool.from_config() <espargos.pool.Pool.from_config>`. To inspect
+the steering weight for one antenna, call ``direction.weight_at((x, y), frequency_hz)``
+with its horizontal and vertical positions in metres. The result has unit
+magnitude. Its phase is relative to an antenna at the aperture origin.
+For a custom geometry, calculate one complex weight per antenna and pass the mapping to
 :class:`Weights <espargos.steering.Weights>`.
 
 Updating and removing signals
