@@ -4,8 +4,25 @@ import numpy as np
 import pytest
 
 from espargos.algorithms.beamforming import resolved_signal_covariance, steering_vectors_2d
-from espargos.beamforming import BeamformingHistory, ComplexField, CovarianceEstimate, MeasurementAxes, beamform, fit_polarized_wave
+from espargos.beamforming import BeamformingHistory, SpatialMeasurement, MeasurementAxes, beamform, fit_polarized_wave
 from espargos.polarization import antenna_response
+
+
+def test_frequency_response_and_waveform_covariance_are_independent():
+    response = np.array([[1j, np.nan]])
+    measurement = SpatialMeasurement.from_frequency_response(response, frequencies_hz=[2.4e9], feeds=[2, 255])
+    response[:] = 0
+    np.testing.assert_array_equal(measurement.channel_response, [[1j, np.nan]])
+    np.testing.assert_array_equal(measurement.pair_counts, [[[1, 0], [0, 0]]])
+    assert measurement.sums is measurement.sums
+
+    samples = np.eye(2)
+    raw = SpatialMeasurement.from_iq(samples, frequency_hz=2.4e9)
+    both = SpatialMeasurement.from_iq(samples, frequency_hz=2.4e9, channel_response=[[1j, 1j]])
+    assert raw.channel_response is None
+    np.testing.assert_array_equal(both.channel_response, [[1j, 1j]])
+    np.testing.assert_array_equal(both.sums, raw.sums)
+    np.testing.assert_array_equal(both.sums[0], np.eye(2))
 
 
 def test_history_replaces_revisions_and_combines_unequal_waveform_overlaps():
@@ -13,28 +30,28 @@ def test_history_replaces_revisions_and_combines_unequal_waveform_overlaps():
     x = np.array([[[1j, 2, 3], [2, np.nan, 3j], [np.nan, 1, 2]]])
     partial = x.copy()
     partial[:, 2] = np.nan
-    final = CovarianceEstimate.from_samples(axes, x)
+    final = SpatialMeasurement.from_samples(axes, x)
     h = BeamformingHistory(size=2)
-    assert h.put("packet", covariance=CovarianceEstimate.from_samples(axes, partial), acquired_at=0)
-    assert h.put("packet", covariance=final, revision=1, acquired_at=0)
-    assert not h.put("packet", covariance=final, acquired_at=0)
+    assert h.put("packet", SpatialMeasurement.from_samples(axes, partial), acquired_at=0)
+    assert h.put("packet", final, revision=1, acquired_at=0)
+    assert not h.put("packet", final, acquired_at=0)
     assert h.add_chunk("burst", 17, final, acquired_at=2)
     assert h.add_chunk("burst", 19, final, acquired_at=2)
     assert not h.add_chunk("burst", 17, final, acquired_at=2)
     np.testing.assert_array_equal(h.covariance().counts, 3 * final.counts)
     np.testing.assert_allclose(h.covariance(1).sums, 2 * final.sums)
-    assert not h.put("older", covariance=final, acquired_at=-1)
+    assert not h.put("older", final, acquired_at=-1)
     assert len(h) == 2
     for other in (MeasurementAxes(("c", "a", "b"), (2432e6,), axes.coherence), MeasurementAxes(axes.antennas, (2412e6,), axes.coherence), MeasurementAxes(axes.antennas, axes.frequencies_hz, "another clock")):
         with pytest.raises(ValueError, match="phase domain"):
-            h.put(3, covariance=CovarianceEstimate.from_samples(other, x))
+            h.put(3, SpatialMeasurement.from_samples(other, x))
 
 
 def test_measured_crossfeed_pairs_survive_without_assuming_packet_phase():
     axes = MeasurementAxes((0, 1), (2402e6,), 1)
     h = BeamformingHistory()
-    h.put(0, field=ComplexField(axes, [[1j, 2]], [2, 3]))
-    h.put(1, field=ComplexField(axes, [[-3, 1j]], [3, 2]))
+    h.put(0, SpatialMeasurement(axes, channel_response=[[1j, 2]], feeds=[2, 3]))
+    h.put(1, SpatialMeasurement(axes, channel_response=[[-3, 1j]], feeds=[3, 2]))
     with pytest.raises(ValueError, match="feed"):
         h.covariance()
     joint = h.covariance(feeds="separate")
@@ -51,7 +68,7 @@ def test_switched_csi_uses_only_simultaneous_same_feed_pairs():
     x = rng.normal(size=(1, 4, 7, 5)) + 1j * rng.normal(size=(1, 4, 7, 5))
     routes = rng.integers(2, 4, (4, 7))
     x[:, 2, :3] = np.nan
-    got = CovarianceEstimate.from_switched_samples(axes, x, routes[..., None])
+    got = SpatialMeasurement.from_switched_samples(axes, x, routes[..., None])
     for i, j in np.ndindex(4, 4):
         selected = routes[i] == routes[j]
         cross = x[0, i, selected] * x[0, j, selected].conj()
@@ -69,7 +86,7 @@ def test_sparse_multiband_fit_preserves_frequency_phase_and_rejects_diagonal_rid
     observed = np.einsum("bnp,bp->bn", response[:, np.arange(8), feed - 2], hv) * grid[:, *target]
     observed[:, 0] = np.nan
     axes = MeasurementAxes(range(8), frequencies, 1)
-    field = ComplexField(axes, observed, feed)
+    field = SpatialMeasurement(axes, channel_response=observed, feeds=feed)
     # This checkerboard has a second solution outside the visible disk.
     # Its maximum lands between pixels, even though the true source is on-grid.
     assert fit_polarized_wave(field, grid, response, band=None).peak is None
@@ -82,10 +99,10 @@ def test_sparse_multiband_fit_preserves_frequency_phase_and_rejects_diagonal_rid
 
     orientations = np.full((2, 4), AntennaOrientation.N, dtype=object)
     history = BeamformingHistory(size=2)
-    history.put(1, field=field)
+    history.put(1, field)
     incomplete = observed.copy()
     incomplete[:, 3:] = np.nan
-    history.put(2, field=ComplexField(axes, incomplete, feed))
+    history.put(2, SpatialMeasurement(axes, channel_response=incomplete, feeds=feed))
     result = beamform(history, grid.reshape(2, 4, 53, 38), orientations=orientations, band=8)
     assert result.jones is not None
     assert np.unravel_index(result.spectrum.argmax(), result.spectrum.shape) == target
@@ -98,7 +115,7 @@ def test_sparse_multiband_fit_preserves_frequency_phase_and_rejects_diagonal_rid
     for i in (1, 3, 6):
         x[:, i] = observed[:, i]
     feed = np.array([2, 2, 2, 3, 2, 2, 2, 2])
-    ambiguous = fit_polarized_wave(ComplexField(axes, x, feed), grid, response, band=None)
+    ambiguous = fit_polarized_wave(SpatialMeasurement(axes, channel_response=x, feeds=feed), grid, response, band=None)
     assert ambiguous is not None and ambiguous.peak is None
 
 
@@ -113,13 +130,13 @@ def test_weak_signal_emerges_after_integrating_without_per_capture_detection():
     x = (rng.normal(size=(8, 8192)) + 1j * rng.normal(size=(8, 8192))) * np.linspace(0.7, 1.4, 8)[:, None]
     x += 10 ** (-16 / 20) * wave[:, None] * (rng.normal(size=8192) + 1j * rng.normal(size=8192))
     for k, chunk in enumerate(np.array_split(x, 64, axis=1)):
-        estimate = CovarianceEstimate.from_samples(axes, chunk[None])
-        h.put(k, covariance=estimate)
+        estimate = SpatialMeasurement.from_samples(axes, chunk[None])
+        h.put(k, estimate)
     integrated = h.covariance()
     np.testing.assert_allclose(integrated.sums[0], x @ x.conj().T)
     signal, rank = resolved_signal_covariance(integrated.sums[0], 8192, 1)
     assert rank == 1
-    result = beamform(CovarianceEstimate(axes, signal[None], 8192), g)
+    result = beamform(SpatialMeasurement(axes, signal[None], 8192), g)
     peak = np.unravel_index(result.spectrum.argmax(), result.spectrum.shape)
     np.testing.assert_allclose(peak, target, atol=2)
     # Keep every sample's power but destroy the phase relationship between antennas.
@@ -137,12 +154,12 @@ def test_feed_reconstruction_preserves_amplitude_and_checks_phase_domain():
     for _ in range(32):
         feeds = rng.integers(2, 4, size=4)
         values = field[np.arange(4), feeds - 2] * np.exp(1j * rng.uniform(-np.pi, np.pi))
-        fields.append(ComplexField(axes, values[None], feeds))
+        fields.append(SpatialMeasurement(axes, channel_response=values[None], feeds=feeds))
     expected = field * np.exp(-1j * np.angle(field.flat[np.argmax(abs(field))]))
     np.testing.assert_allclose(reconstruct_feeds(fields), expected, atol=1e-4)
     other = MeasurementAxes(axes.antennas, axes.frequencies_hz, "independent")
     with pytest.raises(ValueError, match="phase domain"):
-        reconstruct_feeds([*fields, ComplexField(other, fields[0].values, fields[0].feeds)])
+        reconstruct_feeds([*fields, SpatialMeasurement(other, channel_response=fields[0].channel_response, feeds=fields[0].feeds)])
 
 
 def test_direction_grid_retains_edge_coordinates_above_half_wavelength_spacing():
@@ -163,8 +180,8 @@ def test_long_covariance_windows_track_revisions_expiration_and_large_power_chan
 
     def put(event, value, revision=0):
         samples = np.array([[[value], [1j * value]]])
-        estimate = CovarianceEstimate.from_samples(axes, samples)
-        assert history.put(event, covariance=estimate, acquired_at=event, revision=revision)
+        estimate = SpatialMeasurement.from_samples(axes, samples)
+        assert history.put(event, estimate, acquired_at=event, revision=revision)
         reference[event] = estimate
 
     for event in range(90):
@@ -192,7 +209,7 @@ def test_music_marks_broadside_on_an_even_grid_and_ignores_flat_ridges():
 
     axes = MeasurementAxes(range(8), (2402e6,), 0)
     grid = steering_vectors_2d(2, 4, 80, 40, frequency_hz=2402e6, pixel_centers=True)
-    covariance = CovarianceEstimate(axes, (np.ones((8, 8)) + 0.04 * np.eye(8))[None], 1000)
+    covariance = SpatialMeasurement(axes, (np.ones((8, 8)) + 0.04 * np.eye(8))[None], 1000)
     result = beamform(covariance, grid, method="MUSIC")
     assert result.directions.shape == (1, 2)
     assert np.all(abs(result.directions[0]) <= 1 / np.array([80, 40]) + 1e-12)
@@ -210,7 +227,7 @@ def test_music_uses_sample_support_of_selected_band():
     axes = MeasurementAxes(range(8), (2402e6, 2412e6), "shared")
     grid = steering_vectors_2d(2, 4, 17, 15, frequency_hz=2412e6)
     counts = np.array([4000, 7])[:, None, None]
-    covariance = CovarianceEstimate(axes, counts * (np.ones((8, 8)) + np.eye(8)), counts)
+    covariance = SpatialMeasurement(axes, counts * (np.ones((8, 8)) + np.eye(8)), counts)
     with patch.object(estimator, "mdl_source_count", wraps=estimator.mdl_source_count) as mdl:
         beamform(covariance, grid, band=1, method="MUSIC")
     assert mdl.call_args.args[1] == 7
@@ -223,17 +240,17 @@ def test_music_uses_known_grid_coordinates_with_a_missing_antenna():
     samples = np.repeat(grid[:, :, *target].reshape(1, 8, 1), 32, axis=-1)
     samples[:, 3] = np.nan
     axes = MeasurementAxes(range(8), (frequency,), 0)
-    estimate = CovarianceEstimate.from_samples(axes, samples)
+    estimate = SpatialMeasurement.from_samples(axes, samples)
     for method in ("MUSIC", "Root-MUSIC"):
         np.testing.assert_allclose(beamform(estimate, grid, method=method).directions, [[-0.375, 0.125]], atol=1e-6)
     samples[:, [2, 4, 5]] = np.nan  # No complete two-dimensional rectangle remains.
-    assert not len(beamform(CovarianceEstimate.from_samples(axes, samples), grid, method="Root-MUSIC").directions)
+    assert not len(beamform(SpatialMeasurement.from_samples(axes, samples), grid, method="Root-MUSIC").directions)
 
     # Every antenna reports, but the left and right halves never hear a packet together.
     samples = np.repeat(grid[:, :, *target].reshape(1, 8, 1), 32, axis=-1)
     samples[:, [2, 3, 6, 7], :16] = np.nan
     samples[:, [0, 1, 4, 5], 16:] = np.nan
-    result = beamform(CovarianceEstimate.from_samples(axes, samples), grid, method="Root-MUSIC")
+    result = beamform(SpatialMeasurement.from_samples(axes, samples), grid, method="Root-MUSIC")
     np.testing.assert_allclose(result.directions, [[-0.375, 0.125]], atol=1e-6)
 
 
@@ -242,8 +259,8 @@ def test_unpaired_antenna_can_link_packet_phases():
 
     axes = MeasurementAxes(range(3), (2402e6,), 1)
     # Only the last antenna heard both packets on the same feed.
-    first = ComplexField(axes, [[1, 1, 1]], [2, 2, 2])
-    second = ComplexField(axes, [[-1, -1, 1j]], [3, 3, 2])
+    first = SpatialMeasurement(axes, channel_response=[[1, 1, 1]], feeds=[2, 2, 2])
+    second = SpatialMeasurement(axes, channel_response=[[-1, -1, 1j]], feeds=[3, 3, 2])
     field = reconstruct_feeds([first, second], partial=True)
     np.testing.assert_allclose(field[:2, 1] / field[:2, 0], 1j, atol=1e-6)
     np.testing.assert_array_equal(field[2], 0)
@@ -260,7 +277,7 @@ def test_packet_heard_only_on_single_feed_antennas_connects_two_polarizations():
     packets *= np.exp(1j * np.array([0.9, -1.4, 2.8, 0.1]))[:, None]
     routes = np.array([[2, 2, 2, 2, 2], [2, 2, 2, 2, 2], [3, 3, 2, 2, 2], [2, 2, 2, 2, 2]])
     values = np.where(packets != 0, packets, np.nan)
-    fields = [ComplexField(axes, x[None], r) for x, r in zip(values, routes)]
+    fields = [SpatialMeasurement(axes, channel_response=x[None], feeds=r) for x, r in zip(values, routes)]
     narrow = reconstruct_feeds(fields, partial=True)
     tones = np.array([1, 2j, -0.5])
     wide = interpolate_csi_by_feed(values[..., None] * tones, routes)
@@ -295,7 +312,7 @@ def test_off_grid_source_on_interleaved_columns_has_a_grating_lobe():
     routes = np.array([3, 3, 3, 2, 2, 3, 2, 3, 2, 2, 3, 2, 2, 3, 2, 3])
     response = np.broadcast_to(antenna_response(np.array([frequency]))[0], (16, 2, 2))
     values = wave * (response[np.arange(16), routes - 2] @ [0.9 + 1.2j, -0.7 - 0.7j])
-    field = ComplexField(MeasurementAxes(range(16), (frequency,), 0), values[None], routes)
+    field = SpatialMeasurement(MeasurementAxes(range(16), (frequency,), 0), channel_response=values[None], feeds=routes)
     u, v = np.ogrid[-1:1:33j, -1:1:41j]
     assert fit_polarized_wave(field, grid, response, visible=u**2 + v**2 <= 1).peak is None
 
@@ -329,7 +346,7 @@ def test_switched_snapshot_and_history_fit_the_same_polarized_wave(method):
         values = gain * wave * (response[0, np.arange(8), route - 2] @ jones)
         values[i % 8] = np.nan
         fields.append(values)
-        history.put(i, field=ComplexField(axes, values[None], route))
+        history.put(i, SpatialMeasurement(axes, channel_response=values[None], feeds=route))
         if i not in (0, len(feeds) - 1):
             continue
         direct = beamform_snapshots(np.array(fields)[:, None], feeds[: i + 1], positions, [f], response, u, v, method=method)
@@ -425,14 +442,14 @@ def test_aperture_scan_tracks_the_selected_band_and_window():
     for i, target in enumerate(((8, 10), (21, 12))):
         grid = steering_vectors_2d(2, 4, 31, 23, frequency_hz=frequency, pixel_centers=True)
         iq = grid[:, :, *target].reshape(8, 1)
-        estimate = CovarianceEstimate.from_iq(iq, frequency_hz=frequency, coherence=1)
-        history.put(i, covariance=estimate)
+        estimate = SpatialMeasurement.from_iq(iq, frequency_hz=frequency, coherence=1)
+        history.put(i, estimate)
         result = scan.estimate(history, count=1)
         assert np.unravel_index(result.spectrum.argmax(), result.spectrum.shape) == target
         np.testing.assert_allclose(result.spectrum, scan.estimate(estimate).spectrum)
     frequencies = [frequency, 2402e6]
     values = np.stack([steering_vectors_2d(2, 4, 31, 23, frequency_hz=f, pixel_centers=True)[:, :, *target].ravel() for f in frequencies])
-    field = ComplexField(MeasurementAxes(range(8), frequencies, 1), values)
+    field = SpatialMeasurement(MeasurementAxes(range(8), frequencies, 1), channel_response=values)
     for band in (1, 0):
         spectrum = scan.estimate(field, band=band).spectrum
         assert spectrum[target] == pytest.approx(1)
@@ -459,7 +476,7 @@ def test_packet_scan_reuses_rotated_aperture_across_revisions_and_retuning():
         assert np.unravel_index(result.spectrum.argmax(), result.spectrum.shape) == target
         window = scan.estimate_packets(csi[None], feeds=feeds[None], frequencies_hz=[frequency, 2490e6])
         np.testing.assert_allclose(window.spectrum, result.spectrum)
-        measurement = ComplexField(MeasurementAxes(range(occupied.sum()), [frequency], 1), field[None], feeds)
+        measurement = SpatialMeasurement(MeasurementAxes(range(occupied.sum()), [frequency], 1), channel_response=field[None], feeds=feeds)
         np.testing.assert_array_equal(scan.estimate(measurement).directions, result.directions)
         u, v = scan.beamspace_axes
         np.testing.assert_allclose(result.directions, [[u[target[0]], v[target[1]]]])

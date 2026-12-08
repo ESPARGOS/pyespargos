@@ -9,7 +9,7 @@ results test the algorithms, not antenna calibration or real-world accuracy.
 import argparse
 import json
 import numpy as np
-from espargos.beamforming import BeamformingHistory, ComplexField, MeasurementAxes, reconstruct_feeds
+from espargos.beamforming import BeamformingHistory, SpatialMeasurement, MeasurementAxes, reconstruct_feeds
 from espargos.algorithms.beamforming import root_music_2d, spatial_smoothing_2d
 from espargos import constants
 
@@ -29,8 +29,8 @@ def polarization(rng, trials):
                         values = field[np.arange(8), inputs - 2]
                         values = values + noise * (rng.normal(size=8) + 1j * rng.normal(size=8))
                         values *= rng.uniform(0.3, 3) * np.exp(1j * rng.uniform(-np.pi, np.pi))
-                        history.put(object(), field=ComplexField(axes, values[None], inputs))
-                    estimate = reconstruct_feeds(history.fields())
+                        history.put(object(), SpatialMeasurement(axes, channel_response=values[None], feeds=inputs))
+                    estimate = reconstruct_feeds(history.measurements())
                     if estimate is not None:
                         scale = np.vdot(estimate, field) / np.vdot(estimate, estimate)
                         errors.append(float(np.linalg.norm(estimate * scale - field) / np.linalg.norm(field)))

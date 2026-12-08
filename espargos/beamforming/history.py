@@ -1,34 +1,19 @@
 """Integration windows for spatial measurements."""
 
-from dataclasses import dataclass, replace
-from functools import cached_property
+from dataclasses import dataclass
 import math
 from threading import RLock
 import time
 
-from .measurements import ComplexField, CovarianceEstimate
-
-
-@dataclass(frozen=True)
-class _Observation:
-    field: ComplexField | None
-    covariance: CovarianceEstimate | None
-    revision: int
-
-    @property
-    def estimate(self):
-        return self.covariance if self.covariance is not None else self.field.covariance
-
-    @cached_property
-    def same_feed(self):
-        return self.estimate.same_feed()
+from .measurements import SpatialMeasurement
 
 
 @dataclass
 class _Event:
     acquired_at: float
-    observation: _Observation
+    measurement: SpatialMeasurement
     block: int
+    revision: int
     chunks: set | None = None
 
 
@@ -95,8 +80,10 @@ class BeamformingHistory:
     def _discard(self, key):
         self._block_sums.pop(self._events.pop(key).block, None)
 
-    def _store(self, key, observation, acquired_at, chunk=None):
-        axes = (observation.field or observation.covariance).axes
+    def _store(self, key, measurement, acquired_at, *, revision=0, chunk=None):
+        if not isinstance(measurement, SpatialMeasurement):
+            raise TypeError("Expected a SpatialMeasurement")
+        axes = measurement.axes
         stamp = self._clock() if acquired_at is None else acquired_at
         if not math.isfinite(stamp):
             raise ValueError("Acquisition time must be finite")
@@ -111,15 +98,15 @@ class BeamformingHistory:
                 if (chunk is None) != (event.chunks is None):
                     raise ValueError("Use either whole-event revisions or independent chunks for an acquisition")
                 if chunk is None:
-                    if observation.revision <= event.observation.revision:
+                    if revision <= event.revision:
                         return False
                 else:
                     if chunk in event.chunks:
                         return False
-                    covariance = CovarianceEstimate.combine((event.observation.covariance, observation.covariance))
-                    observation = _Observation(None, covariance, 0)
+                    measurement = SpatialMeasurement.combine((event.measurement, measurement))
                     event.chunks.add(chunk)
-                event.observation = observation
+                event.revision = revision
+                event.measurement = measurement
                 self._block_sums.pop(event.block, None)
             else:
                 if len(self._events) == self.size:
@@ -128,39 +115,29 @@ class BeamformingHistory:
                         return False
                     self._discard(oldest)
                 block = self._insertions // self._BLOCK_SIZE
-                self._events[key] = _Event(stamp, observation, block, None if chunk is None else {chunk})
+                self._events[key] = _Event(stamp, measurement, block, revision, None if chunk is None else {chunk})
                 self._insertions += 1
             self._axes = axes
             return True
 
-    def put(self, event, *, field=None, covariance=None, revision=0, acquired_at=None):
+    def put(self, event, measurement, *, revision=0, acquired_at=None):
         """Store an acquisition or replace it when more antennas report a newer revision.
 
         Supply its original acquisition time on late delivery. Returns False for
-        duplicate, superseded or expired observations. A covariance can accompany
-        a field when the waveform contains more information than its phase summary.
+        duplicate, superseded or expired observations.
         """
-        if field is None and covariance is None:
-            raise ValueError("Supply a field, covariance, or both")
         if type(revision) is not int or revision < 0:
             raise ValueError("Revision must be a nonnegative integer")
-        if field is not None and covariance is not None:
-            if field.axes != covariance.axes:
-                raise ValueError("Field and covariance axes differ")
-            if covariance.feeds is None and field.feeds is not None:
-                covariance = replace(covariance, feeds=field.feeds)
-            elif field.feeds is not None and tuple(field.feeds) != covariance.feeds:
-                raise ValueError("Field and covariance feeds differ")
-        return self._store(event, _Observation(field, covariance, revision), acquired_at)
+        return self._store(event, measurement, acquired_at, revision=revision)
 
-    def add_chunk(self, event, chunk, covariance, *, acquired_at=None):
+    def add_chunk(self, event, chunk, measurement, *, acquired_at=None):
         """Add a distinct IQ chunk to a burst. Repeated chunks contribute only once.
 
         The history retains one summed covariance per burst and its chunk IDs.
         """
         if chunk is None:
             raise ValueError("Each chunk needs an identifier")
-        return self._store(event, _Observation(None, covariance, 0), acquired_at, chunk)
+        return self._store(event, measurement, acquired_at, chunk=chunk)
 
     def __len__(self):
         with self._lock:
@@ -175,13 +152,10 @@ class BeamformingHistory:
         events = sorted(reversed(self._events.values()), key=lambda event: event.acquired_at, reverse=True)
         return events[:count]
 
-    def _recent(self, count=None):
+    def measurements(self, count=None):
+        """Return the retained spatial measurements, newest event first."""
         with self._lock:
-            return tuple(event.observation for event in self._recent_events(count))
-
-    def fields(self, count=None):
-        """Return the retained complex fields, newest event first."""
-        return tuple(o.field for o in self._recent(count) if o.field is not None)
+            return tuple(event.measurement for event in self._recent_events(count))
 
     def covariance(self, count=None, *, feeds="fixed"):
         """Combine cached spatial sums over the most recent acquisitions.
@@ -199,24 +173,24 @@ class BeamformingHistory:
     def _for_beamforming(self, count, use_feeds):
         with self._lock:
             events = self._recent_events(count)
-            if use_feeds and any((e.observation.covariance or e.observation.field).feeds is not None for e in events):
-                return tuple(e.observation for e in events)
+            if use_feeds and any(e.measurement.feeds is not None for e in events):
+                return tuple(e.measurement for e in events)
             covariance = self._combine_events(events, "same")
-            return () if covariance is None else (_Observation(None, covariance, 0),)
+            return () if covariance is None else (covariance,)
 
     def _combine_events(self, events, feeds):
         if not events:
             return None
         if feeds == "separate":
-            return CovarianceEstimate.combine(e.observation.estimate.by_feed() for e in events)
+            return SpatialMeasurement.combine(e.measurement.by_feed() for e in events)
 
         def estimates(members):
             if feeds == "same":
-                return (e.observation.same_feed for e in members)
-            return (e.observation.estimate for e in members)
+                return (e.measurement.same_feed() for e in members)
+            return (e.measurement for e in members)
 
         if len(events) < 2 * self._BLOCK_SIZE:
-            return CovarianceEstimate.combine(estimates(events))
+            return SpatialMeasurement.combine(estimates(events))
 
         # Consecutive windows usually share most of their acquisitions.
         # Sum stable blocks once. Using positive sums throughout avoids
@@ -231,6 +205,6 @@ class BeamformingHistory:
             else:
                 cache = self._block_sums.setdefault(block, {})
                 if feeds not in cache:
-                    cache[feeds] = CovarianceEstimate.combine(estimates(members))
+                    cache[feeds] = SpatialMeasurement.combine(estimates(members))
                 totals.append(cache[feeds])
-        return CovarianceEstimate.combine(totals)
+        return SpatialMeasurement.combine(totals)

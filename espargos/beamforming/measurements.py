@@ -48,104 +48,116 @@ def _pairwise_covariance(sums, counts):
     return covariance
 
 
-@dataclass(frozen=True, eq=False)
-class ComplexField:
-    """One coherent field with shape (frequency, antenna). Missing values are NaN.
+def _sample_products(x):
+    if x.dtype.kind in "iu":
+        x = x.astype(float)
+    valid = np.isfinite(x)
+    if valid.all():
+        counts = x.shape[-1]
+    else:
+        x = np.where(valid, x, 0)
+        valid = valid.astype(np.int64)
+        counts = valid @ valid.swapaxes(-1, -2)
+    return x @ x.conj().swapaxes(-1, -2), counts
 
-    Feeds are the effective RF inputs in antenna order, e.g. 2 and 3 for the
-    two ESPARGOS antenna feeds. Absolute phase may differ between captures.
+
+@dataclass(frozen=True, eq=False, init=False)
+class SpatialMeasurement:
+    """A calibrated array measurement with a channel response, spatial covariance, or both.
+
+    The optional channel_response has shape (frequency, antenna). Missing antenna
+    values are NaN. Covariance sums and sample counts describe simultaneous
+    measurements of antenna pairs. When only a response is supplied, its outer
+    products are computed on first use.
     """
 
     axes: MeasurementAxes
-    values: np.ndarray
-    feeds: np.ndarray | None = None
+    channel_response: np.ndarray | None
+    feeds: np.ndarray | None
+    squared_power_sum: np.ndarray | None
+    _moments: tuple | None
 
-    def __post_init__(self):
-        values = _readonly(self.values)
-        if values.shape != (len(self.axes.frequencies_hz), len(self.axes.antennas)) or values.dtype.kind not in "fciu":
-            raise ValueError("Expected numeric field values with one row per band and one column per antenna")
-        object.__setattr__(self, "values", values)
-        if self.feeds is not None:
-            feeds = _readonly(self.feeds)
-            if feeds.shape != values.shape[1:] or feeds.dtype.kind not in "iu":
-                raise ValueError("Expected one integer RF input per antenna")
-            present = np.isfinite(values).any(axis=0)
-            if not np.isin(feeds[present], (0, 1, 2, 3)).all():
-                raise ValueError("Field measurements must identify each effective RF input")
-            object.__setattr__(self, "feeds", feeds)
-
-    @cached_property
-    def covariance(self):
-        """One outer product per band, retaining the feed identity and missing pairs."""
-        return CovarianceEstimate.from_samples(self.axes, self.values[..., None], feeds=self.feeds)
-
-
-@dataclass(frozen=True, eq=False)
-class CovarianceEstimate:
-    """Unnormalized sums of x xᴴ, with sample support for each antenna pair.
-
-    Counts can be scalar, per band (bands, 1, 1), or per pair. Optional
-    squared_power_sum accumulates squared snapshot powers per band. A producer
-    can weight them for correlated observations when estimating sample support.
-    """
-
-    axes: MeasurementAxes
-    sums: np.ndarray
-    counts: np.ndarray
-    squared_power_sum: np.ndarray | None = None
-    feeds: tuple | None = None
-
-    def __post_init__(self):
-        n = len(self.axes.antennas)
-        sums, counts = _readonly(self.sums), _readonly(self.counts)
-        bands = len(self.axes.frequencies_hz)
-        if sums.shape != (bands, n, n) or counts.shape not in ((), (bands, 1, 1), (n, n), (bands, n, n)):
-            raise ValueError("Covariance sums and counts must match the measurement axes")
-        if sums.dtype.kind not in "fci" or not np.isfinite(sums).all():
-            raise ValueError("Covariance sums must be finite numeric values")
-        if counts.dtype.kind not in "fiu" or not np.all(np.isfinite(counts)) or np.any(counts < 0):
-            raise ValueError("Sample counts must be nonnegative and finite")
-        object.__setattr__(self, "sums", sums)
-        object.__setattr__(self, "counts", counts)
-        if self.feeds is not None:
-            raw_feeds = np.asarray(self.feeds)
-            if raw_feeds.shape != (n,) or raw_feeds.dtype.kind not in "iu":
+    def __init__(self, axes, sums=None, counts=None, squared_power_sum=None, feeds=None, *, channel_response=None):
+        n, bands = len(axes.antennas), len(axes.frequencies_hz)
+        if (sums is None) != (counts is None) or (sums is None and channel_response is None):
+            raise ValueError("Provide a channel response or both covariance sums and counts")
+        if channel_response is not None:
+            channel_response = _readonly(channel_response)
+            if channel_response.shape != (bands, n) or channel_response.dtype.kind not in "fciu":
+                raise ValueError("Expected numeric channel response in frequency, antenna order")
+        if feeds is not None:
+            feeds = _readonly(feeds)
+            if feeds.shape != (n,) or feeds.dtype.kind not in "iu":
                 raise ValueError("Expected integer feed identifiers per antenna")
-            feeds = tuple(map(int, raw_feeds))
-            object.__setattr__(self, "feeds", feeds)
-        if self.squared_power_sum is not None:
-            power = _readonly(self.squared_power_sum)
-            if power.shape != sums.shape[:1] or power.dtype.kind not in "fiu" or not np.isfinite(power).all() or np.any(power < 0):
-                raise ValueError("Expected one finite nonnegative squared power sum per band")
-            object.__setattr__(self, "squared_power_sum", power)
+            if channel_response is not None and not np.isin(feeds[np.isfinite(channel_response).any(axis=0)], (0, 1, 2, 3)).all():
+                raise ValueError("Measured antennas must identify their effective RF inputs")
+        moments = None
+        if sums is not None:
+            sums, counts = _readonly(sums), _readonly(counts)
+            if sums.shape != (bands, n, n) or counts.shape not in ((), (bands, 1, 1), (n, n), (bands, n, n)):
+                raise ValueError("Covariance sums and counts must match the measurement axes")
+            if sums.dtype.kind not in "fci" or not np.isfinite(sums).all():
+                raise ValueError("Covariance sums must be finite numeric values")
+            if counts.dtype.kind not in "fiu" or not np.isfinite(counts).all() or np.any(counts < 0):
+                raise ValueError("Sample counts must be nonnegative and finite")
+            moments = sums, counts
+        if squared_power_sum is not None:
+            squared_power_sum = _readonly(squared_power_sum)
+            if moments is None or squared_power_sum.shape != (bands,) or squared_power_sum.dtype.kind not in "fiu" or not np.isfinite(squared_power_sum).all() or np.any(squared_power_sum < 0):
+                raise ValueError("Expected one finite nonnegative squared power sum per measured covariance band")
+        object.__setattr__(self, "axes", axes)
+        object.__setattr__(self, "channel_response", channel_response)
+        object.__setattr__(self, "feeds", feeds)
+        object.__setattr__(self, "squared_power_sum", squared_power_sum)
+        object.__setattr__(self, "_moments", moments)
 
     @classmethod
-    def from_iq(cls, samples, *, frequency_hz, coherence, antennas=None, feeds=None):
-        """Summarize one aligned burst in (antenna, sample) order at one RF frequency."""
+    def from_frequency_response(cls, response, *, frequencies_hz, antennas=None, coherence=None, feeds=None):
+        """Use complex channel estimates in (frequency, antenna) order."""
+        response = np.asarray(response)
+        if response.ndim != 2:
+            raise ValueError("Expected channel response in frequency, antenna order")
+        axes = MeasurementAxes(range(response.shape[1]) if antennas is None else antennas, frequencies_hz, coherence)
+        return cls(axes, channel_response=response, feeds=feeds)
+
+    @cached_property
+    def _covariance_terms(self):
+        if self._moments is not None:
+            return self._moments
+        sums, counts = _sample_products(self.channel_response[..., None])
+        return _readonly(sums), _readonly(counts)
+
+    @property
+    def sums(self):
+        return self._covariance_terms[0]
+
+    @property
+    def counts(self):
+        return self._covariance_terms[1]
+
+    @classmethod
+    def from_iq(cls, samples, *, frequency_hz, coherence=None, antennas=None, feeds=None, channel_response=None):
+        """Summarize aligned (antenna, sample) IQ at one RF frequency.
+
+        Supply channel_response in (1, antenna) order when the burst also
+        has an independently estimated channel. Covariance uses all IQ samples.
+        """
         samples = np.asarray(samples)
         if samples.ndim != 2:
             raise ValueError("Expected IQ in antenna, sample order")
         axes = MeasurementAxes(range(len(samples)) if antennas is None else antennas, (frequency_hz,), coherence)
-        return cls.from_samples(axes, samples[None], feeds=feeds)
+        return cls.from_samples(axes, samples[None], feeds=feeds, channel_response=channel_response)
 
     @classmethod
-    def from_samples(cls, axes, samples, *, feeds=None):
+    def from_samples(cls, axes, samples, *, feeds=None, channel_response=None):
         """Form second moments from (band, antenna, sample) aligned complex values."""
         x = np.asarray(samples)
         if x.dtype.kind not in "fciu":
             raise ValueError("Expected numeric samples")
-        if x.dtype.kind in "iu":
-            x = x.astype(float)
         if x.ndim != 3 or x.shape[:2] != (len(axes.frequencies_hz), len(axes.antennas)):
             raise ValueError("Expected samples in band, antenna, sample order")
-        valid = np.isfinite(x)
-        if valid.all():
-            counts = x.shape[-1]
-        else:
-            x = np.where(valid, x, 0)
-            valid = valid.astype(np.int64)
-            counts = valid @ valid.swapaxes(-1, -2)
-        return cls(axes, x @ x.conj().swapaxes(-1, -2), counts, feeds=feeds)
+        sums, counts = _sample_products(x)
+        return cls(axes, sums, counts, feeds=feeds, channel_response=channel_response)
 
     @classmethod
     def from_switched_samples(cls, axes, samples, feeds):
@@ -187,7 +199,7 @@ class CovarianceEstimate:
         counts = first.counts
         power = first.squared_power_sum
         for other in estimates:
-            if other.axes != first.axes or other.feeds != first.feeds:
+            if other.axes != first.axes or not np.array_equal(other.feeds, first.feeds):
                 raise ValueError("Covariances must share axes and feeds. Use by_feed() when feed assignments change.")
             if sums is None:
                 # Bursts can contain thousands of low-precision snapshots.
@@ -216,12 +228,16 @@ class CovarianceEstimate:
         """Keep spatial pairs that observed the same antenna feed in this acquisition."""
         if self.feeds is None:
             return self
+        return self._same_feed_covariance
+
+    @cached_property
+    def _same_feed_covariance(self):
         routes = np.asarray(self.feeds)
         if routes[0] in (2, 3) and np.all(routes == routes[0]):
-            return CovarianceEstimate(self.axes, self.sums, self.counts, self.squared_power_sum)
+            return SpatialMeasurement(self.axes, self.sums, self.counts, self.squared_power_sum)
         antenna = np.isin(routes, (2, 3))
         same = (routes[:, None] == routes) & antenna[:, None] & antenna
-        return CovarianceEstimate(self.axes, self.sums * same, self.counts * same)
+        return SpatialMeasurement(self.axes, self.sums * same, self.counts * same)
 
     def by_feed(self):
         """Use separate R/L channels per antenna, preserving measured cross-feed phases.
@@ -240,4 +256,4 @@ class CovarianceEstimate:
         counts = np.zeros(sums.shape, self.counts.dtype)
         sums[:, dest[:, None], dest] = self.sums[:, ant[:, None], ant]
         counts[:, dest[:, None], dest] = self.pair_counts[:, ant[:, None], ant]
-        return CovarianceEstimate(axes, sums, counts)
+        return SpatialMeasurement(axes, sums, counts)

@@ -2,7 +2,7 @@ import time
 import unittest
 from unittest.mock import patch
 import numpy as np
-from espargos.beamforming import BeamformingHistory, ComplexField, MeasurementAxes
+from espargos.beamforming import BeamformingHistory, SpatialMeasurement, MeasurementAxes
 from espargos.beamforming import reconstruct_feeds
 from espargos.algorithms.beamforming import steering_vectors_2d, root_music_2d, spatial_smoothing_2d
 from espargos.polarization import antenna_response
@@ -17,8 +17,8 @@ class PolarizationTests(unittest.TestCase):
         for _ in range(32):
             inputs = rng.integers(2, 4, 8)
             values = field[np.arange(8), inputs - 2] * np.exp(1j * rng.uniform(-np.pi, np.pi)) * rng.uniform(0.5, 2)
-            backlog.put(object(), field=ComplexField(MeasurementAxes(range(8), (2402e6,), "test"), values[None], inputs))
-        estimate = reconstruct_feeds(backlog.fields())
+            backlog.put(object(), SpatialMeasurement(MeasurementAxes(range(8), (2402e6,), "test"), channel_response=values[None], feeds=inputs))
+        estimate = reconstruct_feeds(backlog.measurements())
         self.assertIsNotNone(estimate)
         scale = np.vdot(estimate, field) / np.vdot(estimate, estimate)
         np.testing.assert_allclose(estimate * scale, field, rtol=1e-3, atol=1e-3)
@@ -26,8 +26,8 @@ class PolarizationTests(unittest.TestCase):
     def test_whole_array_feed_switching_cannot_establish_relative_phase(self):
         backlog = BeamformingHistory(size=16, max_age=1)
         for i in range(16):
-            backlog.put(i, field=ComplexField(MeasurementAxes(range(8), (2402e6,), "test"), np.ones((1, 8), complex), np.full(8, 2 + i % 2)))
-        self.assertIsNone(reconstruct_feeds(backlog.fields()))
+            backlog.put(i, SpatialMeasurement(MeasurementAxes(range(8), (2402e6,), "test"), channel_response=np.ones((1, 8), complex), feeds=np.full(8, 2 + i % 2)))
+        self.assertIsNone(reconstruct_feeds(backlog.measurements()))
 
     def test_two_advertisers_keep_separate_directions_and_polarizations(self):
         class Orientation:
@@ -228,7 +228,7 @@ class PolarizationTests(unittest.TestCase):
     def test_replay_clock_controls_history_age(self):
         clock = [10.0]
         history = BeamformingHistory(max_age=0.5, clock=lambda: clock[0])
-        history.put(1, field=ComplexField(MeasurementAxes(range(8), (2402e6,), "test"), np.ones((1, 8)), np.full(8, 2)), acquired_at=10)
+        history.put(1, SpatialMeasurement(MeasurementAxes(range(8), (2402e6,), "test"), channel_response=np.ones((1, 8)), feeds=np.full(8, 2)), acquired_at=10)
         self.assertEqual(len(history), 1)
         clock[0] += 0.6
         self.assertEqual(len(history), 0)

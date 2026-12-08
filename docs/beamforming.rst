@@ -61,6 +61,22 @@ components across the scan. To combine several packets from one transmitter,
 pass CSI in ``(packets, subcarriers, antennas)`` order and feeds in
 ``(packets, antennas)`` order to the same estimator.
 
+To keep the calibrated channel for later estimates, wrap it in a
+``SpatialMeasurement``. Its ``channel_response`` has one row per RF
+frequency and one column per antenna. For example, inside ``receive`` above::
+
+   from espargos import SpatialMeasurement
+
+   measurement = SpatialMeasurement.from_frequency_response(
+       packet_csi, frequencies_hz=frequencies, feeds=feeds,
+   )
+   result = estimator.estimate(measurement, band=0)
+
+Here ``band=0`` selects the first subcarrier. For aligned time-domain IQ,
+use ``SpatialMeasurement.from_iq`` as in the burst example below. It keeps
+the covariance across antennas. If you also measured a channel response for
+the burst, pass it as ``channel_response`` to keep both.
+
 How the array finds a direction
 -------------------------------
 
@@ -112,7 +128,7 @@ up to eight bursts of 256 simultaneous samples to one estimate.
 
    from time import monotonic
    import numpy as np
-   from espargos import DirectionEstimator, BeamformingHistory, CovarianceEstimate, Pool
+   from espargos import DirectionEstimator, BeamformingHistory, SpatialMeasurement, Pool
 
    frequency = 2630e6
    with Pool("192.168.1.2") as pool:
@@ -134,9 +150,8 @@ up to eight bursts of 256 simultaneous samples to one estimate.
            spectrum = np.fft.fftshift(np.fft.fft(burst.iq, axis=-1), axes=-1)
            aligned = np.fft.ifft(np.fft.ifftshift(spectrum * correction, axes=-1), axis=-1)
            samples = pool.geometry.in_grid_order(aligned[None])[0]
-           covariance = CovarianceEstimate.from_iq(samples, frequency_hz=frequency,
-                                                    coherence=burst.clock_group)
-           history.put(int(burst.source_chunk_index.flat[0]), covariance=covariance)
+           measurement = SpatialMeasurement.from_iq(samples, frequency_hz=frequency, coherence=burst.clock_group)
+           history.put(int(burst.source_chunk_index.flat[0]), measurement)
            result = estimator.estimate(history, count=8)
            if result.spectrum is not None:
                power = np.where(visible, result.spectrum, -np.inf)
@@ -163,7 +178,7 @@ for the one you want. For example, to keep baseband offsets from +1 to
    spectrum[..., (offsets < 1e6) | (offsets > 3e6)] = 0
 
 Use the selected band's RF center (``frequency + 2e6`` here) for
-``CovarianceEstimate.from_iq``. Keep a separate history for each clock group
+``SpatialMeasurement.from_iq``. Keep a separate history for each clock group
 and start a fresh one after recalibrating. For packet measurements, also keep
 separate histories for the transmitters you want to locate, as the
 :doc:`BLE camera <ble-reception>` does for each advertiser.

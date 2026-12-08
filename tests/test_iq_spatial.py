@@ -1,6 +1,6 @@
 import numpy as np
 
-from demos.iq.camera.processing import NoiseFloor, covariance_bands, direction_grid, locate, peak_directions
+from demos.iq.camera.processing import NoiseFloor, covariance_bands, locate, peak_directions
 
 HALF_WAVELENGTH_HZ = 299792458 / (2 * 0.06)
 
@@ -40,21 +40,19 @@ def test_covariance_includes_every_selected_sample_at_its_original_power():
 
 
 def test_direction_grid_scales_with_frequency():
-    steering = direction_grid(2, 4, 0.9 * HALF_WAVELENGTH_HZ, 64, 32)
-    spectrum, _ = locate(np.outer(plane_wave(0.45, 0.0), np.conj(plane_wave(0.45, 0.0))), steering, "FFT")
+    spectrum, _ = locate(np.outer(plane_wave(0.45, 0.0), np.conj(plane_wave(0.45, 0.0))), (2, 4), (64, 32), 0.9 * HALF_WAVELENGTH_HZ, "Bartlett")
     np.testing.assert_allclose(peak_directions(spectrum, 0.5)[0][0], 0.5, atol=0.02)
 
 
 def test_incoherent_reception_has_low_purity():
     rng = np.random.default_rng(4)
     samples = rng.normal(size=(8, 400)) + 1j * rng.normal(size=(8, 400))
-    _, purity = locate(samples @ np.conj(samples.T), direction_grid(2, 4, HALF_WAVELENGTH_HZ, 64, 32))
+    _, purity = locate(samples @ np.conj(samples.T), (2, 4), (64, 32), HALF_WAVELENGTH_HZ)
     assert purity < 0.3
 
 
 def test_peaks_must_be_separated_in_azimuth():
-    steering = direction_grid(2, 4, HALF_WAVELENGTH_HZ, 64, 32)
-    image = sum(weight * locate(np.outer(plane_wave(u, v), np.conj(plane_wave(u, v))), steering)[0] for u, v, weight in ((0.3, -0.1, 1.0), (-0.5, 0.1, 0.5), (0.32, 0.6, 0.9)))
+    image = sum(weight * locate(np.outer(plane_wave(u, v), np.conj(plane_wave(u, v))), (2, 4), (64, 32), HALF_WAVELENGTH_HZ)[0] for u, v, weight in ((0.3, -0.1, 1.0), (-0.5, 0.1, 0.5), (0.32, 0.6, 0.9)))
     directions = peak_directions(image, 0.1)
     assert len(directions) == 2
     np.testing.assert_allclose(directions, [(0.3, -0.1), (-0.5, 0.1)], atol=0.02)

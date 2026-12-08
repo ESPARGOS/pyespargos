@@ -2,7 +2,7 @@ import time
 import unittest
 from unittest.mock import patch
 import numpy as np
-from espargos.beamforming import BeamformingHistory, ComplexField, CovarianceEstimate, MeasurementAxes
+from espargos.beamforming import BeamformingHistory, SpatialMeasurement, MeasurementAxes
 from espargos.algorithms.beamforming import steering_vectors_2d
 from demos.ble.common.beamforming import AdvertiserBeamformer, BeamformingConfig
 
@@ -10,9 +10,8 @@ from demos.ble.common.beamforming import AdvertiserBeamformer, BeamformingConfig
 def add_field(history, vector, feeds, *, timestamp=None):
     v = np.asarray(vector).reshape(1, -1)
     axes = MeasurementAxes(tuple(range(v.size)), (2402e6,), "test")
-    field = ComplexField(axes, v, np.asarray(feeds).ravel())
-    covariance = CovarianceEstimate.from_samples(axes, v[..., None])
-    return history.put(object(), field=field, covariance=covariance, acquired_at=timestamp)
+    measurement = SpatialMeasurement.from_samples(axes, v[..., None], channel_response=v, feeds=np.asarray(feeds).ravel())
+    return history.put(object(), measurement, acquired_at=timestamp)
 
 
 class BacklogTests(unittest.TestCase):

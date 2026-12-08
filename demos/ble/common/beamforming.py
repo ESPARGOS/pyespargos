@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from espargos.algorithms.beamforming import beamspace_axis
-from espargos.beamforming import DirectionEstimator, BeamformingHistory, BeamformingResult, ComplexField, CovarianceEstimate, MeasurementAxes, spectrum_peaks
+from espargos.beamforming import DirectionEstimator, BeamformingHistory, BeamformingResult, SpatialMeasurement, MeasurementAxes, spectrum_peaks
 
 
 @dataclass(frozen=True)
@@ -44,8 +44,8 @@ class AdvertiserBeamformer:
         if history is None:
             return False
         feeds = set()
-        for field in history.fields():
-            valid = np.any(np.isfinite(field.values) & (field.values != 0), axis=0)
+        for field in history.measurements():
+            valid = np.any(np.isfinite(field.channel_response) & (field.channel_response != 0), axis=0)
             feeds.update(field.feeds[valid])
             if 2 in feeds and 3 in feeds:
                 return True
@@ -75,17 +75,16 @@ class AdvertiserBeamformer:
         scale = np.sqrt(np.mean(abs(field[np.isfinite(field)]) ** 2)) if np.any(np.isfinite(field)) else 0
         field = field / max(float(scale), 1e-30)
         axes = MeasurementAxes(tuple(range(vector.size)), (frequency,), coherence)
-        observation = ComplexField(axes, field.reshape(1, -1), inputs.ravel())
-        if covariance is None:
-            estimate = None
-        else:
+        sums = counts = None
+        if covariance is not None:
             counts = np.asarray(sample_counts)
             if counts.shape != (vector.size, vector.size) or np.shape(covariance) != counts.shape:
                 raise ValueError("Covariance and counts must match the sensor layout")
             sums = covariance * counts / max(float(scale) ** 2, 1e-60)
-            estimate = CovarianceEstimate(axes, sums[None], counts, feeds=inputs.ravel())
+            sums = sums[None]
+        measurement = SpatialMeasurement(axes, sums, counts, channel_response=field.reshape(1, -1), feeds=inputs.ravel())
         event_id = object() if event_id is None else event_id
-        if not backlog.put(event_id, field=observation, covariance=estimate, acquired_at=received, revision=revision):
+        if not backlog.put(event_id, measurement, acquired_at=received, revision=revision):
             return BeamformingResult()
         key = (vector.shape, tuple(resolution), config.method, config.multipath)
         if self._scan_key != key or self._orientation_map is not orientations:

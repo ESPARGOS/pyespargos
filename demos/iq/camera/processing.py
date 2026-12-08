@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
@@ -16,7 +15,7 @@ from demos.common.camera.paths import path_marker
 from espargos.algorithms.beamforming import beamspace_axis, root_music_2d, bartlett_fft_2d
 from espargos import constants
 
-__all__ = ["NoiseFloor", "channelize", "covariance_bands", "direction_grid", "locate", "peak_directions", "flash_image", "spatial_noise_power"]
+__all__ = ["NoiseFloor", "channelize", "covariance_bands", "locate", "peak_directions", "flash_image", "spatial_noise_power"]
 
 
 def channelize(samples, window, reject_dc=True):
@@ -142,59 +141,39 @@ class DirectionHistory:
         return float(np.clip((3.5 * persistence - age) / persistence, 0, 1))
 
 
-@dataclass(frozen=True)
-class DirectionGrid:
-    """Array geometry and display dimensions; contains no steering-vector scan."""
-
-    rows: int
-    columns: int
-    frequency_hz: float
-    resolution_azimuth: int
-    resolution_elevation: int
-
-    @property
-    def shape(self):
-        return (self.resolution_azimuth, self.resolution_elevation, self.rows * self.columns)
-
-
-def direction_grid(rows, columns, frequency_hz, resolution_azimuth, resolution_elevation):
-    return DirectionGrid(rows, columns, frequency_hz, resolution_azimuth, resolution_elevation)
-
-
 @lru_cache(maxsize=16)
 def _display_grid(azimuth, elevation):
     u, v = beamspace_axis(azimuth), beamspace_axis(elevation)
     return u, v, u[:, None] ** 2 + v[None, :] ** 2 > 1
 
 
-def locate(covariance, steering, method="Root-MUSIC", *, snapshots=1024, source_count=None, dynamic_range_db=12.0, marker_width_deg=None, cells=None, min_purity=0.0):
+def locate(covariance, aperture, resolution, frequency_hz, method="Root-MUSIC", *, snapshots=1024, source_count=None, dynamic_range_db=12.0, marker_width_deg=None, cells=None, min_purity=0.0):
     """Locate using algebraic roots or a spatial FFT, then render the result.
 
     Root-MUSIC pixels are Gaussian markers of estimated roots, not a sampled
     pseudospectrum or a confidence interval. Purity measures plane-wave fit;
     a reflection may fit just as well as a direct arrival.
     """
-    g = steering
-    u, v, outside = _display_grid(*g.shape[:2])
+    u, v, outside = _display_grid(*resolution)
     if method == "Root-MUSIC":
         if cells is not None:
             raise ValueError("2-D root-MUSIC requires a filled rectangle. Select Bartlett for this layout.")
-        directions, powers, purity = root_music_2d(covariance, g.rows, g.columns, frequency_hz=g.frequency_hz, snapshots=snapshots, source_count=source_count, dynamic_range_db=dynamic_range_db)
+        directions, powers, purity = root_music_2d(covariance, *aperture, frequency_hz=frequency_hz, snapshots=snapshots, source_count=source_count, dynamic_range_db=dynamic_range_db)
         if purity < min_purity:
             return None, purity
-        spectrum = np.zeros(g.shape[:2])
+        spectrum = np.zeros(resolution)
         # Render only after solving directions. Width is a display choice.
-        sigma = max(2 / min(g.shape[:2]), 0.025)
+        sigma = max(2 / min(resolution), 0.025)
         if marker_width_deg is not None:
             sigma = max(np.sin(np.radians(marker_width_deg)), 0.01)
         for (x, y), power in zip(directions, powers):
             np.maximum(spectrum, power * path_marker(u, v, (x, y), sigma), out=spectrum)
     else:
-        spectrum = bartlett_fft_2d(covariance, g.rows, g.columns, *g.shape[:2], frequency_hz=g.frequency_hz, cells=cells)
+        spectrum = bartlett_fft_2d(covariance, *aperture, *resolution, frequency_hz=frequency_hz, cells=cells)
         spectrum /= len(covariance) ** 2  # Unit gain for a plane wave.
         i, j = np.unravel_index(np.argmax(spectrum), spectrum.shape)
-        r, c = np.indices((g.rows, g.columns))
-        scale = 2 * np.pi * constants.ANTENNA_SEPARATION * g.frequency_hz / constants.SPEED_OF_LIGHT
+        r, c = np.indices(aperture)
+        scale = 2 * np.pi * constants.ANTENNA_SEPARATION * frequency_hz / constants.SPEED_OF_LIGHT
         a = np.exp(1j * scale * (c.ravel() * u[i] + r.ravel() * v[j]))
         if cells is not None:
             a = a[list(cells)]
@@ -205,7 +184,7 @@ def locate(covariance, steering, method="Root-MUSIC", *, snapshots=1024, source_
 
 
 def peak_directions(spectrum: np.ndarray, minimum: float, limit: int = 4, separation: float = 0.3, *, array_rows: int = 2) -> list[tuple[float, float]]:
-    """Normalized beamspace coordinates ``(u, v)`` of the strongest maxima of a :func:`direction_grid` spectrum.
+    """Normalized beamspace coordinates ``(u, v)`` of the strongest maxima of a beamspace spectrum.
 
     Refine local maxima between pixels. Suppress nearby azimuths on two-row
     boards. A taller aperture can distinguish arrivals at the same azimuth

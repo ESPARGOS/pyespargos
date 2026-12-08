@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
 from espargos.algorithms.beamforming import steering_vectors_2d, root_music_2d, bartlett_fft_2d
-from demos.iq.camera.processing import channelize, direction_grid, locate
+from demos.iq.camera.processing import channelize, locate
 
 
 class CameraProcessingTests(unittest.TestCase):
@@ -19,16 +19,15 @@ class CameraProcessingTests(unittest.TestCase):
         directions, powers, purity = root_music_2d(covariance, rows, cols, frequency_hz=frequency, source_count=1)
         np.testing.assert_allclose(directions[0], [(2 * target[0] + 1) / na - 1, (2 * target[1] + 1) / ne - 1], atol=0.002)
         self.assertGreater(purity, 0.9)
-        spectrum, _ = locate(covariance, direction_grid(rows, cols, frequency, na, ne), snapshots=200)
+        spectrum, _ = locate(covariance, (rows, cols), (na, ne), frequency, snapshots=200)
         np.testing.assert_allclose(np.unravel_index(np.argmax(spectrum), spectrum.shape), target, atol=1)
 
     def test_direction_map_preserves_source_power(self):
-        grid = direction_grid(2, 4, 2500e6, 64, 32)
         field = steering_vectors_2d(2, 4, 64, 32, frequency_hz=2500e6, pixel_centers=True)[:, :, 38, 18].ravel()
         covariance = np.outer(field, field.conj())
         for method in ("Root-MUSIC", "Bartlett"):
-            image, purity = locate(covariance, grid, method)
-            louder, same_purity = locate(4 * covariance, grid, method)
+            image, purity = locate(covariance, (2, 4), (64, 32), 2500e6, method)
+            louder, same_purity = locate(4 * covariance, (2, 4), (64, 32), 2500e6, method)
             np.testing.assert_allclose(louder, 4 * image, atol=1e-8)
             self.assertAlmostEqual(purity, same_purity)
 
@@ -41,12 +40,11 @@ class CameraProcessingTests(unittest.TestCase):
         steering = steering_vectors_2d(rows, cols, na, ne, frequency_hz=frequency, pixel_centers=True)
         a = steering[occupied][:, *target]
         covariance = np.outer(a, a.conj())
-        grid = direction_grid(rows, cols, frequency, na, ne)
-        spectrum, purity = locate(covariance, grid, "Bartlett", cells=cells)
+        spectrum, purity = locate(covariance, (rows, cols), (na, ne), frequency, "Bartlett", cells=cells)
         np.testing.assert_array_equal(np.unravel_index(spectrum.argmax(), spectrum.shape), target)
         self.assertAlmostEqual(purity, 1)
         with self.assertRaisesRegex(ValueError, "filled rectangle"):
-            locate(covariance, grid, "Root-MUSIC", cells=cells)
+            locate(covariance, (rows, cols), (na, ne), frequency, "Root-MUSIC", cells=cells)
 
     def test_dc_rejection(self):
         samples = np.ones((8, 4, 256), complex)

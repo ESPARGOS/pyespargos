@@ -8,8 +8,8 @@ import time
 import numpy as np
 from espargos import CHUNK_SAMPLES
 from espargos.algorithms.beamforming import plane_wave_power_bound, resolved_signal_covariance
-from espargos.beamforming import BeamformingHistory, CovarianceEstimate, MeasurementAxes
-from demos.iq.camera.processing import SPATIAL_BANDWIDTH_HZ, NoiseFloor, covariance_bands, channelize, direction_grid, locate, flash_image, spatial_noise_power, detection_grid
+from espargos.beamforming import BeamformingHistory, SpatialMeasurement, MeasurementAxes
+from demos.iq.camera.processing import SPATIAL_BANDWIDTH_HZ, NoiseFloor, covariance_bands, channelize, locate, flash_image, spatial_noise_power, detection_grid
 from demos.iq.common.iq_waterfall import power_db_row
 
 
@@ -68,6 +68,7 @@ def render_bands(tiles, covariances, segments, shape, frequencies, min_bins, bea
     method = beamformer["type"]
     mode = visualization["display_mode"]
     render_roots = method == "Root-MUSIC" and mode == "flashes"
+    resolution = beamformer["resolution_azimuth"], beamformer["resolution_elevation"]
     min_purity = beamformer["min_purity"]
     options = dict(cells=cells, min_purity=min_purity, dynamic_range_db=beamformer.get("source_dynamic_range_db", 12.0), marker_width_deg=visualization["flash_width_deg"] if render_roots else None)
 
@@ -87,10 +88,9 @@ def render_bands(tiles, covariances, segments, shape, frequencies, min_bins, bea
         if total <= 0 or snapshots < 2:
             continue
         frequency = (frequencies[first] + frequencies[stop - 1]) / 2
-        grid = direction_grid(*shape, frequency, beamformer["resolution_azimuth"], beamformer["resolution_elevation"])
         spectrum, purity = None, 0.0
         if direct:
-            spectrum, purity = locate(covariance, grid, method, snapshots=snapshots, **options)
+            spectrum, purity = locate(covariance, shape, resolution, frequency, method, snapshots=snapshots, **options)
         if purity <= 0 or purity < min_purity:
             # A few much louder samples carry less independent evidence.
             # Neighboring frequency bins of the Hann window also share noise.
@@ -101,7 +101,7 @@ def render_bands(tiles, covariances, segments, shape, frequencies, min_bins, bea
             if resolved is None:
                 continue
             signal, rank = resolved
-            spectrum, purity = locate(signal, grid, method, snapshots=snapshots, source_count=rank, **options)
+            spectrum, purity = locate(signal, shape, resolution, frequency, method, snapshots=snapshots, source_count=rank, **options)
             if purity <= 0 or purity < min_purity:
                 continue
         if not np.any(spectrum):
@@ -174,9 +174,9 @@ class CaptureProcessor:
                 self.axes = MeasurementAxes(antennas, centers, noise_key)
                 self.backlog_key = key
             widths = np.array([stop - first for first, stop in bands])
-            estimate = CovarianceEstimate(self.axes, covariances, (segments * widths)[:, None, None], squared_powers)
+            estimate = SpatialMeasurement(self.axes, covariances, (segments * widths)[:, None, None], squared_powers)
             if part_id is None:
-                self.backlog.put(event_id, covariance=estimate, acquired_at=event_id)
+                self.backlog.put(event_id, estimate, acquired_at=event_id)
             else:
                 self.backlog.add_chunk(event_id, part_id, estimate, acquired_at=event_id)
             estimate = self.backlog.covariance(event_count)

@@ -73,17 +73,19 @@ def reconstruct_feeds(fields, *, band=0, partial=False):
         axes = fields[0].axes
         if any(f.axes != axes for f in fields):
             raise ValueError("Fields must share antenna order, frequencies and phase domain")
+        if any(f.channel_response is None for f in fields):
+            raise ValueError("Feed reconstruction requires measured channel responses")
         if any(f.feeds is None for f in fields):
             raise ValueError("Reconstructing both feeds requires effective RF inputs")
         if not 0 <= band < len(axes.frequencies_hz):
             raise ValueError("Band index outside the measurement")
     if len(fields) < 2:
         return None
-    n = fields[0].values.shape[1]
+    n = fields[0].channel_response.shape[1]
     data = np.zeros((len(fields), n * 2), complex)
     mask = np.zeros(data.shape, bool)
     for i, field in enumerate(fields):
-        values, inputs = field.values[band], field.feeds
+        values, inputs = field.channel_response[band], field.feeds
         valid = np.isfinite(values) & (abs(values) > 0) & np.isin(inputs, (2, 3))
         columns = np.flatnonzero(valid) * 2 + inputs[valid].astype(int) - 2
         data[i, columns] = values[valid]
@@ -109,7 +111,7 @@ def reconstruct_feeds(fields, *, band=0, partial=False):
     return field.reshape(n, 2)
 
 
-def polarized_covariance(observations, feeds, inverse, *, band=0):
+def polarized_covariance(measurements, feeds, inverse, *, band=0):
     """Transfer measured pair covariances to the reconstructed Jones basis.
 
     Feed reconstruction supplies the cross-feed phase gauge. Within each
@@ -120,9 +122,8 @@ def polarized_covariance(observations, feeds, inverse, *, band=0):
     field = np.einsum("npq,nq->np", inverse.reshape(-1, 2, 2), feeds)
     n = len(feeds)
     total, counts = np.zeros((n, n), complex), np.zeros((n, n))
-    for observation in observations:
-        f, estimate = observation.field, observation.estimate
-        vector, inputs = f.values[band], f.feeds
+    for estimate in measurements:
+        vector, inputs = estimate.channel_response[band], estimate.feeds
         selected = feeds[np.arange(n), np.clip(inputs - 2, 0, 1).astype(int)]
         valid = np.isin(inputs, (2, 3)) & np.isfinite(vector) & (abs(selected) > np.max(abs(feeds)) * 0.02)
         transform = np.divide(field, selected[:, None], out=np.zeros_like(field), where=valid[:, None])

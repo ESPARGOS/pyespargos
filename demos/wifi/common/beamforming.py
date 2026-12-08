@@ -139,8 +139,13 @@ class MatchedBeamformingMixin(PolarizationMixin):
             return None
         frequencies, response = self._jones_response(csi_format, inverse=False)
         occupied = geometry.occupancy_mask
-        axes = espargos.MeasurementAxes(np.flatnonzero(occupied), frequencies, self.pool.clock_groups[0])
-        field = espargos.ComplexField(axes, np.where(present[best, :, None], fields[best], np.nan).T, routes[best])
+        field = espargos.SpatialMeasurement.from_frequency_response(
+            np.where(present[best, :, None], fields[best], np.nan).T,
+            frequencies_hz=frequencies,
+            antennas=np.flatnonzero(occupied),
+            coherence=self.pool.clock_groups[0],
+            feeds=routes[best],
+        )
         response = response[occupied].swapaxes(0, 1)
         u, v = espargos.algorithms.beamforming.grid_beamspace_coordinates(steering, np.mean(frequencies))
         return espargos.fit_polarized_wave(field, steering[occupied], response, band=None, visible=u**2 + v**2 <= 1)

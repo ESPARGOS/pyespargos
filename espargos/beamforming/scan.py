@@ -9,9 +9,8 @@ from ..algorithms.beamforming import beamspace_axis, steering_vectors_2d
 from ..array_geometry import AntennaOrientation, ArrayGeometry
 from ..constants import ANTENNA_SEPARATION
 from ..polarization import jones_response
-from .estimator import BeamformingResult, SnapshotBeamformer, _estimate_observations, beamform
-from .history import _Observation
-from .measurements import ComplexField, CovarianceEstimate, MeasurementAxes
+from .estimator import BeamformingResult, SnapshotBeamformer, _estimate_window, beamform
+from .measurements import SpatialMeasurement, MeasurementAxes
 
 
 def _shape(value):
@@ -78,7 +77,7 @@ class DirectionEstimator:
         return self._grid
 
     def estimate(self, measurement, *, count=None, band=0, return_polarization=True):
-        """Scan a field, covariance or the last count acquisitions in a history."""
+        """Scan one spatial measurement or the last count acquisitions in a history."""
         orientations = self._orientations if self._occupied.all() else self._orientations[self._occupied]
         # Selecting occupied cells flattens the steering grid. Keep its known
         # angular coordinates so a sparse scan can still report bearings.
@@ -137,16 +136,14 @@ class DirectionEstimator:
         axes = MeasurementAxes(range(samples.shape[2]), [center], coherence=None)
         if np.all(feeds == feeds[:, :1]) and np.all(self._orientations == self._orientations.flat[0]):
             values = np.where(valid, samples, np.nan).transpose(2, 0, 1)
-            covariance = CovarianceEstimate.from_samples(axes, values.reshape(1, samples.shape[2], -1))
+            covariance = SpatialMeasurement.from_samples(axes, values.reshape(1, samples.shape[2], -1))
             return self.estimate(covariance, return_polarization=return_polarization)
         # One measured field provides the phase reference between packets for
         # feed reconstruction. Skip null tones, including the OFDM DC carrier.
         candidates = np.flatnonzero(coverage == coverage.max())
         anchor = candidates[np.argmin(abs(frequencies[candidates] - center))]
-        observations = []
+        measurements = []
         for packet, mask, routes in zip(samples, valid, feeds):
             values = np.where(mask, packet, np.nan)
-            field = ComplexField(axes, values[anchor : anchor + 1], routes)
-            covariance = CovarianceEstimate.from_samples(axes, values.T[None], feeds=routes)
-            observations.append(_Observation(field, covariance, 0))
-        return _estimate_observations(observations, self._steering, self._method, 0, self._orientations, self._multipath, return_polarization)
+            measurements.append(SpatialMeasurement.from_samples(axes, values.T[None], feeds=routes, channel_response=values[anchor : anchor + 1]))
+        return _estimate_window(measurements, self._steering, self._method, 0, self._orientations, self._multipath, return_polarization)

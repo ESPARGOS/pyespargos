@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .measurements import ComplexField
+from .measurements import SpatialMeasurement
 
 
 @dataclass(frozen=True)
@@ -115,7 +115,7 @@ def _direction_is_ambiguous(grid, basis, peak, expected, visible):
     return False
 
 
-def fit_polarized_wave(field: ComplexField, steering, response, *, band=0, visible=None, weights=None):
+def fit_polarized_wave(field: SpatialMeasurement, steering, response, *, band=0, visible=None, weights=None):
     """Scan a coherent field for a single source of unknown direction and polarization.
 
     steering has shape ``(antenna, *direction_grid)`` and unit-magnitude entries.
@@ -128,17 +128,19 @@ def fit_polarized_wave(field: ComplexField, steering, response, *, band=0, visib
     in the result's final (frequency, 2) axes. This preserves relative delays.
     Returns None if too few feeds were observed to fit a polarized wave.
     """
+    if field.channel_response is None:
+        raise ValueError("Polarization fitting requires a channel response")
     if field.feeds is None:
         raise ValueError("Polarization fitting requires effective feed identifiers")
     grid = np.asarray(steering)
-    bands, n = field.values.shape
+    bands, n = field.channel_response.shape
     if grid.ndim < 2 or grid.shape[0] != n or not all(grid.shape[1:]):
         raise ValueError("Steering must match the field's antenna order")
     response = np.broadcast_to(response, (bands, n, 2, 2))
     if band is not None and not 0 <= band < bands:
         raise ValueError("Band index outside the measurement")
     selection = slice(None) if band is None else slice(band, band + 1)
-    values = field.values[selection]
+    values = field.channel_response[selection]
     weights = np.ones(n) if weights is None else np.asarray(weights, dtype=float)
     if weights.shape != (n,) or np.any(weights < 0) or not np.isfinite(weights).all():
         raise ValueError("Expected finite nonnegative weights per antenna")
