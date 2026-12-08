@@ -52,3 +52,28 @@ RESPONSE = np.array(
 )
 FREQUENCIES.setflags(write=False)
 RESPONSE.setflags(write=False)
+
+
+def supports_frequency(frequencies):
+    """Return a mask of frequencies covered by the antenna model, in Hz."""
+    frequencies = np.asarray(frequencies)
+    return (frequencies >= FREQUENCIES[0]) & (frequencies <= FREQUENCIES[-1])
+
+
+def antenna_response(frequencies):
+    """Forward R/L receive matrices for ESPARGOS One (June 2026 revision).
+
+    Interpolate complex H/V-to-R/L response samples over 2.400–2.484 GHz.
+    The same common gain/phase convention is used for both rows. Frequencies
+    are in Hz. Output shape is ``(*frequencies.shape, 2, 2)``. Extrapolation
+    is rejected because this revision model covers only the 2.4 GHz band.
+    """
+    frequencies = np.asarray(frequencies, dtype=float)
+    if not np.all(supports_frequency(frequencies)):
+        raise ValueError("ESPARGOS One antenna response requires frequencies within 2.400–2.484 GHz")
+    result = np.empty((*frequencies.shape, 2, 2), complex)
+    for output in range(2):
+        for source in range(2):
+            samples = RESPONSE[:, output, source]
+            result[..., output, source] = np.interp(frequencies, FREQUENCIES, samples.real) + 1j * np.interp(frequencies, FREQUENCIES, samples.imag)
+    return result

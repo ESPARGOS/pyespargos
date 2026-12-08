@@ -3,7 +3,7 @@
 import numpy as np
 
 import espargos.wifi.processing
-from espargos._antenna_response import FREQUENCIES
+from espargos.hardware.espargos_one.antenna import supports_frequency
 from espargos.polarization import inverse_jones_response, jones_response
 
 
@@ -39,7 +39,7 @@ class PolarizationMixin:
         if getattr(self, "_polarization_frequency_key", None) != key:
             frequencies = csi_frequencies(csi_format, channel, secondary)
             # Some channel 14 subcarriers extend beyond the measured antenna response.
-            covered = (frequencies >= FREQUENCIES[0]) & (frequencies <= FREQUENCIES[-1])
+            covered = supports_frequency(frequencies)
             matrices = np.zeros((*self.antenna_orientations.shape, len(frequencies), 2, 2), complex)
             response = inverse_jones_response if inverse else jones_response
             matrices[:, :, covered] = response(self.antenna_orientations, frequencies[covered])

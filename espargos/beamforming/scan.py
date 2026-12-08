@@ -4,7 +4,7 @@ from operator import index
 
 import numpy as np
 
-from espargos._antenna_response import FREQUENCIES
+from espargos.hardware.espargos_one.antenna import supports_frequency
 from espargos.algorithms.beamforming import beamspace_axis, steering_vectors_2d
 from espargos.array_geometry import AntennaOrientation, ArrayGeometry
 from espargos.constants import ANTENNA_SEPARATION
@@ -106,7 +106,7 @@ class DirectionEstimator:
         if self._method == "Root-MUSIC":
             if samples.shape[2] != self._occupied.size or feeds.shape != (len(samples), samples.shape[2]) or feeds.dtype.kind not in "ui" or samples.dtype.kind not in "fciu":
                 raise ValueError("Expected one CSI value and integer feed per occupied antenna")
-            covered = (frequencies >= FREQUENCIES[0]) & (frequencies <= FREQUENCIES[-1])
+            covered = supports_frequency(frequencies)
             if not covered.any():
                 raise ValueError("No CSI frequencies fall within the measured antenna response")
             if not covered.all():
@@ -114,7 +114,7 @@ class DirectionEstimator:
             return self._root_packets(samples, feeds, frequencies, return_polarization)
         key = tuple(frequencies)
         if self._packet_frequencies != key:
-            covered = (frequencies >= FREQUENCIES[0]) & (frequencies <= FREQUENCIES[-1])
+            covered = supports_frequency(frequencies)
             if not covered.any():
                 raise ValueError("No CSI frequencies fall within the measured antenna response")
             selected = slice(None) if covered.all() else covered
