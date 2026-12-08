@@ -214,7 +214,7 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
                     self.overlay.publish_polarization(field[..., 1], field[..., 0])
 
             case "Bartlett":
-                beams = self.matched_beams(csi, receiver_state, csi_format, self.steering_vectors_2d)
+                beams = self.matched_beams(csi, receiver_state, csi_format, self.steering_vectors_2d, delay_taps=33)
                 if beams is None:
                     self._clear_measurements()
                     return

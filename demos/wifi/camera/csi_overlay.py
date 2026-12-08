@@ -69,12 +69,13 @@ class CSIOverlay(CameraOverlayModel):
                     frequency_space[..., 1:] * np.conj(frequency_space[..., :-1]),
                     axis=(0, -1),
                 )
-                delay_by_beam = np.angle(weighted_delay_phase)
-                mean_delay = np.angle(np.sum(weighted_delay_phase))
+                # A delay of one tap rotates adjacent tones by -2π / tone_count.
+                relative_phase = np.angle(weighted_delay_phase * np.sum(weighted_delay_phase).conj())
+                relative_delay = -relative_phase * frequency_space.shape[-1] / (2 * np.pi)
                 hsv = np.zeros((frequency_space.shape[1], frequency_space.shape[2], 3))
                 hsv[:, :, 0] = (
                     np.clip(
-                        (delay_by_beam - mean_delay) / self.appconfig.get("beamformer", "max_delay"),
+                        relative_delay / self.appconfig.get("beamformer", "max_delay"),
                         0,
                         1,
                     )

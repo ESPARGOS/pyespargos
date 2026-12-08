@@ -249,3 +249,18 @@ def test_common_feed_bartlett_corrects_opposite_panels_before_combining():
     assert not beams.polarized
     assert np.unravel_index(beams.power.argmax(), beams.power.shape) == target
     assert beams.power[target] == pytest.approx(np.mean(abs(gains) ** 2))
+
+
+def test_bartlett_short_channel_preserves_complex_taps_and_rejects_late_echo():
+    import numpy as np
+    from demos.wifi.common.beamforming import _short_channel
+
+    for tones in (33, 53, 114, 245):
+        impulse = np.zeros((2, 4, tones, 2), complex)
+        impulse[:, :, [0, 3, 16, -16]] = np.array([1j, 0.3, -0.5j, 0.1])[None, None, :, None] * [1, -1j]
+        expected = np.concatenate((impulse[:, :, :17], impulse[:, :, -16:]), axis=2)
+        if tones > 33:
+            impulse[:, :, 17] = 4
+        field = np.fft.fftshift(np.fft.fft(impulse, axis=2), axes=2)
+        short = _short_channel(field, 33)
+        np.testing.assert_allclose(np.fft.ifft(np.fft.ifftshift(short, axes=2), axis=2), expected, atol=1e-14)
