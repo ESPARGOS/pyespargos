@@ -110,7 +110,7 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
 
         # Calculate subcarrier range based on preamble format
         preamble_format = self._configured_preamble_format()
-        self._subcarrier_range = list(espargos.csi_packet.get_csi_format_subcarrier_indices(preamble_format))
+        self._subcarrier_range = list(espargos.wifi.native.packet.get_csi_format_subcarrier_indices(preamble_format))
         self.subcarrierRangeChanged.emit()
 
     def poll_csi(self):
@@ -124,12 +124,12 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
             csi = self.receiver.apply_calibration(clustered_csi, preamble_format)
         except (ValueError, espargos.CalibrationError):
             return
-        espargos.csi_processing.remove_mean_sto(csi)
+        espargos.wifi.processing.remove_mean_sto(csi)
         interpolate = {
-            "lltf": espargos.csi_processing.interpolate_lltf_gap,
-            "ht20": espargos.csi_processing.interpolate_ht20ltf_gap,
-            "ht40": espargos.csi_processing.interpolate_ht40ltf_gap,
-            "he20": espargos.csi_processing.interpolate_he20ltf_gaps,
+            "lltf": espargos.wifi.processing.interpolate_lltf_gap,
+            "ht20": espargos.wifi.processing.interpolate_ht20ltf_gap,
+            "ht40": espargos.wifi.processing.interpolate_ht40ltf_gap,
+            "he20": espargos.wifi.processing.interpolate_he20ltf_gaps,
         }
         interpolate[preamble_format](csi)
 
@@ -144,7 +144,7 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
 
             csi_to_interpolate = np.asarray([csi, self.calibration_values])
             weights = np.asarray([update_rate, 1.0 - update_rate])
-            self.calibration_values = espargos.csi_processing.coherent_average_csi(csi_to_interpolate, weights)
+            self.calibration_values = espargos.wifi.processing.coherent_average_csi(csi_to_interpolate, weights)
 
     @PyQt6.QtCore.pyqtSlot(list)
     def updateCalibrationResult(self, phaseSeries):

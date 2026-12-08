@@ -3,9 +3,9 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from espargos.control_legacy import LegacyControllerResources
-from espargos.iq_transmitter import IQTransmitter
-from espargos.iq_tx_control import _SensorTXError
+from espargos.hardware.control_legacy import LegacyControllerResources
+from espargos.iq.tx.transmitter import IQTransmitter
+from espargos.iq.tx.control import _SensorTXError
 
 
 class UploadTests(unittest.TestCase):
@@ -25,7 +25,7 @@ class UploadTests(unittest.TestCase):
 
     def test_lost_chunk_restarts_transfer_and_only_then_caches(self):
         self.tx._wait_generation.side_effect = [_SensorTXError(self.board, 2, 0x103), None]
-        with patch("espargos.iq_transmitter.secrets.randbits", side_effect=[101, 102]):
+        with patch("espargos.iq.tx.transmitter.secrets.randbits", side_effect=[101, 102]):
             self.upload()
             self.upload()
         self.assertEqual(self.board.control.fetch.call_count, 4)
@@ -40,7 +40,7 @@ class UploadTests(unittest.TestCase):
 
     def test_interrupted_http_transfer_restarts_before_caching(self):
         self.board.control.fetch.side_effect = [None, ConnectionResetError(), None, None]
-        with patch("espargos.iq_transmitter.secrets.randbits", side_effect=[101, 102]):
+        with patch("espargos.iq.tx.transmitter.secrets.randbits", side_effect=[101, 102]):
             self.upload()
         self.assertEqual(self.board.control.fetch.call_count, 4)
         self.tx._wait_generation.assert_called_once_with(self.board, 102, self.antennas)

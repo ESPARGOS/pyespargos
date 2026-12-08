@@ -125,7 +125,7 @@ For an over-the-air test, select an antenna output as described in
 .. code-block:: python
 
    from espargos import Pool
-   from espargos.stream_sources import Stream
+   from espargos.iq.tx.sources import Stream
 
    with Pool("192.168.1.2").open(transports=["udp"]) as pool:
        pool.configure(mode="iq_tx", frequency_hz=2_402_000_000,
@@ -159,7 +159,7 @@ normalized complex samples to ``write()``. Prefill at least 1,024 raw
 samples or four Single Carrier indices before ``start()``. For GFSK, the
 prefilled packet bits and gaps must cover at least four symbol ticks.
 For a finite stream, mark the end with ``finish()`` and call ``wait()`` to
-let the remaining data play. See :class:`espargos.iq_tx_stream.IQTxStream` for
+let the remaining data play. See :class:`espargos.iq.tx.stream.IQTxStream` for
 the stream methods.
 
 .. _iq-stream-beam-direction:
@@ -171,7 +171,7 @@ Here the first 500 complex samples go to −20° and the next 400 go to +30°.
 Use a pool configured for 16 MSa/s IQ transmission and a NumPy array
 ``iq`` containing at least 900 complex samples::
 
-   from espargos.stream_sources import Stream
+   from espargos.iq.tx.sources import Stream
    from espargos.steering import Beamspace
 
    tx = pool.tx
@@ -250,7 +250,7 @@ Assign the new source to the same beam.
 
 .. code-block:: python
 
-   from espargos.stream_sources import Stream, SingleCarrier, psk31_symbols
+   from espargos.iq.tx.sources import Stream, SingleCarrier, psk31_symbols
 
    beam.waveform = Stream(mode="single_carrier", modulation=SingleCarrier.psk31())
    with beam.open_stream() as stream:
@@ -304,7 +304,7 @@ while the prepared pool is open.
 
 .. code-block:: python
 
-   from espargos.stream_sources import Stream, GFSK, ble_le1m_packet
+   from espargos.iq.tx.sources import Stream, GFSK, ble_le1m_packet
 
    address = bytes.fromhex("01 00 00 00 00 C2")  # Static random address, LSB first
    flags = bytes([2, 0x01, 0x04])  # BR/EDR Not Supported

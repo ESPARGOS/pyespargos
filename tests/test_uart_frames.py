@@ -2,7 +2,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from espargos import uart
+from espargos.hardware import uart
 
 
 class UARTFrames(unittest.TestCase):

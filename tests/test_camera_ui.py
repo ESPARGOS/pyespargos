@@ -217,7 +217,7 @@ def test_instantaneous_csi_rejects_reference_only_and_expires_curves():
     import pytest
 
     QtCharts = pytest.importorskip("PyQt6.QtCharts")
-    from espargos.ble_iq import BLEChannelResponse
+    from espargos.ble.iq import BLEChannelResponse
 
     demo = import_module("demos.ble.instantaneous-csi.main").BLEChannelApplication
     qt = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -282,7 +282,7 @@ def test_ble_chart_reference_survives_alignment_changes_and_temporary_loss():
     import pytest
 
     pytest.importorskip("PyQt6.QtCharts")
-    from espargos.ble_iq import BLEChannelResponse
+    from espargos.ble.iq import BLEChannelResponse
 
     module = import_module("demos.ble.instantaneous-csi.main")
     demo = module.BLEChannelApplication

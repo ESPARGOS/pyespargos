@@ -6,9 +6,9 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from espargos.control_legacy import LegacyControllerResources
-from espargos._iq_calibration.reference import reference_session
-from espargos._iq_calibration.scope import CalibrationScope
+from espargos.hardware.control_legacy import LegacyControllerResources
+from espargos.iq.calibration.reference import reference_session
+from espargos.iq.calibration.scope import CalibrationScope
 from espargos.calibration import Antenna
 from espargos.revisions import BoardRevisionDensiflorus
 
@@ -89,7 +89,7 @@ def test_existing_reference_or_monitor_resumes_after_failed_acquisition(referenc
     def acquire(*args):
         yield 2440e6, 3.2e6
 
-    with patch("espargos._iq_calibration.reference._reference_session", acquire):
+    with patch("espargos.iq.calibration.reference._reference_session", acquire):
         with pytest.raises(TimeoutError):
             with reference_session(pool):
                 raise TimeoutError()

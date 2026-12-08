@@ -6,7 +6,7 @@ from types import MappingProxyType
 import numpy as np
 from .calibration import Antenna
 from .constants import SPEED_OF_LIGHT
-from .waveforms import _finite
+from .iq.tx.waveforms import _finite
 
 __all__ = ["Beamspace", "Weights"]
 

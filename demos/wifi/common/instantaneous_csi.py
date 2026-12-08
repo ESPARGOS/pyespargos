@@ -2,7 +2,7 @@
 
 from demos.wifi.common.application import CSIApplication, CSIBacklogMixin, SingleCSIFormatMixin
 
-from espargos.sensor import RFSwitchState
+from espargos.hardware.sensor import RFSwitchState
 import numpy as np
 import espargos
 import argparse
@@ -115,7 +115,7 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
 
     @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=preambleFormatChanged)
     def subcarrierCount(self):
-        return espargos.csi_packet.get_csi_format_subcarrier_count(self.last_preamble_format)
+        return espargos.wifi.native.packet.get_csi_format_subcarrier_count(self.last_preamble_format)
 
     def _interpolate_axis_range(self, previous, new):
         if previous is None:
@@ -208,7 +208,7 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
 
         csi_interp = np.empty_like(csi_backlog[0])
         for rows in board_rows:
-            csi_interp[rows] = espargos.csi_processing.coherent_average_csi(csi_backlog[:, rows], iterations=5)
+            csi_interp[rows] = espargos.wifi.processing.coherent_average_csi(csi_backlog[:, rows], iterations=5)
         csi_flat = np.reshape(csi_interp, (-1, csi_interp.shape[-1]))
 
         oversampling = self.appconfig.get("oversampling")
@@ -281,7 +281,7 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
             else:
                 csi_phase = np.angle(csi_flat)
 
-            subcarrier_range = espargos.csi_packet.get_csi_format_subcarrier_indices(csi_key)
+            subcarrier_range = espargos.wifi.native.packet.get_csi_format_subcarrier_indices(csi_key)
 
             for is_valid, pwr_series, phase_series, ant_pwr, ant_phase in zip(valid_antennas, powerSeries, phaseSeries, csi_power, csi_phase):
                 if is_valid:

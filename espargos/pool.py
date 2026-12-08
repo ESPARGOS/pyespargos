@@ -17,9 +17,9 @@ from .board import Board
 from . import board as board_module
 from .clock_group import ClockGroup
 from .calibration import Antenna, Calibration, CalibrationError
-from .iq_rx_stream import receive_sample_rate
-from .iq_transmitter import IQTransmitter
-from .iq_tx_control import _rpc, _wait
+from .iq.rx.stream import receive_sample_rate
+from .iq.tx.transmitter import IQTransmitter
+from .iq.tx.control import _rpc, _wait
 
 __all__ = ["Pool", "AntennaSelection"]
 
@@ -132,7 +132,7 @@ class AntennaSelection:
         Group probing stops when independent transmitters agree and can use
         a sparse mapping of known propagation paths.
         """
-        from ._iq_calibration.delay import measure
+        from .iq.calibration.delay import measure
 
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be positive and finite")
@@ -260,15 +260,15 @@ class AntennaSelection:
                     if direction == "rx":
                         iq_rates.add(receive_sample_rate(config))
         if wifi_selected:
-            from .csi_scoped_calibration import states
+            from .wifi.native.scoped_calibration import states
 
             current = states(owner.wifi)
             keys.extend((a, "rx", current[a].frequency_hz) for a in wifi_selected)
         owner.calibrations._check_replacement(keys)
         result = Calibration()
         if iq_selected:
-            from ._iq_calibration.scope import CalibrationScope
-            from ._iq_calibration.orchestration import calibrate, snapshot
+            from .iq.calibration.scope import CalibrationScope
+            from .iq.calibration.orchestration import calibrate, snapshot
 
             tx_selected = [a for a in iq_selected if roles[a] == "iq_tx"]
             if tx_selected and tx_method == "reciprocity" and len(tx_selected) < 2:
@@ -293,7 +293,7 @@ class AntennaSelection:
             if owner._receivers.get("wifi") is not None:
                 owner._receivers.get("wifi").invalidate_calibration(antennas=iq_selected)
         if wifi_selected:
-            from .csi_scoped_calibration import calibrate
+            from .wifi.native.scoped_calibration import calibrate
 
             try:
                 measured = calibrate(owner.wifi, antennas=wifi_selected, duration=duration, run_in_thread=not owner.wifi.processing, **owner.reference_cables)
@@ -658,7 +658,7 @@ class Pool(AntennaSelection):
         Configure radios through this pool while using retained calibration.
         Changes from another client or direct board calls require recalibration.
         """
-        from ._iq_calibration.refresh import refresh
+        from .iq.calibration.refresh import refresh
 
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be positive and finite")
@@ -675,7 +675,7 @@ class Pool(AntennaSelection):
             return refresh(self, timeout)
 
     def _open_monitor(self, board):
-        from .reference_monitor import ReferenceMonitor
+        from .iq.calibration.reference_monitor import ReferenceMonitor
 
         return ReferenceMonitor(board)
 

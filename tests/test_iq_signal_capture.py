@@ -2,14 +2,14 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from espargos.iq_cluster import IQCluster
-from espargos.iq_packet import (
+from espargos.iq.rx.cluster import IQCluster
+from espargos.iq.rx.packet import (
     IQ_CHUNK_FLAG_SIGNAL_CAPTURE,
     IQ_CHUNK_FLAG_SIGNAL_FIRST,
     IQ_CHUNK_FLAG_SIGNAL_LAST,
     IQ_SYNC_INFO_GRID_SYNCED,
 )
-from espargos.iq_signal_capture import (
+from espargos.iq.rx.signal_capture import (
     IQ_SIGNAL_BANK_CHUNKS,
     IQ_SIGNAL_MAX_CAPTURE_CHUNKS,
     IQSignalAssembler,

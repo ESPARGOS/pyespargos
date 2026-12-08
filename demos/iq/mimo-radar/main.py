@@ -21,7 +21,7 @@ from PyQt6 import QtCore, QtGui, QtQuick, QtQml
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
 from demos.iq.common.application import ESPARGOSIQApplication
-from espargos.iq_packet import DECIM_TO_FS
+from espargos.iq.rx.packet import DECIM_TO_FS
 from espargos.calibration import CalibrationState
 from mimo_processing import MIMOProcessor, pilots, C, RATE, SAMPLES, INTERVAL, DOPPLER_WINDOWS, DOPPLER_OVERSAMPLING, SAMPLE_RATES, Sampling, render_maps
 

@@ -5,8 +5,8 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
-from espargos.iq_transmitter import IQTransmitter
-from espargos.stream_sources import SingleCarrier, GFSK
+from espargos.iq.tx.transmitter import IQTransmitter
+from espargos.iq.tx.sources import SingleCarrier, GFSK
 from espargos.tx_stream import transmit, transmit_packets
 
 
@@ -29,7 +29,7 @@ class StreamConfigTests(TestCase):
 
     def test_saved_beam_weights_and_targets_are_used(self):
         tx, profile = self.configured()
-        with patch("espargos.iq_transmitter._rpc", return_value=profile):
+        with patch("espargos.iq.tx.transmitter._rpc", return_value=profile):
             result = IQTransmitter.open_configured_stream(tx)
         self.assertEqual([a.antid for a in result["antennas"]], [0, 3])
         self.assertEqual(result["amplitude"], abs(0.1 + 0.05j))
@@ -41,7 +41,7 @@ class StreamConfigTests(TestCase):
         tx, profile = self.configured()
         tx.boards.insert(0, SimpleNamespace(host="reference"))
         tx.states.insert(0, {})
-        with patch("espargos.iq_transmitter._rpc", side_effect=[{"beam": {"antennas": []}}, profile]):
+        with patch("espargos.iq.tx.transmitter._rpc", side_effect=[{"beam": {"antennas": []}}, profile]):
             result = IQTransmitter.open_configured_stream(tx)
         self.assertEqual([(a.host, a.antid) for a in result["antennas"]], [("test", 0), ("test", 3)])
 
@@ -49,7 +49,7 @@ class StreamConfigTests(TestCase):
         tx, profile = self.configured()
         modulation = GFSK.le1m()
         profile.update(mode="gfsk", table_hex=modulation.payload.hex(), ui={"gfsk_gap": 10000})
-        with patch("espargos.iq_transmitter._rpc", return_value=profile):
+        with patch("espargos.iq.tx.transmitter._rpc", return_value=profile):
             result = IQTransmitter.open_configured_stream(tx)
         self.assertEqual(result["modulation"].payload, modulation.payload)
         self.assertEqual(result["packet_gap_us"], 10000)
@@ -90,7 +90,7 @@ class StreamConfigTests(TestCase):
 
     def test_stale_scene_and_missing_binding_are_rejected(self):
         tx, profile = self.configured()
-        with patch("espargos.iq_transmitter._rpc", return_value=profile):
+        with patch("espargos.iq.tx.transmitter._rpc", return_value=profile):
             tx.states[0]["sensors"][3]["crc32"] = 34
             with self.assertRaisesRegex(ValueError, "changed"):
                 IQTransmitter.open_configured_stream(tx)
@@ -219,7 +219,7 @@ class StreamConfigTests(TestCase):
         second["beam"].update(boot_id=[20] * 8, crc32=[44] * 8, real=[-0.2] * 8, imag=[0.1] * 8)
         tx.states.append(dict(sensors=[dict(boot_id=20, crc32=44, samples=1024) for _ in range(8)]))
         profiles = {b.host: p for b, p in zip(tx.boards, (first, second))}
-        with patch("espargos.iq_transmitter._rpc", side_effect=lambda b, _: profiles[b.host]):
+        with patch("espargos.iq.tx.transmitter._rpc", side_effect=lambda b, _: profiles[b.host]):
             result = IQTransmitter.open_configured_stream(tx)
         values = result["steering"].values
         from espargos.calibration import Antenna
@@ -227,6 +227,6 @@ class StreamConfigTests(TestCase):
         self.assertAlmostEqual(result["amplitude"] * values[Antenna("test", 0)], 0.1 + 0.05j)
         self.assertAlmostEqual(result["amplitude"] * values[Antenna("other-array", 0)], -0.2 + 0.1j)
         second["table_hex"] = SingleCarrier([-0.5, 0.5], [0.25] * 33, symbol_rate_hz=1000).payload.hex()
-        with patch("espargos.iq_transmitter._rpc", side_effect=lambda b, _: profiles[b.host]):
+        with patch("espargos.iq.tx.transmitter._rpc", side_effect=lambda b, _: profiles[b.host]):
             with self.assertRaisesRegex(ValueError, "matching stream modulation"):
                 IQTransmitter.open_configured_stream(tx)

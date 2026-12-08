@@ -43,7 +43,7 @@ The tone is available at the Reference port.
 .. code-block:: python
 
    from espargos import Pool
-   from espargos.waveforms import CW
+   from espargos.iq.tx.waveforms import CW
 
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="iq_tx", frequency_hz=2380e6,
@@ -61,7 +61,7 @@ By default a signal uses the sensors currently in IQ TX mode. It keeps that
 antenna selection until you change it. Each antenna starts with unit weight
 and retains its calibration corrections.
 
-The default loop contains 1024 samples. Set :attr:`tx.samples <espargos.iq_transmitter.IQTransmitter.samples>`
+The default loop contains 1024 samples. Set :attr:`tx.samples <espargos.iq.tx.transmitter.IQTransmitter.samples>`
 to a power of two from 256 to 8192. The signals on an array share the loop
 length and playback rate. The default rate is 80 MSa/s. For example, call
 ``pool.configure(sample_rate_hz=16_000_000)`` with the sensors in IQ TX mode
@@ -110,17 +110,17 @@ radio configuration.
    * - Waveform
      - Example
    * - Complex tone
-     - :class:`CW(offset_hz=1e6) <espargos.waveforms.CW>`
+     - :class:`CW(offset_hz=1e6) <espargos.iq.tx.waveforms.CW>`
    * - Two tones
-     - :class:`TwoTone(first_hz=-1e6, second_hz=1e6) <espargos.waveforms.TwoTone>`
+     - :class:`TwoTone(first_hz=-1e6, second_hz=1e6) <espargos.iq.tx.waveforms.TwoTone>`
    * - Linear chirp
-     - :class:`LFM(start_hz=-40e6, stop_hz=40e6, duration_s=0.4e-6, delay_s=0) <espargos.waveforms.LFM>`
+     - :class:`LFM(start_hz=-40e6, stop_hz=40e6, duration_s=0.4e-6, delay_s=0) <espargos.iq.tx.waveforms.LFM>`
    * - Repeating noise
-     - :class:`Noise(seed=123) <espargos.waveforms.Noise>`
+     - :class:`Noise(seed=123) <espargos.iq.tx.waveforms.Noise>`
    * - Repeating QPSK sequence
-     - :class:`QPSK(seed=123) <espargos.waveforms.QPSK>`
+     - :class:`QPSK(seed=123) <espargos.iq.tx.waveforms.QPSK>`
    * - Uploaded IQ samples
-     - :class:`IQSamples(complex_samples) <espargos.waveforms.IQSamples>` or :meth:`IQSamples.from_file("signal.npy") <espargos.waveforms.IQSamples.from_file>`
+     - :class:`IQSamples(complex_samples) <espargos.iq.tx.waveforms.IQSamples>` or :meth:`IQSamples.from_file("signal.npy") <espargos.iq.tx.waveforms.IQSamples.from_file>`
 
 Two tones have equal amplitude. Their offsets are independent and measured
 relative to the radio's center frequency, each within half the selected sample
@@ -129,7 +129,7 @@ the default 80 MSa/s rate.
 
 We can replace a signal's waveform directly::
 
-   from espargos.waveforms import LFM
+   from espargos.iq.tx.waveforms import LFM
 
    tone.waveform = LFM(duration_s=0.4e-6, delay_s=1e-6)
 
@@ -137,11 +137,11 @@ Chirp duration and delay must use whole samples (12.5 ns at 80 MSa/s,
 25 ns at 40 MSa/s, 31.25 ns at 32 MSa/s, 62.5 ns at 16 MSa/s) and fit
 inside the replay buffer. The remainder of the buffer is silent.
 
-:class:`IQSamples <espargos.waveforms.IQSamples>` copies a one-dimensional complex array and quantizes it once.
+:class:`IQSamples <espargos.iq.tx.waveforms.IQSamples>` copies a one-dimensional complex array and quantizes it once.
 Each I and Q value must lie within ±1. Files may contain a complex NumPy array
 or two columns of I/Q values in CSV or whitespace-separated text. The sample
-count must match :attr:`tx.samples <espargos.iq_transmitter.IQTransmitter.samples>`. Values retain their scale unless we explicitly
-request :meth:`IQSamples.from_file(path, normalize=True) <espargos.waveforms.IQSamples.from_file>`.
+count must match :attr:`tx.samples <espargos.iq.tx.transmitter.IQTransmitter.samples>`. Values retain their scale unless we explicitly
+request :meth:`IQSamples.from_file(path, normalize=True) <espargos.iq.tx.waveforms.IQSamples.from_file>`.
 
 These sources repeat. Noise and QPSK waveforms do not generate a continuing
 stream of new data.
@@ -149,12 +149,12 @@ stream of new data.
 Synthesize samples in Python
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Each waveform also provides :meth:`synthesize() <espargos.waveforms.Waveform.synthesize>`. We can inspect its samples
+Each waveform also provides :meth:`synthesize() <espargos.iq.tx.waveforms.Waveform.synthesize>`. We can inspect its samples
 without connecting to an array, use them in a simulation, or save them to a
 file::
 
    import numpy as np
-   from espargos.waveforms import LFM
+   from espargos.iq.tx.waveforms import LFM
 
    chirp = LFM(start_hz=-20e6, stop_hz=20e6, duration_s=1e-6,
                delay_s=0.2e-6)
@@ -168,7 +168,7 @@ amplitude, steering and calibration. Pass ``sample_rate_hz=40e6`` to
 Synthesis follows the sensor's frequency
 rounding and sample quantization. Tone and chirp frequencies are rounded to
 multiples of ``sample_rate_hz / samples``. Noise and QPSK use the same seeded sequence as
-the sensor. :meth:`IQSamples.synthesize() <espargos.waveforms.Waveform.synthesize>` returns the quantized uploaded samples.
+the sensor. :meth:`IQSamples.synthesize() <espargos.iq.tx.waveforms.Waveform.synthesize>` returns the quantized uploaded samples.
 
 .. figure:: _static/iq-lfm.svg
    :alt: In-phase and quadrature samples of a delayed linear chirp
@@ -190,7 +190,7 @@ The sensors reuse the waveform when you change its direction or amplitude.
 .. code-block:: python
 
    from espargos.steering import Beamspace
-   from espargos.waveforms import CW
+   from espargos.iq.tx.waveforms import CW
 
    beam = tx.signals.add(
        waveform=CW(offset_hz=1e6),
@@ -234,7 +234,7 @@ assign a different waveform to every sensor in an aperture kit:
 
 .. code-block:: python
 
-   from espargos.waveforms import CW
+   from espargos.iq.tx.waveforms import CW
 
    with tx.update():
        tx.signals.clear()
@@ -248,7 +248,7 @@ assign a different waveform to every sensor in an aperture kit:
 ``antennas`` accepts :class:`Antenna <espargos.calibration.Antenna>` objects or a selection such as
 :meth:`pool.select(boards=["ba1"], antennas=[0, 1]) <espargos.pool.Pool.select>`. Every selected sensor must be
 in IQ TX mode. We can change a signal's selection with
-:meth:`signal.update(antennas=selection) <espargos.tx_signal.TXSignal.update>`.
+:meth:`signal.update(antennas=selection) <espargos.iq.tx.signals.TXSignal.update>`.
 
 For custom spatial weights, we use :class:`Weights <espargos.steering.Weights>` instead of :class:`Beamspace <espargos.steering.Beamspace>`::
 
@@ -299,12 +299,12 @@ We can batch several edits into one update::
 
 The library validates the whole configuration before sending waveform commands.
 Immediate updates reach sensors as the commands arrive. To apply them at a
-shared replay boundary, use :meth:`tx.update(start_sample=boundary) <espargos.iq_transmitter.IQTransmitter.update>`. The boundary
+shared replay boundary, use :meth:`tx.update(start_sample=boundary) <espargos.iq.tx.transmitter.IQTransmitter.update>`. The boundary
 is a sample number on the synchronized replay timeline and must be a multiple
-of :attr:`tx.samples <espargos.iq_transmitter.IQTransmitter.samples>`. Allow enough time to transfer and prepare every contribution.
+of :attr:`tx.samples <espargos.iq.tx.transmitter.IQTransmitter.samples>`. Allow enough time to transfer and prepare every contribution.
 Scheduled updates require running, synchronized TX and an unchanged replay
 length. The firmware switches buffers in software, so the actual switch can
-lag the requested boundary slightly. :meth:`tx.read() <espargos.iq_transmitter.IQTransmitter.read>` reports each sensor's
+lag the requested boundary slightly. :meth:`tx.read() <espargos.iq.tx.transmitter.IQTransmitter.read>` reports each sensor's
 ``applied_sample``. Scheduling does not provide a rollback of commands already
 sent if a later device fails.
 
@@ -323,7 +323,7 @@ We configure it through the pool::
    bursts = monitor.collect(count=3)
    pool.configure_monitor({"enabled": False})
 
-:meth:`collect() <espargos.reference_monitor.ReferenceMonitor.collect>` returns fresh complex sample arrays. Closing the pool stops its
+:meth:`collect() <espargos.iq.calibration.reference_monitor.ReferenceMonitor.collect>` returns fresh complex sample arrays. Closing the pool stops its
 monitor and releases the subscription. In a multi-clock pool, pass
 ``clock_group=group`` when enabling or disabling a monitor to select its master.
 

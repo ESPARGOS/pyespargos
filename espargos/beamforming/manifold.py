@@ -4,7 +4,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import constants
+from espargos import constants
 
 
 class AngularCost:

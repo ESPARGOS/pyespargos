@@ -82,7 +82,7 @@ class AzimuthDelayApp(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin,
         csi, rx_gain, fft_gain = result
 
         # Remove STO from CSI
-        espargos.csi_processing.remove_mean_sto(csi)
+        espargos.wifi.processing.remove_mean_sto(csi)
 
         delay_min = self.appconfig.get("delay_min")
         delay_max = self.appconfig.get("delay_max")
@@ -90,7 +90,7 @@ class AzimuthDelayApp(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin,
         subcarriers = csi.shape[-1]
 
         # Build combined array CSI
-        scaled = espargos.csi_processing.scale_csi_by_reported_gain(csi, rx_gain, fft_gain)
+        scaled = espargos.wifi.processing.scale_csi_by_reported_gain(csi, rx_gain, fft_gain)
         csi_largearray = self.pool.geometry.to_grid(scaled, fill=0)
         # csi_largearray shape: (backlog_depth, n_rows, n_cols, subcarriers)
 

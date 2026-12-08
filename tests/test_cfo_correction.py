@@ -2,10 +2,10 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from espargos.control_legacy import LegacyControllerResources
-from espargos.cfo import correction_hz_to_raw, correction_raw_to_hz
-from espargos.board_wifi_rx import WiFiRxCapability
-from espargos.wifi_transceiver import WiFiTransceiver
+from espargos.hardware.control_legacy import LegacyControllerResources
+from espargos.wifi.cfo import correction_hz_to_raw, correction_raw_to_hz
+from espargos.wifi.native.capability import WiFiRxCapability
+from espargos.wifi.transceiver import WiFiTransceiver
 
 
 class CFOCorrectionTest(unittest.TestCase):

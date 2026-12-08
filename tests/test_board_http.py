@@ -23,7 +23,7 @@ class HTTPTests(unittest.TestCase):
     def test_reboot_posts_to_controller(self):
         b = self.board()
         b.control = BoardControl(b)
-        from espargos.control_legacy import LegacyControllerResources
+        from espargos.hardware.control_legacy import LegacyControllerResources
 
         b._resources = LegacyControllerResources(b.control)
         c = self.connection()

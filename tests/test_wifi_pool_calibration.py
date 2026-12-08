@@ -7,9 +7,9 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 from espargos.calibration import Antenna, CalibrationState
-from espargos.csi_calibration import CSICalibration
-from espargos.csi_scoped_calibration import calibrate, states
-from espargos.wifi_transceiver import CalibrationError
+from espargos.wifi.native.calibration import CSICalibration
+from espargos.wifi.native.scoped_calibration import calibrate, states
+from espargos.wifi.transceiver import CalibrationError
 
 
 class WiFiPoolCalibrationTests(unittest.TestCase):
@@ -26,7 +26,7 @@ class WiFiPoolCalibrationTests(unittest.TestCase):
         self.model = CSICalibration(self.boards, 5, 0, np.arange(16).reshape(shape) * 1e-8, np.arange(16).reshape(shape) * 0.2, board_cable_lengths=[0, 1.5], board_cable_vfs=[0.76, 0.76])
         self.before = {Antenna(b.host, a): CalibrationState(Antenna(b.host, a), "rx", 2432e6, 20e6, 10, 1, (("mode", "wifi"), ("primary", 5), ("secondary", 0), ("gain_phase", True))) for b in self.boards for a in range(8)}
         from clock_group_helpers import connected_pool
-        from espargos.wifi_transceiver import WiFiTransceiver
+        from espargos.wifi.transceiver import WiFiTransceiver
 
         self.owner = connected_pool(self.boards)
         self.receiver = WiFiTransceiver(self.owner)
@@ -43,7 +43,7 @@ class WiFiPoolCalibrationTests(unittest.TestCase):
         def offsets(clusters, positions, primary, secondary):
             return ([self.model.timing_offsets[p] for p in positions], [self.model.phase_offsets[p] for p in positions])
 
-        with patch("espargos.csi_scoped_calibration.states", return_value=self.before), patch("espargos.csi_scoped_calibration.estimate", offsets):
+        with patch("espargos.wifi.native.scoped_calibration.states", return_value=self.before), patch("espargos.wifi.native.scoped_calibration.estimate", offsets):
             result = self.measure()
         self.assertEqual(len(result.groups), 1)
         self.assertEqual(result.groups[0].clock_group, self.owner.clock_groups[0])
@@ -57,7 +57,7 @@ class WiFiPoolCalibrationTests(unittest.TestCase):
     def test_first_array_position_is_the_time_origin_on_rotated_boards(self):
         for board in self.boards:
             board.revision.antenna_id_to_row_col.side_effect = lambda a: divmod(7 - a, 4)
-        with patch("espargos.csi_scoped_calibration.states", return_value=self.before), patch("espargos.csi_scoped_calibration.estimate", return_value=(np.arange(16), np.zeros(16))) as estimate:
+        with patch("espargos.wifi.native.scoped_calibration.states", return_value=self.before), patch("espargos.wifi.native.scoped_calibration.estimate", return_value=(np.arange(16), np.zeros(16))) as estimate:
             self.measure()
         self.assertEqual(estimate.call_args.args[1][0], (0, 0, 0))
         self.assertEqual(self.receiver.calibration.timing_offsets[0, 0, 0], 0)
@@ -66,7 +66,7 @@ class WiFiPoolCalibrationTests(unittest.TestCase):
         after = dict(self.before)
         antenna = next(iter(after))
         after[antenna] = replace(after[antenna], boot_id=11)
-        with patch("espargos.csi_scoped_calibration.states", side_effect=[self.before, self.before, after]), patch("espargos.csi_scoped_calibration.estimate", return_value=(np.zeros(16), np.zeros(16))):
+        with patch("espargos.wifi.native.scoped_calibration.states", side_effect=[self.before, self.before, after]), patch("espargos.wifi.native.scoped_calibration.estimate", return_value=(np.zeros(16), np.zeros(16))):
             with self.assertRaises(CalibrationError):
                 self.measure()
         self.assertFalse(self.receiver._measured_times)
@@ -74,7 +74,7 @@ class WiFiPoolCalibrationTests(unittest.TestCase):
 
     def test_reference_channel_restored_after_measurement_failure(self):
         self.boards[0].wifi_rx.get_config.return_value["channel-primary"] = 11
-        with patch("espargos.csi_scoped_calibration.states", return_value=self.before), patch("espargos.csi_scoped_calibration.estimate", side_effect=RuntimeError("capture failed")):
+        with patch("espargos.wifi.native.scoped_calibration.states", return_value=self.before), patch("espargos.wifi.native.scoped_calibration.estimate", side_effect=RuntimeError("capture failed")):
             with self.assertRaisesRegex(RuntimeError, "capture failed"):
                 self.measure()
         self.boards[0].wifi_rx.set_reference_config.assert_called_with({"channel-primary": 11, "channel-secondary": 0})

@@ -8,11 +8,11 @@ import pytest
 
 from espargos import ClockGroup, Pool
 from espargos.calibration import Antenna, AntennaCorrection, Calibration, CalibrationGroup, CalibrationState
-from espargos.csi_association import FrameCandidate, FrameSignature
-from espargos.iq_packet import IQ_SYNC_INFO_GRID_SYNCED
-from espargos.iq_receiver import IQReceiver
-from espargos.wifi import WiFiFrameKey
-from espargos.wifi_transceiver import WiFiTransceiver
+from espargos.wifi.association import FrameCandidate, FrameSignature
+from espargos.iq.rx.packet import IQ_SYNC_INFO_GRID_SYNCED
+from espargos.iq.rx.receiver import IQReceiver
+from espargos.wifi.frames import WiFiFrameKey
+from espargos.wifi.transceiver import WiFiTransceiver
 from clock_group_helpers import connected_pool
 
 
@@ -102,7 +102,7 @@ def test_clock_change_invalidates_only_affected_measurements(caplog):
 def test_equal_iq_sample_indices_respect_clock_and_sensor_domains():
     pair, lone = ClockGroup(["a", "b"]), ClockGroup("c")
     pool = connected_pool(boards_for("a", "b", "c"), [pair, lone])
-    with patch("espargos.iq_receiver._BoardSignalTransport.start_watchdog"):
+    with patch("espargos.iq.rx.receiver._BoardSignalTransport.start_watchdog"):
         rx = IQReceiver(pool)
 
     def key(board, aid, sync):
@@ -157,7 +157,7 @@ def test_independent_monitors_use_their_own_controller():
     groups = [ClockGroup("a"), ClockGroup("b")]
     boards = boards_for("a", "b")
     pool = connected_pool(boards, groups)
-    with patch("espargos.pool._rpc"), patch("espargos.reference_monitor.ReferenceMonitor", side_effect=lambda board: Mock(board=board)):
+    with patch("espargos.pool._rpc"), patch("espargos.iq.calibration.reference_monitor.ReferenceMonitor", side_effect=lambda board: Mock(board=board)):
         monitors = [pool.configure_monitor({}, clock_group=g) for g in groups]
         assert [m.board for m in monitors] == boards
         pool.configure_monitor({"enabled": False}, clock_group=groups[0])

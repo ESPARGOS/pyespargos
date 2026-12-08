@@ -7,9 +7,9 @@ Uses wired REF pilots at 2385 MHz and leaves transmission muted on exit.
 import argparse
 import time
 from espargos import Pool
-from espargos.waveforms import CW
+from espargos.iq.tx.waveforms import CW
 from espargos.calibration import Antenna, CalibrationState
-from espargos._iq_calibration.capture import _Captures
+from espargos.iq.calibration.capture import _Captures
 
 
 def main():

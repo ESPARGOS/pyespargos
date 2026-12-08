@@ -11,7 +11,7 @@ class MonitorTests(unittest.TestCase):
         self.pool._masters[self.pool.clock_groups[0]] = self.board
 
     def test_monitor_does_not_create_transmitter(self):
-        with patch("espargos.pool._rpc") as rpc, patch("espargos.reference_monitor.ReferenceMonitor") as capture:
+        with patch("espargos.pool._rpc") as rpc, patch("espargos.iq.calibration.reference_monitor.ReferenceMonitor") as capture:
             monitor = self.pool.configure_monitor({"rx_gain": 0})
             self.assertIsNone(self.pool._tx)
             self.assertIs(monitor, capture.return_value)
@@ -23,7 +23,7 @@ class MonitorTests(unittest.TestCase):
             rpc.assert_called_with(self.board, "iq/monitor", {"enabled": False})
 
     def test_configuration_failure_releases_new_subscription(self):
-        with patch("espargos.pool._rpc", side_effect=TimeoutError), patch("espargos.reference_monitor.ReferenceMonitor") as capture:
+        with patch("espargos.pool._rpc", side_effect=TimeoutError), patch("espargos.iq.calibration.reference_monitor.ReferenceMonitor") as capture:
             with self.assertRaises(TimeoutError):
                 self.pool.configure_monitor({})
             capture.return_value.close.assert_called_once()

@@ -1,7 +1,7 @@
 from unittest.mock import Mock, call
 
-from espargos.control_legacy import LegacyControllerResources
-from espargos._iq_calibration.tx_settings import prepare_board
+from espargos.hardware.control_legacy import LegacyControllerResources
+from espargos.iq.calibration.tx_settings import prepare_board
 
 
 def test_prepare_rx_only_board_without_transmitter_list():

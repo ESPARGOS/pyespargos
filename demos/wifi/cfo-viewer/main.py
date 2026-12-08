@@ -12,7 +12,7 @@ import argparse
 import numpy as np
 import PyQt6.QtCore
 
-import espargos.csi_processing
+import espargos.wifi.processing
 
 
 class EspargosDemoCFOViewer(CSIBacklogMixin, ESPARGOSWiFiApplication):
@@ -141,7 +141,7 @@ class EspargosDemoCFOViewer(CSIBacklogMixin, ESPARGOSWiFiApplication):
         elif self._secondary_channel_mode == 2:
             secondary_channel = self._channel_primary - 4
 
-        return espargos.csi_processing.get_center_frequency(self._channel_primary, secondary_channel)
+        return espargos.wifi.processing.get_center_frequency(self._channel_primary, secondary_channel)
 
     def onInitComplete(self):
         self._register_backlog_callback()

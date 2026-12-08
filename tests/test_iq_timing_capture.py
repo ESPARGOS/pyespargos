@@ -5,8 +5,8 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 import numpy as np
 from espargos.calibration import Antenna, AntennaCorrection, Calibration, CalibrationGroup, CalibrationState
-from espargos._iq_calibration.pilots import pilots
-from espargos._iq_calibration.delay import measure
+from espargos.iq.calibration.pilots import pilots
+from espargos.iq.calibration.delay import measure
 
 
 class TimingCaptureTests(TestCase):
@@ -32,8 +32,8 @@ class TimingCaptureTests(TestCase):
         packet = SimpleNamespace(decode_iq=lambda: z)
         capture = Mock()
         capture.collect.side_effect = lambda ids, samples, count, *args, **kwargs: {1: [[packet] for _ in range(count)]}
-        with patch("espargos._iq_calibration.delay._rpc", return_value=self.states), patch("espargos._iq_calibration.delay._Captures", return_value=capture), patch("espargos._iq_calibration.delay._grid_origin", return_value=1025), patch(
-            "espargos._iq_calibration.delay._waveform"
+        with patch("espargos.iq.calibration.delay._rpc", return_value=self.states), patch("espargos.iq.calibration.delay._Captures", return_value=capture), patch("espargos.iq.calibration.delay._grid_origin", return_value=1025), patch(
+            "espargos.iq.calibration.delay._waveform"
         ) as waveform:
             timing = self.run_measurement(capture)
         self.assertAlmostEqual(timing.delays_s[self.tx] * 1e9, 100, delta=0.1)
@@ -46,7 +46,7 @@ class TimingCaptureTests(TestCase):
     def test_probe_failure_restores_rate_and_leaves_tx_muted(self):
         capture = Mock()
         capture.collect.side_effect = TimeoutError("No IQ")
-        with patch("espargos._iq_calibration.delay._rpc", return_value=self.states) as rpc, patch("espargos._iq_calibration.delay._Captures", return_value=capture), patch("espargos._iq_calibration.delay._waveform") as waveform:
+        with patch("espargos.iq.calibration.delay._rpc", return_value=self.states) as rpc, patch("espargos.iq.calibration.delay._Captures", return_value=capture), patch("espargos.iq.calibration.delay._waveform") as waveform:
             with self.assertRaises(TimeoutError):
                 self.run_measurement(capture)
         self.assertEqual(self.board.iq.set_config.call_args.args[0]["adc_decimation"], 6)
@@ -57,7 +57,7 @@ class TimingCaptureTests(TestCase):
 
     def test_subgroup_rejected_before_changing_shared_adc_rate(self):
         self.config["modes"][2] = "iq_rx"
-        with patch("espargos._iq_calibration.delay._rpc", return_value=self.states) as rpc:
+        with patch("espargos.iq.calibration.delay._rpc", return_value=self.states) as rpc:
             with self.assertRaisesRegex(ValueError, "all active receivers"):
                 self.run_measurement(None)
         self.board.iq.set_config.assert_not_called()
@@ -82,8 +82,8 @@ class TimingCaptureTests(TestCase):
         capture = Mock()
         capture.collect.side_effect = lambda ids, size, count, *args, **kw: {5: [[packet]] * count, 6: [[clipped]] * count}
         paths = {(t, r): 20e-9 for t in tx[:4] for r in rx}
-        with patch("espargos._iq_calibration.delay._rpc", return_value=self.states), patch("espargos._iq_calibration.delay._Captures", return_value=capture), patch("espargos._iq_calibration.delay._grid_origin", return_value=1000), patch(
-            "espargos._iq_calibration.delay._waveform"
+        with patch("espargos.iq.calibration.delay._rpc", return_value=self.states), patch("espargos.iq.calibration.delay._Captures", return_value=capture), patch("espargos.iq.calibration.delay._grid_origin", return_value=1000), patch(
+            "espargos.iq.calibration.delay._waveform"
         ) as waveform:
             result = measure(self.owner, tx + rx, "antenna_r", paths, 1, method="group")
         self.assertEqual(set(result.delays_s), set(tx))
@@ -96,7 +96,7 @@ class TimingCaptureTests(TestCase):
         # Four candidate transmitters, three votes required. After two empty
         # turns even perfect observations from the last two cannot establish agreement.
         capture.collect.side_effect = lambda *args, **kwargs: {}
-        with patch("espargos._iq_calibration.delay._rpc", return_value=self.states) as rpc, patch("espargos._iq_calibration.delay._Captures", return_value=capture), patch("espargos._iq_calibration.delay._waveform") as waveform:
+        with patch("espargos.iq.calibration.delay._rpc", return_value=self.states) as rpc, patch("espargos.iq.calibration.delay._Captures", return_value=capture), patch("espargos.iq.calibration.delay._waveform") as waveform:
             with self.assertRaisesRegex(ValueError, "0 usable, 2 probed"):
                 measure(self.owner, tx + rx, "antenna_r", paths, 1, method="group")
         self.assertEqual([call.args[1]["type"] for call in waveform.call_args_list], ["calibration", "calibration", "restore", "restore"])

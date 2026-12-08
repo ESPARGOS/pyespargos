@@ -19,8 +19,8 @@ from demos.common.camera.paths import render_estimate
 from demos.common.camera.overlay import CameraOverlayModel
 from demos.ble.common.controller import BLEController
 from demos.ble.common.beamforming import AdvertiserBeamformer, combine_board_spectra, processing_config, measurement_opacity, spectrum_intensity
-from espargos.ble_packet import channel_frequency
-from espargos.ble_receiver import BLECalibrationError
+from espargos.ble.packet import channel_frequency
+from espargos.ble.receiver import BLECalibrationError
 from espargos.polarization import polarization_ellipse
 
 

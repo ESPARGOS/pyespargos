@@ -236,14 +236,14 @@ class EspargosDemoStochasticFading(CSIBacklogMixin, CombinedArrayMixin, SingleCS
         if not len(csi_new):
             return
 
-        espargos.csi_processing.remove_mean_sto(csi_new)
+        espargos.wifi.processing.remove_mean_sto(csi_new)
         if key == "ht40":
-            espargos.csi_processing.interpolate_ht40ltf_gap(csi_new)
+            espargos.wifi.processing.interpolate_ht40ltf_gap(csi_new)
         elif key == "ht20":
-            espargos.csi_processing.interpolate_ht20ltf_gap(csi_new)
+            espargos.wifi.processing.interpolate_ht20ltf_gap(csi_new)
         elif key == "he20":
-            espargos.csi_processing.interpolate_he20ltf_gaps(csi_new)
-        csi_new = espargos.csi_processing.scale_csi_by_reported_gain(csi_new, rx_gain, fft_gain)
+            espargos.wifi.processing.interpolate_he20ltf_gaps(csi_new)
+        csi_new = espargos.wifi.processing.scale_csi_by_reported_gain(csi_new, rx_gain, fft_gain)
 
         magnitudes = np.abs(csi_new).reshape(-1)
         magnitudes = magnitudes[np.isfinite(magnitudes)]

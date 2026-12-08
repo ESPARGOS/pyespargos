@@ -54,7 +54,7 @@ The schedule arrays use hardware antenna IDs 0–7. Start times and periods
 are expressed in microseconds on the sensor clock. This example does not
 align transmissions across sensors or boards.
 
-:meth:`stop_transmission() <espargos.wifi_transceiver.WiFiTransceiver.stop_transmission>` disables the WiFi TX schedules and leaves reception
+:meth:`stop_transmission() <espargos.wifi.transceiver.WiFiTransceiver.stop_transmission>` disables the WiFi TX schedules and leaves reception
 running. Closing the pool also stops transmission. These controls are
 separate from :attr:`pool.tx <espargos.pool.Pool.tx>`, which transmits custom IQ waveforms in IQ TX mode.
 
@@ -77,28 +77,28 @@ check excludes it. The CSI array retains an empty position for that antenna.
 Schedules across boards
 -------------------------
 
-A dictionary passed to :meth:`set_tx_config() <espargos.wifi_transceiver.WiFiTransceiver.set_tx_config>` applies the same configuration to
+A dictionary passed to :meth:`set_tx_config() <espargos.wifi.transceiver.WiFiTransceiver.set_tx_config>` applies the same configuration to
 every board. For different schedules per board, pass an
-:class:`espargos.wifi_tx.WiFiTxConfig <espargos.wifi_tx.WiFiTxConfig>`. :func:`espargos.wifi_tx.build_tx_config() <espargos.wifi_tx.build_tx_config>`
+:class:`espargos.wifi.tx.schedule.WiFiTxConfig <espargos.wifi.tx.schedule.WiFiTxConfig>`. :func:`espargos.wifi.tx.schedule.build_tx_config() <espargos.wifi.tx.schedule.build_tx_config>`
 converts a schedule expressed in common calibrated time into individual
 sensor clock times. This requires the corresponding WiFi clock calibration
 within one :doc:`clock group <clock-groups>` for all sensors on the common schedule.
 
-:meth:`get_tx_configs() <espargos.wifi_transceiver.WiFiTransceiver.get_tx_configs>` returns each board's configuration. :meth:`get_tx_config() <espargos.wifi_transceiver.WiFiTransceiver.get_tx_config>`
+:meth:`get_tx_configs() <espargos.wifi.transceiver.WiFiTransceiver.get_tx_configs>` returns each board's configuration. :meth:`get_tx_config() <espargos.wifi.transceiver.WiFiTransceiver.get_tx_config>`
 returns a single configuration only when the boards agree. For direct
 control of one board, use ``board.wifi_tx``.
 
 Transmit reports
 ----------------
 
-:meth:`board.wifi_tx.subscribe_reports(callback) <espargos.board_wifi_tx.WiFiTxCapability.subscribe_reports>` supplies decoded
-:class:`WiFiTxReportPacket <espargos.wifi_tx_packet.WiFiTxReportPacket>` messages. When received CSI matches a transmission,
-:attr:`CSICluster.tx_report <espargos.csi_cluster.CSICluster.tx_report>` contains the report and ``tx_index`` identifies the
+:meth:`board.wifi_tx.subscribe_reports(callback) <espargos.wifi.tx.capability.WiFiTxCapability.subscribe_reports>` supplies decoded
+:class:`WiFiTxReportPacket <espargos.wifi.tx.packet.WiFiTxReportPacket>` messages. When received CSI matches a transmission,
+:attr:`CSICluster.tx_report <espargos.wifi.native.cluster.CSICluster.tx_report>` contains the report and ``tx_index`` identifies the
 transmitting sensor. ``has_tx_report`` indicates whether a report is available.
 ``is_scheduled_tx`` identifies CSI from scheduled ESPARGOS transmissions, even
 if the transmit report has not arrived.
 
 CSI backlogs expose ``tx_timestamp``, ``tx_index``, ``tx_power`` and
 ``tx_rf_switch_state``. For phase processing that needs the transmit time,
-:func:`espargos.wifi_tx.correct_csi_tx_timestamps() <espargos.wifi_tx.correct_csi_tx_timestamps>` applies the timestamp correction
+:func:`espargos.wifi.tx.schedule.correct_csi_tx_timestamps() <espargos.wifi.tx.schedule.correct_csi_tx_timestamps>` applies the timestamp correction
 using the calibrated sensor clock offsets.

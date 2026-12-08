@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 from espargos import Pool, ConfigurationUpdate
-from espargos.ble_calibration import BLECalibration
+from espargos.ble.calibration import BLECalibration
 from test_ble_api import FakeBoard
 
 
@@ -137,7 +137,7 @@ class ConfigurationTests(unittest.TestCase):
             self.assertEqual(actual["channel-secondary"], [0, 0, 2, 0, 0, 2, 0, 0])
 
     def test_wifi_receiver_owns_channel_failure_invalidation(self):
-        from espargos.wifi_transceiver import WiFiTransceiver
+        from espargos.wifi.transceiver import WiFiTransceiver
 
         board = SimpleNamespace(host="wifi", wifi_rx=SimpleNamespace(set_channel_overrides=Mock(side_effect=OSError("lost reply"))))
         receiver = SimpleNamespace(boards=[board], invalidate_calibration=Mock())

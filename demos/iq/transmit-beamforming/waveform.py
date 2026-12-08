@@ -37,7 +37,7 @@ def load_iq(path, samples):
 
 
 def synthesized_waveform(beam):
-    from espargos.waveforms import CW, TwoTone, LFM, Noise, QPSK
+    from espargos.iq.tx.waveforms import CW, TwoTone, LFM, Noise, QPSK
 
     kind = beam["type"]
     if kind == "cw":

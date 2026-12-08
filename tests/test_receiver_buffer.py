@@ -3,7 +3,7 @@
 import threading
 import unittest
 from espargos import BufferPolicy, Pool
-from espargos.receiver_buffer import ReceiverBuffer
+from espargos.delivery.buffer import ReceiverBuffer
 from test_ble_api import FakeBoard
 
 

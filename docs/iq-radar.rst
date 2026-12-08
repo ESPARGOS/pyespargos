@@ -94,7 +94,7 @@ Working with the library
 
 1. **Choose transmitters and receivers.** Use :meth:`pool.select() <espargos.pool.Pool.select>` and
    :meth:`configure() <espargos.pool.AntennaSelection.configure>` to assign sensor modes, frequency and antenna feeds.
-2. **Prepare the waveforms.** Add signals through :attr:`pool.tx.signals <espargos.iq_transmitter.IQTransmitter.signals>` and set
+2. **Prepare the waveforms.** Add signals through :attr:`pool.tx.signals <espargos.iq.tx.transmitter.IQTransmitter.signals>` and set
    the replay length before calibration. See :doc:`iq-transmission` for
    waveform generation and steering.
 3. **Calibrate.** Call :meth:`pool.calibrate() <espargos.pool.Pool.calibrate>` to align the sensors. Measure the

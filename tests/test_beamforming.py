@@ -268,7 +268,7 @@ def test_unpaired_antenna_can_link_packet_phases():
 
 def test_packet_heard_only_on_single_feed_antennas_connects_two_polarizations():
     from espargos.beamforming import reconstruct_feeds
-    from espargos.csi_processing import estimate_channel_by_feed
+    from espargos.wifi.processing import estimate_channel_by_feed
 
     axes = MeasurementAxes(range(5), [2432e6], "same reference")
     # The middle packet links the two ends of the chain. The last packet
@@ -288,7 +288,7 @@ def test_packet_heard_only_on_single_feed_antennas_connects_two_polarizations():
 
 
 def test_opposite_packet_phases_preserve_the_wifi_field():
-    from espargos.csi_processing import coherent_average_csi
+    from espargos.wifi.processing import coherent_average_csi
 
     field = np.array([[1 + 2j, 0], [-1j, 3j]])
     result = coherent_average_csi(np.stack([field, -field]))

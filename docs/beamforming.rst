@@ -73,7 +73,7 @@ corrections put the antenna phases and amplitudes on a common scale.
 
    from time import monotonic
    from espargos import DirectionEstimator, Pool
-   from espargos.csi_processing import get_frequencies_lltf, scale_csi_by_reported_gain
+   from espargos.wifi.processing import get_frequencies_lltf, scale_csi_by_reported_gain
 
    channel = 5
    with Pool("192.168.1.2") as pool:

@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from espargos._iq_calibration.reciprocity_fit import (
+from espargos.iq.calibration.reciprocity_fit import (
     DisconnectedLinks,
     _fit_link,
     additional_reference,

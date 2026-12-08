@@ -4,12 +4,12 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from espargos.control_legacy import LegacyControllerResources
+from espargos.hardware.control_legacy import LegacyControllerResources
 from espargos.calibration import Antenna, AntennaCorrection, Calibration, CalibrationGroup, CalibrationState
-from espargos.waveforms import CW, LFM
+from espargos.iq.tx.waveforms import CW, LFM
 from espargos.steering import Beamspace, Weights
-from espargos._iq_calibration.pilots import pilots
-from espargos._iq_calibration.monitor_fit import _coherent_period, estimate
+from espargos.iq.calibration.pilots import pilots
+from espargos.iq.calibration.monitor_fit import _coherent_period, estimate
 from test_tx_signals import transmitter
 
 
@@ -138,7 +138,7 @@ def test_rate_only_configuration_has_no_empty_transmitter_list(monkeypatch):
 def test_explicit_rate_on_a_mixed_version_pool():
     from unittest.mock import Mock
     from espargos.board import EspargosAPIVersionError
-    from espargos.iq_transmitter import IQTransmitter
+    from espargos.iq.tx.transmitter import IQTransmitter
 
     tx = transmitter()
     new, early, stable = (Mock(api_version=v) for v in ((5, 0), (5, 0), (4, 4)))
@@ -167,7 +167,7 @@ def test_streamed_playback_clock_and_steering_credit():
     import struct
     import zlib
     from types import SimpleNamespace
-    from espargos.iq_tx_control import TXStatus
+    from espargos.iq.tx.control import TXStatus
 
     class Board:
         def subscribe_sensor_messages(self, *args):
@@ -204,7 +204,7 @@ def test_streamed_playback_clock_and_steering_credit():
 
 def test_half_rate_reciprocity_is_rejected_before_hardware_changes():
     from types import SimpleNamespace
-    from espargos._iq_calibration import reciprocity
+    from espargos.iq.calibration import reciprocity
 
     calls = []
     board = SimpleNamespace(iq=SimpleNamespace(get_config=lambda: {"modes": ["iq_tx"] * 8}))

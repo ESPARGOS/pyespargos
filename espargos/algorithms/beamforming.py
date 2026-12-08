@@ -9,7 +9,7 @@ caller-provided covariance matrix. Independent of any measurement format.
 from functools import lru_cache
 
 import numpy as np
-from .. import constants
+from espargos import constants
 
 __all__ = [
     "estimate_signal_count",

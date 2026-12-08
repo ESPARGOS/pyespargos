@@ -2,11 +2,11 @@ import unittest
 from unittest.mock import patch, Mock
 from types import SimpleNamespace
 import numpy as np
-from espargos.control_legacy import LegacyControllerResources
+from espargos.hardware.control_legacy import LegacyControllerResources
 from espargos.calibration import Antenna, Calibration, CalibrationGroup, AntennaCorrection, CalibrationState
-from espargos.csi_scoped_calibration import channels, estimate, apply_csi, states, calibrate
-from espargos.wifi_transceiver import CalibrationError
-from espargos import csi_processing
+from espargos.wifi.native.scoped_calibration import channels, estimate, apply_csi, states, calibrate
+from espargos.wifi.transceiver import CalibrationError
+from espargos.wifi import processing as csi_processing
 
 
 class ScopedCSITests(unittest.TestCase):
@@ -45,7 +45,7 @@ class ScopedCSITests(unittest.TestCase):
         correction = AntennaCorrection(state, 0.7, 12e-9)
         result = Calibration((CalibrationGroup((correction,)),))
         for fmt in ["lltf", "ht20", "he20"]:
-            from espargos.csi_scoped_calibration import frequencies
+            from espargos.wifi.native.scoped_calibration import frequencies
 
             f = frequencies(state, fmt)
             raw = 1 / correction.response(f)
@@ -138,7 +138,9 @@ class ScopedCSITests(unittest.TestCase):
     def test_groups_and_restore(self):
         p, b = self.fake_pool()
         selected = [Antenna("a", a) for a in [0, 2, 5]]
-        with patch("espargos.csi_scoped_calibration.compute_reference_path_delays", return_value=np.zeros((1, 2, 4))), patch("espargos.csi_scoped_calibration.estimate", side_effect=lambda c, pos, p, s: (np.zeros(len(pos)), np.zeros(len(pos)))):
+        with patch("espargos.wifi.native.scoped_calibration.compute_reference_path_delays", return_value=np.zeros((1, 2, 4))), patch(
+            "espargos.wifi.native.scoped_calibration.estimate", side_effect=lambda c, pos, p, s: (np.zeros(len(pos)), np.zeros(len(pos)))
+        ):
             result = calibrate(p, antennas=selected, duration=0.001)
         self.assertEqual([len(g.corrections) for g in result.groups], [2, 1])
         self.assertTrue(result.covers(states(p)[a] for a in selected))
@@ -150,7 +152,9 @@ class ScopedCSITests(unittest.TestCase):
     def test_reference_capture_keeps_active_groups_and_timing(self):
         p, board = self.fake_pool()
         antennas = [Antenna("a", i) for i in range(4)]
-        with patch("espargos.csi_scoped_calibration.compute_reference_path_delays", return_value=np.zeros((1, 2, 4))), patch("espargos.csi_scoped_calibration.estimate", side_effect=lambda c, pos, p, s: (np.zeros(len(pos)), np.zeros(len(pos)))):
+        with patch("espargos.wifi.native.scoped_calibration.compute_reference_path_delays", return_value=np.zeros((1, 2, 4))), patch(
+            "espargos.wifi.native.scoped_calibration.estimate", side_effect=lambda c, pos, p, s: (np.zeros(len(pos)), np.zeros(len(pos)))
+        ):
             left = calibrate(p, antennas=antennas[:2], duration=0.001)
             right = calibrate(p, antennas=antennas[2:], duration=0.001)
             active = p._owner.calibrations = left.merge(right)
@@ -168,7 +172,7 @@ class ScopedCSITests(unittest.TestCase):
 
     def test_failure_restores_without_publishing(self):
         p, b = self.fake_pool()
-        with patch("espargos.csi_scoped_calibration.compute_reference_path_delays", return_value=np.zeros((1, 2, 4))), patch("espargos.csi_scoped_calibration.estimate", side_effect=CalibrationError("missing")):
+        with patch("espargos.wifi.native.scoped_calibration.compute_reference_path_delays", return_value=np.zeros((1, 2, 4))), patch("espargos.wifi.native.scoped_calibration.estimate", side_effect=CalibrationError("missing")):
             with self.assertRaises(CalibrationError):
                 calibrate(p, antennas=list(states(p)), duration=0.001)
         self.assertFalse(p._owner.calibrations.groups)
@@ -179,7 +183,7 @@ class ScopedCSITests(unittest.TestCase):
 
 class ClusterApplicationTests(unittest.TestCase):
     def test_mask_and_channel_checks(self):
-        from espargos.csi_scoped_calibration import WiFiPacketCalibrations
+        from espargos.wifi.native.scoped_calibration import WiFiPacketCalibrations
 
         state = CalibrationState(Antenna("a", 2), "rx", 2437e6, 20e6, 3, 4, (("mode", "wifi"), ("primary", 6), ("secondary", 0)))
         correction = AntennaCorrection(state, 0.4, 1e-9)

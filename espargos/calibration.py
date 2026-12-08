@@ -93,7 +93,7 @@ class CalibrationState:
     @classmethod
     def from_iq_packet(cls, host, antid, packet, boot_id):
         """Validate RX against an actual packet and the device's current boot ID."""
-        from .iq_rx_stream import IQStreamPacket
+        from .iq.rx.stream import IQStreamPacket
 
         if isinstance(packet, IQStreamPacket):
             if not packet.synchronized:

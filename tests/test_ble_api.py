@@ -21,13 +21,13 @@ from espargos import (
     ClusterCollisionError,
     BLECalibrationError,
 )
-from espargos.clustering import ClusterAssembler
-from espargos.ble_processing import BLEPhase, Waveform, WaveformAlignment, estimate_phase
+from espargos.delivery.assembler import ClusterAssembler
+from espargos.ble.processing import BLEPhase, Waveform, WaveformAlignment, estimate_phase
 from test_ble_camera import record
 
 
 def reference_response(phase):
-    from espargos.ble_iq import BLEChannelResponse
+    from espargos.ble.iq import BLEChannelResponse
 
     offsets = np.linspace(-0.5e6, 0.5e6, 33)
     response = np.broadcast_to(phase.relative_phasors[..., None], (*phase.relative_phasors.shape, len(offsets)))
@@ -49,7 +49,7 @@ class FakeBoard(Board):
         self.ble = BLECapability(self)
         self.iq = SimpleNamespace(get_config=lambda: {"modes": self.modes})
         self.control = SimpleNamespace(get_json=lambda path: {"mode": self.controller_mode} if path == "get_controller_mode" else dict(self.config), post_json=self.post)
-        from espargos.control_legacy import LegacyControllerResources
+        from espargos.hardware.control_legacy import LegacyControllerResources
 
         self._resources = LegacyControllerResources(self.control)
         self.closed = False
@@ -117,7 +117,7 @@ class ClusterTests(unittest.TestCase):
         cluster = BLECluster("event", 0, message().payload, [BoardRevisionDensiflorus()])
         for a in range(8):
             cluster.add_message(0, message(a))
-        with patch("espargos.ble_iq.waveform", return_value=Waveform(np.ones(600, complex), 100, 500, 4, 0)), patch("espargos.ble_iq.align_waveforms", return_value=WaveformAlignment(0, 0.4, 0.99)):
+        with patch("espargos.ble.iq.waveform", return_value=Waveform(np.ones(600, complex), 100, 500, 4, 0)), patch("espargos.ble.iq.align_waveforms", return_value=WaveformAlignment(0, 0.4, 0.99)):
             phase = estimate_phase(cluster)
         self.assertEqual(phase.relative_phasors.shape, cluster.shape)
         self.assertTrue(phase.valid.all())
@@ -310,7 +310,7 @@ class GainMetadataTests(unittest.TestCase):
             BLEPacket(record(settings=settings, measured_gain=77))
 
     def test_phase_and_amplitude_remove_independent_sensor_gains(self):
-        from espargos.gain_phase_calibration import GAIN_PHASE_SHIFT_BY_GAIN_RAD
+        from espargos.hardware.gain_phase_calibration import GAIN_PHASE_SHIFT_BY_GAIN_RAD
 
         gains = [0, 15, 35, 43, 49, 55, 65, 75]
         settings = 37 | 2 << 8 | 40 << 16 | 1 << 24
@@ -333,13 +333,13 @@ class GainMetadataTests(unittest.TestCase):
         def relative(a, b, recovery=False):
             return np.angle(np.vdot(a.samples, b.samples)), 1.0
 
-        with patch("espargos.ble_iq.waveform", side_effect=wave), patch("espargos.ble_iq.align_waveforms", return_value=WaveformAlignment(0, 0, 1)):
+        with patch("espargos.ble.iq.waveform", side_effect=wave), patch("espargos.ble.iq.align_waveforms", return_value=WaveformAlignment(0, 0, 1)):
             phase = estimate_phase(cluster)
         expected *= np.conj(expected.flat[0])
         np.testing.assert_allclose(phase.relative_phasors, expected, atol=1e-6)
         np.testing.assert_allclose(phase.rms_amplitude, amplitudes, atol=1e-6)
         cluster.get_packet(0, 7).rx_gain = None
-        with patch("espargos.ble_iq.waveform", side_effect=wave), patch("espargos.ble_iq.align_waveforms", return_value=WaveformAlignment(0, 0, 1)):
+        with patch("espargos.ble.iq.waveform", side_effect=wave), patch("espargos.ble.iq.align_waveforms", return_value=WaveformAlignment(0, 0, 1)):
             partial = estimate_phase(cluster)
         position = cluster.get_sensor_position(0, 7)
         self.assertFalse(partial.valid[position])
@@ -396,7 +396,7 @@ class CalibrationTests(unittest.TestCase):
             receiver_phase = np.arange(8).reshape(receiver.shape) * 0.17
             ref_phase = receiver_phase - 2 * np.pi * frequency * board.revision.calib_trace_delays
             phase = BLEPhase(np.exp(1j * ref_phase), np.ones(receiver.shape), np.ones(receiver.shape, bool))
-            with patch("espargos.ble_calibration.align_packet_iq", return_value=SimpleNamespace(phase=lambda: phase)) as estimate, patch("espargos.ble_calibration.channel_response", return_value=reference_response(phase)):
+            with patch("espargos.ble.calibration.align_packet_iq", return_value=SimpleNamespace(phase=lambda: phase)) as estimate, patch("espargos.ble.calibration.channel_response", return_value=reference_response(phase)):
                 producer.start()
                 calibration = receiver.calibrate(samples=3, timeout=2)
                 producer.join()
@@ -410,10 +410,10 @@ class CalibrationTests(unittest.TestCase):
             self.assertTrue(calibration.matches(cluster))
             arrival_phase = np.arange(8).reshape(receiver.shape) * -0.23
             measured = BLEPhase(np.exp(1j * (receiver_phase + arrival_phase)), np.ones(receiver.shape), np.ones(receiver.shape, bool))
-            from espargos.ble_iq import BLEPacketIQ
+            from espargos.ble.iq import BLEPacketIQ
 
             iq = BLEPacketIQ(np.repeat(measured.relative_phasors[..., None], 128, axis=-1), 4e6, frequency, 2e6, np.zeros(receiver.shape), np.ones(receiver.shape), 0, (0, 0, 0))
-            with patch("espargos.ble_iq.align_packet_iq", return_value=iq):
+            with patch("espargos.ble.iq.align_packet_iq", return_value=iq):
                 corrected = receiver.apply_calibration(cluster).phase()
                 self.assertEqual(corrected.relative_phasors.shape, receiver.shape)
                 # Recover the incident phase after removing receiver and REF-only propagation.
@@ -433,7 +433,7 @@ class CalibrationTests(unittest.TestCase):
                     receiver.apply_calibration(cluster).phase()
 
     def test_capture_changes_preserve_calibration_but_tuning_does_not(self):
-        from espargos.ble_calibration import BLECalibration
+        from espargos.ble.calibration import BLECalibration
 
         for change, preserved in (({"decimation": 8}, True), ({"channel": 38}, False), ({"phy": "LE2M"}, False), ({"expert_gain_words": [1, 2, 3]}, False), ({"gain_mode": "expert"}, False)):
             with self.subTest(change=change), Pool([FakeBoard()]) as pool:
@@ -448,7 +448,7 @@ class CalibrationTests(unittest.TestCase):
                     self.assertEqual(receiver._calibrations[0].generation, board.config["generation"])
 
     def test_preserved_calibration_checks_first_packet_epoch(self):
-        from espargos.ble_calibration import BLECalibration
+        from espargos.ble.calibration import BLECalibration
 
         board = FakeBoard()
         with Pool([board]) as pool:
@@ -529,7 +529,7 @@ class CalibrationTests(unittest.TestCase):
                 return SimpleNamespace(phase=lambda: phase)
 
             producer = threading.Thread(target=reference)
-            with patch("espargos.ble_calibration.align_packet_iq", side_effect=align), patch("espargos.ble_calibration.channel_response", side_effect=lambda iq: reference_response(iq.phase())):
+            with patch("espargos.ble.calibration.align_packet_iq", side_effect=align), patch("espargos.ble.calibration.channel_response", side_effect=lambda iq: reference_response(iq.phase())):
                 producer.start()
                 result = receiver.calibrate(samples=2, timeout=2)
                 producer.join()

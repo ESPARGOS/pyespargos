@@ -2,7 +2,7 @@
 
 import numpy as np
 
-import espargos.csi_processing
+import espargos.wifi.processing
 from espargos._antenna_response import FREQUENCIES
 from espargos.polarization import inverse_jones_response, jones_response
 
@@ -12,11 +12,11 @@ def csi_frequencies(csi_format, channel, secondary):
         if secondary not in (1, 2):
             raise ValueError("HT40 Jones correction requires an above/below secondary channel")
         secondary_channel = channel + (4 if secondary == 1 else -4)
-        frequencies = espargos.csi_processing.get_frequencies_ht40(channel, secondary_channel)
+        frequencies = espargos.wifi.processing.get_frequencies_ht40(channel, secondary_channel)
     elif csi_format == "dsss":
-        frequencies = espargos.csi_processing.get_frequencies_lltf(channel)[9:-9]
+        frequencies = espargos.wifi.processing.get_frequencies_lltf(channel)[9:-9]
     else:
-        functions = {"lltf": espargos.csi_processing.get_frequencies_lltf, "ht20": espargos.csi_processing.get_frequencies_ht20, "he20": espargos.csi_processing.get_frequencies_he20}
+        functions = {"lltf": espargos.wifi.processing.get_frequencies_lltf, "ht20": espargos.wifi.processing.get_frequencies_ht20, "he20": espargos.wifi.processing.get_frequencies_he20}
         if csi_format not in functions:
             raise ValueError(f"Unsupported CSI format: {csi_format}")
         frequencies = functions[csi_format](channel)
@@ -31,7 +31,7 @@ class PolarizationMixin:
     def _center_frequency(self, csi_format):
         channel, secondary = self._polarization_channels()
         secondary_channel = channel + (4 if secondary == 1 else -4) if csi_format == "ht40" and secondary in (1, 2) else None
-        return espargos.csi_processing.get_center_frequency(channel, secondary_channel)
+        return espargos.wifi.processing.get_center_frequency(channel, secondary_channel)
 
     def _jones_response(self, csi_format, *, inverse):
         channel, secondary = self._polarization_channels()

@@ -3,9 +3,9 @@
 import unittest
 import json
 from unittest.mock import Mock, patch
-from espargos.control_legacy import LegacyControllerResources
+from espargos.hardware.control_legacy import LegacyControllerResources
 from espargos.board import Board, BoardControl, EspargosHTTPStatusError, EspargosAPIVersionError
-from espargos.board_wifi_rx import WiFiRxCapability
+from espargos.wifi.native.capability import WiFiRxCapability
 
 
 class WiFiRuntimeAPITests(unittest.TestCase):

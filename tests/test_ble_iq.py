@@ -5,9 +5,9 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 import numpy as np
-from espargos.ble_processing import Waveform, align_waveforms
-from espargos.ble_iq import BLEPacketIQ, BLEChannelResponse, align_packet_iq, channel_response
-from espargos.ble_calibration import fit_reference_response
+from espargos.ble.processing import Waveform, align_waveforms
+from espargos.ble.iq import BLEPacketIQ, BLEChannelResponse, align_packet_iq, channel_response
+from espargos.ble.calibration import fit_reference_response
 from espargos.sensor_calibration import SensorCalibration, ClockReferenceScope
 from demos.ble.common.beamforming import AdvertiserBeamformer, BeamformingConfig
 from espargos.algorithms.beamforming import steering_vectors_2d
@@ -21,7 +21,7 @@ class TimingTests(unittest.TestCase):
         waves = [Waveform(noise if a == 0 else shared * np.exp(-1j * 0.2 * a), 100, 800, 4, 0) for a in range(8)]
         packets = [SimpleNamespace(wave=w, crc_valid=True, qualified=True, rx_gain=0, phy=0, channel=37, prefix=bytes([0, 20])) for w in waves]
         cluster = SimpleNamespace(board_index=0, shape=(1, 2, 4), get_packet=lambda b, a: packets[a], get_sensor_position=lambda b, a: (b, a // 4, a % 4))
-        with patch("espargos.ble_iq.waveform", side_effect=lambda packet, *a, **kw: packet.wave):
+        with patch("espargos.ble.iq.waveform", side_effect=lambda packet, *a, **kw: packet.wave):
             iq = align_packet_iq(cluster)
         np.testing.assert_array_equal(iq.valid.ravel(), [False] + [True] * 7)
         np.testing.assert_allclose(np.angle(iq.phase().relative_phasors.ravel()[1:]), np.arange(7) * 0.2, atol=0.002)

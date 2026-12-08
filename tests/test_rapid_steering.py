@@ -7,15 +7,15 @@ import zlib
 import numpy as np
 import pytest
 
-from espargos.control_api import ControllerResources
+from espargos.hardware.control_api import ControllerResources
 from espargos.calibration import Antenna, AntennaCorrection, Calibration, CalibrationGroup, CalibrationState
-from espargos.iq_stream_protocol import Command, HEADER, MAGIC, VERSION, Uplink
-from espargos.iq_transmitter import IQTransmitter
-from espargos.iq_tx_control import _wait
+from espargos.iq.tx.protocol import Command, HEADER, MAGIC, VERSION, Uplink
+from espargos.iq.tx.transmitter import IQTransmitter
+from espargos.iq.tx.control import _wait
 from espargos.steering import Beamspace, Weights
-from espargos.stream_sources import Stream
-from espargos.tx_signal import TXSignal, TXSignals, _SignalSettings
-from espargos.waveforms import CW
+from espargos.iq.tx.sources import Stream
+from espargos.iq.tx.signals import TXSignal, TXSignals, _SignalSettings
+from espargos.iq.tx.waveforms import CW
 
 
 class Board:

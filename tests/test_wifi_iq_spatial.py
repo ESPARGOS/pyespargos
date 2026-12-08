@@ -148,7 +148,7 @@ def test_he_rejects_gain_transition_within_ltf(generators):
 
 
 def test_adc_positions_distinguish_consecutive_identical_phy_headers():
-    from espargos.wifi_iq.receiver import _WindowTiming
+    from espargos.wifi.iq.receiver import _WindowTiming
 
     timing = _WindowTiming((1, 2, 4))
     a, b = (0, 0, 0), (0, 0, 1)
@@ -163,7 +163,7 @@ def test_adc_positions_distinguish_consecutive_identical_phy_headers():
 
 
 def test_he_constellation_recovers_both_payload_streams(generators):
-    from espargos.wifi_iq.symbols import symbol_constellation
+    from espargos.wifi.iq.symbols import symbol_constellation
 
     _, he = generators
     tx, expected, _ = he.stimulus(streams=2, cp=3, symbols=2)

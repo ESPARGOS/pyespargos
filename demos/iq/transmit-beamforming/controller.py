@@ -9,7 +9,7 @@ from PyQt6.QtCore import QObject, QTimer, QUrl, pyqtProperty, pyqtSignal, pyqtSl
 from waveform import waveform, load_iq, default_beam_settings, synthesized_waveform
 from demos.iq.common.application import ESPARGOSIQApplication
 from espargos.steering import Beamspace
-from espargos.waveforms import IQSamples
+from espargos.iq.tx.waveforms import IQSamples
 from pathlib import Path
 
 

@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 import numpy as np
 from PyQt6 import QtCore
-from espargos.wifi_iq import gain_normalized_csi
+from espargos.wifi.iq import gain_normalized_csi
 from demos.wifi.camera.backend import CSICamera, run_camera
 from demos.wifi_iq.common.application import ESPARGOSWiFiIQApplication
 

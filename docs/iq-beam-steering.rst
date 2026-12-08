@@ -49,7 +49,7 @@ appears in the steering table, so the first beam holds its direction throughout.
 With an open pool configured for 80 MSa/s IQ transmission::
 
    from espargos.steering import Beamspace
-   from espargos.waveforms import LFM
+   from espargos.iq.tx.waveforms import LFM
 
    tx = pool.tx
    with tx.update(samples=256):

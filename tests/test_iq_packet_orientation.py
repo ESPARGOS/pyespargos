@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from espargos.iq_packet import IQChunkPacket
+from espargos.iq.rx.packet import IQChunkPacket
 
 
 class IQPacketOrientationTests(unittest.TestCase):

@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 from ble_waveforms import waveform
-from espargos.ble_decoder import decode
+from espargos.ble.decoder import decode
 
 
 class DemodulationTest(unittest.TestCase):

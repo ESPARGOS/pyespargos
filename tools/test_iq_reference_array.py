@@ -14,7 +14,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import espargos
-from espargos import iq_reference
+from espargos.iq.calibration import reference as iq_reference
 
 
 def verify_tones(pool, expected):

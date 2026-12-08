@@ -118,18 +118,18 @@ class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
     def _normalize_mac(mac: str) -> str:
         return str(mac).replace(":", "").lower()
 
-    def _build_schedule_lookup(self, pool_tx_config: espargos.wifi_tx.WiFiTxConfig):
+    def _build_schedule_lookup(self, pool_tx_config: espargos.wifi.tx.schedule.WiFiTxConfig):
         schedule_by_source_mac = {}
         calibration = self.receiver.calibration
         for board_index, (board_obj, board_config) in enumerate(zip(self.receiver.boards, pool_tx_config.board_configs)):
             for antid, mac in enumerate(board_config["mac_by_antid"]):
                 row, col = board_obj.revision.antenna_id_to_row_col(antid)
-                reference_start_s = board_config["start_by_antid"][antid] / espargos.wifi_tx.WIFI_TX_TIME_SCALE - calibration.timing_offsets[board_index, row, col]
+                reference_start_s = board_config["start_by_antid"][antid] / espargos.wifi.tx.schedule.WIFI_TX_TIME_SCALE - calibration.timing_offsets[board_index, row, col]
                 schedule_by_source_mac[self._normalize_mac(mac)] = {
                     "board_index": board_index,
                     "antid": antid,
                     "reference_start_s": reference_start_s,
-                    "period_s": board_config["period_by_antid"][antid] / espargos.wifi_tx.WIFI_TX_TIME_SCALE,
+                    "period_s": board_config["period_by_antid"][antid] / espargos.wifi.tx.schedule.WIFI_TX_TIME_SCALE,
                 }
         self._radar_schedule_by_source_mac = schedule_by_source_mac
 
@@ -193,15 +193,15 @@ class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
         period_by_sensor = np.full(sensor_shape, float(self.appconfig.get("period_us")) / 1e6, dtype=np.float64)
 
         try:
-            pool_tx_config = espargos.wifi_tx.build_tx_config(
+            pool_tx_config = espargos.wifi.tx.schedule.build_tx_config(
                 calibration=calibration,
                 active_by_sensor=True,
                 t0_by_sensor=t0_by_sensor,
                 period_by_sensor=period_by_sensor,
-                tx_power=espargos.wifi.WiFiTxPower(int(self.appconfig.get("tx_power"))),
-                tx_phy_mode=espargos.wifi.WiFiPhyMode(int(self.appconfig.get("tx_phymode"))),
-                tx_rate=espargos.wifi.WiFiPhyRate(int(self.appconfig.get("tx_rate"))),
-                rf_switch_state=espargos.sensor.RFSwitchState(int(self.appconfig.get("rfswitch_state"))),
+                tx_power=espargos.wifi.frames.WiFiTxPower(int(self.appconfig.get("tx_power"))),
+                tx_phy_mode=espargos.wifi.frames.WiFiPhyMode(int(self.appconfig.get("tx_phymode"))),
+                tx_rate=espargos.wifi.frames.WiFiPhyRate(int(self.appconfig.get("tx_rate"))),
+                rf_switch_state=espargos.hardware.sensor.RFSwitchState(int(self.appconfig.get("rfswitch_state"))),
             )
             self.receiver.set_tx_config(pool_tx_config)
         except Exception as exc:

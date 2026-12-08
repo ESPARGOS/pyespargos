@@ -6,8 +6,8 @@ import threading
 import copy
 import re
 
-import espargos.wifi_transceiver
-import espargos.sensor
+import espargos.wifi.transceiver
+import espargos.hardware.sensor
 
 from demos.common.config_manager import ConfigManager
 
@@ -144,7 +144,7 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
             rf = self.receiver.get_rf_switch()
         except ValueError:  # Boards use different inputs.
             rf = None
-        cfg_out["rf_switch"] = int(rf.value) if isinstance(rf, espargos.sensor.RFSwitchState) else -1
+        cfg_out["rf_switch"] = int(rf.value) if isinstance(rf, espargos.hardware.sensor.RFSwitchState) else -1
 
         # Pool-local reference CSI stream option -> UI fields
         cfg_out["show_reference"] = self.receiver.emit_calibration_csi
@@ -197,7 +197,7 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
 
                 # RF switch
                 if "rf_switch" in delta:
-                    self.receiver.set_rf_switch(espargos.sensor.RFSwitchState(int(delta["rf_switch"])))
+                    self.receiver.set_rf_switch(espargos.hardware.sensor.RFSwitchState(int(delta["rf_switch"])))
 
                 # Pool-local reference CSI stream option
                 if "show_reference" in delta:

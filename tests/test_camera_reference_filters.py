@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import pytest
-from espargos._iq_calibration import reference
+from espargos.iq.calibration import reference
 
 
 @pytest.mark.parametrize("failure", [False, True])

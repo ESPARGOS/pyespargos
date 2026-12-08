@@ -4,10 +4,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from espargos import iq_tone
-from espargos.control_legacy import LegacyControllerResources
-from espargos.board_iq import IQCapability
-from espargos.iq_receiver import IQReceiver
+from espargos.iq.calibration import tone as iq_tone
+from espargos.hardware.control_legacy import LegacyControllerResources
+from espargos.iq.capability import IQCapability
+from espargos.iq.rx.receiver import IQReceiver
 
 
 @pytest.fixture

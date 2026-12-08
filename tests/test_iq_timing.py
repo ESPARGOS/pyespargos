@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from espargos.calibration import Antenna, Calibration, CalibrationGroup, CalibrationState, AntennaCorrection
-from espargos.iq_tx_rx_delay import TxRxDelayCalibration
+from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
 
 
 def calibration():
@@ -33,7 +33,7 @@ def test_timing_requires_coherent_rx_and_tx_groups():
 
 
 def test_internal_probe_delay_fit():
-    from espargos._iq_calibration.delay import _delay
+    from espargos.iq.calibration.delay import _delay
 
     for samples in (256, 1024):
         frequencies = np.fft.fftfreq(samples)
@@ -52,7 +52,7 @@ def test_per_transmitter_delay_correction():
 
 
 def test_internal_probe_rejects_silence():
-    from espargos._iq_calibration.delay import _delay
+    from espargos.iq.calibration.delay import _delay
 
     with pytest.raises(ValueError, match="No clear"):
         _delay(np.zeros(256), 80e6)
@@ -74,7 +74,7 @@ def test_timing_survives_split_groups_from_the_same_measurement():
 
 
 def test_capture_cleanup_attempts_all_subscriptions():
-    from espargos._iq_calibration.capture import _Captures
+    from espargos.iq.calibration.capture import _Captures
     from types import SimpleNamespace
 
     calls = []
@@ -96,7 +96,7 @@ def test_capture_cleanup_attempts_all_subscriptions():
 @pytest.mark.parametrize("path,delays,match", [("invalid", None, "Choose reference"), ("antenna_r", None, "requires reference_delays")])
 def test_invalid_timing_route_does_not_touch_hardware(path, delays, match):
     from unittest.mock import Mock
-    from espargos._iq_calibration.delay import measure
+    from espargos.iq.calibration.delay import measure
 
     owner = Mock()
     with pytest.raises(ValueError, match=match):
@@ -106,12 +106,12 @@ def test_invalid_timing_route_does_not_touch_hardware(path, delays, match):
 
 def test_timing_without_both_roles_does_not_change_capture_settings():
     from unittest.mock import Mock, patch
-    from espargos._iq_calibration.delay import measure
+    from espargos.iq.calibration.delay import measure
 
     board = Mock(host="board")
     board.iq.get_config.return_value = {"modes": ["iq_rx"] * 8}
     owner = Mock(boards=[board])
-    with patch("espargos._iq_calibration.delay._rpc", return_value={}):
+    with patch("espargos.iq.calibration.delay._rpc", return_value={}):
         with pytest.raises(ValueError, match="needs running IQ receivers and transmitters"):
             measure(owner, [Antenna("board", 0)], "reference", None, 5)
     owner.refresh_calibration.assert_not_called()
@@ -120,13 +120,13 @@ def test_timing_without_both_roles_does_not_change_capture_settings():
 
 def test_invalid_timing_path_delay_does_not_change_capture_settings():
     from unittest.mock import Mock, patch
-    from espargos._iq_calibration.delay import measure
+    from espargos.iq.calibration.delay import measure
 
     board = Mock(host="board")
     board.iq.get_config.return_value = {"adc_decimation": 1, "modes": ["iq_tx", "iq_rx"] + ["wifi"] * 6}
     owner = Mock(boards=[board])
     tx, rx = Antenna("board", 0), Antenna("board", 1)
-    with patch("espargos._iq_calibration.delay._rpc", return_value={"sensors": [{"samples": 256}] * 8}):
+    with patch("espargos.iq.calibration.delay._rpc", return_value={"sensors": [{"samples": 256}] * 8}):
         with pytest.raises(ValueError, match="finite and nonnegative"):
             measure(owner, [tx, rx], "antenna_r", {(tx, rx): -1e-9}, 5)
     owner.refresh_calibration.assert_not_called()
@@ -136,7 +136,7 @@ def test_invalid_timing_path_delay_does_not_change_capture_settings():
 @pytest.mark.parametrize("restore_failure", [False, True])
 def test_timing_failure_restores_every_board_and_keeps_tx_muted(restore_failure):
     from unittest.mock import Mock, patch
-    from espargos._iq_calibration.delay import measure
+    from espargos.iq.calibration.delay import measure
 
     boards = [Mock(host=host) for host in ("board", "other")]
     config = {"adc_decimation": 1, "modes": ["iq_rx", "iq_tx"] + ["wifi"] * 6, "rf_switch": 2, "receivers": [], "trigger": {"mode": "off"}}
@@ -156,7 +156,7 @@ def test_timing_failure_restores_every_board_and_keeps_tx_muted(restore_failure)
         if payload == {"muted": True, "steering": {"phase_deg": [0] * 8, "delay_samples": [0] * 8}}:
             raise RuntimeError("prepare failed")
 
-    with patch("espargos._iq_calibration.delay._rpc", side_effect=rpc), patch("espargos._iq_calibration.delay._Captures") as captures, patch("espargos._iq_calibration.delay.compute_reference_path_delays", return_value=np.zeros((2, 2, 4))):
+    with patch("espargos.iq.calibration.delay._rpc", side_effect=rpc), patch("espargos.iq.calibration.delay._Captures") as captures, patch("espargos.iq.calibration.delay.compute_reference_path_delays", return_value=np.zeros((2, 2, 4))):
         for board in boards:
             board.revision.antenna_id_to_row_col.side_effect = lambda a: divmod(a, 4)
         with pytest.raises(ExceptionGroup if restore_failure else RuntimeError):
@@ -169,7 +169,7 @@ def test_timing_failure_restores_every_board_and_keeps_tx_muted(restore_failure)
 
 
 def test_common_pilot_matches_one_sensor_comb_and_has_independent_arrays():
-    from espargos._iq_calibration.pilots import pilots
+    from espargos.iq.calibration.pilots import pilots
 
     sensor_pilot = pilots(256)[0]
     common = pilots(256, mask=1)
@@ -182,7 +182,7 @@ def test_common_pilot_matches_one_sensor_comb_and_has_independent_arrays():
 
 
 def test_delay_cluster_wraps_at_the_probe_period():
-    from espargos._iq_calibration.delay import _delay_cluster
+    from espargos.iq.calibration.delay import _delay_cluster
 
     period = 3200e-9
     cluster = _delay_cluster([period - 1e-9, 0, 1e-9, 40e-9], period)
@@ -191,7 +191,7 @@ def test_delay_cluster_wraps_at_the_probe_period():
 
 
 def test_group_probe_rejects_loud_reflection_and_unstable_links():
-    from espargos._iq_calibration.delay import _group_probe_delay
+    from espargos.iq.calibration.delay import _group_probe_delay
 
     freq = np.fft.fftfreq(256, 1 / 80e6)
 

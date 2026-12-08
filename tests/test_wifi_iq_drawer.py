@@ -172,7 +172,7 @@ def test_camera_renders_known_wifi_iq_polarization_with_missing_feed(offset, one
     import numpy as np
     from espargos.algorithms.beamforming import steering_vectors_2d
     from espargos import Pool
-    from espargos.csi_processing import get_frequencies_lltf
+    from espargos.wifi.processing import get_frequencies_lltf
     from espargos.polarization import antenna_response
     from demos.wifi_iq.camera.main import WiFiIQCamera
     from demos.common.config_manager import ConfigManager

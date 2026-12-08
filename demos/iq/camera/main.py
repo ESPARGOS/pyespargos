@@ -31,8 +31,8 @@ import espargos
 from demos.common.camera.view import CameraView
 from demos.common.application import CombinedArrayMixin
 from espargos import CHUNK_SAMPLES
-from espargos.iq_packet import IQ_SYNC_INFO_GRID_SYNCED
-from espargos.iq_rx_stream import receive_sample_rate
+from espargos.iq.rx.packet import IQ_SYNC_INFO_GRID_SYNCED
+from espargos.iq.rx.stream import receive_sample_rate
 from demos.iq.common.application import IQCaptureApplication
 from demos.iq.camera.processing import DirectionHistory, peak_directions
 from demos.iq.camera.worker import process_capture, initialize_processor

@@ -17,9 +17,10 @@ import PyQt6.QtCore
 
 from demos.common.application import ESPARGOSApplication
 
-from espargos import Pool, iq_tone
-from espargos.iq_rx_stream import receive_sample_rate
-from espargos.iq_receiver import IQReceiver, iq_receiver_config
+from espargos import Pool
+from espargos.iq.calibration import tone as iq_tone
+from espargos.iq.rx.stream import receive_sample_rate
+from espargos.iq.rx.receiver import IQReceiver, iq_receiver_config
 
 __all__ = ["ESPARGOSIQApplication", "IQCaptureApplication", "IQController"]
 

@@ -4,7 +4,7 @@ import struct
 import numpy as np
 
 from ble_waveforms import interop_cases
-from espargos.ble_packet import BLEPacket
+from espargos.ble.packet import BLEPacket
 from espargos import BLECluster, SensorMessage, BoardRevisionDensiflorus
 
 
@@ -30,7 +30,7 @@ def test_host_decoder_interoperability():
                 cluster.add_message(0, SensorMessage(antenna << 29 | 1, antenna, BLEPacket(data)))
             assert cluster.complete
             if packet.coding:
-                from espargos.ble_calibration import BLECalibration
+                from espargos.ble.calibration import BLECalibration
 
                 calibration = BLECalibration(None, 0, packet.generation, packet.settings, phy, {a: (packet.clock_epoch, packet.receiver_epoch) for a in range(8)})
                 assert calibration.matches(cluster)

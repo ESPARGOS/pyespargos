@@ -11,7 +11,7 @@ import PyQt6.QtCore
 sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 
 import espargos
-import espargos.csi_packet
+import espargos.wifi.native.packet
 from demos.wifi.common.application import CSIBacklogMixin, ESPARGOSWiFiApplication, SingleCSIFormatMixin
 from demos.common.application import CombinedArrayMixin
 
@@ -152,7 +152,7 @@ class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
 
     @staticmethod
     def _subcarrier_bounds_for_format(preamble_format):
-        subcarrier_indices = espargos.csi_packet.get_csi_format_subcarrier_indices(preamble_format)
+        subcarrier_indices = espargos.wifi.native.packet.get_csi_format_subcarrier_indices(preamble_format)
         return int(subcarrier_indices[0]), int(subcarrier_indices[-1])
 
     @staticmethod
@@ -178,12 +178,12 @@ class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
 
     def _subcarrier_array_index(self, preamble_format):
         selected = int(np.clip(self.subcarrier, *self._subcarrier_bounds_for_format(preamble_format)))
-        subcarrier_indices = espargos.csi_packet.get_csi_format_subcarrier_indices(preamble_format)
+        subcarrier_indices = espargos.wifi.native.packet.get_csi_format_subcarrier_indices(preamble_format)
         return int(np.argmin(np.abs(subcarrier_indices - selected)))
 
     def _compute_power_datapoints(self, preamble_format, csi_backlog, rx_gain_backlog, fft_gain_backlog):
         csi = np.array(csi_backlog, copy=True)
-        csi = espargos.csi_processing.scale_csi_by_reported_gain(csi, rx_gain_backlog, fft_gain_backlog)
+        csi = espargos.wifi.processing.scale_csi_by_reported_gain(csi, rx_gain_backlog, fft_gain_backlog)
 
         if getattr(self, "_use_combined_array", False):
             csi = self.pool.geometry.in_grid_order(csi)

@@ -210,7 +210,7 @@ radio overlay alone. Both demos refer CSI amplitudes to RX gain index 20,
 using each antenna's gain during the selected training field. This also applies
 to manual gain. The camera's receiver power readout stays in dBFS so it still
 shows the level at the ADC. For the same amplitude correction in SDK code,
-use ``espargos.wifi_iq.gain_normalized_csi(csi, rx_gain)``. For spatial CSI,
+use ``espargos.wifi.iq.gain_normalized_csi(csi, rx_gain)``. For spatial CSI,
 pass the measurement's own ``rx_gain``. An antenna with an unknown gain or a
 custom expert gain table has no calibrated amplitude and yields NaN.
 For an example of estimating direction and polarization from calibrated

@@ -10,7 +10,7 @@ from demos.common.application import CombinedArrayMixin
 
 from demos.wifi.common.polarization import PolarizationMixin
 
-import espargos.csi_processing
+import espargos.wifi.processing
 import espargos.polarization
 import numpy as np
 import argparse
@@ -56,9 +56,9 @@ class EspargosDemoPolarization(PolarizationMixin, CSIBacklogMixin, CombinedArray
             return
 
         csi_format, csi_backlog, rx_gain_backlog, fft_gain_backlog, rfswitch_state = result
-        csi_backlog = espargos.csi_processing.scale_csi_by_reported_gain(csi_backlog, rx_gain_backlog, fft_gain_backlog)
+        csi_backlog = espargos.wifi.processing.scale_csi_by_reported_gain(csi_backlog, rx_gain_backlog, fft_gain_backlog)
 
-        separated = espargos.csi_processing.separate_feeds(csi_backlog, rfswitch_state)
+        separated = espargos.wifi.processing.separate_feeds(csi_backlog, rfswitch_state)
         if separated is None:
             self.logger.warning("Must have measurements for both R and L feeds to compute polarization (is RF switch in random mode?)")
             return

@@ -1,31 +1,9 @@
-#!/usr/bin/env python
+"""SDK for operating ESPARGOS arrays."""
 
-from . import board
-from . import constants
-from . import csi_compression
-from . import csi_calibration
-from . import csi_association
-from . import csi_backlog
-from . import csi_packet
-from . import csi_cluster
-from . import wifi_transceiver
-from . import wifi_tx
-from . import wifi_tx_packet
-from . import sensor
-from . import sensor_backlog
-from . import sensor_cluster
-from . import algorithms
-from .array_geometry import AperturePose, ArrayGeometry, AntennaOrientation
-from . import polarization
-from . import csi_processing
-from . import pool
-from . import revisions
-from . import sensor_calibration
-from . import gain_phase_calibration
-from . import uart
-from . import wifi
-from . import board_wifi_rx
-from . import board_wifi_tx
+import logging as _logging
+import sys as _sys
+
+from . import algorithms, polarization, steering
 from .board import (
     Board,
     BoardCapability,
@@ -36,16 +14,14 @@ from .board import (
     EspargosUnexpectedResponseError,
     SensorMessageSubscription,
 )
-from .csi_backlog import CSIBacklog, exclude_11b, source_mac_matches
-from .csi_calibration import CSICalibration
-from .csi_cluster import CSICluster
-from .csi_association import FrameCandidate, FrameMatch, FrameSignature
-from .csi_packet import CSIPacket
-from .wifi_transceiver import WiFiTransceiver
-from .wifi_tx import WiFiTxConfig
-from .wifi_tx_packet import WiFiTxReportPacket
+from .pool import Pool, Aperture, AntennaSelection
+from .clock_group import ClockGroup
+from .array_geometry import AperturePose, ArrayGeometry, AntennaOrientation
+from .calibration import Antenna, CalibrationState, AntennaCorrection, CalibrationGroup, Calibration, CalibrationError, PacketReference
+from .sensor_calibration import ClockReferenceScope, SensorCalibration
+from .configuration import ConfigurationContext, ConfigurationUpdate
 from .revisions import BoardRevision, BoardRevisionDensiflorus
-from .sensor import (
+from .hardware.sensor import (
     RFSwitchState,
     SensorFragment,
     SensorFragmentHeader,
@@ -53,12 +29,13 @@ from .sensor import (
     SensorMessageReassembler,
     SensorPacket,
 )
-from .sensor_backlog import BacklogField, SensorBacklog
-from .sensor_calibration import ClockReferenceScope, SensorCalibration
-from .calibration import Antenna, CalibrationState, AntennaCorrection, CalibrationGroup, Calibration, CalibrationError, PacketReference
-from . import waveforms, steering
-from .sensor_cluster import ClusterCollisionError, SensorCluster
-from .wifi import (
+from .delivery.backlog import BacklogField, SensorBacklog
+from .delivery.buffer import BufferPolicy, BufferStats
+from .delivery.cluster import ClusterCollisionError, SensorCluster
+from .delivery.subscriptions import ClusterSource, Subscription
+from .wifi.association import FrameCandidate, FrameMatch, FrameSignature
+from .wifi.backlog import CSIBacklog, exclude_11b, source_mac_matches
+from .wifi.frames import (
     FrameControl,
     SequenceControl,
     WiFiFrameKey,
@@ -66,13 +43,29 @@ from .wifi import (
     WiFiPhyRate,
     WiFiTxPower,
 )
-from . import board_iq
-from .board_iq import IQCapability
-from .iq_backlog import IQBacklog
-from .iq_cluster import CHUNK_SAMPLES, IQCluster
-from .iq_rx_stream import IQStreamBlock, IQStreamPacket
-from .iq_accum_cluster import IQAccumCluster
-from .iq_packet import (
+from .wifi.iq import WiFiIQPacket, WiFiIQCapability, WiFiIQReceiver
+from .wifi.native.calibration import CSICalibration
+from .wifi.native.capability import WiFiRxCapability
+from .wifi.native.cluster import CSICluster
+from .wifi.native.packet import CSIPacket
+from .wifi.transceiver import WiFiTransceiver
+from .wifi.tx.capability import WiFiTxCapability
+from .wifi.tx.packet import WiFiTxReportPacket
+from .wifi.tx.schedule import WiFiTxConfig
+from .ble.backlog import BLEBacklog
+from .ble.calibration import BLECalibration
+from .ble.capability import BLECapability
+from .ble.cluster import BLECluster
+from .ble.iq import BLEPacketIQ, BLEChannelResponse
+from .ble.packet import BLEPacket
+from .ble.processing import BLEPhase
+from .ble.receiver import BLEReceiver, BLECalibrationError
+from .iq.capability import IQCapability
+from .iq.rx.accum_cluster import IQAccumCluster
+from .iq.rx.backlog import IQBacklog
+from .iq.rx.cluster import CHUNK_SAMPLES, IQCluster
+from .iq.rx.measurements import IQMeasurements
+from .iq.rx.packet import (
     IQ_ACCUM_TYPE_HEADER,
     IQ_CHUNK_TYPE_HEADER,
     IQ_CHUNK_SAMPLE_WORDS,
@@ -82,41 +75,24 @@ from .iq_packet import (
     IQAccumPacket,
     IQChunkPacket,
 )
-from .iq_signal_capture import (
+from .iq.rx.receiver import DECIM_TO_FS, SENSOR_COUNT, IQCalibrationError, IQReceiver, iq_receiver_config
+from .iq.rx.signal_capture import (
     IQ_SIGNAL_BANK_CHUNKS,
     IQ_SIGNAL_MAX_CAPTURE_CHUNKS,
     IQSignalAssembler,
     IQSignalCapture,
 )
-from .iq_measurements import IQMeasurements
-from .iq_receiver import DECIM_TO_FS, SENSOR_COUNT, IQCalibrationError, IQReceiver, iq_receiver_config
-from .iq_transmitter import IQTransmitter
-from .clock_group import ClockGroup
-from .pool import Pool, Aperture, AntennaSelection
-import logging as _logging
-import sys as _sys
-
-board.Board.register_capability("wifi_rx", board_wifi_rx.WiFiRxCapability)
-board.Board.register_capability("wifi_tx", board_wifi_tx.WiFiTxCapability)
-board.Board.register_capability("iq", board_iq.IQCapability)
-
-from .wifi_iq import WiFiIQPacket, WiFiIQCapability, WiFiIQReceiver
-from .board_ble import BLECapability
-from .ble_packet import BLEPacket
-from .ble_cluster import BLECluster
-from .ble_backlog import BLEBacklog
-from .delivery import ClusterSource, Subscription
-from .ble_receiver import BLEReceiver, BLECalibrationError
-from .ble_calibration import BLECalibration
-from .ble_processing import BLEPhase
-from .ble_iq import BLEPacketIQ, BLEChannelResponse
+from .iq.rx.stream import IQStreamBlock, IQStreamPacket
+from .iq.tx.transmitter import IQTransmitter
 from .beamforming import DirectionEstimator, BeamformingHistory, DirectionEstimate, SpatialMeasurement, MeasurementAxes, fit_polarized_wave
-from .receiver_buffer import BufferPolicy, BufferStats
-from .configuration import ConfigurationContext, ConfigurationUpdate
 
-board.Board.register_capability("wifi_iq", WiFiIQCapability)
+Board.register_capability("wifi_rx", WiFiRxCapability)
+Board.register_capability("wifi_tx", WiFiTxCapability)
+Board.register_capability("iq", IQCapability)
+Board.register_capability("wifi_iq", WiFiIQCapability)
+Board.register_capability("ble", BLECapability)
+
 Pool.register_receiver("wifi_iq", WiFiIQReceiver, sensor_mode="wifi_iq")
-board.Board.register_capability("ble", BLECapability)
 Pool.register_receiver("wifi", WiFiTransceiver, sensor_mode="wifi")
 Pool.register_receiver("iq", IQReceiver, sensor_mode="iq_rx")
 Pool.register_receiver("ble", BLEReceiver, sensor_mode="ble")

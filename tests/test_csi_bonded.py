@@ -7,11 +7,11 @@ import struct
 import numpy as np
 import pytest
 
-from espargos import csi_compression, csi_packet
-from espargos.csi_cluster import CSICluster
+from espargos.wifi.native import compression as csi_compression, packet as csi_packet
+from espargos.wifi.native.cluster import CSICluster
 from espargos.revisions import BoardRevisionDensiflorus
-from espargos.sensor import SensorMessage
-from espargos.wifi import WiFiFrameKey
+from espargos.hardware.sensor import SensorMessage
+from espargos.wifi.frames import WiFiFrameKey
 
 
 @pytest.mark.parametrize("secondary", [1, 2])

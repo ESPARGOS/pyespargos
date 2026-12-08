@@ -11,7 +11,7 @@ import numpy as np
 
 __all__ = ["estimate_toas_rootmusic", "fdomain_to_tdomain_pdp_music", "fdomain_to_tdomain_pdp_mvdr"]
 
-from .. import constants
+from espargos import constants
 
 
 def _chunk_subcarriers(csi_fdomain: np.ndarray, chunksize):

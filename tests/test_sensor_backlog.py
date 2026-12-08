@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from espargos.sensor_backlog import BacklogField, SensorBacklog
+from espargos.delivery.backlog import BacklogField, SensorBacklog
 
 
 def test_incremental_reads_follow_insertions_across_wrap_resize_and_clear():

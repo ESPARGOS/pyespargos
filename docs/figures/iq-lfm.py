@@ -7,7 +7,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from espargos.waveforms import LFM
+from espargos.iq.tx.waveforms import LFM
 
 plt.rcParams.update({"font.family": "sans-serif", "font.size": 12, "svg.fonttype": "path", "svg.hashsalt": "iq-lfm"})
 iq = LFM(start_hz=-20e6, stop_hz=20e6, duration_s=1e-6, delay_s=0.2e-6).synthesize(samples=256)

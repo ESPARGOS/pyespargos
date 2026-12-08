@@ -12,7 +12,7 @@ from aiohttp import web
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parents[1]))
 
-from espargos.uart import UARTClient, UARTProtocolError, UARTTimeoutError, is_uart_host
+from espargos.hardware.uart import UARTClient, UARTProtocolError, UARTTimeoutError, is_uart_host
 
 ASSET_TYPES = {".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml"}
 

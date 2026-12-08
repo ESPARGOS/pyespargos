@@ -12,11 +12,11 @@ from collections.abc import Callable
 import math
 
 from .calibration import Antenna
-from .control_legacy import check_iq_rx_settings, iq_tx_settings
-from .csi_processing import get_center_frequency
-from .iq_packet import DECIM_TO_FS
-from .iq_rx_stream import IQ_RX_STREAM_RATES, receive_sample_rate
-from .iq_tx_control import _rpc, _wait
+from .hardware.control_legacy import check_iq_rx_settings, iq_tx_settings
+from .wifi.processing import get_center_frequency
+from .iq.rx.packet import DECIM_TO_FS
+from .iq.rx.stream import IQ_RX_STREAM_RATES, receive_sample_rate
+from .iq.tx.control import _rpc, _wait
 
 _ROUTES = {"isolated": 0, "reference": 1, "antenna_r": 2, "antenna_l": 3, "random": 4}
 _PLANNERS = {}
@@ -84,7 +84,7 @@ def _selected_paths(ctx, output):
 
 
 def _ble(ctx, options):
-    from .ble_packet import channel_frequency
+    from .ble.packet import channel_frequency
 
     _validate(options, ("channel", "frequency_hz", "rx_gain", "gain_mode", "output"))
     settings = {k: v for k, v in options.items() if k in ("channel", "rx_gain", "gain_mode")}

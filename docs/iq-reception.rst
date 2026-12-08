@@ -32,7 +32,7 @@ calibration measures and how to apply the corrections:
        pool.start_processing()
        input("Capturing. Press Enter to stop... ")
 
-In this example the callback receives matching samples from all eight antennas. :attr:`cluster.iq <espargos.iq_cluster.IQCluster.iq>` is a
+In this example the callback receives matching samples from all eight antennas. :attr:`cluster.iq <espargos.iq.rx.cluster.IQCluster.iq>` is a
 complex NumPy array with shape ``(boards, rows, columns, 256)``. For one board,
 that is ``(1, 2, 4, 256)``.
 To locate a weak source, you can integrate calibrated samples over several
@@ -42,7 +42,7 @@ moving transmitter. See :ref:`direction-iq` for a complete example.
 .. note::
 
    **Why 256 samples?** The firmware sends IQ samples in fixed blocks called
-   *chunks*, each containing 256 complex samples per antenna. :class:`IQReceiver <espargos.iq_receiver.IQReceiver>` groups
+   *chunks*, each containing 256 complex samples per antenna. :class:`IQReceiver <espargos.iq.rx.receiver.IQReceiver>` groups
    matching chunks from all antennas into one cluster. This is the transfer
    size, not a limit on capture length. For a longer waveform or FFT, combine
    consecutive chunks from the same capture burst. Four chunks give you 1024
@@ -135,7 +135,7 @@ The Trigger Modes
 
 Set ``trigger`` to an object with a mode name and its settings. This replaces
 all trigger settings, using defaults for fields you leave out. Omit ``trigger``
-to keep the current settings. :meth:`pool.boards[0].iq.get_config()["trigger"] <espargos.board_iq.IQCapability.get_config>` returns the
+to keep the current settings. :meth:`pool.boards[0].iq.get_config()["trigger"] <espargos.iq.capability.IQCapability.get_config>` returns the
 controller configuration, including defaults. To wait until every selected IQ
 receiver has applied a change, use ``board.iq.set_config_and_wait(settings)``.
 It returns the acknowledged generation, including for quiet triggers. A timeout
@@ -244,7 +244,7 @@ the output interval in units of 256 received samples. For example::
 
 This produces 1024-sample vectors at intervals of 32768 chunks.
 ``receiver.measurements["accumulate"]``
-delivers :class:`IQAccumCluster <espargos.iq_accum_cluster.IQAccumCluster>` objects. The :attr:`iq <espargos.iq_accum_cluster.IQAccumCluster.iq>` attribute contains the averages.
+delivers :class:`IQAccumCluster <espargos.iq.rx.accum_cluster.IQAccumCluster>` objects. The :attr:`iq <espargos.iq.rx.accum_cluster.IQAccumCluster.iq>` attribute contains the averages.
 With this predicate, the callback receives a window only when all active receivers have
 accumulated matching source chunks. This keeps their measurements comparable
 when packets are lost or acquisition falls behind. At high input rates the

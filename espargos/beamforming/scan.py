@@ -4,11 +4,11 @@ from operator import index
 
 import numpy as np
 
-from .._antenna_response import FREQUENCIES
-from ..algorithms.beamforming import beamspace_axis, steering_vectors_2d
-from ..array_geometry import AntennaOrientation, ArrayGeometry
-from ..constants import ANTENNA_SEPARATION
-from ..polarization import jones_response
+from espargos._antenna_response import FREQUENCIES
+from espargos.algorithms.beamforming import beamspace_axis, steering_vectors_2d
+from espargos.array_geometry import AntennaOrientation, ArrayGeometry
+from espargos.constants import ANTENNA_SEPARATION
+from espargos.polarization import jones_response
 from .estimator import DirectionEstimate, _PacketScan, _estimate_window, _validate_source_count, beamform
 from .measurements import SpatialMeasurement, MeasurementAxes
 

@@ -7,9 +7,9 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pytest
 
-from espargos.iq_receiver import IQCalibrationError
+from espargos.iq.rx.receiver import IQCalibrationError
 from clock_group_helpers import iq_receiver
-from espargos._iq_calibration import reference
+from espargos.iq.calibration import reference
 
 
 @pytest.mark.parametrize("phase_change", [0, 0.8])
@@ -47,7 +47,7 @@ def test_held_out_broadband_reference(phase_change):
         patch.object(reference, "reference_session", return_value=nullcontext((center, rate))),
         patch.object(reference, "acquire_grid", return_value=[1]),
         patch.object(reference, "collect", side_effect=[capture(0), capture(phase_change)]),
-        patch("espargos.iq_receiver.compute_reference_path_delays", return_value=delays.reshape(1, 2, 4)),
+        patch("espargos.iq.rx.receiver.compute_reference_path_delays", return_value=delays.reshape(1, 2, 4)),
     ):
         if phase_change:
             with pytest.raises(IQCalibrationError, match="validation residual"):
@@ -63,7 +63,7 @@ def test_held_out_broadband_reference(phase_change):
 
 
 def test_downsample_pilot_retry_switches_radio_and_trigger_together():
-    from espargos._iq_calibration import stream
+    from espargos.iq.calibration import stream
 
     center, rate = 2440000000, 16000
     board = Mock()

@@ -341,13 +341,13 @@ matches the capture:
        for _ in range(100):
            pool.run(timeout=0.05)
 
-:attr:`pool.iq.calibration <espargos.iq_receiver.IQReceiver.calibration>` holds
+:attr:`pool.iq.calibration <espargos.iq.rx.receiver.IQReceiver.calibration>` holds
 the latest receive model, with NaN outside its selection.
-:meth:`cal_correction() <espargos.iq_receiver.IQReceiver.cal_correction>` evaluates
+:meth:`cal_correction() <espargos.iq.rx.receiver.IQReceiver.cal_correction>` evaluates
 it on an FFT grid. For stored groups or a different sensor order, use
 :meth:`Calibration.response() <espargos.calibration.Calibration.response>` instead.
 
-The lower-level :meth:`receiver.calibrate() <espargos.iq_receiver.IQReceiver.calibrate>`
+The lower-level :meth:`receiver.calibrate() <espargos.iq.rx.receiver.IQReceiver.calibrate>`
 returns a :class:`SensorCalibration <espargos.sensor_calibration.SensorCalibration>`.
 Prefer the pool API for selections and mixed RX/TX roles.
 

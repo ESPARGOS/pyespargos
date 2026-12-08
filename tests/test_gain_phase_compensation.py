@@ -5,8 +5,8 @@ from clock_group_helpers import iq_receiver
 import numpy as np
 
 import espargos
-from espargos.iq_backlog import IQBacklog
-from espargos.iq_cluster import CHUNK_SAMPLES, IQCluster
+from espargos.iq.rx.backlog import IQBacklog
+from espargos.iq.rx.cluster import CHUNK_SAMPLES, IQCluster
 
 
 class _FakePool:
@@ -38,7 +38,7 @@ class IQGainPhaseTests(unittest.TestCase):
         self.assertFalse(pool.gain_phase_compensation)
 
     def test_cluster_uses_per_sample_gain_metadata(self):
-        phase = np.asarray(espargos.gain_phase_calibration.GAIN_PHASE_SHIFT_BY_GAIN_RAD)
+        phase = np.asarray(espargos.hardware.gain_phase_calibration.GAIN_PHASE_SHIFT_BY_GAIN_RAD)
         gain_pattern = np.resize(np.asarray([31, 32, 40, 41], dtype=np.uint8), CHUNK_SAMPLES)
         received = np.exp(1j * phase[gain_pattern]).astype(np.complex64)
         payload = SimpleNamespace(
@@ -75,7 +75,7 @@ class IQGainPhaseTests(unittest.TestCase):
         pool = _FakePool()
         backlog = IQBacklog(pool.measurements["interval"], delivery="first", accept_when=lambda c: c.expected_sensors_present, fields={"iq"}, size=2)
         iq = np.ones((1, 2, 4, CHUNK_SAMPLES), dtype=np.complex64)
-        from espargos.sensor_cluster import ClusterID
+        from espargos.delivery.cluster import ClusterID
 
         pool.callback(SimpleNamespace(id=ClusterID(), iq=iq, chunk_index=1, host_timestamp=0.0))
         np.testing.assert_array_equal(backlog.get("iq")[-1], iq)
@@ -86,7 +86,7 @@ if __name__ == "__main__":
 
 
 def test_integer_gain_fast_path_matches_float_metadata_and_broadcasting():
-    from espargos.gain_phase_calibration import apply
+    from espargos.hardware.gain_phase_calibration import apply
 
     for gains in [np.arange(77, dtype=np.uint8), np.array(40), np.array([0, 31, 76])]:
         values = np.ones(gains.shape + (5,), dtype=np.complex64)
@@ -95,7 +95,7 @@ def test_integer_gain_fast_path_matches_float_metadata_and_broadcasting():
 
 def test_invalid_metadata_behavior_is_preserved():
     import pytest
-    from espargos.gain_phase_calibration import apply
+    from espargos.hardware.gain_phase_calibration import apply
 
     for gains in [np.array([-1, 40]), np.array([127, 40], dtype=np.uint8), np.array([1.5, 40])]:
         with pytest.raises(ValueError):

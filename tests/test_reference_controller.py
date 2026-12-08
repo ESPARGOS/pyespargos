@@ -3,9 +3,9 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from espargos.control_legacy import LegacyControllerResources
+from espargos.hardware.control_legacy import LegacyControllerResources
 from espargos import Board, Pool
-from espargos.controller_reference import prepare_packet_reference
+from espargos.hardware.controller_reference import prepare_packet_reference
 
 
 def test_unplaced_master_can_supply_reference_for_an_aperture():

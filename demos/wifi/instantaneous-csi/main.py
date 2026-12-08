@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import numpy as np
 from demos.wifi.common.instantaneous_csi import InstantaneousCSI
 from demos.wifi.common.application import ESPARGOSWiFiApplication
-from espargos.csi_processing import scale_csi_by_reported_gain
+from espargos.wifi.processing import scale_csi_by_reported_gain
 
 
 class EspargosDemoInstantaneousCSI(InstantaneousCSI, ESPARGOSWiFiApplication):

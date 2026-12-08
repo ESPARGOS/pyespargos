@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import logging
 from PyQt6 import QtCore
-from espargos.board_ble import BLECapability
+from espargos.ble.capability import BLECapability
 
 
 class BLEController(QtCore.QObject):

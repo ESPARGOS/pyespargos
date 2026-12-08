@@ -4,7 +4,7 @@ import zlib
 import numpy as np
 import pytest
 
-from espargos.iq_packet import IQAccumPacket
+from espargos.iq.rx.packet import IQAccumPacket
 
 
 def make_packet(count=4, flags=0, dtype="<i4"):

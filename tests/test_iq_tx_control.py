@@ -3,9 +3,9 @@
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock
-from espargos.control_legacy import LegacyControllerResources
+from espargos.hardware.control_legacy import LegacyControllerResources
 from espargos.board import EspargosHTTPStatusError
-from espargos.iq_tx_control import _rpc
+from espargos.iq.tx.control import _rpc
 
 
 class TXControlTests(TestCase):

@@ -47,7 +47,7 @@ class EspargosDemoPhasesByAntenna(CSIBacklogMixin, CombinedArrayMixin, SingleCSI
             return
 
         csi, rx_gain, fft_gain, feeds = (self.pool.geometry.to_grid(data) for data in result)
-        csi = espargos.csi_processing.scale_csi_by_reported_gain(csi, rx_gain, fft_gain)
+        csi = espargos.wifi.processing.scale_csi_by_reported_gain(csi, rx_gain, fft_gain)
         if not split:
             csi = np.where(feeds[..., None] == route, csi, np.nan)
         covariances, counts = sample_covariances(csi.reshape(len(csi), -1, csi.shape[-1]))

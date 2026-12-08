@@ -5,13 +5,13 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from espargos.control_legacy import LegacyControllerResources
+from espargos.hardware.control_legacy import LegacyControllerResources
 from espargos import Antenna
 from espargos.steering import Beamspace, Weights
-from espargos.stream_sources import Stream
-from espargos.waveforms import CW, LFM, Noise, IQSamples
-from espargos.iq_transmitter import IQTransmitter
-from espargos.tx_signal import TXSignals
+from espargos.iq.tx.sources import Stream
+from espargos.iq.tx.waveforms import CW, LFM, Noise, IQSamples
+from espargos.iq.tx.transmitter import IQTransmitter
+from espargos.iq.tx.signals import TXSignals
 
 
 def transmitter(boards=1):
@@ -93,7 +93,7 @@ class SignalTests(unittest.TestCase):
             tx.signals.add(waveform=source)
         self.assertEqual(list(tx.signals), [])
         self.assertIs(tx.stream, beam)
-        with patch("espargos.iq_tx_stream.IQTxStream") as writer:
+        with patch("espargos.iq.tx.stream.IQTxStream") as writer:
             self.assertIs(beam.open_stream(), writer.return_value)
             self.assertIs(writer.return_value.signal, beam)
             self.assertEqual(writer.call_args.kwargs["antennas"], selected)
@@ -164,7 +164,7 @@ class SignalTests(unittest.TestCase):
         tx._edit_replay = Mock(return_value=nullcontext())
         tx.capture = Mock()
         tx.mute = Mock()
-        with patch("espargos.iq_transmitter._waveform") as send:
+        with patch("espargos.iq.tx.transmitter._waveform") as send:
             s = tx.signals.add(waveform=CW())
             s.steering = Beamspace.from_angles(azimuth_deg=20)
         self.assertFalse(tx._edit_replay.call_args.args[-1])
@@ -188,7 +188,7 @@ class SignalTests(unittest.TestCase):
             events.append("send")
             return {"generation": len(events)}
 
-        with patch("espargos.iq_transmitter._rpc", side_effect=send):
+        with patch("espargos.iq.tx.transmitter._rpc", side_effect=send):
             with tx.update(start_sample=8192):
                 tx.signals[0].amplitude = 0.2
         self.assertEqual(events, ["send", "send", "wait", "wait"])

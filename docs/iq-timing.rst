@@ -106,7 +106,7 @@ It corrects delay, but does not measure the remaining common carrier-phase
 offset between TX and RX.
 
 If a separate instrument or application has measured a known path, use
-:meth:`TxRxDelayCalibration.from_reference(calibration, measured_delay_s=..., reference_delay_s=...) <espargos.iq_tx_rx_delay.TxRxDelayCalibration.from_reference>` to store its result. Select one coherent RX group
+:meth:`TxRxDelayCalibration.from_reference(calibration, measured_delay_s=..., reference_delay_s=...) <espargos.iq.calibration.tx_rx_delay.TxRxDelayCalibration.from_reference>` to store its result. Select one coherent RX group
 and TX group from :attr:`pool.calibrations <espargos.pool.Pool.calibrations>`. Independent groups or different
 frequencies need separate timing records.
 
@@ -130,7 +130,7 @@ For example, after measuring both directions for the selected transmitters::
    timing = timing.for_calibration(calibration)
    transmitters.start_transmission()
 
-:meth:`timing.for_calibration() <espargos.iq_tx_rx_delay.TxRxDelayCalibration.for_calibration>` checks that the original measurement groups still
+:meth:`timing.for_calibration() <espargos.iq.calibration.tx_rx_delay.TxRxDelayCalibration.for_calibration>` checks that the original measurement groups still
 cover these sensors. Use the updated RX corrections for subsequent captures.
 The sensors already apply the updated TX corrections.
 

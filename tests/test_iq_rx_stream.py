@@ -6,8 +6,8 @@ from clock_group_helpers import connected_pool, iq_receiver
 import numpy as np
 import pytest
 
-from espargos.iq_receiver import IQReceiver
-from espargos.iq_rx_stream import IQStreamBlock, IQStreamPacket
+from espargos.iq.rx.receiver import IQReceiver
+from espargos.iq.rx.stream import IQStreamBlock, IQStreamPacket
 from espargos.calibration import CalibrationState
 
 
@@ -97,7 +97,7 @@ def test_delayed_reports_do_not_redeliver_an_array_block():
 
 def bind_reference(receiver, source, fire, rate, center, ids=range(8), valid_from=None):
     from espargos.calibration import Antenna, AntennaCorrection, CalibrationGroup
-    from espargos._iq_calibration.response import IQGroupResponse
+    from espargos.iq.calibration.response import IQGroupResponse
 
     corrections = []
     for a in ids:
@@ -141,7 +141,7 @@ def test_buffered_samples_preceding_reference_switch_are_rejected_across_counter
 
 
 def test_narrowband_noise_phase_fit():
-    from espargos._iq_calibration.stream import _fit_noise
+    from espargos.iq.calibration.stream import _fit_noise
 
     rng = np.random.default_rng(81)
     excitation = rng.normal(size=(192, 128)) + 1j * rng.normal(size=(192, 128))
@@ -157,7 +157,7 @@ def test_narrowband_noise_phase_fit():
 
 
 def test_raw_bluetooth_noise_fit_uses_the_analog_bandwidth():
-    from espargos._iq_calibration.stream import _fit_noise
+    from espargos.iq.calibration.stream import _fit_noise
 
     rng = np.random.default_rng(810)
     n = 256
@@ -176,10 +176,10 @@ def test_raw_bluetooth_noise_fit_uses_the_analog_bandwidth():
 
 def test_applied_generation_waits_for_each_selected_receiver():
     from unittest.mock import Mock, patch
-    from espargos.board_iq import IQCapability
+    from espargos.iq.capability import IQCapability
 
     board = Mock(api_version=(5, 0))
-    from espargos.control_legacy import LegacyControllerResources
+    from espargos.hardware.control_legacy import LegacyControllerResources
 
     board._resources = LegacyControllerResources(board.control)
     iq = IQCapability(board)
@@ -189,7 +189,7 @@ def test_applied_generation_waits_for_each_selected_receiver():
         return dict(config_generation=12, receiver_mask=5, applied_generations=[12, None, last])
 
     board.control.get_json.side_effect = [state(11), state(12)]
-    with patch("espargos.board_iq.time.sleep") as sleep:
+    with patch("espargos.iq.capability.time.sleep") as sleep:
         assert iq.set_config_and_wait({"dc_tracking": False}) == 12
         sleep.assert_called_once()
     board.control.post_json.assert_called_once_with("set_iq_control", {"dc_tracking": False, "return_generation": True})
@@ -197,7 +197,7 @@ def test_applied_generation_waits_for_each_selected_receiver():
     with pytest.raises(RuntimeError, match="superseded"):
         iq.set_config_and_wait({})
     board.control.get_json.side_effect = [state(None)]
-    with patch("espargos.board_iq.time.monotonic", side_effect=[0, 2]):
+    with patch("espargos.iq.capability.time.monotonic", side_effect=[0, 2]):
         with pytest.raises(TimeoutError, match=r"sensors \[2\]"):
             iq.set_config_and_wait({}, timeout=1)
     board.control.post_json.return_value = "ok"
@@ -247,7 +247,7 @@ def test_iq_phase_uses_one_measured_reference_even_on_a_shared_clock():
 
 
 def test_pilot_ignores_other_grid_even_when_generation_matches():
-    from espargos._iq_calibration.stream import _observe
+    from espargos.iq.calibration.stream import _observe
 
     flags = (1 << 18) | (1 << 16)
     revision = SimpleNamespace(antenna_id_to_row_col=lambda a: divmod(a, 4))
@@ -273,7 +273,7 @@ def test_pilot_ignores_other_grid_even_when_generation_matches():
 
 
 def test_pilot_rejects_clipping_before_frequency_estimation(monkeypatch):
-    from espargos._iq_calibration import stream
+    from espargos.iq.calibration import stream
 
     mask = np.ones((1, 2, 4), dtype=bool)
     grid = np.ones(mask.shape, dtype=np.uint64)
@@ -329,7 +329,7 @@ def test_partial_path_change_preserves_only_definitively_rejected_boards(rejecti
 @pytest.mark.parametrize("center,direction", [(2310000000, 1), (2640000000, -1)])
 def test_narrow_high_gain_reference_at_tuning_limits(monkeypatch, attempt, backoff, spacing, center, direction):
     from unittest.mock import Mock
-    from espargos._iq_calibration import stream
+    from espargos.iq.calibration import stream
 
     mask = np.ones((1, 1, 2), dtype=bool)
     scope = SimpleNamespace(active=[0], ids={0: [0, 1]}, pairs=[(0, 0), (0, 1)], mask=mask)

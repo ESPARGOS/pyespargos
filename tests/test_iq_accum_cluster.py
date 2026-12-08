@@ -3,8 +3,8 @@ from clock_group_helpers import iq_receiver
 
 import numpy as np
 
-from espargos.iq_accum_cluster import IQAccumCluster
-from espargos.iq_cluster import IQCluster
+from espargos.iq.rx.accum_cluster import IQAccumCluster
+from espargos.iq.rx.cluster import IQCluster
 
 
 class _Revision:
@@ -167,7 +167,7 @@ def test_accumulation_generation_wrap():
 
 def test_accumulation_key_is_shared_across_controller_generations():
     receiver = iq_receiver(2)
-    from espargos.iq_packet import IQAccumPacket
+    from espargos.iq.rx.packet import IQAccumPacket
 
     first, second = IQAccumPacket.__new__(IQAccumPacket), IQAccumPacket.__new__(IQAccumPacket)
     first.__dict__.update(vars(_packet(0)))
@@ -231,7 +231,7 @@ def test_batched_profile_reports_input_coverage_even_with_missing_sections():
 
 
 def test_mode_subscriptions_follow_reports_and_keep_previews_separate():
-    from espargos.iq_rx_stream import IQStreamBlock, IQStreamPacket
+    from espargos.iq.rx.stream import IQStreamBlock, IQStreamPacket
     from test_iq_rx_stream import record
 
     receiver = iq_receiver()

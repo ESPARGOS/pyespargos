@@ -7,9 +7,9 @@ import numpy as np
 import pytest
 
 from espargos import WiFiTxConfig, WiFiTxReportPacket
-from espargos import wifi_tx
-from espargos.csi_packet import CSIPacket, SERIALIZED_CSI_TLV_FRAME_FLAG_IS_SCHEDULED_TX
-from espargos.csi_backlog import CSIBacklog
+from espargos.wifi.tx import schedule as wifi_tx
+from espargos.wifi.native.packet import CSIPacket, SERIALIZED_CSI_TLV_FRAME_FLAG_IS_SCHEDULED_TX
+from espargos.wifi.backlog import CSIBacklog
 
 
 def report_bytes():
@@ -67,10 +67,10 @@ def test_config_can_carry_distinct_board_schedules():
 
 
 def test_transmit_report_attaches_to_csi_cluster_without_marking_rx_complete():
-    from espargos.csi_cluster import CSICluster
+    from espargos.wifi.native.cluster import CSICluster
     from espargos.revisions import BoardRevisionDensiflorus
-    from espargos.sensor import SensorMessage
-    from espargos.wifi import WiFiFrameKey
+    from espargos.hardware.sensor import SensorMessage
+    from espargos.wifi.frames import WiFiFrameKey
 
     report = WiFiTxReportPacket(report_bytes())
     revision = BoardRevisionDensiflorus()

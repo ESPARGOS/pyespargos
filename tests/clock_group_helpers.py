@@ -3,7 +3,7 @@
 from unittest.mock import Mock, patch
 
 from espargos import ClockGroup, Pool
-from espargos.iq_receiver import IQReceiver
+from espargos.iq.rx.receiver import IQReceiver
 
 
 def connected_pool(boards, groups=None):
@@ -19,5 +19,5 @@ def iq_receiver(count=1, **options):
     boards = [Mock(host=f"board{i}") for i in range(count)]
     for board in boards:
         board.revision.antenna_id_to_row_col.side_effect = lambda a: divmod(a, 4)
-    with patch("espargos.iq_receiver._BoardSignalTransport.start_watchdog"):
+    with patch("espargos.iq.rx.receiver._BoardSignalTransport.start_watchdog"):
         return IQReceiver(connected_pool(boards), **options)

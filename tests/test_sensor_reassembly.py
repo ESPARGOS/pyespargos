@@ -2,7 +2,7 @@ import struct
 
 import pytest
 
-from espargos.sensor import SENSOR_PACKET_TYPE_HEADER, SensorFragment, SensorMessageReassembler, SensorPacket
+from espargos.hardware.sensor import SENSOR_PACKET_TYPE_HEADER, SensorFragment, SensorMessageReassembler, SensorPacket
 
 
 def test_out_of_order_duplicates_and_sliding_expiry():

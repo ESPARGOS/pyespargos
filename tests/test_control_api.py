@@ -1,9 +1,9 @@
 import unittest
 from unittest.mock import Mock
 
-from espargos.control_api import ControllerResources
-from espargos.control_legacy import LegacyControllerResources
-from espargos.sensor import RFSwitchState
+from espargos.hardware.control_api import ControllerResources
+from espargos.hardware.control_legacy import LegacyControllerResources
+from espargos.hardware.sensor import RFSwitchState
 
 
 class ControlResourcesTest(unittest.TestCase):

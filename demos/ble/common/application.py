@@ -11,7 +11,7 @@ from demos.common.latest_worker import LatestWorker
 from demos.ble.common.controller import BLEController
 from demos.ble.common.advertisers import Advertisers, advertiser_record
 from espargos import BufferPolicy
-from espargos.ble_receiver import BLECalibrationError
+from espargos.ble.receiver import BLECalibrationError
 
 
 class ESPARGOSBluetoothApplication(ESPARGOSApplication):

@@ -3,8 +3,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from espargos.iq_cluster import IQCluster
-from espargos.iq_reference import collect
+from espargos.iq.rx.cluster import IQCluster
+from espargos.iq.calibration.reference import collect
 
 
 class Revision:

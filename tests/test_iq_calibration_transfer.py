@@ -2,7 +2,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from espargos.calibration import Antenna, Calibration, CalibrationGroup, CalibrationState, AntennaCorrection
-from espargos.iq_tx_rx_delay import TxRxDelayCalibration
+from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
 
 
 def model(direction="rx"):

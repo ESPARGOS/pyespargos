@@ -168,7 +168,7 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
         beamformer_type = self.appconfig.get("beamformer", "type")
         use_covariance = beamformer_type in ("MUSIC", "MVDR", "Root-MUSIC")
         if not use_covariance:
-            espargos.csi_processing.remove_mean_sto(csi)
+            espargos.wifi.processing.remove_mean_sto(csi)
         if self.additional_calibration is not None:
             csi = np.einsum(
                 "dbrcs,brcs->dbrcs",
@@ -183,7 +183,7 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
         self.overlay.set_polarization_available(dual_feed)
         if not use_covariance:
             csi = np.nan_to_num(csi, nan=0.0)
-            csi = espargos.csi_processing.shift_to_firstpeak_sync(csi, peak_threshold=0.4 if csi_format == "lltf" else 0.1)
+            csi = espargos.wifi.processing.shift_to_firstpeak_sync(csi, peak_threshold=0.4 if csi_format == "lltf" else 0.1)
         center = self._center_frequency(csi_format)
         self.steering_vectors_2d = direction_grid(self.n_rows, self.n_cols, self.appconfig.get("beamformer", "resolution_azimuth"), self.appconfig.get("beamformer", "resolution_elevation"), center)
         occupied = self.pool.geometry.occupancy_mask

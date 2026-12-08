@@ -58,14 +58,14 @@ class EspargosDemoMusicSpectrum(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
         if result is None:
             return
         preamble, csi, rx_gain, fft_gain = result
-        csi = espargos.csi_processing.scale_csi_by_reported_gain(csi, rx_gain, fft_gain)
+        csi = espargos.wifi.processing.scale_csi_by_reported_gain(csi, rx_gain, fft_gain)
         csi = self.pool.geometry.to_grid(csi)
 
         config = self.pooldrawer.configManager()
         primary = int(config.get("channel"))
         secondary = int(config.get("secondary_channel"))
         secondary = -1 if secondary == 2 else secondary
-        frequency = espargos.csi_processing.get_center_frequency(primary, primary + 4 * secondary if preamble == "ht40" else None)
+        frequency = espargos.wifi.processing.get_center_frequency(primary, primary + 4 * secondary if preamble == "ht40" else None)
         if frequency != self._steering_frequency:
             self.steering_vectors = steering_vectors(self.n_cols, self.scanning_angles, frequency)
             self._steering_frequency = frequency

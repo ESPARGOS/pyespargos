@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import patch
 
-from espargos.uart import UARTClient
+from espargos.hardware.uart import UARTClient
 
 
 class Console:
@@ -44,7 +44,7 @@ class UARTActivationTests(unittest.TestCase):
                         self.assertEqual(client._serial.baudrate, baud)
 
                     client.hello = hello
-                    with patch("espargos.uart.time.sleep"):
+                    with patch("espargos.hardware.uart.time.sleep"):
                         client._activate_transport_mode()
 
 

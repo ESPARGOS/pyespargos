@@ -27,7 +27,18 @@ jobs:
         run: python -m pip install dist/*.whl
       - name: Check installed library and native decoder
         working-directory: ${{ runner.temp }}
-        run: python -c "import espargos; from importlib.metadata import version; from espargos.packet_decoders import wifi; assert espargos.__version__ == version('pyespargos'); wifi([0])"
+        shell: python
+        run: |
+          import importlib
+          import pkgutil
+          from importlib.metadata import version
+          import espargos
+          from espargos.packet_decoders import wifi
+
+          assert espargos.__version__ == version("pyespargos")
+          for module in pkgutil.walk_packages(espargos.__path__, "espargos."):
+              importlib.import_module(module.name)
+          wifi([0])
       - name: Install demo and test dependencies
         if: runner.os == 'Linux'
         shell: bash

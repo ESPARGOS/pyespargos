@@ -6,8 +6,8 @@ from clock_group_helpers import iq_receiver
 
 import numpy as np
 
-from espargos.control_legacy import LegacyControllerResources
-from espargos.iq_reference import fit, relative_lag
+from espargos.hardware.control_legacy import LegacyControllerResources
+from espargos.iq.calibration.reference import fit, relative_lag
 
 
 class BroadbandTests(unittest.TestCase):
@@ -118,11 +118,11 @@ class ReferenceSessionTests(unittest.TestCase):
     def setUp(self):
         from unittest.mock import patch
 
-        self.wait = patch("espargos.iq_tx_control._wait").start()
+        self.wait = patch("espargos.iq.tx.control._wait").start()
         self.addCleanup(patch.stopall)
 
     def test_delay_transfer_removes_index_wraps(self):
-        from espargos.iq_reference import transfer_delay
+        from espargos.iq.calibration.reference import transfer_delay
 
         old = np.array([100000, 200000, 300000], dtype=np.int64)
         new = old + np.array([2, 22, -8]) + np.array([0, 53687091200, -2 * 53687091200])
@@ -154,7 +154,7 @@ class ReferenceSessionTests(unittest.TestCase):
         return pool, writes
 
     def test_failed_session_restores_settings_and_releases_lock(self):
-        from espargos.iq_reference import reference_session
+        from espargos.iq.calibration.reference import reference_session
 
         saved = dict(
             mode="iq",
@@ -176,7 +176,7 @@ class ReferenceSessionTests(unittest.TestCase):
         self.assertEqual(writes[-2], "off")
 
     def test_warm_bluetooth_reference_keeps_live_receiver_epoch(self):
-        from espargos.iq_reference import reference_session
+        from espargos.iq.calibration.reference import reference_session
 
         saved = dict(capture_path="bluetooth", bluetooth_sample_rate_hz=3200000, rf_switch=2, adc_decimation=1, trigger={"mode": "interval"}, receivers=[dict(antid=a, rf_freq_hz=2440000000) for a in range(8)])
         pool, writes = self.reference_pool(saved)
@@ -186,7 +186,7 @@ class ReferenceSessionTests(unittest.TestCase):
         self.assertEqual(writes[-1]["receivers"], saved["receivers"])
 
     def test_reference_gain_follows_routing_and_allows_override(self):
-        from espargos.iq_reference import reference_session
+        from espargos.iq.calibration.reference import reference_session
 
         saved = dict(adc_decimation=1, rf_switch=3, trigger={"mode": "interval"}, receivers=[dict(antid=a, rf_freq_hz=2437000000) for a in range(8)])
         for source, override, expected in [(0, None, 30), (1, None, 42), (2, None, 42), (1, 35, 35)]:
@@ -205,7 +205,7 @@ class ReferenceSessionTests(unittest.TestCase):
         self.assertEqual(len(set(keys)), 3)
 
     def test_restarted_local_grids_and_independent_controller_generations(self):
-        from espargos.iq_packet import IQ_SYNC_INFO_GRID_SYNCED
+        from espargos.iq.rx.packet import IQ_SYNC_INFO_GRID_SYNCED
 
         receiver = iq_receiver(2)
         receiver.boards = [None, None]
@@ -234,7 +234,7 @@ class ReferenceSessionTests(unittest.TestCase):
         pool._unwrap_limit = 32
         wrap = 1 << 24
         raw = [wrap - 2, 0, wrap - 1, 1, 0, 2]
-        from espargos.iq_packet import IQ_SYNC_INFO_GRID_SYNCED
+        from espargos.iq.rx.packet import IQ_SYNC_INFO_GRID_SYNCED
 
         def observe(index, sync, antenna=0, fire=0):
             payload = SimpleNamespace(is_signal_capture=False, source_chunk_index=index, sync_info=sync, sample_rate_hz=80_000_000, fire_time_ns=fire)
@@ -250,7 +250,7 @@ class ReferenceSessionTests(unittest.TestCase):
 
     def test_iq_api_version_compatibility(self):
         from espargos.board import EspargosAPIVersionError
-        from espargos.board_iq import IQCapability
+        from espargos.iq.capability import IQCapability
 
         for major in (4, 5, 6):
             IQCapability(SimpleNamespace(api_version=(major, 0)))

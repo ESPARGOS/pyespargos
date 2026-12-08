@@ -18,7 +18,7 @@ import numpy as np
 from scipy import fft
 from scipy.signal import resample
 
-from espargos.waveforms import IQSamples
+from espargos.iq.tx.waveforms import IQSamples
 
 SAMPLES = 256
 EDGE_BINS = 8  # Leave 2.5 MHz at each band edge at 80 MSa/s.

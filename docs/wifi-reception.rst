@@ -78,7 +78,7 @@ transmitter and clock group. See :doc:`beamforming` for how to combine
 measurements with missing antennas or different antenna feeds.
 
 :class:`Pool <espargos.pool.Pool>` manages connections and cleanup. :attr:`pool.wifi <espargos.pool.Pool.wifi>` supplies a shared
-:class:`WiFiTransceiver <espargos.wifi_transceiver.WiFiTransceiver>` for packet processing. For antenna selections, combined arrays and
+:class:`WiFiTransceiver <espargos.wifi.transceiver.WiFiTransceiver>` for packet processing. For antenna selections, combined arrays and
 mixed RX/TX operation, see :doc:`pool`.
 
 .. _wifi-packet-matching:
@@ -161,7 +161,7 @@ packets given by ``size``.
       finally:
           backlog.close()
 
-The backlog supports multiple data fields that can be retrieved using the :meth:`~espargos.csi_backlog.CSIBacklog.get` method:
+The backlog supports multiple data fields that can be retrieved using the :meth:`~espargos.wifi.backlog.CSIBacklog.get` method:
 
 * ``lltf`` - L-LTF CSI data
 * ``ht20`` - CSI on the primary 20 MHz channel. For an HT40 packet the two
@@ -173,7 +173,7 @@ The backlog supports multiple data fields that can be retrieved using the :meth:
 * ``host_timestamp`` - Host timestamps
 * ``mac`` - Source MAC addresses
 
-You can also use :meth:`~espargos.csi_backlog.CSIBacklog.get_multiple` to retrieve multiple fields atomically.
+You can also use :meth:`~espargos.wifi.backlog.CSIBacklog.get_multiple` to retrieve multiple fields atomically.
 
 Advanced Usage
 --------------

@@ -9,8 +9,8 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from espargos.calibration import Antenna, AntennaCorrection, Calibration, CalibrationGroup, CalibrationState
-from espargos._iq_calibration.scope import CalibrationScope
-from espargos.iq_tx_rx_delay import TxRxDelayCalibration
+from espargos.iq.calibration.scope import CalibrationScope
+from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
 
 
 class CalibrationTests(unittest.TestCase):
@@ -78,8 +78,8 @@ class CalibrationTests(unittest.TestCase):
 
     def test_geometric_beam_requires_common_tx_reference(self):
         from espargos.steering import Beamspace
-        from espargos.tx_signal import TXSignals, TXSignal, _SignalSettings
-        from espargos.waveforms import CW
+        from espargos.iq.tx.signals import TXSignals, TXSignal, _SignalSettings
+        from espargos.iq.tx.waveforms import CW
 
         sensors = [dict(antid=a, applied_mode="iq_tx", enabled=True, frequency_hz=2.4e9, boot_id=1, origin_ns=10, samples=256) for a in range(8)]
         states = [CalibrationState.from_tx_status("array", s) for s in sensors[:2]]

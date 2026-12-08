@@ -11,7 +11,7 @@ from demos.wifi.common.application import ESPARGOSWiFiApplication
 
 import espargos
 import espargos.constants
-import espargos.csi_processing
+import espargos.wifi.processing
 import numpy as np
 import PyQt6.QtCharts
 import PyQt6.QtCore
@@ -48,7 +48,7 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
         self._link_rx_indices = np.asarray([], dtype=np.int32)
         self._link_tx_indices = np.asarray([], dtype=np.int32)
         self._link_index_by_rx_tx = np.full((self.sensor_count, self.sensor_count), -1, dtype=np.int32)
-        self._subcarrier_range = espargos.csi_packet.get_csi_format_subcarrier_indices("lltf")
+        self._subcarrier_range = espargos.wifi.native.packet.get_csi_format_subcarrier_indices("lltf")
         self._subcarrier_frequency_channel = None
         self._cached_subcarrier_frequencies = None
         self._latest_link_csi = {}
@@ -90,7 +90,7 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
 
     @PyQt6.QtCore.pyqtProperty(int, constant=True)
     def subcarrierCount(self):
-        return espargos.csi_packet.get_csi_format_subcarrier_count("lltf")
+        return espargos.wifi.native.packet.get_csi_format_subcarrier_count("lltf")
 
     @PyQt6.QtCore.pyqtSlot(int, result=str)
     def linkName(self, link_index: int):
@@ -111,15 +111,15 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
         t0_by_sensor = effective_start_s + np.arange(espargos.constants.ANTENNAS_PER_BOARD, dtype=np.float64).reshape(sensor_shape) * slot_s
         period_by_sensor = np.full(sensor_shape, self._get_schedule_ms("period") / 1e3, dtype=np.float64)
 
-        pool_tx_config = espargos.wifi_tx.build_tx_config(
+        pool_tx_config = espargos.wifi.tx.schedule.build_tx_config(
             calibration=calibration,
             active_by_sensor=True,
             t0_by_sensor=t0_by_sensor,
             period_by_sensor=period_by_sensor,
-            tx_power=espargos.wifi.WiFiTxPower(int(self.appconfig.get("tx_power"))),
-            tx_phy_mode=espargos.wifi.WiFiPhyMode(int(self.appconfig.get("tx_phymode"))),
-            tx_rate=espargos.wifi.WiFiPhyRate(int(self.appconfig.get("tx_rate"))),
-            rf_switch_state=espargos.sensor.RFSwitchState(int(self.appconfig.get("rfswitch_state"))),
+            tx_power=espargos.wifi.frames.WiFiTxPower(int(self.appconfig.get("tx_power"))),
+            tx_phy_mode=espargos.wifi.frames.WiFiPhyMode(int(self.appconfig.get("tx_phymode"))),
+            tx_rate=espargos.wifi.frames.WiFiPhyRate(int(self.appconfig.get("tx_rate"))),
+            rf_switch_state=espargos.hardware.sensor.RFSwitchState(int(self.appconfig.get("rfswitch_state"))),
         )
         self.receiver.set_tx_config(pool_tx_config)
 
@@ -130,8 +130,8 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
 
     def _subcarrier_frequencies(self, channel_primary) -> np.ndarray:
         if channel_primary != self._subcarrier_frequency_channel:
-            frequencies = espargos.csi_processing.get_frequencies_lltf(channel_primary)
-            center = espargos.csi_processing.get_center_frequency(channel_primary)
+            frequencies = espargos.wifi.processing.get_frequencies_lltf(channel_primary)
+            center = espargos.wifi.processing.get_center_frequency(channel_primary)
             self._cached_subcarrier_frequencies = frequencies - center
             self._subcarrier_frequency_channel = channel_primary
         return self._cached_subcarrier_frequencies
@@ -200,7 +200,7 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
             completion[tx_index] = False
 
         subcarrier_frequencies = self._subcarrier_frequencies(clustered_csi.primary_channel)
-        corrected = espargos.wifi_tx.correct_csi_tx_timestamps(
+        corrected = espargos.wifi.tx.schedule.correct_csi_tx_timestamps(
             csi[np.newaxis, ...],
             np.asarray([clustered_csi.tx_report.get_hardware_tx_timestamp_ns() / 1e9], dtype=np.float64),
             np.asarray([tx_index], dtype=np.int32),

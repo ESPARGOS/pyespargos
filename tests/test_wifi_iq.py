@@ -10,7 +10,7 @@ import pytest
 
 from espargos import CSIBacklog, source_mac_matches, SensorMessage, WiFiIQPacket, WiFiIQReceiver
 from espargos.revisions import BoardRevisionDensiflorus
-from espargos.wifi_iq import gain_normalized_csi
+from espargos.wifi.iq import gain_normalized_csi
 
 FIXTURE = Path(__file__).resolve().parents[1] / "external/espargos-packet-decoders/tests/fixtures/wifi_ofdm_native.npz"
 MAC = bytes.fromhex("024553504951")
@@ -100,7 +100,7 @@ def test_delayed_datagram_after_reboot_and_generation_wrap():
 
 @pytest.mark.parametrize("changed", ["generation", "clock_epoch", "receiver_epoch"])
 def test_stream_reports_invalidate_calibration(changed):
-    from espargos.wifi_iq.receiver import _PhaseCorrection
+    from espargos.wifi.iq.receiver import _PhaseCorrection
 
     board = SimpleNamespace(revision=BoardRevisionDensiflorus(), wifi_iq=Mock())
     receiver = WiFiIQReceiver(SimpleNamespace(boards=[board]))
@@ -119,7 +119,7 @@ def test_stream_reports_invalidate_calibration(changed):
 
 def test_reference_sequence_groups_reports_despite_uart_clock_offset():
     from dataclasses import replace
-    from espargos.wifi_iq.receiver import _Frame
+    from espargos.wifi.iq.receiver import _Frame
 
     board = SimpleNamespace(revision=BoardRevisionDensiflorus(), wifi_iq=Mock())
     receiver = WiFiIQReceiver(SimpleNamespace(boards=[board]))
@@ -141,8 +141,8 @@ def test_training_crossing_missing_chunk_is_excluded():
 
 
 def test_calibrated_channel_tracks_gain_changes_and_excludes_unknown_gains():
-    from espargos.gain_phase_calibration import GAIN_PHASE_SHIFT_BY_GAIN_RAD
-    from espargos.wifi_iq.receiver import _PhaseCorrection
+    from espargos.hardware.gain_phase_calibration import GAIN_PHASE_SHIFT_BY_GAIN_RAD
+    from espargos.wifi.iq.receiver import _PhaseCorrection
 
     frame = SimpleNamespace(clock_epoch=1, frequency=2432000000, generation=4, rf_switch=2)
     cluster = SimpleNamespace(frame=frame, timing=None, epochs=np.ones(3), rx_gain=np.full(3, 30.0), completion=np.ones(3, bool))
@@ -159,7 +159,7 @@ def test_calibrated_channel_tracks_gain_changes_and_excludes_unknown_gains():
 
 
 def test_fft_window_timing_preserves_channel_delay_and_missing_antennas():
-    from espargos.wifi_iq.receiver import _WindowTiming, _WINDOW_ROTATION
+    from espargos.wifi.iq.receiver import _WindowTiming, _WINDOW_ROTATION
 
     timing = _WindowTiming((3,))
     # Derive counter origins from a common packet near the ring wrap. The next
@@ -180,7 +180,7 @@ def test_fft_window_timing_preserves_channel_delay_and_missing_antennas():
 
 
 def test_fft_window_timing_links_disjoint_partial_packets():
-    from espargos.wifi_iq.receiver import _WindowTiming
+    from espargos.wifi.iq.receiver import _WindowTiming
 
     clock = _WindowTiming((4,))
     for positions in ([10, 15, -1, -1], [-1, -1, 50, 47], [-1, 25, 33, -1]):
@@ -190,7 +190,7 @@ def test_fft_window_timing_links_disjoint_partial_packets():
 
 
 def test_estimator_uses_selected_fields_and_skips_missing_samples():
-    from espargos.wifi_iq.estimator import refine_channels
+    from espargos.wifi.iq.estimator import refine_channels
 
     packet = WiFiIQPacket(record(b"WFN2"))
     packet.half_rate = 12
@@ -205,7 +205,7 @@ def test_estimator_uses_selected_fields_and_skips_missing_samples():
 
 
 def test_symbol_constellation_contains_measured_data_and_drops_missing_payload():
-    from espargos.wifi_iq.symbols import symbol_constellation
+    from espargos.wifi.iq.symbols import symbol_constellation
 
     packet = WiFiIQPacket(record(b"WFN2"))
     packet.half_rate = 12
@@ -224,7 +224,7 @@ def test_symbol_constellation_contains_measured_data_and_drops_missing_payload()
 
 def test_barker_channel_and_symbols_from_recorded_cck_packet():
     from espargos.packet_decoders import wifi
-    from espargos.wifi_iq.symbols import symbol_constellation
+    from espargos.wifi.iq.symbols import symbol_constellation
 
     with np.load(FIXTURE.with_name("wifi_cck_iq.npz")) as fixture:
         raw = fixture["native_rate7"]
@@ -254,7 +254,7 @@ def test_barker_channel_and_symbols_from_recorded_cck_packet():
 
 
 def test_rejoining_receiver_learns_a_new_ring_origin():
-    from espargos.wifi_iq.receiver import _WindowTiming
+    from espargos.wifi.iq.receiver import _WindowTiming
 
     clock = _WindowTiming((3,), period=256)
     clock.shifts(np.array([100, 120, 140]), np.array([1, 1, 1]))
@@ -265,7 +265,7 @@ def test_rejoining_receiver_learns_a_new_ring_origin():
 
 
 def test_first_preamble_can_already_have_different_fft_starts():
-    from espargos.wifi_iq.receiver import _WindowTiming
+    from espargos.wifi.iq.receiver import _WindowTiming
 
     clock = _WindowTiming((2,), period=256)
     tones = np.arange(-26, 27)

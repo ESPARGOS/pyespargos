@@ -197,7 +197,7 @@ class EspargosDemoRadiationPattern3D(MatchedBeamformingMixin, CSIBacklogMixin, C
         if result is None:
             return
         csi_format, csi, rx_gain, fft_gain, routes = result
-        csi = np.nan_to_num(espargos.csi_processing.scale_csi_by_reported_gain(csi, rx_gain, fft_gain), nan=0.0)
+        csi = np.nan_to_num(espargos.wifi.processing.scale_csi_by_reported_gain(csi, rx_gain, fft_gain), nan=0.0)
         grid = direction_grid(self.n_rows, self.n_cols, SPHERE_AZIMUTH_STEPS + 1, SPHERE_ELEVATION_STEPS + 1, self._center_frequency(csi_format))
         beams = self.matched_beams(csi, routes, csi_format, grid)
         if beams is None:

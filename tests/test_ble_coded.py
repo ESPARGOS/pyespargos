@@ -4,7 +4,7 @@ https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/ou
 """
 
 import numpy as np
-from espargos.ble_decoder import _viterbi
+from espargos.ble.decoder import _viterbi
 
 
 def test_sig_access_address_and_termination():
@@ -25,7 +25,7 @@ def test_sig_access_address_and_termination():
 
 def test_coded_frame_must_fit_capture():
     from ble_waveforms import coded_waveform
-    from espargos.ble_decoder import decode
+    from espargos.ble.decoder import decode
 
     z, _ = coded_waveform(coding=8, length=80)
     raw = ((z.real.astype(np.int32) & 1023) | ((z.imag.astype(np.int32) & 1023) << 10)).astype(np.uint32)

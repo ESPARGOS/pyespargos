@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from . import revisions
-from . import sensor
-from . import uart
+from .hardware import sensor
+from .hardware import uart
 
 __all__ = [
     "Board",
@@ -341,8 +341,8 @@ class Board(object):
         if self.api_version >= (6, 1):
             self._udp_control_paths = ("api/v6/stream/udp",)
             self._websocket_paths = ("api/v6/stream",)
-        from .control_api import ControllerResources
-        from .control_legacy import LegacyControllerResources
+        from .hardware.control_api import ControllerResources
+        from .hardware.control_legacy import LegacyControllerResources
 
         if api_major == 6:
             self._resources = ControllerResources(self.control, minor=api_minor)

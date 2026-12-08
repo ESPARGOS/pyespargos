@@ -7,7 +7,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from PyQt6 import QtCore
-from espargos.csi_processing import scale_csi_by_reported_gain
+from espargos.wifi.processing import scale_csi_by_reported_gain
 from demos.wifi.camera.backend import CSICamera, run_camera
 from demos.wifi.common.application import ESPARGOSWiFiApplication
 

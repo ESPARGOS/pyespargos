@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 from aiohttp.test_utils import TestClient, TestServer
 
-from espargos.uart import UARTClient, UARTControlResponse
+from espargos.hardware.uart import UARTClient, UARTControlResponse
 
 spec = importlib.util.spec_from_file_location("uart_router", Path(__file__).resolve().parents[1] / "tools/espargos-uart-router.py")
 router_module = importlib.util.module_from_spec(spec)

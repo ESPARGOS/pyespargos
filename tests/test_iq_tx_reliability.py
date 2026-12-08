@@ -1,9 +1,9 @@
 import unittest
 from unittest.mock import Mock, patch
 from threading import RLock
-from espargos._iq_calibration.capture import _Captures
-from espargos.iq_tx_control import _waveform
-from espargos.iq_transmitter import IQTransmitter
+from espargos.iq.calibration.capture import _Captures
+from espargos.iq.tx.control import _waveform
+from espargos.iq.tx.transmitter import IQTransmitter
 from espargos.array_geometry import ArrayGeometry
 from espargos.calibration import Calibration
 
@@ -25,7 +25,7 @@ class AcknowledgementTests(unittest.TestCase):
             capture.status[board][next(pending)] = {"generation": 42}
 
         try:
-            with patch.object(capture.changed, "wait", side_effect=receive_one), patch("espargos.iq_tx_control._rpc") as rpc:
+            with patch.object(capture.changed, "wait", side_effect=receive_one), patch("espargos.iq.tx.control._rpc") as rpc:
                 result = capture.wait(board, lambda s: all(x["generation"] == 42 for x in s["sensors"]), 5)
                 self.assertEqual(len(result["sensors"]), 8)
                 rpc.assert_not_called()
@@ -37,7 +37,7 @@ class AcknowledgementTests(unittest.TestCase):
         capture = _Captures([board])
         state = {"sensors": [{"generation": 42, "error": 0}] * 8}
         try:
-            with patch("espargos.iq_tx_control._rpc", return_value=state) as rpc:
+            with patch("espargos.iq.tx.control._rpc", return_value=state) as rpc:
                 result = capture.wait(board, lambda s: all(x["generation"] == 42 for x in s["sensors"]), 0)
                 self.assertEqual(result, state)
                 rpc.assert_called_once_with(board, "iq/tx")
@@ -49,7 +49,7 @@ class AcknowledgementTests(unittest.TestCase):
         capture = _Captures([board])
         state = {"sensors": [{"generation": 41, "error": 0, "applied_mode": "iq_tx"}] * 8}
         try:
-            with patch("espargos.iq_tx_control._rpc", return_value=state):
+            with patch("espargos.iq.tx.control._rpc", return_value=state):
                 with self.assertRaisesRegex(TimeoutError, "generation=41"):
                     capture.wait(board, lambda s: all(x["generation"] == 42 for x in s["sensors"]), 0)
         finally:
@@ -68,14 +68,14 @@ class AcknowledgementTests(unittest.TestCase):
             self.assertTrue(applied(state))
             return state
 
-        with patch("espargos.iq_tx_control._rpc", side_effect=[{"generation": 1}, {"generation": 2}]) as rpc:
+        with patch("espargos.iq.tx.control._rpc", side_effect=[{"generation": 1}, {"generation": 2}]) as rpc:
             self.assertIs(_waveform(board, recipe, 10, wait=wait), state)
             self.assertEqual(rpc.call_count, 2)
 
     def test_scheduled_waveform_timeout_is_not_retried(self):
         board = Mock(host="array")
         recipe = {"antennas": [0], "start_sample": 1024, "epoch": 42}
-        with patch("espargos.iq_tx_control._rpc", return_value={"generation": 1}) as rpc:
+        with patch("espargos.iq.tx.control._rpc", return_value={"generation": 1}) as rpc:
             with self.assertRaises(TimeoutError):
                 _waveform(board, recipe, 10, wait=Mock(side_effect=TimeoutError("missing ack")))
             rpc.assert_called_once()
@@ -87,7 +87,7 @@ class AcknowledgementTests(unittest.TestCase):
         def wait(board, applied, timeout):
             applied(state)
 
-        with patch("espargos.iq_tx_control._rpc", return_value={"generation": 1}) as rpc:
+        with patch("espargos.iq.tx.control._rpc", return_value={"generation": 1}) as rpc:
             with self.assertRaisesRegex(RuntimeError, "waveform error 257"):
                 _waveform(board, {"antennas": [0]}, 10, wait=wait)
             self.assertEqual(rpc.call_count, 1)
@@ -141,14 +141,14 @@ class WaveformConnectionTests(unittest.TestCase):
             self.assertTrue(applied(state))
             return state
 
-        with patch("espargos.iq_tx_control._rpc", side_effect=[ConnectionResetError(), {"generation": 2}]) as rpc, patch("espargos.iq_tx_control.time.sleep"):
+        with patch("espargos.iq.tx.control._rpc", side_effect=[ConnectionResetError(), {"generation": 2}]) as rpc, patch("espargos.iq.tx.control.time.sleep"):
             self.assertIs(_waveform(board, recipe, 10, wait=wait), state)
             self.assertEqual(rpc.call_count, 2)
 
     def test_scheduled_http_failure_is_not_repeated(self):
         board = Mock(host="array")
         recipe = {"antennas": [0], "start_sample": 1024, "epoch": 1}
-        with patch("espargos.iq_tx_control._rpc", side_effect=ConnectionResetError()) as rpc:
+        with patch("espargos.iq.tx.control._rpc", side_effect=ConnectionResetError()) as rpc:
             with self.assertRaises(ConnectionResetError):
                 _waveform(board, recipe, 10)
             rpc.assert_called_once()
@@ -157,8 +157,8 @@ class WaveformConnectionTests(unittest.TestCase):
 class ReplayPreparationTests(unittest.TestCase):
     def test_empty_or_inactive_replay_is_prepared_before_first_source(self):
         from contextlib import contextmanager
-        from espargos.waveforms import CW
-        from espargos.tx_signal import TXSignals
+        from espargos.iq.tx.waveforms import CW
+        from espargos.iq.tx.signals import TXSignals
 
         for samples, enabled, want in [(0, False, True), (1024, False, True), (1024, True, False), (256, True, True)]:
             s = IQTransmitter.__new__(IQTransmitter)
@@ -180,9 +180,9 @@ class ReplayPreparationTests(unittest.TestCase):
                 yield
 
             s._edit_replay = edit
-            with patch("espargos.iq_transmitter._waveform"):
+            with patch("espargos.iq.tx.transmitter._waveform"):
                 signal = s.signals.add(waveform=CW())
             self.assertEqual(seen, [want])
-            with patch("espargos.iq_transmitter._waveform"):
+            with patch("espargos.iq.tx.transmitter._waveform"):
                 signal.amplitude = 0.2
             self.assertEqual(seen, [want, False])

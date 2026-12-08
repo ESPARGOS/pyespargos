@@ -3,8 +3,8 @@ import threading
 import unittest
 from types import SimpleNamespace
 
-from espargos.control_legacy import LegacyControllerResources
-from espargos.iq_receiver import _BoardSignalTransport
+from espargos.hardware.control_legacy import LegacyControllerResources
+from espargos.iq.rx.receiver import _BoardSignalTransport
 
 
 def test_reference_readiness_and_capture_generation():
@@ -12,7 +12,7 @@ def test_reference_readiness_and_capture_generation():
 
     import numpy as np
     import pytest
-    from espargos._iq_calibration import reference
+    from espargos.iq.calibration import reference
 
     gen = 12
     source = np.random.default_rng(94).normal(size=1024)

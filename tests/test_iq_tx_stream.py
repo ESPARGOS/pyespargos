@@ -7,10 +7,10 @@ from unittest import TestCase
 from unittest.mock import patch
 import numpy as np
 from espargos.calibration import Antenna
-from espargos.iq_tx_stream import IQTxStream
-from espargos.iq_tx_control import TXStatus
-from espargos.iq_stream_protocol import Uplink
-from espargos.stream_sources import psk31_bits, GFSK, ble_le1m_packet
+from espargos.iq.tx.stream import IQTxStream
+from espargos.iq.tx.control import TXStatus
+from espargos.iq.tx.protocol import Uplink
+from espargos.iq.tx.sources import psk31_bits, GFSK, ble_le1m_packet
 from espargos.steering import Weights
 
 
@@ -175,7 +175,7 @@ class Device:
 class StreamTests(TestCase):
     def setUp(self):
         self.device = Device()
-        for target, value in [("espargos.iq_tx_stream._rpc", self.device.rpc), ("espargos.iq_tx_stream.time.monotonic", lambda: self.device.now), ("espargos.iq_tx_stream.time.sleep", self.device.sleep)]:
+        for target, value in [("espargos.iq.tx.stream._rpc", self.device.rpc), ("espargos.iq.tx.stream.time.monotonic", lambda: self.device.now), ("espargos.iq.tx.stream.time.sleep", self.device.sleep)]:
             p = patch(target, value)
             p.start()
             self.addCleanup(p.stop)
@@ -229,7 +229,7 @@ class StreamTests(TestCase):
                 self.device.sleep(seconds)
 
             self.device.board.send_stream_data = send
-            with patch("espargos.iq_tx_stream.time.sleep", deliver):
+            with patch("espargos.iq.tx.stream.time.sleep", deliver):
                 stream.start()
 
     def test_gfsk_atomic_packets_and_loss(self):
@@ -253,7 +253,7 @@ class StreamTests(TestCase):
             stream.finish()
 
     def test_ble_air_bytes_decode_independently(self):
-        from espargos.ble_decoder import decode
+        from espargos.ble.decoder import decode
 
         pdu = bytes.fromhex("0206475250534502")
         for channel in [37, 38, 39]:
@@ -273,8 +273,8 @@ class StreamTests(TestCase):
             self.assertEqual(packet.prefix, pdu)
 
     def test_le2m_air_bytes_decode_independently(self):
-        from espargos.ble_decoder import decode
-        from espargos.stream_sources import ble_le2m_packet
+        from espargos.ble.decoder import decode
+        from espargos.iq.tx.sources import ble_le2m_packet
 
         pdu = bytes.fromhex("07080701475250534502")  # AUX_ADV_IND with AdvA.
         for channel in [0, 12, 36]:
@@ -310,7 +310,7 @@ class StreamTests(TestCase):
                 GFSK(**params)
 
     def test_high_rate_single_carrier_roundtrip(self):
-        from espargos.stream_sources import SingleCarrier
+        from espargos.iq.tx.sources import SingleCarrier
 
         for rate in [1000000, 16000000 / 12, 1600000]:
             for span in [1, 2, 4]:
@@ -372,7 +372,7 @@ class StreamTests(TestCase):
         self.assertTrue(stream.closed)
 
     def test_generic_symbols_and_pulse_table(self):
-        from espargos.stream_sources import SingleCarrier, psk31_symbols
+        from espargos.iq.tx.sources import SingleCarrier, psk31_symbols
 
         d = self.device
         modulation = SingleCarrier.psk31()
@@ -385,7 +385,7 @@ class StreamTests(TestCase):
                 stream.write(bytes([3]))
 
     def test_fast_pulse_limits_and_ordered_finish(self):
-        from espargos.stream_sources import SingleCarrier
+        from espargos.iq.tx.sources import SingleCarrier
 
         mod = SingleCarrier([0.5, 0], [1] * 33, symbol_rate_hz=100000)
         with IQTxStream(self.device.tx, mode="single_carrier", modulation=mod) as stream:
@@ -400,7 +400,7 @@ class StreamTests(TestCase):
                 SingleCarrier(points, pulse, symbol_rate_hz=rate)
 
     def test_64qam_uses_all_six_bit_indices(self):
-        from espargos.stream_sources import SingleCarrier
+        from espargos.iq.tx.sources import SingleCarrier
 
         points = [complex(i, q) / 98**0.5 for i in range(-7, 8, 2) for q in range(-7, 8, 2)]
         modulation = SingleCarrier(points, [0.1] * 129, symbol_rate_hz=1000)
@@ -417,7 +417,7 @@ class StreamTests(TestCase):
             SingleCarrier(points + [0], [0.1] * 129, symbol_rate_hz=1000)
 
     def test_packed_packets_restart_bit_alignment(self):
-        from espargos.stream_sources import SingleCarrier
+        from espargos.iq.tx.sources import SingleCarrier
 
         mod = SingleCarrier([-0.5, 0.5], [1] * 33, symbol_rate_hz=250000)
         with IQTxStream(self.device.tx, mode="single_carrier", modulation=mod) as stream:
@@ -429,7 +429,7 @@ class StreamTests(TestCase):
             self.assertEqual(self.device.received[0], bytes([1, 0, 1, 0, 1, 1, 0, 1]))
 
     def test_underrun_recovers_every_sensor_on_original_symbol_grid(self):
-        from espargos.stream_sources import SingleCarrier
+        from espargos.iq.tx.sources import SingleCarrier
 
         d = self.device
         mod = SingleCarrier([-0.5, 0.5], [0.25] * 65, symbol_rate_hz=1234.5)
@@ -466,7 +466,7 @@ class StreamTests(TestCase):
 
             # Model a scheduler that wakes the writer 150 µs late on each
             # sleep. Byte pacing must still sustain 32-sample writes.
-            with patch("espargos.iq_tx_stream.time.sleep", lambda dt: setattr(device, "now", device.now + dt + 0.00015)):
+            with patch("espargos.iq.tx.stream.time.sleep", lambda dt: setattr(device, "now", device.now + dt + 0.00015)):
                 start = device.now
                 for _ in range(50):
                     stream.write(block)
@@ -524,7 +524,7 @@ class StreamTests(TestCase):
             self.assertEqual(d.received[0], bytes(64096))
 
     def test_packed_bpsk_fills_payload_with_more_symbols(self):
-        from espargos.stream_sources import SingleCarrier
+        from espargos.iq.tx.sources import SingleCarrier
 
         d = self.device
         mod = SingleCarrier([-0.5, 0.5], [1] * 33, symbol_rate_hz=250000)
@@ -643,7 +643,7 @@ class StreamTests(TestCase):
 
 class SSBTests(TestCase):
     def test_chunk_boundaries_and_sideband_rejection(self):
-        from espargos.stream_sources import SSBEncoder
+        from espargos.iq.tx.sources import SSBEncoder
 
         for rate in (8000, 16000, 32000):
             n = np.arange(rate)
@@ -668,7 +668,7 @@ class MultiArrayStreamTests(TestCase):
     def setUp(self):
         import concurrent.futures
         from types import MethodType
-        from espargos.iq_transmitter import IQTransmitter
+        from espargos.iq.tx.transmitter import IQTransmitter
         from espargos.calibration import Calibration, CalibrationGroup, CalibrationState, AntennaCorrection
 
         self.now = 0.0
@@ -699,7 +699,7 @@ class MultiArrayStreamTests(TestCase):
         self.tx.uplink = Uplink(self.tx.boards)
         self.tx._parallel = MethodType(IQTransmitter._parallel, self.tx)
         self.addCleanup(self.tx.workers.shutdown)
-        for target, value in [("espargos.iq_tx_stream._rpc", self.rpc), ("espargos.iq_tx_stream.time.monotonic", lambda: self.now), ("espargos.iq_tx_stream.time.sleep", self.sleep)]:
+        for target, value in [("espargos.iq.tx.stream._rpc", self.rpc), ("espargos.iq.tx.stream.time.monotonic", lambda: self.now), ("espargos.iq.tx.stream.time.sleep", self.sleep)]:
             p = patch(target, value)
             p.start()
             self.addCleanup(p.stop)
@@ -729,7 +729,7 @@ class MultiArrayStreamTests(TestCase):
 
     def test_all_formats_share_origin_epochs_and_geometry_across_arrays(self):
         from espargos.steering import Beamspace
-        from espargos.stream_sources import SingleCarrier
+        from espargos.iq.tx.sources import SingleCarrier
 
         modes = [dict(mode="cs8"), dict(mode="single_carrier", modulation=SingleCarrier.psk31()), dict(mode="gfsk", modulation=GFSK.le1m())]
         for settings in modes:
@@ -783,7 +783,7 @@ class MultiArrayStreamTests(TestCase):
             self.assertFalse(any(self.arms(d) for d in self.devices))
 
     def test_one_array_underrun_recovers_every_array_on_the_original_grid(self):
-        from espargos.stream_sources import SingleCarrier
+        from espargos.iq.tx.sources import SingleCarrier
 
         modulation = SingleCarrier([-0.5, 0.5], [0.25] * 65, symbol_rate_hz=1234.5)
         with IQTxStream(self.tx, mode="single_carrier", modulation=modulation) as stream:

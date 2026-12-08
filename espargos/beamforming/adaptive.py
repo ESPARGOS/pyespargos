@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from ..algorithms.beamforming import mdl_source_count
+from espargos.algorithms.beamforming import mdl_source_count
 
 
 def _spatial_metric(covariance, counts, method, source_count):

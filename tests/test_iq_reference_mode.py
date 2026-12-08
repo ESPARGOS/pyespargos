@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from espargos.control_legacy import LegacyControllerResources
-from espargos._iq_calibration import reference
+from espargos.hardware.control_legacy import LegacyControllerResources
+from espargos.iq.calibration import reference
 
 
 class ReferenceModeTests(unittest.TestCase):

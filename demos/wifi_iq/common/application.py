@@ -93,7 +93,7 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
             raise ValueError("csi.space_time_stream must be 0 (common preamble) or 1 through 8")
         self.initial_config["backlog"]["fields"]["spatial_csi"] = bool(stream)
         settings = self.initial_config["wifi_iq"]
-        from espargos.wifi_iq.estimator import MODES
+        from espargos.wifi.iq.estimator import MODES
 
         if settings["estimator"] not in MODES:
             raise ValueError(f"wifi_iq.estimator must be one of {MODES}")

@@ -9,9 +9,9 @@ from .history import BeamformingHistory
 from .measurements import SpatialMeasurement, _pairwise_covariance
 from .feeds import reconstruct_feeds, polarized_covariance
 from .sparse import fit_polarized_wave
-from ..algorithms.beamforming import _steering_forms, grid_beamspace_coordinates, music_spectrum, mvdr_spectrum, root_music_2d, spatial_smoothing_2d, mdl_source_count
-from .. import constants
-from ..polarization import inverse_jones_response, jones_response
+from espargos.algorithms.beamforming import _steering_forms, grid_beamspace_coordinates, music_spectrum, mvdr_spectrum, root_music_2d, spatial_smoothing_2d, mdl_source_count
+from espargos import constants
+from espargos.polarization import inverse_jones_response, jones_response
 
 
 def _validate_source_count(value):

@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock, patch, call
 
 from espargos.board import EspargosAPIVersionError
-from espargos.control_legacy import LegacyControllerResources
+from espargos.hardware.control_legacy import LegacyControllerResources
 from espargos import ClockGroup, Pool, Antenna
 import espargos.pool as api
 
@@ -231,7 +231,7 @@ class PoolTests(unittest.TestCase):
         from espargos import Calibration
 
         config = {"boards": {"one": {"host": "a"}, "two": {"host": "b"}}, "apertures": {"panel": {"boards": {name: {"top_left": [0, 4 * i]} for i, name in enumerate(("one", "two"))}}}}
-        with patch("espargos.csi_scoped_calibration.calibrate", return_value=Calibration()) as calibrate:
+        with patch("espargos.wifi.native.scoped_calibration.calibrate", return_value=Calibration()) as calibrate:
             with Pool.from_config(config) as owner:
                 owner.calibrate()
                 self.assertEqual(set(calibrate.call_args.kwargs["antennas"]), set(owner.antennas))
@@ -282,7 +282,7 @@ class PoolTests(unittest.TestCase):
         tx.close.assert_called_once()
 
     def test_shutdown_stops_only_explicitly_started_reference(self):
-        from espargos.iq_receiver import IQReceiver
+        from espargos.iq.rx.receiver import IQReceiver
 
         owner = Pool(["a", "b"]).open()
         receiver = Mock(_owner=owner, master_board=owner.boards[1])
@@ -294,7 +294,7 @@ class PoolTests(unittest.TestCase):
 
     def test_shutdown_stops_configured_wifi_transmitters(self):
         owner = Pool(["a", "b"]).open()
-        from espargos.wifi_transceiver import WiFiTransceiver
+        from espargos.wifi.transceiver import WiFiTransceiver
 
         wifi = Mock(_owner=owner, boards=owner.boards)
         WiFiTransceiver.set_tx_config(wifi, {"active_by_antid": [True] * 8})
@@ -482,7 +482,7 @@ class ProcessingTests(unittest.TestCase):
         with Pool(["a", "b"]) as owner:
             owner.boards[1].iq.config["modes"][1] = "iq_tx"
             owner._receivers["iq"] = Mock(boards=owner.boards)
-            with patch("espargos._iq_calibration.orchestration.calibrate", return_value=Calibration()) as iq, patch("espargos.csi_scoped_calibration.calibrate", return_value=Calibration()) as wifi:
+            with patch("espargos.iq.calibration.orchestration.calibrate", return_value=Calibration()) as iq, patch("espargos.wifi.native.scoped_calibration.calibrate", return_value=Calibration()) as wifi:
                 owner.select(antennas=[Antenna("a", 0), Antenna("b", 1)]).calibrate(tx_method="monitor")
                 self.assertEqual(iq.call_args.kwargs["scope"].antennas, {Antenna("b", 1)})
                 self.assertEqual(wifi.call_args.kwargs["antennas"], {Antenna("a", 0)})
@@ -493,7 +493,7 @@ class ProcessingTests(unittest.TestCase):
         with Pool("a") as owner:
             owner.boards[0].iq.config["modes"][0] = "iq_rx"
             iq = owner._receivers["iq"] = Mock(boards=owner.boards)
-            with patch("espargos.csi_scoped_calibration.calibrate", return_value=Calibration()) as wifi, patch("espargos._iq_calibration.orchestration.snapshot", return_value=Calibration()):
+            with patch("espargos.wifi.native.scoped_calibration.calibrate", return_value=Calibration()) as wifi, patch("espargos.iq.calibration.orchestration.snapshot", return_value=Calibration()):
                 owner.calibrate()
             self.assertEqual(iq._sync.call_args.kwargs["scope"].antennas, {Antenna("a", 0)})
             self.assertEqual(wifi.call_args.kwargs["antennas"], {Antenna("a", a) for a in range(1, 8)})
@@ -510,7 +510,7 @@ class ProcessingTests(unittest.TestCase):
                 self.assertEqual(kwargs["antennas"], {Antenna("a", a) for a in range(8)})
                 return Calibration()
 
-            with patch("espargos.csi_scoped_calibration.calibrate", side_effect=wifi) as measure, patch("espargos._iq_calibration.orchestration.snapshot", return_value=Calibration()):
+            with patch("espargos.wifi.native.scoped_calibration.calibrate", side_effect=wifi) as measure, patch("espargos.iq.calibration.orchestration.snapshot", return_value=Calibration()):
                 owner.calibrate()
             measure.assert_called_once()
 

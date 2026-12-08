@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from espargos.iq_accum_cluster import IQAccumCluster
+from espargos.iq.rx.accum_cluster import IQAccumCluster
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 

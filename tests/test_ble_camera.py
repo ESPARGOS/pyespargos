@@ -5,8 +5,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import numpy as np
 
-from espargos.ble_packet import BLEPacket, BLE_PACKET_TYPE_HEADER, channel_frequency
-from espargos.ble_processing import Waveform, relative
+from espargos.ble.packet import BLEPacket, BLE_PACKET_TYPE_HEADER, channel_frequency
+from espargos.ble.processing import Waveform, relative
 from espargos.algorithms.beamforming import steering_vectors_2d
 
 

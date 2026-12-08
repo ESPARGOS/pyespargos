@@ -6,9 +6,9 @@ from types import SimpleNamespace
 from clock_group_helpers import connected_pool
 from unittest.mock import Mock, patch
 
-from espargos.clustering import ClusterAssembler
-from espargos.iq_receiver import IQReceiver, _BoardSignalTransport
-from espargos.iq_measurements import IQMeasurements
+from espargos.delivery.assembler import ClusterAssembler
+from espargos.iq.rx.receiver import IQReceiver, _BoardSignalTransport
+from espargos.iq.rx.measurements import IQMeasurements
 
 
 def receiver(send):
@@ -42,7 +42,7 @@ def test_manual_acknowledgement_lasts_only_for_its_registration():
 def test_final_failed_ack_is_retried_while_no_more_samples_arrive():
     send = Mock(side_effect=[TimeoutError(), TimeoutError(), TimeoutError(), None])
     rx = receiver(send)
-    with patch("espargos.iq_receiver.time.sleep"), patch("espargos.iq_receiver.time.monotonic", return_value=10.0) as clock, patch.object(ClusterAssembler, "_expire_cluster_caches"):
+    with patch("espargos.iq.rx.receiver.time.sleep"), patch("espargos.iq.rx.receiver.time.monotonic", return_value=10.0) as clock, patch.object(ClusterAssembler, "_expire_cluster_caches"):
         assert not rx._signal_transports[0].acknowledge(7, 10, "acceptance")
         assert send.call_count == 3
         clock.return_value = 10.19
@@ -59,7 +59,7 @@ def test_final_failed_ack_is_retried_while_no_more_samples_arrive():
 def test_later_successful_cumulative_ack_also_retires_failed_ack():
     send = Mock(side_effect=[TimeoutError(), TimeoutError(), TimeoutError(), None])
     rx = receiver(send)
-    with patch("espargos.iq_receiver.time.sleep"), patch("espargos.iq_receiver.time.monotonic", return_value=10.0) as clock, patch.object(ClusterAssembler, "_expire_cluster_caches"):
+    with patch("espargos.iq.rx.receiver.time.sleep"), patch("espargos.iq.rx.receiver.time.monotonic", return_value=10.0) as clock, patch.object(ClusterAssembler, "_expire_cluster_caches"):
         assert not rx._signal_transports[0].acknowledge(7, 10, "acceptance")
         assert rx._signal_transports[0].acknowledge(7, 11, "acceptance")
         clock.return_value = 11
@@ -71,7 +71,7 @@ def test_later_successful_cumulative_ack_also_retires_failed_ack():
 def test_retry_keeps_latest_failed_ack_and_waits_during_calibration():
     send = Mock(side_effect=[TimeoutError()] * 6 + [None])
     rx = receiver(send)
-    with patch("espargos.iq_receiver.time.sleep"), patch("espargos.iq_receiver.time.monotonic", return_value=10.0) as clock, patch.object(ClusterAssembler, "_expire_cluster_caches"):
+    with patch("espargos.iq.rx.receiver.time.sleep"), patch("espargos.iq.rx.receiver.time.monotonic", return_value=10.0) as clock, patch.object(ClusterAssembler, "_expire_cluster_caches"):
         assert not rx._signal_transports[0].acknowledge(7, 10, "acceptance")
         assert not rx._signal_transports[0].acknowledge(7, 11, "acceptance")
         clock.return_value = 11
@@ -93,7 +93,7 @@ def test_two_boards_retire_independent_events_and_retry_only_the_failed_board():
     first, second = (board.iq.acknowledge_signal_capture for board in boards)
     first.side_effect = [None] * 5 + [TimeoutError()] * 3 + [None]
     try:
-        with patch("espargos.iq_receiver.time.monotonic", return_value=10.0) as clock:
+        with patch("espargos.iq.rx.receiver.time.monotonic", return_value=10.0) as clock:
             for capture_id in range(7):
                 for offset in range(IQ_SIGNAL_BANK_CHUNKS):
                     for board_index in range(2):
@@ -120,7 +120,7 @@ def test_two_boards_retire_independent_events_and_retry_only_the_failed_board():
 def test_late_older_event_does_not_clear_a_newer_pending_ack():
     send = Mock(side_effect=[TimeoutError(), TimeoutError(), TimeoutError(), None])
     transport = receiver(send)._signal_transports[0]
-    with patch("espargos.iq_receiver.time.sleep"):
+    with patch("espargos.iq.rx.receiver.time.sleep"):
         assert not transport.acknowledge(7, 0, "acceptance")
         assert transport.acknowledge(7, 0xFFFFFFFE, "late rejection")
     assert send.call_args.args == (7, 0)

@@ -10,7 +10,7 @@ import pickle
 
 import numpy as np
 from espargos import BLEPacket, BLECluster, BoardRevisionDensiflorus, SensorMessage
-from espargos.ble_iq import align_packet_iq
+from espargos.ble.iq import align_packet_iq
 
 
 def analyze(path):

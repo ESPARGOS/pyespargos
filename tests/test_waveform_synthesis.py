@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 import numpy as np
-from espargos.waveforms import CW, TwoTone, LFM, Noise, QPSK, IQSamples
+from espargos.iq.tx.waveforms import CW, TwoTone, LFM, Noise, QPSK, IQSamples
 
 FIRMWARE = Path(__file__).resolve().parents[2] / "sensor-firmware"
 

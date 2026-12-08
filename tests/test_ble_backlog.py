@@ -78,7 +78,7 @@ class BacklogTests(unittest.TestCase):
 class RawBacklogTests(unittest.TestCase):
     def test_raw_backlog_uses_common_storage_and_detaches(self):
         from espargos import BLEBacklog, Pool
-        from espargos.sensor_backlog import SensorBacklog
+        from espargos.delivery.backlog import SensorBacklog
         from test_ble_api import FakeBoard
 
         board = FakeBoard()

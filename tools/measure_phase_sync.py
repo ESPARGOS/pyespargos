@@ -11,7 +11,7 @@ import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import espargos
-from espargos.wifi_tx import RadarSession, RadarSessionConfig
+from espargos.wifi.tx.schedule import RadarSession, RadarSessionConfig
 
 
 def jsonable(x):
@@ -47,7 +47,7 @@ def main():
         r.set_cfo_correction(False, 0)
         r.set_gain_settings({"rx_gain_enable": False, "fft_scale_enable": False, "expert_mode_enable": False})
         r.set_csi_acquisition_config({"enable": True, "compress_csi": False, "acquire_csi_force_lltf": False, "lltf_8bit_mode": False})
-        r.set_rf_switch(espargos.sensor.RFSwitchState.SENSOR_RFSWITCH_ANTENNA_R)
+        r.set_rf_switch(espargos.hardware.sensor.RFSwitchState.SENSOR_RFSWITCH_ANTENNA_R)
         b.start()
         pool.calibrate(duration=3)
         for fmt in a.formats:
@@ -144,7 +144,7 @@ def main():
             lambda: r.set_csi_acquisition_config(saved["acquire"]),
             lambda: b.control.post_json("set_gain_settings", saved["gain"]),
             lambda: r.set_cfo_correction(**saved["cfo"]),
-            lambda: r.set_rf_switch(espargos.sensor.RFSwitchState(saved["rf"])),
+            lambda: r.set_rf_switch(espargos.hardware.sensor.RFSwitchState(saved["rf"])),
             lambda: r.set_mac_filter(saved["mac"]),
             lambda: r.set_channel_overrides(saved["overrides"]),
             lambda: b.wifi_tx.set_config(saved["tx"]),
