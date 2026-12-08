@@ -174,14 +174,14 @@ class CaptureProcessor:
                 self.axes = MeasurementAxes(antennas, centers, noise_key)
                 self.backlog_key = key
             widths = np.array([stop - first for first, stop in bands])
-            estimate = SpatialMeasurement(self.axes, covariances, (segments * widths)[:, None, None], squared_powers)
+            estimate = SpatialMeasurement.from_covariance_sums(self.axes, covariances, (segments * widths)[:, None, None], squared_powers)
             if part_id is None:
                 self.backlog.put(event_id, estimate, acquired_at=event_id)
             else:
                 self.backlog.add_chunk(event_id, part_id, estimate, acquired_at=event_id)
             estimate = self.backlog.covariance(event_count)
-            covariances = estimate.sums
-            segments = int(estimate.counts[0, 0, 0]) // widths[0]
+            covariances = estimate.covariance_sums
+            segments = int(estimate.sample_counts[0, 0, 0]) // widths[0]
             squared_powers = estimate.squared_power_sum
         min_bins = beamformer["min_bandwidth_mhz"] * 1e6 * bins / sample_rate
         image, strongest = render_bands(bands, covariances, segments, shape, frequencies, min_bins, beamformer, visualization, squared_powers, cells)

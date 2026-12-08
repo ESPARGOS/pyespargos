@@ -150,7 +150,7 @@ up to eight bursts of 256 simultaneous samples to one estimate.
            spectrum = np.fft.fftshift(np.fft.fft(burst.iq, axis=-1), axes=-1)
            aligned = np.fft.ifft(np.fft.ifftshift(spectrum * correction, axes=-1), axis=-1)
            samples = pool.geometry.in_grid_order(aligned[None])[0]
-           measurement = SpatialMeasurement.from_iq(samples, frequency_hz=frequency, coherence=burst.clock_group)
+           measurement = SpatialMeasurement.from_iq(samples, frequency_hz=frequency, phase_reference_id=burst.clock_group)
            history.put(int(burst.source_chunk_index.flat[0]), measurement)
            result = estimator.estimate(history, count=8)
            if result.spectrum is not None:

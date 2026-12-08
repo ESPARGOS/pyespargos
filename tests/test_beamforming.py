@@ -14,15 +14,15 @@ def test_frequency_response_and_waveform_covariance_are_independent():
     response[:] = 0
     np.testing.assert_array_equal(measurement.channel_response, [[1j, np.nan]])
     np.testing.assert_array_equal(measurement.pair_counts, [[[1, 0], [0, 0]]])
-    assert measurement.sums is measurement.sums
+    assert measurement.covariance_sums is measurement.covariance_sums
 
     samples = np.eye(2)
     raw = SpatialMeasurement.from_iq(samples, frequency_hz=2.4e9)
     both = SpatialMeasurement.from_iq(samples, frequency_hz=2.4e9, channel_response=[[1j, 1j]])
     assert raw.channel_response is None
     np.testing.assert_array_equal(both.channel_response, [[1j, 1j]])
-    np.testing.assert_array_equal(both.sums, raw.sums)
-    np.testing.assert_array_equal(both.sums[0], np.eye(2))
+    np.testing.assert_array_equal(both.covariance_sums, raw.covariance_sums)
+    np.testing.assert_array_equal(both.covariance_sums[0], np.eye(2))
 
 
 def test_history_replaces_revisions_and_combines_unequal_waveform_overlaps():
@@ -38,11 +38,11 @@ def test_history_replaces_revisions_and_combines_unequal_waveform_overlaps():
     assert h.add_chunk("burst", 17, final, acquired_at=2)
     assert h.add_chunk("burst", 19, final, acquired_at=2)
     assert not h.add_chunk("burst", 17, final, acquired_at=2)
-    np.testing.assert_array_equal(h.covariance().counts, 3 * final.counts)
-    np.testing.assert_allclose(h.covariance(1).sums, 2 * final.sums)
+    np.testing.assert_array_equal(h.covariance().sample_counts, 3 * final.sample_counts)
+    np.testing.assert_allclose(h.covariance(1).covariance_sums, 2 * final.covariance_sums)
     assert not h.put("older", final, acquired_at=-1)
     assert len(h) == 2
-    for other in (MeasurementAxes(("c", "a", "b"), (2432e6,), axes.coherence), MeasurementAxes(axes.antennas, (2412e6,), axes.coherence), MeasurementAxes(axes.antennas, axes.frequencies_hz, "another clock")):
+    for other in (MeasurementAxes(("c", "a", "b"), (2432e6,), axes.phase_reference_id), MeasurementAxes(axes.antennas, (2412e6,), axes.phase_reference_id), MeasurementAxes(axes.antennas, axes.frequencies_hz, "another clock")):
         with pytest.raises(ValueError, match="phase domain"):
             h.put(3, SpatialMeasurement.from_samples(other, x))
 
@@ -56,10 +56,10 @@ def test_measured_crossfeed_pairs_survive_without_assuming_packet_phase():
         h.covariance()
     joint = h.covariance(feeds="separate")
     assert joint.axes.antennas == ((0, 2), (0, 3), (1, 2), (1, 3))
-    assert joint.mean()[0, 0, 3] == 2j
-    assert joint.mean()[0, 1, 2] == 3j
-    assert np.isnan(joint.mean()[0, 0, 2])
-    assert np.isnan(joint.mean()[0, 0, 1])
+    assert joint.covariance()[0, 0, 3] == 2j
+    assert joint.covariance()[0, 1, 2] == 3j
+    assert np.isnan(joint.covariance()[0, 0, 2])
+    assert np.isnan(joint.covariance()[0, 0, 1])
 
 
 def test_switched_csi_uses_only_simultaneous_same_feed_pairs():
@@ -72,8 +72,8 @@ def test_switched_csi_uses_only_simultaneous_same_feed_pairs():
     for i, j in np.ndindex(4, 4):
         selected = routes[i] == routes[j]
         cross = x[0, i, selected] * x[0, j, selected].conj()
-        assert got.counts[0, i, j] == np.isfinite(cross).sum()
-        np.testing.assert_allclose(got.sums[0, i, j], np.nansum(cross), atol=1e-12)
+        assert got.sample_counts[0, i, j] == np.isfinite(cross).sum()
+        np.testing.assert_allclose(got.covariance_sums[0, i, j], np.nansum(cross), atol=1e-12)
 
 
 def test_sparse_multiband_fit_preserves_frequency_phase_and_rejects_diagonal_ridge():
@@ -133,10 +133,10 @@ def test_weak_signal_emerges_after_integrating_without_per_capture_detection():
         estimate = SpatialMeasurement.from_samples(axes, chunk[None])
         h.put(k, estimate)
     integrated = h.covariance()
-    np.testing.assert_allclose(integrated.sums[0], x @ x.conj().T)
-    signal, rank = resolved_signal_covariance(integrated.sums[0], 8192, 1)
+    np.testing.assert_allclose(integrated.covariance_sums[0], x @ x.conj().T)
+    signal, rank = resolved_signal_covariance(integrated.covariance_sums[0], 8192, 1)
     assert rank == 1
-    result = beamform(SpatialMeasurement(axes, signal[None], 8192), g)
+    result = beamform(SpatialMeasurement.from_covariance_sums(axes, signal[None], 8192), g)
     peak = np.unravel_index(result.spectrum.argmax(), result.spectrum.shape)
     np.testing.assert_allclose(peak, target, atol=2)
     # Keep every sample's power but destroy the phase relationship between antennas.
@@ -191,13 +191,13 @@ def test_long_covariance_windows_track_revisions_expiration_and_large_power_chan
             put(18, 3, revision=1)
         for size in (1, 32, 35, 54):
             ids = sorted((i for i in reference if i > event - 54), reverse=True)[:size]
-            sums = sum(reference[i].sums for i in ids)
-            np.testing.assert_allclose(history.covariance(size).sums, sums)
+            sums = sum(reference[i].covariance_sums for i in ids)
+            np.testing.assert_allclose(history.covariance(size).covariance_sums, sums)
     history.size = 10
     now[0] = 90
     put(90, 2)
     assert len(history) == 10
-    np.testing.assert_allclose(history.covariance().sums, sum(reference[i].sums for i in range(81, 91)))
+    np.testing.assert_allclose(history.covariance().covariance_sums, sum(reference[i].covariance_sums for i in range(81, 91)))
     history.max_age = 4
     assert len(history) == 4
     now[0] = 150
@@ -209,7 +209,7 @@ def test_music_marks_broadside_on_an_even_grid_and_ignores_flat_ridges():
 
     axes = MeasurementAxes(range(8), (2402e6,), 0)
     grid = steering_vectors_2d(2, 4, 80, 40, frequency_hz=2402e6, pixel_centers=True)
-    covariance = SpatialMeasurement(axes, (np.ones((8, 8)) + 0.04 * np.eye(8))[None], 1000)
+    covariance = SpatialMeasurement.from_covariance_sums(axes, (np.ones((8, 8)) + 0.04 * np.eye(8))[None], 1000)
     result = beamform(covariance, grid, method="MUSIC")
     assert result.directions.shape == (1, 2)
     assert np.all(abs(result.directions[0]) <= 1 / np.array([80, 40]) + 1e-12)
@@ -227,7 +227,7 @@ def test_music_uses_sample_support_of_selected_band():
     axes = MeasurementAxes(range(8), (2402e6, 2412e6), "shared")
     grid = steering_vectors_2d(2, 4, 17, 15, frequency_hz=2412e6)
     counts = np.array([4000, 7])[:, None, None]
-    covariance = SpatialMeasurement(axes, counts * (np.ones((8, 8)) + np.eye(8)), counts)
+    covariance = SpatialMeasurement.from_covariance_sums(axes, counts * (np.ones((8, 8)) + np.eye(8)), counts)
     with patch.object(estimator, "mdl_source_count", wraps=estimator.mdl_source_count) as mdl:
         beamform(covariance, grid, band=1, method="MUSIC")
     assert mdl.call_args.args[1] == 7
@@ -442,7 +442,7 @@ def test_aperture_scan_tracks_the_selected_band_and_window():
     for i, target in enumerate(((8, 10), (21, 12))):
         grid = steering_vectors_2d(2, 4, 31, 23, frequency_hz=frequency, pixel_centers=True)
         iq = grid[:, :, *target].reshape(8, 1)
-        estimate = SpatialMeasurement.from_iq(iq, frequency_hz=frequency, coherence=1)
+        estimate = SpatialMeasurement.from_iq(iq, frequency_hz=frequency, phase_reference_id=1)
         history.put(i, estimate)
         result = scan.estimate(history, count=1)
         assert np.unravel_index(result.spectrum.argmax(), result.spectrum.shape) == target

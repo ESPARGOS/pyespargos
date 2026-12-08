@@ -133,7 +133,7 @@ class DirectionEstimator:
         if not coverage.any():
             return BeamformingResult()
         center = np.average(frequencies, weights=coverage)
-        axes = MeasurementAxes(range(samples.shape[2]), [center], coherence=None)
+        axes = MeasurementAxes(range(samples.shape[2]), [center], phase_reference_id=None)
         if np.all(feeds == feeds[:, :1]) and np.all(self._orientations == self._orientations.flat[0]):
             values = np.where(valid, samples, np.nan).transpose(2, 0, 1)
             covariance = SpatialMeasurement.from_samples(axes, values.reshape(1, samples.shape[2], -1))

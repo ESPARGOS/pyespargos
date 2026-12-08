@@ -11,14 +11,14 @@ import numpy as np
 class MeasurementAxes:
     """Ordered antenna identities and RF bands in one calibrated phase domain.
 
-    Use a distinct coherence key for independent clocks or a new calibration.
+    Use a distinct phase_reference_id key for independent clocks or a new calibration.
     Frequency values are band centers in Hz. Geometry and steering vectors use
     the same antenna order as the measurements.
     """
 
     antennas: tuple
     frequencies_hz: tuple
-    coherence: object
+    phase_reference_id: object
 
     def __post_init__(self):
         antennas = tuple(self.antennas)
@@ -112,12 +112,17 @@ class SpatialMeasurement:
         object.__setattr__(self, "_moments", moments)
 
     @classmethod
-    def from_frequency_response(cls, response, *, frequencies_hz, antennas=None, coherence=None, feeds=None):
+    def from_covariance_sums(cls, axes, covariance_sums, sample_counts, squared_power_sum=None, *, feeds=None, channel_response=None):
+        """Use accumulated antenna-pair products and their sample counts."""
+        return cls(axes, covariance_sums, sample_counts, squared_power_sum, feeds, channel_response=channel_response)
+
+    @classmethod
+    def from_frequency_response(cls, response, *, frequencies_hz, antennas=None, phase_reference_id=None, feeds=None):
         """Use complex channel estimates in (frequency, antenna) order."""
         response = np.asarray(response)
         if response.ndim != 2:
             raise ValueError("Expected channel response in frequency, antenna order")
-        axes = MeasurementAxes(range(response.shape[1]) if antennas is None else antennas, frequencies_hz, coherence)
+        axes = MeasurementAxes(range(response.shape[1]) if antennas is None else antennas, frequencies_hz, phase_reference_id)
         return cls(axes, channel_response=response, feeds=feeds)
 
     @cached_property
@@ -128,15 +133,15 @@ class SpatialMeasurement:
         return _readonly(sums), _readonly(counts)
 
     @property
-    def sums(self):
+    def covariance_sums(self):
         return self._covariance_terms[0]
 
     @property
-    def counts(self):
+    def sample_counts(self):
         return self._covariance_terms[1]
 
     @classmethod
-    def from_iq(cls, samples, *, frequency_hz, coherence=None, antennas=None, feeds=None, channel_response=None):
+    def from_iq(cls, samples, *, frequency_hz, phase_reference_id=None, antennas=None, feeds=None, channel_response=None):
         """Summarize aligned (antenna, sample) IQ at one RF frequency.
 
         Supply channel_response in (1, antenna) order when the burst also
@@ -145,7 +150,7 @@ class SpatialMeasurement:
         samples = np.asarray(samples)
         if samples.ndim != 2:
             raise ValueError("Expected IQ in antenna, sample order")
-        axes = MeasurementAxes(range(len(samples)) if antennas is None else antennas, (frequency_hz,), coherence)
+        axes = MeasurementAxes(range(len(samples)) if antennas is None else antennas, (frequency_hz,), phase_reference_id)
         return cls.from_samples(axes, samples[None], feeds=feeds, channel_response=channel_response)
 
     @classmethod
@@ -196,7 +201,7 @@ class SpatialMeasurement:
         if first is None:
             raise ValueError("Supply at least one covariance estimate")
         sums = None
-        counts = first.counts
+        counts = first.sample_counts
         power = first.squared_power_sum
         for other in estimates:
             if other.axes != first.axes or not np.array_equal(other.feeds, first.feeds):
@@ -204,11 +209,11 @@ class SpatialMeasurement:
             if sums is None:
                 # Bursts can contain thousands of low-precision snapshots.
                 # Accumulate independently of the input ADC or counter width.
-                sums = first.sums.astype(np.complex128)
+                sums = first.covariance_sums.astype(np.complex128)
                 counts = counts.astype(np.float64 if counts.dtype.kind == "f" else np.int64)
                 power = None if power is None else power.astype(np.float64)
-            sums += other.sums
-            counts = counts + other.counts
+            sums += other.covariance_sums
+            counts = counts + other.sample_counts
             if other.squared_power_sum is None:
                 power = None
             elif power is not None:
@@ -218,11 +223,11 @@ class SpatialMeasurement:
     @property
     def pair_counts(self):
         """Read-only sample counts in (band, antenna, antenna) order."""
-        return np.broadcast_to(self.counts, self.sums.shape)
+        return np.broadcast_to(self.sample_counts, self.covariance_sums.shape)
 
-    def mean(self):
+    def covariance(self):
         """Pairwise means. Unobserved pairs are NaN."""
-        return np.divide(self.sums, self.counts, out=np.full_like(self.sums, np.nan, dtype=np.result_type(self.sums, np.float64)), where=self.counts > 0)
+        return np.divide(self.covariance_sums, self.sample_counts, out=np.full_like(self.covariance_sums, np.nan, dtype=np.result_type(self.covariance_sums, np.float64)), where=self.sample_counts > 0)
 
     def same_feed(self):
         """Keep spatial pairs that observed the same antenna feed in this acquisition."""
@@ -234,10 +239,10 @@ class SpatialMeasurement:
     def _same_feed_covariance(self):
         routes = np.asarray(self.feeds)
         if routes[0] in (2, 3) and np.all(routes == routes[0]):
-            return SpatialMeasurement(self.axes, self.sums, self.counts, self.squared_power_sum)
+            return SpatialMeasurement.from_covariance_sums(self.axes, self.covariance_sums, self.sample_counts, self.squared_power_sum)
         antenna = np.isin(routes, (2, 3))
         same = (routes[:, None] == routes) & antenna[:, None] & antenna
-        return SpatialMeasurement(self.axes, self.sums * same, self.counts * same)
+        return SpatialMeasurement.from_covariance_sums(self.axes, self.covariance_sums * same, self.sample_counts * same)
 
     def by_feed(self):
         """Use separate R/L channels per antenna, preserving measured cross-feed phases.
@@ -247,13 +252,13 @@ class SpatialMeasurement:
         """
         if self.feeds is None:
             raise ValueError("Effective feed identifiers are required")
-        axes = MeasurementAxes(tuple((ant, feed) for ant in self.axes.antennas for feed in (2, 3)), self.axes.frequencies_hz, self.axes.coherence)
+        axes = MeasurementAxes(tuple((ant, feed) for ant in self.axes.antennas for feed in (2, 3)), self.axes.frequencies_hz, self.axes.phase_reference_id)
         feeds = np.asarray(self.feeds)
         ant = np.flatnonzero(np.isin(feeds, (2, 3)))
         dest = 2 * ant + feeds[ant] - 2
         n = len(axes.antennas)
-        sums = np.zeros((len(axes.frequencies_hz), n, n), self.sums.dtype)
-        counts = np.zeros(sums.shape, self.counts.dtype)
-        sums[:, dest[:, None], dest] = self.sums[:, ant[:, None], ant]
+        sums = np.zeros((len(axes.frequencies_hz), n, n), self.covariance_sums.dtype)
+        counts = np.zeros(sums.shape, self.sample_counts.dtype)
+        sums[:, dest[:, None], dest] = self.covariance_sums[:, ant[:, None], ant]
         counts[:, dest[:, None], dest] = self.pair_counts[:, ant[:, None], ant]
-        return SpatialMeasurement(axes, sums, counts)
+        return SpatialMeasurement.from_covariance_sums(axes, sums, counts)

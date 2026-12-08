@@ -209,7 +209,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
                 sample_counts=sample_counts[np.ix_(order.ravel(), order.ravel())],
                 event_id=cluster.id,
                 revision=cluster.revision,
-                coherence=(self.pool.hosts[b], self._calibration_epoch),
+                phase_reference_id=(self.pool.hosts[b], self._calibration_epoch),
                 return_polarization=self.overlay.polarizationVisible,
             )
             power, jones = render_estimate(result, resolution, path_polarization=self.overlay.polarizationVisible)

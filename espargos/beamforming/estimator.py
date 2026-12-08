@@ -206,10 +206,10 @@ def _adaptive_covariances(estimates, steering, band, frequency, orientations, me
         support = estimate.pair_counts[band]
         key = tuple(np.where(support.diagonal() > 0, routes, 0))
         if key not in groups:
-            groups[key] = (estimate.sums[band].astype(complex, copy=True), support.astype(float, copy=True))
+            groups[key] = (estimate.covariance_sums[band].astype(complex, copy=True), support.astype(float, copy=True))
         else:
             sums, counts = groups[key]
-            sums += estimate.sums[band]
+            sums += estimate.covariance_sums[band]
             counts += support
     scan = FeedScan(response[None], positions, method, multipath)
     for routes, (sums, counts) in groups.items():
@@ -292,7 +292,7 @@ def _observed_covariance(estimates, band, method, array_shape, orientations):
     """Select measured antenna pairs and retain their aperture indices."""
     estimate = SpatialMeasurement.combine(e.same_feed() for e in estimates)
     support = estimate.pair_counts[band]
-    sums = estimate.sums[band]
+    sums = estimate.covariance_sums[band]
     if method == "Root-MUSIC" and orientations is not None and all(e.feeds is not None for e in estimates):
         # Without a joint H/V field, a half turn reverses the voltage on
         # either feed. Quarter-turned panels measure different mixtures of

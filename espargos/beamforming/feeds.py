@@ -128,7 +128,7 @@ def polarized_covariance(measurements, feeds, inverse, *, band=0):
         valid = np.isin(inputs, (2, 3)) & np.isfinite(vector) & (abs(selected) > np.max(abs(feeds)) * 0.02)
         transform = np.divide(field, selected[:, None], out=np.zeros_like(field), where=valid[:, None])
         mask = np.outer(valid, valid)
-        total += estimate.sums[band] * (transform @ transform.conj().T) * mask
+        total += estimate.covariance_sums[band] * (transform @ transform.conj().T) * mask
         counts += estimate.pair_counts[band] * mask
     paired = np.any(abs(feeds) > 0, axis=1)
     pairs = np.ix_(paired, paired)

@@ -83,7 +83,7 @@ class BLEPacketIQ:
         axes = MeasurementAxes(range(len(samples)), (self.frequency,), self.board_index)
         estimate = SpatialMeasurement.from_samples(axes, samples[None])
         counts = estimate.pair_counts[0]
-        return np.nan_to_num(estimate.mean()[0]), counts.copy()
+        return np.nan_to_num(estimate.covariance()[0]), counts.copy()
 
 
 @dataclass(frozen=True)

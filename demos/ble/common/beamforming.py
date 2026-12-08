@@ -52,14 +52,14 @@ class AdvertiserBeamformer:
         return False
 
     def process(
-        self, identity, vector, inputs, received, resolution, frequency, config: BeamformingConfig, *, amplitude=None, orientations=None, covariance=None, sample_counts=None, event_id=None, revision=0, coherence=None, return_polarization=True
+        self, identity, vector, inputs, received, resolution, frequency, config: BeamformingConfig, *, amplitude=None, orientations=None, covariance=None, sample_counts=None, event_id=None, revision=0, phase_reference_id=None, return_polarization=True
     ) -> BeamformingResult:
         vector, inputs = np.asarray(vector), np.asarray(inputs)
         if vector.ndim != 2 or inputs.shape != vector.shape:
             raise ValueError("Phase and RF input must use the same two-dimensional sensor layout")
         if amplitude is not None and np.shape(amplitude) != vector.shape:
             raise ValueError("Amplitude must match the sensor layout")
-        settings = (frequency, vector.shape, coherence)
+        settings = (frequency, vector.shape, phase_reference_id)
         if settings != self._config:
             self.clear()
             self._config = settings
@@ -74,7 +74,7 @@ class AdvertiserBeamformer:
         field = vector if amplitude is None else vector * amplitude
         scale = np.sqrt(np.mean(abs(field[np.isfinite(field)]) ** 2)) if np.any(np.isfinite(field)) else 0
         field = field / max(float(scale), 1e-30)
-        axes = MeasurementAxes(tuple(range(vector.size)), (frequency,), coherence)
+        axes = MeasurementAxes(tuple(range(vector.size)), (frequency,), phase_reference_id)
         sums = counts = None
         if covariance is not None:
             counts = np.asarray(sample_counts)

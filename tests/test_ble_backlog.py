@@ -23,7 +23,7 @@ class BacklogTests(unittest.TestCase):
         add_field(backlog, vector * 1j, np.full((2, 4), 3))
         add_field(backlog, vector * -1, np.full((2, 4), 2))
         self.assertEqual(len(backlog), 2)
-        np.testing.assert_allclose(backlog.covariance(feeds="same").mean()[0], np.outer(vector, vector.conj()), atol=1e-12)
+        np.testing.assert_allclose(backlog.covariance(feeds="same").covariance()[0], np.outer(vector, vector.conj()), atol=1e-12)
         now += 0.3
         self.assertIsNone(backlog.covariance(feeds="same"))
         self.assertEqual(len(backlog), 0)
@@ -35,7 +35,7 @@ class BacklogTests(unittest.TestCase):
         for _ in range(32):
             routes = rng.integers(2, 4, size=(2, 4))
             add_field(backlog, vector * np.where(routes == 2, 1, np.exp(1.7j)), routes)
-        np.testing.assert_allclose(backlog.covariance(feeds="same").mean()[0], np.outer(vector, vector.conj()), atol=1e-12)
+        np.testing.assert_allclose(backlog.covariance(feeds="same").covariance()[0], np.outer(vector, vector.conj()), atol=1e-12)
 
     def test_partial_direction_needs_at_least_one_same_feed_pair(self):
         history = BeamformingHistory()
@@ -43,7 +43,7 @@ class BacklogTests(unittest.TestCase):
         add_field(history, field, [2, 3, 255])
         self.assertFalse(np.any(np.triu(history.covariance(feeds="same").pair_counts[0], k=1)))
         add_field(history, field, [2, 2, 255])
-        covariance = history.covariance(feeds="same").mean()[0]
+        covariance = history.covariance(feeds="same").covariance()[0]
         self.assertAlmostEqual(covariance[0, 1], -1j)
         self.assertTrue(np.isnan(covariance[0, 2]))
 
@@ -52,7 +52,7 @@ class BacklogTests(unittest.TestCase):
         add_field(history, np.ones(3), [2, 2, 2])
         add_field(history, np.array([1, 1, np.nan]), [2, 2, 255])
         estimate = history.covariance(feeds="same")
-        covariance = estimate.sums[0] / estimate.counts.max()
+        covariance = estimate.covariance_sums[0] / estimate.sample_counts.max()
         np.testing.assert_allclose(covariance, [[1, 1, 0.5], [1, 1, 0.5], [0.5, 0.5, 0.5]])
 
     def test_music_and_roots_follow_new_window(self):
@@ -192,7 +192,7 @@ class PhaseHistoryValidationTests(unittest.TestCase):
         for _ in range(100):
             estimate = history.covariance(feeds="same")
             if estimate is not None:
-                covariance = estimate.mean()[0]
+                covariance = estimate.covariance()[0]
                 self.assertEqual(covariance.shape, (8, 8))
                 self.assertGreaterEqual(np.linalg.eigvalsh(covariance).min(), -1e-10)
         writer.join(2)

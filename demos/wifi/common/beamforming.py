@@ -143,7 +143,7 @@ class MatchedBeamformingMixin(PolarizationMixin):
             np.where(present[best, :, None], fields[best], np.nan).T,
             frequencies_hz=frequencies,
             antennas=np.flatnonzero(occupied),
-            coherence=self.pool.clock_groups[0],
+            phase_reference_id=self.pool.clock_groups[0],
             feeds=routes[best],
         )
         response = response[occupied].swapaxes(0, 1)
