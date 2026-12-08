@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from espargos.iq.tx.transmitter import IQTransmitter
 from espargos.iq.tx.sources import SingleCarrier, GFSK
-from espargos.tx_stream import transmit, transmit_packets
+from espargos.iq.tx.cli import transmit, transmit_packets
 
 
 class StreamConfigTests(TestCase):
@@ -202,10 +202,10 @@ class StreamConfigTests(TestCase):
             transmit(SplitSource(data[:-1]), SimpleNamespace(tx=tx))
 
     def test_cli_uses_one_pool_for_multiple_controllers(self):
-        from espargos.tx_stream import main
+        from espargos.iq.tx.cli import main
 
         pool = SimpleNamespace(open=lambda **kw: None, close=lambda: None)
-        with patch("espargos.tx_stream.Pool", return_value=pool) as factory, patch("espargos.tx_stream.transmit") as send, patch("espargos.tx_stream.sys.stdin", SimpleNamespace(buffer=io.BytesIO(b"data"))):
+        with patch("espargos.iq.tx.cli.Pool", return_value=pool) as factory, patch("espargos.iq.tx.cli.transmit") as send, patch("espargos.iq.tx.cli.sys.stdin", SimpleNamespace(buffer=io.BytesIO(b"data"))):
             self.assertEqual(main(["array-a", "array-b", "--transport", "udp"]), 0)
         factory.assert_called_once_with(["array-a", "array-b"])
         self.assertIs(send.call_args.args[1], pool)
