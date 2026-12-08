@@ -108,8 +108,6 @@ class SensorCluster(ABC):
 
         return bool(np.all(self._completion))
 
-    is_complete = complete
-
     @property
     def age(self) -> float:
         """Return the approximate cluster age in seconds."""

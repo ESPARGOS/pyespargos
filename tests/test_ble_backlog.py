@@ -87,7 +87,7 @@ class RawBacklogTests(unittest.TestCase):
 
         board = FakeBoard()
         with Pool([board]) as pool:
-            backlog = BLEBacklog(pool.ble, size=2)
+            backlog = BLEBacklog(pool.ble.packets, delivery="first", accept_when=lambda c: c.expected_sensors_present, size=2)
             self.assertIsInstance(backlog, SensorBacklog)
             backlog.add_filter(NoReference())
             for sequence in range(1, 5):
@@ -111,7 +111,7 @@ class RawBacklogTests(unittest.TestCase):
 
         board = FakeBoard()
         with Pool([board]) as pool:
-            backlog = BLEBacklog(pool.ble, callback_predicate=lambda c: True, size=2)
+            backlog = BLEBacklog(pool.ble.packets, delivery="first", accept_when=lambda c: True, size=2)
             board.emit(0)
             pool.run(0)
             packets = backlog.get_latest("packets")
@@ -126,7 +126,7 @@ class RawBacklogTests(unittest.TestCase):
 
         board = FakeBoard()
         with Pool([board]) as pool:
-            backlog = BLEBacklog(pool.ble, fields=["packets"], size=2)
+            backlog = BLEBacklog(pool.ble.packets, delivery="first", accept_when=lambda c: c.expected_sensors_present, fields=["packets"], size=2)
             for sequence, length in enumerate((128, 256), 1):
                 for antenna in range(8):
                     board.emit(antenna, sequence=sequence, time_us=sequence * 5000, samples=np.full(length, 1 + 2j))
@@ -142,7 +142,7 @@ class RawBacklogTests(unittest.TestCase):
 
         boards = [FakeBoard("one"), FakeBoard("two")]
         with Pool(boards) as pool:
-            backlog = BLEBacklog(pool.ble, size=2)
+            backlog = BLEBacklog(pool.ble.packets, delivery="first", accept_when=lambda c: c.expected_sensors_present, size=2)
             for board in boards:
                 for antenna in range(8):
                     board.emit(antenna)

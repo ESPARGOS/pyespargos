@@ -73,7 +73,7 @@ class IQGainPhaseTests(unittest.TestCase):
 
     def test_backlog_stores_cluster_data_without_another_correction(self):
         pool = _FakePool()
-        backlog = IQBacklog(pool, fields={"iq"}, size=2)
+        backlog = IQBacklog(pool.chunks, delivery="first", accept_when=lambda c: c.expected_sensors_present, fields={"iq"}, size=2)
         iq = np.ones((1, 2, 4, CHUNK_SAMPLES), dtype=np.complex64)
         from espargos.sensor_cluster import ClusterID
 

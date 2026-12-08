@@ -19,7 +19,6 @@ import numpy as np
 
 from espargos.sensor_backlog import BacklogField, BacklogFilter, SensorBacklog
 
-from .delivery import ClusterSource
 from .iq_cluster import CHUNK_SAMPLES
 
 __all__ = ["IQBacklog", "IQBacklogFilter"]
@@ -37,7 +36,7 @@ class IQBacklogFilter(BacklogFilter):
 class IQBacklog(SensorBacklog):
     """Ring buffer containing selected fields from delivered IQ clusters.
 
-    :param receiver: IQ receiver from which clusters are collected
+    :param source: IQ receiver from which clusters are collected
     :param fields: Fields to store, or ``None`` for all available fields
     :param accept_when: Select which IQ clusters enter the backlog.
     :param size: Number of datapoints retained
@@ -57,17 +56,14 @@ class IQBacklog(SensorBacklog):
 
     def __init__(
         self,
-        receiver,
+        source,
         fields=None,
-        callback_predicate=None,
-        include_partial=False,
-        size=100,
         *,
+        size=100,
         accept_when=None,
         antennas=None,
-        delivery=None,
+        delivery="updates",
     ):
-        source = receiver if isinstance(receiver, ClusterSource) else receiver.chunks
         super().__init__(
             sensor_shape=source.receiver.shape,
             field_specs=self.FIELD_SPECS,
@@ -75,7 +71,7 @@ class IQBacklog(SensorBacklog):
             size=size,
             logger=logging.getLogger("pyespargos.iq_backlog"),
         )
-        self._attach(source, self._on_new_cluster, receiver_argument=source is not receiver, accept_when=accept_when, antennas=antennas, delivery=delivery, callback_predicate=callback_predicate, include_partial=include_partial)
+        self._attach(source, self._on_new_cluster, accept_when=accept_when, antennas=antennas, delivery=delivery)
 
     def _on_new_cluster(self, iq_cluster):
         """Translate one delivered IQ cluster into a backlog datapoint."""

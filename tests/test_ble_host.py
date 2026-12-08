@@ -28,7 +28,7 @@ def test_host_decoder_interoperability():
             cluster = BLECluster("test", 0, packet, [BoardRevisionDensiflorus()])
             for antenna in range(8):
                 cluster.add_message(0, SensorMessage(antenna << 29 | 1, antenna, BLEPacket(data)))
-            assert cluster.is_complete
+            assert cluster.complete
             if packet.coding:
                 from espargos.ble_calibration import BLECalibration
 

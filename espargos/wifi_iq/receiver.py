@@ -330,14 +330,6 @@ class WiFiIQReceiver(ClusterAssembler):
         expected = self._expected[cluster.board_index]
         return expected.any() and cluster.completion[cluster.board_index][expected].all()
 
-    def add_callback(self, callback, callback_predicate=None):
-        return self.add_cluster_callback(callback, callback_predicate or self._complete)
-
-    def replace_callback(self, handle, callback, callback_predicate=None):
-        return self.replace_cluster_callback(handle, callback, callback_predicate or self._complete)
-
-    remove_callback = ClusterAssembler.remove_cluster_callback
-
     def _get_cluster_cache_name(self, board_index, message):
         return "packets"
 

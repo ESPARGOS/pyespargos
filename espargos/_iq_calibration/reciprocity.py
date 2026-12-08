@@ -10,7 +10,7 @@ than the controller's monitor. REF signals travel between splitter outputs,
 so no reverse RF path through the amplifier to the controller is needed.
 The sensor links must provide sufficient reciprocal connectivity.
 
-Configure IQ TX roles and source waveforms before calling ``IQReceiver.calibrate_tx``.
+Configure IQ TX roles and source waveforms before calling ``pool.calibrate(tx_method="reciprocity")``.
 The boards must share their sample clock and REF source.
 """
 

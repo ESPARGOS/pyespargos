@@ -263,7 +263,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             offset = int(cluster.capture_chunk_offset.flat[0])
             if offset % SIGNAL_PREVIEW_STRIDE != SIGNAL_PREVIEW_STRIDE // 2 or self._pending.full():
                 return
-            if not cluster.is_complete or not np.all(cluster.source_chunk_index == cluster.source_chunk_index.flat[0]):
+            if not cluster.complete or not np.all(cluster.source_chunk_index == cluster.source_chunk_index.flat[0]):
                 return
             sync = int(cluster.sync_info.flat[0])
             if not sync & IQ_SYNC_INFO_GRID_SYNCED or not np.all(cluster.sync_info == sync):

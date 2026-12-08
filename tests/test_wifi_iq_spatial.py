@@ -84,7 +84,7 @@ def test_shared_edge_matches_two_streams_despite_clock_map_offset(generators):
     ht, _ = generators
     board = SimpleNamespace(revision=BoardRevisionDensiflorus(), wifi_iq=Mock())
     receiver = WiFiIQReceiver(SimpleNamespace(boards=[board]))
-    backlog = CSIBacklog(receiver, fields=["spatial_csi"], apply_calibration=False, callback_predicate=lambda c: c.completion.sum() == 2)
+    backlog = CSIBacklog(receiver.frames, delivery="first", fields=["spatial_csi"], apply_calibration=False, accept_when=lambda c: c.completion.sum() == 2)
     for antenna, h in enumerate([1j, -0.25j]):
         p = candidate(ht.synthesize_ht20_mcs8(bytes(range(64)), h2=h))
         # Both instants on the second antenna have the same UART clock offset.

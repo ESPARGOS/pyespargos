@@ -25,7 +25,7 @@ from espargos.clustering import ClusterAssembler
 from espargos.sensor_calibration import SensorCalibration, compute_reference_path_delays
 from espargos.calibration import Calibration
 
-from .delivery import Subscription, ClusterSource, deprecated
+from .delivery import ClusterSource
 from ._iq_calibration import reference as iq_reference
 from .control_legacy import check_iq_rx_settings
 from . import iq_tone
@@ -89,6 +89,12 @@ class _SignalCaptures:
         self.receiver = receiver
 
     def subscribe(self, callback, *, auto_acknowledge=True):
+        """Receive complete signal events from one board.
+
+        Pass auto_acknowledge=False to acknowledge accepted events with
+        receiver.acknowledge_signal_capture() after validating them. The
+        receiver still retires rejected events.
+        """
         return self.receiver._subscribe_capture(callback, auto_acknowledge)
 
 
@@ -418,32 +424,6 @@ class IQReceiver(ClusterAssembler):
         expected = self._expected[rows]
         return bool(np.any(expected) and np.all(cluster.completion[rows][expected]))
 
-    def add_callback(self, callback, callback_predicate=None, include_partial=False):
-        return self._legacy_iq_callback(self.chunks, callback, callback_predicate, include_partial)
-
-    def add_stream_callback(self, callback, callback_predicate=None, *, include_partial=False):
-        return self._legacy_iq_callback(self.stream_blocks, callback, callback_predicate, include_partial)
-
-    def _legacy_iq_callback(self, source, callback, predicate, include_partial):
-        deprecated("IQ receiver callback registration", "source.subscribe()")
-        if predicate is None:
-
-            def predicate(cluster):
-                if include_partial and cluster.settled:
-                    return True
-                if isinstance(cluster, IQAccumCluster):
-                    expected = self._expected_for(cluster)
-                    counts = cluster.counts[expected]
-                    hashes = cluster.coverage_hashes[expected]
-                    return self._complete(cluster) and np.all(counts == counts[0]) and np.all(hashes == hashes[0])
-                return self._complete(cluster)
-
-        return self._register_subscription(Subscription(self, source.cluster_type, predicate, None, on_first=callback, legacy=True))
-
-    def remove_callback(self, callback) -> bool:
-        """Remove a callback previously returned by :meth:`add_callback`."""
-        return self.remove_cluster_callback(callback)
-
     def acknowledge_signal_capture(self, capture):
         """Release a retained Signal event after host-side validation."""
 
@@ -460,30 +440,6 @@ class IQReceiver(ClusterAssembler):
             for transport in self._signal_transports:
                 transport.retry_pending()
 
-    def add_signal_capture_callback(self, callback, *, auto_acknowledge=True):
-        """Register for complete, contiguous signal-triggered array events.
-
-        The callback receives :class:`.IQSignalCapture`. Signal transport
-        maintenance (event assembly, acknowledgement of accepted and
-        rejected events, stall recovery and the liveness watchdog) is a
-        pool-level duty that runs regardless of registered consumers, so
-        applications that only consume the raw chunk stream need no
-        Signal-specific code at all.
-
-        This callback requires a single-board pool. Its IQ receivers capture
-        together, while separate arrays trigger independently.
-        A shared clock and reference do not synchronize their Signal events.
-        Use Interval or Accumulate for synchronized multi-array capture.
-
-        Set ``auto_acknowledge=False`` to manage accepted captures yourself.
-        Rejected events are still retired, but automatic stall recovery is
-        disabled while a manual subscriber is registered. Call
-        :meth:`acknowledge_signal_capture` after validating each accepted capture.
-        """
-
-        deprecated("add_signal_capture_callback", "signal_captures.subscribe()")
-        return self._subscribe_capture(callback, auto_acknowledge)
-
     def _subscribe_capture(self, callback, auto_acknowledge):
         if len(self.boards) != 1:
             raise ValueError("Signal capture consensus is local to one board's shared BOOT net; " "use one IQReceiver per board")
@@ -491,29 +447,17 @@ class IQReceiver(ClusterAssembler):
         self._signal_capture_consumers.append(handle)
         return handle
 
-    def remove_signal_capture_callback(self, callback) -> bool:
-        """Remove a registration by its handle or by the original callback."""
-        deprecated("remove_signal_capture_callback", "subscription.close()")
-        return self._unsubscribe_capture(callback)
-
-    def _unsubscribe_capture(self, callback):
-        for handle in self._signal_capture_consumers:
-            if handle is callback or handle.callback == callback:
-                self._signal_capture_consumers.remove(handle)
-                return True
-        return False
+    def _unsubscribe_capture(self, handle):
+        if handle not in self._signal_capture_consumers:
+            return False
+        self._signal_capture_consumers.remove(handle)
+        return True
 
     def _close(self):
         for transport in self._signal_transports:
             transport.close()
         self._signal_capture_consumers.clear()
         super()._close()
-
-    def add_accumulation_callback(self, callback, callback_predicate=None, include_partial=False):
-        return self._legacy_iq_callback(self.accumulations, callback, callback_predicate, include_partial)
-
-    def remove_accumulation_callback(self, callback) -> bool:
-        return self.remove_cluster_callback(callback)
 
     def clear_chunks(self):
         """Drop all pending chunk clusters and reset the index unwrapping.
@@ -1052,4 +996,3 @@ class IQReceiver(ClusterAssembler):
             result = snapshot(self, scope=scope)
             self._owner.calibrations = self._owner.calibrations.merge(result)
         return calibration
-

@@ -38,11 +38,6 @@ class BLECluster(SensorCluster):
         self._time_us = np.full(self.shape, np.nan)
 
     @property
-    def is_complete(self):
-        """Whether all eight sensors on the originating board contributed."""
-        return bool(np.all(self.completion[self.board_index]))
-
-    @property
     def host_timestamp(self):
         return self._host_timestamp
 

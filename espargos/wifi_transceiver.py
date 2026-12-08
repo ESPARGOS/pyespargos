@@ -5,7 +5,6 @@
 Groups per-sensor CSI into packet clusters and matches them with TX reports.
 """
 
-from typing import Callable
 import numpy as np
 
 from .delivery import ClusterSource
@@ -422,52 +421,6 @@ class WiFiTransceiver(ClusterAssembler):
         expected = self._expected
         return bool(np.any(expected) and np.all(cluster.completion[expected]))
 
-    def add_callback(
-        self,
-        callback: Callable[[csi_cluster.CSICluster], None],
-        callback_predicate: Callable[[csi_cluster.CSICluster], bool] = None,
-    ):
-        """
-        Register callback function that is invoked whenever a new CSI cluster is completed.
-
-        :param callback: The function to call, gets an instance of :class:`.csi_cluster.CSICluster`
-        :param callback_predicate: A function with signature :code:`(csi_cluster)` that defines the conditions under which
-            clustered CSI is regarded as completed and thus provided to the callback.
-            If :code:`callback_predicate` returns true, clustered CSI is regarded as completed.
-            If no predicate is provided, the default behavior is to trigger the callback when CSI has been received
-            from all antennas currently in WiFi mode. By default, callbacks receive over-the-air CSI only. Enable
-            :attr:`emit_calibration_csi` to also emit calibration CSI (from internal reference generators)
-            through this same callback path.
-        :return: A callback handle that can be passed to :meth:`remove_callback`
-        """
-        return self.add_cluster_callback(callback, self._complete if callback_predicate is None else callback_predicate)
-
-    def remove_callback(self, callback) -> bool:
-        """
-        Remove a CSI callback previously returned by :meth:`add_callback`.
-
-        :param callback: Callback handle returned by :meth:`add_callback`
-        :return: True if the callback was registered and removed, False otherwise
-        """
-        return self.remove_cluster_callback(callback)
-
-    def replace_callback(
-        self,
-        callback,
-        callback_function: Callable[[csi_cluster.CSICluster], None],
-        callback_predicate: Callable[[csi_cluster.CSICluster], bool] = None,
-    ):
-        """Atomically replace a registered CSI callback.
-
-        :param callback: Existing handle returned by :meth:`add_callback`
-        :param callback_function: Replacement callback function
-        :param callback_predicate: Replacement completion predicate
-        :return: New callback handle
-        :raises ValueError: If ``callback`` is no longer registered
-        """
-
-        return self.replace_cluster_callback(callback, callback_function, self._complete if callback_predicate is None else callback_predicate)
-
     @property
     def emit_calibration_csi(self) -> bool:
         """Return whether calibration CSI is emitted through normal callbacks."""
@@ -765,5 +718,5 @@ class WiFiTransceiver(ClusterAssembler):
         # and the next reference packet with the same number would complete
         # it with observations taken 41 s apart.
         if cache_name == _CACHE_OTA:
-            self._try_callbacks(sensor_cluster, final=True, expired=True, legacy=False)
-        return cache_name == _CACHE_CALIBRATION and sensor_cluster.is_complete
+            self._try_callbacks(sensor_cluster, final=True, expired=True)
+        return cache_name == _CACHE_CALIBRATION and sensor_cluster.complete

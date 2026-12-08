@@ -14,7 +14,6 @@ import re
 
 import numpy as np
 
-from .delivery import ClusterSource, deprecated
 from . import csi_packet
 from .sensor_backlog import BacklogField, BacklogFilter, SensorBacklog
 
@@ -59,7 +58,7 @@ class CSIBacklog(SensorBacklog):
     first antenna reported each packet, so a late antenna can make consecutive
     rows appear out of time order.
 
-    :param receiver: CSI receiver from which clusters are collected
+    :param source: CSI receiver from which clusters are collected
     :param fields: Fields to store, or ``None`` for all available fields
     :param apply_calibration: Whether to apply the receiver's CSI calibration
     :param accept_when: Select which frames enter the backlog.
@@ -163,17 +162,15 @@ class CSIBacklog(SensorBacklog):
 
     def __init__(
         self,
-        receiver,
+        source,
         fields=None,
         apply_calibration=True,
-        callback_predicate=None,
-        size=100,
         *,
+        size=100,
         accept_when=None,
         antennas=None,
-        delivery=None,
+        delivery="updates",
     ):
-        source = receiver if isinstance(receiver, ClusterSource) else receiver.frames
         self._receiver = source.receiver
         self._apply_calibration = bool(apply_calibration)
         self._missing_calibration_warned = False
@@ -186,7 +183,7 @@ class CSIBacklog(SensorBacklog):
             size=size,
             logger=logging.getLogger("pyespargos.csi_backlog"),
         )
-        self._attach(source, self._on_new_csi, receiver_argument=source is not receiver, accept_when=accept_when, antennas=antennas, delivery=delivery, callback_predicate=callback_predicate)
+        self._attach(source, self._on_new_csi, accept_when=accept_when, antennas=antennas, delivery=delivery)
 
     @property
     def apply_calibration(self) -> bool:
@@ -201,10 +198,6 @@ class CSIBacklog(SensorBacklog):
         self._apply_calibration = bool(enabled)
         if not self._apply_calibration:
             self._missing_calibration_warned = False
-
-    def set_callback_predicate(self, callback_predicate=None) -> None:
-        deprecated("set_callback_predicate", "backlog.accept_when")
-        self.accept_when = callback_predicate or (lambda c: c.expected_sensors_present)
 
     @property
     def accept_when(self):

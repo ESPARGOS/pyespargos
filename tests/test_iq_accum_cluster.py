@@ -63,7 +63,7 @@ def test_complete_cluster_requires_identical_coverage_across_sensors():
             if antenna_id == 7 and lane == 1:
                 packet.coverage_hash += 1
             cluster.add_message(0, _message(antenna_id, packet))
-    assert cluster.is_complete
+    assert cluster.complete
     assert not cluster.coverage_consistent
 
 
@@ -71,8 +71,8 @@ def test_raw_and_accumulation_callbacks_do_not_block_each_other():
     pool = iq_receiver()
     pool._expected = np.ones((1, 2, 4), dtype=bool)
     seen = []
-    pool.add_callback(lambda cluster: seen.append(("raw", cluster)))
-    pool.add_accumulation_callback(lambda cluster: seen.append(("accum", cluster)))
+    pool.chunks.subscribe(on_first=lambda cluster: seen.append(("raw", cluster)), accept_when=lambda c: c.expected_sensors_present)
+    pool.accumulations.subscribe(on_first=lambda cluster: seen.append(("accum", cluster)), accept_when=lambda c: c.coverage_consistent)
 
     raw = IQCluster(1, [_Revision()], gain_phase_compensation=False)
     raw.clock_group = pool._board_clocks[0]
@@ -94,15 +94,15 @@ def test_accumulation_callback_accepts_only_the_configured_receivers():
     receiver._expected[0, 0, 3] = False
     receiver._expected[0, 1, 0] = False
     seen = []
-    receiver.add_accumulation_callback(seen.append)
+    receiver.accumulations.subscribe(on_first=seen.append, accept_when=lambda c: c.coverage_consistent)
     cluster = IQAccumCluster(_packet(0), [_Revision()])
     cluster.clock_group = receiver._board_clocks[0]
     for antid in (0, 1, 2, 5, 6, 7):
         for lane in range(2):
             cluster.add_message(0, _message(antid, _packet(lane, antid)))
-    assert not cluster.is_complete
+    assert not cluster.complete
     assert receiver._on_cluster_updated("accumulations", 1, cluster)
-    assert seen == [cluster]
+    assert [c.id for c in seen] == [cluster.id]
 
 
 def test_mixed_accumulation_rejects_mismatched_coverage():
@@ -110,7 +110,7 @@ def test_mixed_accumulation_rejects_mismatched_coverage():
     receiver._expected = np.zeros((1, 2, 4), dtype=bool)
     receiver._expected[0, 0, :2] = True
     seen = []
-    receiver.add_accumulation_callback(seen.append)
+    receiver.accumulations.subscribe(on_first=seen.append, accept_when=lambda c: c.coverage_consistent)
     cluster = IQAccumCluster(_packet(0), [_Revision()])
     cluster.clock_group = receiver._board_clocks[0]
     for antid in (0, 1):
@@ -128,7 +128,7 @@ def test_combined_accumulation_accepts_controller_local_generations():
                 packet = _packet(lane, antenna)
                 packet.config_generation = 5 + board * 17
                 cluster.add_message(board, _message(antenna, packet))
-    assert cluster.is_complete
+    assert cluster.complete
     assert cluster.coverage_consistent
     np.testing.assert_array_equal(cluster.config_generation[0], 5)
     np.testing.assert_array_equal(cluster.config_generation[1], 22)
@@ -186,16 +186,16 @@ def test_mixed_raw_cluster_is_released_after_all_receivers_arrive():
     receiver._expected = np.zeros((1, 2, 4), dtype=bool)
     receiver._expected[0, 0, :2] = True
     seen = []
-    receiver.add_callback(seen.append)
+    receiver.chunks.subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
     cluster = IQCluster(1, [_Revision()], gain_phase_compensation=False)
     cluster.clock_group = receiver._board_clocks[0]
     cluster._completion[0, 0, 0] = True
     assert not receiver._on_cluster_updated("chunks", 1, cluster)
     assert not seen
     cluster._completion[0, 0, 1] = True
-    assert not cluster.is_complete
+    assert not cluster.complete
     assert receiver._on_cluster_updated("chunks", 1, cluster)
-    assert seen == [cluster]
+    assert [c.id for c in seen] == [cluster.id]
 
 
 def test_accumulated_peak_precedes_phase_correction_and_resets_with_generation():

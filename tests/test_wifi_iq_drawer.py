@@ -117,7 +117,7 @@ def test_mac_filter_uses_backlog_without_touching_radio():
 def test_backlog_drawer_applies_only_fields_provided_by_receiver(receiver_type):
     app = QApplication.instance() or QApplication([])
     receiver = receiver_type(SimpleNamespace(boards=[]))
-    backlog = CSIBacklog(receiver, fields={"lltf", "mac"})
+    backlog = CSIBacklog(receiver.frames, delivery="first", accept_when=lambda c: c.expected_sensors_present, fields={"lltf", "mac"})
     formats = dict.fromkeys(("he20", "ht20", "ht40"), True)
     settings = CSIBacklogSettings({"size": 20, "fields": formats, "filters": {}})
     try:

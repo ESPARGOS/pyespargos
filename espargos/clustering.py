@@ -8,7 +8,7 @@ and caches, such as separate CSI caches for ordinary and reference packets.
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Hashable
-from .delivery import Subscription, deprecated
+from .delivery import Subscription
 import logging
 import threading
 import time
@@ -113,32 +113,17 @@ class ClusterAssembler(ABC):
             self._cluster_callbacks.remove(handle)
             return True
 
-    def add_cluster_callback(self, callback, callback_predicate=None):
-        deprecated("add_callback", "source.subscribe()")
-        return self._register_subscription(Subscription(self, SensorCluster, callback_predicate or (lambda c: c.is_complete), None, on_first=callback, legacy=True))
-
-    def remove_cluster_callback(self, callback):
-        deprecated("remove_callback", "subscription.close()")
-        return self._unsubscribe(callback)
-
-    def replace_cluster_callback(self, callback, callback_function, callback_predicate=None):
-        deprecated("replace_callback", "subscription.accept_when")
-        replacement = Subscription(self, SensorCluster, callback_predicate or (lambda c: c.is_complete), None, on_first=callback_function, legacy=True)
-        with self._cluster_callbacks_lock:
-            self._cluster_callbacks[self._cluster_callbacks.index(callback)] = replacement
-        return replacement
-
     def _expected_for(self, cluster):
         return self._expected
 
-    def _try_callbacks(self, cluster, *, final=False, expired=False, legacy=True):
+    def _try_callbacks(self, cluster, *, final=False, expired=False):
         if not expired:
             cluster.revision += 1
         snapshots = {}
         with self._cluster_callbacks_lock:
             callbacks = tuple(self._cluster_callbacks)
         for callback in callbacks:
-            callback._offer(cluster, final, snapshots, legacy=legacy)
+            callback._offer(cluster, final, snapshots)
 
     @property
     def shape(self) -> tuple[int, int, int]:

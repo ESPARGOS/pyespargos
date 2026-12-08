@@ -63,21 +63,6 @@ class BLEReceiver(ClusterAssembler):
         expected = self._expected[b]
         return bool(np.any(expected) and np.all(cluster.completion[b][expected]))
 
-    def add_callback(self, callback, callback_predicate=None, *, include_partial=False):
-        """Deliver complete events, or also settled partial events when requested.
-
-        A custom predicate overrides that policy. For discovery on the first
-        qualified report, use ``lambda cluster: True``. Each callback fires
-        once per event. A retained cluster may subsequently acquire more sensors.
-        """
-        predicate = callback_predicate
-        if predicate is None:
-            predicate = (lambda c: c.settled or self._complete(c)) if include_partial else self._complete
-        return self.add_cluster_callback(callback, predicate)
-
-    def remove_callback(self, callback):
-        return self.remove_cluster_callback(callback)
-
     def _get_cluster_cache_name(self, board_index, sensor_message):
         return "packets"
 

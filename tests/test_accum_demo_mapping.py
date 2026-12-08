@@ -60,7 +60,7 @@ def _cluster():
         for lane in range(4):
             packet = _packet(lane, antenna_id)
             cluster.add_message(0, SimpleNamespace(antenna_id=antenna_id, payload=packet))
-    assert cluster.is_complete
+    assert cluster.complete
     return cluster
 
 

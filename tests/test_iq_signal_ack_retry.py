@@ -6,7 +6,7 @@ from clock_group_helpers import connected_pool
 from unittest.mock import Mock, patch
 
 from espargos.clustering import ClusterAssembler
-from espargos.iq_receiver import IQReceiver, _BoardSignalTransport
+from espargos.iq_receiver import IQReceiver, _BoardSignalTransport, _SignalCaptures
 
 
 def receiver(send):
@@ -21,18 +21,19 @@ def receiver(send):
 def test_manual_acknowledgement_lasts_only_for_its_registration():
     rx = receiver(Mock())
     rx._signal_capture_consumers = []
+    rx.signal_captures = _SignalCaptures(rx)
     consumer = Mock()
-    first = rx.add_signal_capture_callback(consumer, auto_acknowledge=False)
-    rx.add_signal_capture_callback(consumer, auto_acknowledge=False)
-    automatic = rx.add_signal_capture_callback(consumer)
+    first = rx.signal_captures.subscribe(consumer, auto_acknowledge=False)
+    second = rx.signal_captures.subscribe(consumer, auto_acknowledge=False)
+    automatic = rx.signal_captures.subscribe(consumer)
     transport = rx._signal_transports[0]
     assert not transport.auto_maintenance
-    assert rx.remove_signal_capture_callback(first)
-    assert not rx.remove_signal_capture_callback(first)
+    assert first.close()
+    assert not first.close()
     assert not transport.auto_maintenance
-    assert rx.remove_signal_capture_callback(consumer)
+    assert second.close()
     assert transport.auto_maintenance
-    assert rx.remove_signal_capture_callback(automatic)
+    assert automatic.close()
 
 
 def test_final_failed_ack_is_retried_while_no_more_samples_arrive():

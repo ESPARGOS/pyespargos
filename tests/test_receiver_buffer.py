@@ -52,7 +52,7 @@ class BufferTests(unittest.TestCase):
             receiver = pool.ble
             receiver.configure_buffering(BufferPolicy(capacity=16, batch_size=8))
             seen = []
-            receiver.add_callback(lambda c: seen.append(c.packet.sequence))
+            receiver.packets.subscribe(lambda c: seen.append(c.packet.sequence), accept_when=lambda c: c.expected_sensors_present)
             for seq in range(1, 11):
                 for antenna in range(8):
                     board.emit(antenna, sequence=seq, time_us=seq * 10000)

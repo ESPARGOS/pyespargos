@@ -67,8 +67,8 @@ def test_free_running_antennas_deliver_independent_partial_blocks_immediately():
     receiver.board_revisions = (SimpleNamespace(antenna_id_to_row_col=lambda n: divmod(n, 4)),)
     receiver._expected = np.ones((1, 2, 4), dtype=bool)
     partial, complete = [], []
-    receiver.add_stream_callback(partial.append, include_partial=True)
-    receiver.add_stream_callback(complete.append)
+    receiver.stream_blocks.subscribe(partial.append)
+    receiver.stream_blocks.subscribe(complete.append, accept_when=lambda c: c.expected_sensors_present)
     packet = IQStreamPacket(record(grid=0))
     for antenna in [3, 5]:
         receiver._input_queue.put_nowait((0, SimpleNamespace(antenna_id=antenna, payload=packet)))
@@ -84,7 +84,7 @@ def test_delayed_reports_do_not_redeliver_an_array_block():
     receiver.board_revisions = (SimpleNamespace(antenna_id_to_row_col=lambda n: divmod(n, 4)),)
     receiver._expected = np.ones((1, 2, 4), dtype=bool)
     received = []
-    receiver.add_stream_callback(received.append, include_partial=True)
+    receiver.stream_blocks.subscribe(received.append)
     packet = IQStreamPacket(record(grid=(1 << 18) | (1 << 16) | 7))
     reports = [(0, SimpleNamespace(antenna_id=a, payload=packet)) for a in range(8)]
     for batch in (reports, reports[:3], reports):
@@ -92,7 +92,7 @@ def test_delayed_reports_do_not_redeliver_an_array_block():
             receiver._input_queue.put_nowait(message)
         receiver._run(timeout=0)
     assert len(received) == 1
-    assert received[0].is_complete
+    assert received[0].complete
 
 
 def test_calibration_follows_each_present_antenna_on_a_partial_grid():

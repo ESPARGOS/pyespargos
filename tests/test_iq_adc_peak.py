@@ -61,9 +61,9 @@ def test_one_raw_chunk_uses_one_generation_per_controller():
             if antenna == 7:
                 packet.config_generation = 1
                 assert not c.add_message(board, msg)
-                assert not c.is_complete
+                assert not c.complete
                 packet.config_generation = generation
             assert c.add_message(board, msg)
-    assert c.is_complete
+    assert c.complete
     np.testing.assert_array_equal(c.config_generation[0], 0xFFFFFFFF)
     np.testing.assert_array_equal(c.config_generation[1], 17)
