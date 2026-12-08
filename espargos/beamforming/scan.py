@@ -5,7 +5,7 @@ from operator import index
 import numpy as np
 
 from .._antenna_response import FREQUENCIES
-from ..algorithms.beamforming import direction_cosine_axis, steering_vectors_2d
+from ..algorithms.beamforming import beamspace_axis, steering_vectors_2d
 from ..array_geometry import AntennaOrientation, ArrayGeometry
 from ..constants import ANTENNA_SEPARATION
 from ..polarization import jones_response
@@ -66,9 +66,9 @@ class DirectionEstimator:
         return (height, width) if min(height, width) >= 2 and height * width == len(rows) else None
 
     @property
-    def direction_cosines(self):
-        """Horizontal and vertical coordinates of the spectrum pixel centers."""
-        return tuple(direction_cosine_axis(n) for n in self._resolution)
+    def beamspace_axes(self):
+        """Normalized horizontal and vertical beamspace axes at the spectrum pixel centers."""
+        return tuple(beamspace_axis(n) for n in self._resolution)
 
     def _steering(self, frequency):
         if self._grid_frequency != frequency:
@@ -82,7 +82,7 @@ class DirectionEstimator:
         orientations = self._orientations if self._occupied.all() else self._orientations[self._occupied]
         # Selecting occupied cells flattens the steering grid. Keep its known
         # angular coordinates so a sparse scan can still report bearings.
-        axes = None if self._occupied.all() else self.direction_cosines
+        axes = None if self._occupied.all() else self.beamspace_axes
         return beamform(measurement, self._steering, direction_axes=axes, method=self._method, band=band, count=count, orientations=orientations, multipath=self._multipath, return_polarization=return_polarization)
 
     def estimate_packets(self, csi, *, feeds, frequencies_hz, return_polarization=True):
@@ -120,16 +120,15 @@ class DirectionEstimator:
             rows, columns = np.nonzero(self._occupied)
             positions = np.column_stack((columns, rows)) * ANTENNA_SEPARATION
             response = jones_response(self._orientations, bands)[self._occupied].swapaxes(0, 1)
-            u, v = self.direction_cosines
+            u, v = self.beamspace_axes
             self._packets = SnapshotBeamformer(positions, bands, response, u, v, method=self._method, multipath=self._multipath)
             self._bands = selected
             self._packet_frequencies = key
         return self._packets.estimate(samples[:, self._bands], feeds, return_polarization=return_polarization)
 
     def _root_packets(self, samples, feeds, frequencies, return_polarization):
-        # Use the same field and covariance representation as a captured BLE
-        # packet. Outer products preserve spatial phase at each subcarrier
-        # even when the packet has a large common timing offset.
+        # A common timing offset rotates every antenna on a subcarrier equally.
+        # Its phase cancels in the outer product before we combine subcarriers.
         valid = np.isfinite(samples) & (samples != 0) & np.isin(feeds[:, None], (2, 3))
         coverage = valid.sum(axis=(0, 2))
         if not coverage.any():

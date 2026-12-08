@@ -327,8 +327,7 @@ class Board(object):
         api_major = api_info["api-major"]
         api_minor = api_info.get("api-minor", 0)
 
-        # api_info also serves clients that only understand the old command names.
-        # The advertised resource root identifies the newer API in the same trip.
+        # A controller can advertise its command API version and its resource API version separately.
         if api_info.get("control_api") == "/api/v6":
             api_major, api_minor = 6, int(api_info.get("control_api_minor", api_minor if api_major == 6 else 0))
         if not SUPPORTED_API_MAJOR_MIN <= api_major <= SUPPORTED_API_MAJOR_MAX:

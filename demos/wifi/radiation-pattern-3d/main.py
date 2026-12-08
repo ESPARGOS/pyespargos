@@ -129,7 +129,7 @@ class EspargosDemoRadiationPattern3D(MatchedBeamformingMixin, CSIBacklogMixin, C
             np.arcsin(np.linspace(-sin_max_az, sin_max_az, SPHERE_AZIMUTH_STEPS + 1)),
             np.arcsin(np.linspace(-sin_max_el, sin_max_el, SPHERE_ELEVATION_STEPS + 1)),
         )
-        # The beamformer samples horizontal direction cosine u. On the sphere
+        # The beamformer samples horizontal beamspace coordinate u. On the sphere
         # u = sin(azimuth) * cos(elevation), so the azimuth columns get closer
         # together toward the poles. Interpolate each row at its own coordinates.
         columns = np.arange(SPHERE_AZIMUTH_STEPS + 1)

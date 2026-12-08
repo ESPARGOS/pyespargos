@@ -35,7 +35,7 @@ def _delay_window(aperture):
 
 
 def _project_field(aperture, steering, *, centered=False):
-    """Complex Fourier projection at the camera's physical direction cosines."""
+    """Complex Fourier projection at the camera's normalized beamspace coordinates."""
     rows, cols = aperture.shape[:2]
     # A 2-row, 4-column array has just four measured columns even when
     # displaying 64 horizontal directions. Project the four columns first,
@@ -142,5 +142,5 @@ class MatchedBeamformingMixin(PolarizationMixin):
         axes = espargos.MeasurementAxes(np.flatnonzero(occupied), frequencies, self.pool.clock_groups[0])
         field = espargos.ComplexField(axes, np.where(present[best, :, None], fields[best], np.nan).T, routes[best])
         response = response[occupied].swapaxes(0, 1)
-        u, v = espargos.algorithms.beamforming.grid_direction_cosines(steering, np.mean(frequencies))
+        u, v = espargos.algorithms.beamforming.grid_beamspace_coordinates(steering, np.mean(frequencies))
         return espargos.fit_polarized_wave(field, steering[occupied], response, band=None, visible=u**2 + v**2 <= 1)

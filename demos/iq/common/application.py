@@ -436,8 +436,7 @@ class IQCaptureApplication(ESPARGOSIQApplication):
         return owner.iq
 
     def _calibrate_pool(self, calibrate: bool, additional_calibrate_args: dict) -> bool:
-        # IQ synchronization includes calibration. The demo starts that
-        # operation through the same controller used by the Sync button.
+        # The Sync controller calibrates the pool after processing starts.
         self.pool.start_processing()
         return True
 

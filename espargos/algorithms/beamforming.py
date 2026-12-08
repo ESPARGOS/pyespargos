@@ -16,8 +16,8 @@ __all__ = [
     "music_spectrum",
     "mvdr_spectrum",
     "steering_vectors_2d",
-    "grid_direction_cosines",
-    "direction_cosine_axis",
+    "grid_beamspace_coordinates",
+    "beamspace_axis",
     "plane_wave_power_bound",
     "mdl_source_count",
     "root_music_2d",
@@ -27,8 +27,8 @@ __all__ = [
 ]
 
 
-def direction_cosine_axis(count):
-    """Direction cosines at the centers of equally spaced spectrum pixels."""
+def beamspace_axis(count):
+    """Normalized beamspace coordinates at the centers of equally spaced spectrum pixels."""
     return (2 * np.arange(count) + 1) / count - 1
 
 
@@ -36,22 +36,22 @@ def steering_vectors_2d(n_rows, n_columns, resolution_azimuth, resolution_elevat
     """Return a rectangular-array steering grid.
 
     The legacy default spans phase increments -pi..pi. With frequency_hz,
-    use the physical element spacing and direction cosines -1..1. Camera
+    use the physical element spacing and normalized beamspace coordinates -1..1. Camera
     textures should use pixel_centers=True so sampled directions coincide
     with their texel centers, rather than the outer texture boundaries.
     """
     scale = np.pi if frequency_hz is None else 2 * np.pi * constants.ANTENNA_SEPARATION * frequency_hz / constants.SPEED_OF_LIGHT
 
     def axis(count):
-        return direction_cosine_axis(count) if pixel_centers else np.linspace(-1, 1, count)
+        return beamspace_axis(count) if pixel_centers else np.linspace(-1, 1, count)
 
     phase_columns = np.outer(np.arange(n_columns), scale * axis(resolution_azimuth))
     phase_rows = np.outer(np.arange(n_rows), scale * axis(resolution_elevation))
     return np.exp(1.0j * (phase_columns[np.newaxis, :, :, np.newaxis] + phase_rows[:, np.newaxis, np.newaxis, :]))
 
 
-def grid_direction_cosines(steering, frequency_hz):
-    """Horizontal/vertical direction cosines from neighboring ESPARGOS grid elements."""
+def grid_beamspace_coordinates(steering, frequency_hz):
+    """Normalized horizontal and vertical beamspace coordinates from neighboring ESPARGOS grid elements."""
     scale = 2 * np.pi * constants.ANTENNA_SEPARATION * frequency_hz / constants.SPEED_OF_LIGHT
     reference = steering[0, 0].conj()
     u = np.angle(steering[0, 1] * reference)
@@ -144,7 +144,7 @@ def plane_wave_power_bound(covariances, rows, columns, *, cells=None):
 
     Equal baselines have identical steering phase at every direction. Summing
     those pairs before taking magnitudes bounds the fit without an angle search.
-    Divide by total received power for the same purity scale as Root-MUSIC.
+    Divide by total received power to bound the fraction attributable to a plane wave.
     """
     values, vectors = np.linalg.eigh(covariances)
     field = vectors[..., -1]
@@ -266,7 +266,7 @@ def _polynomial_determinant(matrix):
 
 
 def root_music_2d(covariance, rows, columns, *, frequency_hz, snapshots=1024, source_count=None, dynamic_range_db=None):
-    """Paired direction cosines and source powers from a uniform rectangular array.
+    """Paired beamspace coordinates and source powers from a uniform rectangular array.
 
     Reduced-dimension root-MUSIC: root the determinant of the polynomial
     noise matrix along the longer axis, then root its nullspace along the
@@ -388,7 +388,7 @@ def bartlett_fft_2d(covariance, rows, columns, resolution_azimuth, resolution_el
 
     Equivalent to averaging squared 2-D FFTs of the antenna snapshots, without
     FFTing every snapshot separately. Interpolate FFT phase bins onto physical
-    direction cosines using the actual element spacing in wavelengths.
+    normalized beamspace coordinates using the actual element spacing in wavelengths.
     """
     r, c = np.indices((rows, columns))
     r, c = r.ravel(), c.ravel()
@@ -410,8 +410,8 @@ def bartlett_fft_2d(covariance, rows, columns, resolution_azimuth, resolution_el
     horizontal[(np.arange(lag_rows) - row_offset) % ne] = np.fft.fft(lags.reshape(lag_rows, na), axis=1)
     power = np.fft.fft(horizontal, axis=0).real
     scale = constants.ANTENNA_SEPARATION * frequency_hz / constants.SPEED_OF_LIGHT
-    u = direction_cosine_axis(resolution_azimuth)
-    v = direction_cosine_axis(resolution_elevation)
+    u = beamspace_axis(resolution_azimuth)
+    v = beamspace_axis(resolution_elevation)
     x, y = (u * scale * na) % na, (v * scale * ne) % ne
     x0, y0 = x.astype(int), y.astype(int)
     wx, wy = x - x0, y - y0

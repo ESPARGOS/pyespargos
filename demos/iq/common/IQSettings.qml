@@ -232,9 +232,7 @@ GridLayout {
 		onActivated: pushConfig({rf_switch: value})
 	}
 
-	// Gain like the WiFi settings: AGC switch + manual RX gain slider (the
-	// firmware's expert mode, gain_mode 2, is deliberately not exposed here;
-	// a loaded expert config displays as manual).
+	// A loaded expert gain configuration is displayed as manual gain.
 	Label { text: "Automatic gain"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 	Switch {
 		id: agcSwitch

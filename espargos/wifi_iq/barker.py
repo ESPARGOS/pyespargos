@@ -6,8 +6,7 @@ import numpy as np
 
 from ..packet_decoders import wifi
 
-# One 11-chip Barker symbol interpolated to 20 MSa/s, including adjacent
-# symbol tails. This is the same reference pulse used by the browser.
+# One 11-chip Barker symbol interpolated to 20 MSa/s, including adjacent symbol tails.
 # fmt: off
 _PULSE = np.array([
         0, 0, -0.0004118203346, -0.002178209318, 0.003222960665, 0.006154214811,

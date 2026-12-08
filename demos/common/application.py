@@ -116,13 +116,8 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         self._startup_error = ""
         self.initComplete.connect(self.progressChanged)
         self.engine = PyQt6.QtQml.QQmlApplicationEngine()
-        # Named after the concrete application class, so log lines identify
-        # which demo they come from
         self.logger = logging.getLogger(f"demo.{type(self).__name__}")
 
-        # Make the demo logger tree visible on stderr (same style as the
-        # pyespargos library logger); without a handler, logger.info() from
-        # demos would be silently dropped.
         demo_logger = logging.getLogger("demo")
         if not demo_logger.handlers:
             handler = logging.StreamHandler(sys.stderr)

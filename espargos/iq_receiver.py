@@ -1053,7 +1053,6 @@ class IQReceiver(ClusterAssembler):
             self._owner.calibrations = self._owner.calibrations.merge(result)
         return calibration
 
-    # Both names run the same operation; there is no separate coarse-only path.
     calibrate = sync
 
     def calibrate_tx(self, **kwargs):

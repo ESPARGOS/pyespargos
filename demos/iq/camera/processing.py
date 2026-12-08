@@ -13,7 +13,7 @@ except ImportError:
     from numpy.fft import fft as _fft
 
 from demos.common.camera.paths import path_marker
-from espargos.algorithms.beamforming import direction_cosine_axis, root_music_2d, bartlett_fft_2d
+from espargos.algorithms.beamforming import beamspace_axis, root_music_2d, bartlett_fft_2d
 from espargos import constants
 
 __all__ = ["NoiseFloor", "channelize", "covariance_bands", "direction_grid", "locate", "peak_directions", "flash_image", "spatial_noise_power"]
@@ -163,7 +163,7 @@ def direction_grid(rows, columns, frequency_hz, resolution_azimuth, resolution_e
 
 @lru_cache(maxsize=16)
 def _display_grid(azimuth, elevation):
-    u, v = direction_cosine_axis(azimuth), direction_cosine_axis(elevation)
+    u, v = beamspace_axis(azimuth), beamspace_axis(elevation)
     return u, v, u[:, None] ** 2 + v[None, :] ** 2 > 1
 
 
@@ -191,7 +191,7 @@ def locate(covariance, steering, method="Root-MUSIC", *, snapshots=1024, source_
             np.maximum(spectrum, power * path_marker(u, v, (x, y), sigma), out=spectrum)
     else:
         spectrum = bartlett_fft_2d(covariance, g.rows, g.columns, *g.shape[:2], frequency_hz=g.frequency_hz, cells=cells)
-        spectrum /= len(covariance) ** 2  # Unit gain for a plane wave, as in the MUSIC power fit.
+        spectrum /= len(covariance) ** 2  # Unit gain for a plane wave.
         i, j = np.unravel_index(np.argmax(spectrum), spectrum.shape)
         r, c = np.indices((g.rows, g.columns))
         scale = 2 * np.pi * constants.ANTENNA_SEPARATION * g.frequency_hz / constants.SPEED_OF_LIGHT
@@ -205,7 +205,7 @@ def locate(covariance, steering, method="Root-MUSIC", *, snapshots=1024, source_
 
 
 def peak_directions(spectrum: np.ndarray, minimum: float, limit: int = 4, separation: float = 0.3, *, array_rows: int = 2) -> list[tuple[float, float]]:
-    """Direction cosines ``(u, v)`` of the strongest maxima of a :func:`direction_grid` spectrum.
+    """Normalized beamspace coordinates ``(u, v)`` of the strongest maxima of a :func:`direction_grid` spectrum.
 
     Refine local maxima between pixels. Suppress nearby azimuths on two-row
     boards. A taller aperture can distinguish arrivals at the same azimuth

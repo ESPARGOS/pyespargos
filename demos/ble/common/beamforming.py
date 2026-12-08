@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 import numpy as np
-from espargos.algorithms.beamforming import direction_cosine_axis
+from espargos.algorithms.beamforming import beamspace_axis
 from espargos.beamforming import DirectionEstimator, BeamformingHistory, BeamformingResult, ComplexField, CovarianceEstimate, MeasurementAxes, spectrum_peaks
 
 
@@ -112,7 +112,7 @@ def measurement_opacity(age, max_age):
 
 
 def spectrum_intensity(power):
-    """WiFi-style automatic exposure before applying measurement freshness."""
+    """Normalize the power map before applying its age-dependent opacity."""
     intensity = np.maximum(power, 0) ** 3
     return intensity / max(float(np.max(intensity)), 1e-30)
 
@@ -145,7 +145,7 @@ def combine_board_spectra(records, now, max_age, *, bartlett=True):
         # even if one of two spatial aliases falls closer to a grid point.
         directions = records[0][2]
     else:
-        u, v = map(direction_cosine_axis, power.shape)
+        u, v = map(beamspace_axis, power.shape)
         physical = np.where(u[:, None] ** 2 + v**2 <= 1, power, -np.inf)
         count = max(1, max(len(paths) for _, _, paths in records))
         if count == 1:

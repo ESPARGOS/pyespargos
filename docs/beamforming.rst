@@ -44,9 +44,14 @@ internal calibration reference described in :doc:`wifi-reception`.
        while monotonic() < deadline:
            pool.run()
 
-The output is a pair of direction cosines in the array's horizontal and
-vertical directions. A source directly in front of the array gives
-``(0, 0)``. A reflection can give a second bearing. If MUSIC finds no
+Each bearing is a pair of normalized *beamspace coordinates* ``(u, v)`` along
+the array's horizontal and vertical axes. Broadside is ``(0, 0)`` and visible
+directions satisfy :math:`u^2 + v^2 \leq 1`. In the phase coordinates of a
+planar array, :math:`\psi_x = (2\pi d_x/\lambda)u` and
+:math:`\psi_y = (2\pi d_y/\lambda)v`, where :math:`d_x, d_y` are the antenna
+spacings. Normalization gives the same bearing at every frequency.
+
+A reflection can give a second bearing. If MUSIC finds no
 unique bearing, inspect ``result.spectrum`` to see which directions fit.
 
 Pass the feed each antenna actually used, especially with random polarization
@@ -119,7 +124,7 @@ up to eight bursts of 256 simultaneous samples to one estimate.
        correction = rx.cal_correction(256)
        estimator = DirectionEstimator(pool.geometry, method="Bartlett")
        history = BeamformingHistory(size=32)
-       u, v = estimator.direction_cosines
+       u, v = estimator.beamspace_axes
        visible = u[:, None] ** 2 + v[None, :] ** 2 <= 1
 
        def receive(burst):

@@ -1,4 +1,4 @@
-"""Project measured baselines onto direction cosines and fit the incident polarization."""
+"""Project measured baselines onto normalized beamspace coordinates and fit the incident polarization."""
 
 from functools import lru_cache
 

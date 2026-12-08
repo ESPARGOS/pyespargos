@@ -92,8 +92,7 @@ class IQChunkPacket:
         ) = self._HEADER.unpack_from(pktbuf)
         if self.type_header != IQ_CHUNK_TYPE_HEADER:
             raise ValueError("Unexpected IQ chunk type header")
-        # Signal mode reuses the old wake-pointer diagnostic word for the
-        # event's explicit total length without changing the IQC2 wire size.
+        # In signal captures this IQC2 word holds the event length in chunks.
         self.capture_chunk_count = self.producer_wake_write_ptr if self.flags & IQ_CHUNK_FLAG_SIGNAL_CAPTURE else 0
         self.center_freq_mhz = self.center_freq_hz / 1e6
         self.fire_time_ns = (fire_hi << 32) | fire_lo

@@ -104,8 +104,7 @@ def align_waveforms(reference, other, recovery=False):
 
     delays = np.arange(coarse - span, coarse + span + 0.01, reference.sps / 4)
     if np.all(delays == np.rint(delays)):
-        # Integer coarse offsets need no interpolation. Correlate the whole
-        # search window in NumPy, retaining exactly the same fit scores.
+        # At integer offsets, one correlation covers all trial delays without interpolation.
         valid = (indices[0] + delays >= 8) & (indices[-1] + delays < len(other.samples) - 9)
         scores = np.zeros(len(delays))
         if np.any(valid):

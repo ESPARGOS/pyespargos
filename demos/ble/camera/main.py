@@ -293,7 +293,6 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
                 dominant = polarization_ellipse(coherency, self._polarization_field)
                 power = np.trace(coherency, axis1=-2, axis2=-1).real
             self._polarization_field = dominant
-            # Match the WiFi overlay: weak beams have smaller ellipses.
             if not self.appconfig.get("beamformer", "normalize_polarization"):
                 dominant = dominant * np.sqrt(power / max(float(power.max()), 1e-30))[..., None]
             self.overlay.publish_polarization(dominant[..., 1], dominant[..., 0])

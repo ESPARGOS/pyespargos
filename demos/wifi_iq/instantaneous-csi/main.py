@@ -26,7 +26,7 @@ class WiFiIQInstantaneousCSI(InstantaneousCSI, ESPARGOSWiFiIQApplication):
         return self.adc_normalized_channel(csi)
 
     def _constellation_axis_limit(self, csi_key, csi_backlog, levels):
-        # Same ADC-count display range as the WiFi IQ browser plot.
+        # Fixed scale in ADC counts.
         return 2048
 
     def _extend_default_config(self, config):

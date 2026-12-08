@@ -16,7 +16,7 @@ Common.ESPARGOSApplication {
 
 	title: "IQ Signal Analyzer"
 
-	// Universal antenna colour coding (same palette/order as the web interface)
+	// Antenna colours in sensor index order
 	property var colorCycle: ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f"]
 	property var antidToColorIndex: [4, 5, 6, 7, 0, 1, 2, 3]
 	function antennaColor(antid) { return colorCycle[antidToColorIndex[antid]] }

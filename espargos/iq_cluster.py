@@ -95,13 +95,8 @@ class IQCluster(SensorCluster):
         iq = payload.decode_iq()
         adc_peak = max(np.abs(iq.real).max(), np.abs(iq.imag).max())
         rx_gain = payload.sample_rx_gain()
-        # A rare dump chunk can consist entirely of samples stamped with the
-        # DCO servo's out-of-table shadow slot.  There is then no trustworthy
-        # gain index from which to select a phase correction.  Keep the IQ
-        # usable and preserve the invalid metadata for diagnostics; applying
-        # no correction to one chunk is preferable to killing the pool's
-        # processing thread (and phase-only compensation is irrelevant to
-        # single-channel consumers such as the WiFi packet receiver).
+        # The DCO servo can report a gain index outside the phase calibration table.
+        # Deliver those samples uncorrected and preserve their reported gain.
         if self._gain_phase_enabled and getattr(payload, "capture_path", "wifi") == "wifi" and rx_gain.max(initial=0) < RX_GAIN_TABLE_ENTRIES:
             iq = gain_phase_calibration.apply(iq, rx_gain)
         if self._completion[position]:

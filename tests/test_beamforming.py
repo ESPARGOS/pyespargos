@@ -146,11 +146,11 @@ def test_feed_reconstruction_preserves_amplitude_and_checks_phase_domain():
 
 
 def test_direction_grid_retains_edge_coordinates_above_half_wavelength_spacing():
-    from espargos.algorithms.beamforming import grid_direction_cosines
+    from espargos.algorithms.beamforming import grid_beamspace_coordinates
 
     frequency = 2630e6
     grid = steering_vectors_2d(2, 4, 51, 35, frequency_hz=frequency)
-    u, v = grid_direction_cosines(grid, frequency)
+    u, v = grid_beamspace_coordinates(grid, frequency)
     np.testing.assert_allclose(u[:, 0], np.linspace(-1, 1, 51), atol=1e-14)
     np.testing.assert_allclose(v[0], np.linspace(-1, 1, 35), atol=1e-14)
 
@@ -461,7 +461,7 @@ def test_packet_scan_reuses_rotated_aperture_across_revisions_and_retuning():
         np.testing.assert_allclose(window.spectrum, result.spectrum)
         measurement = ComplexField(MeasurementAxes(range(occupied.sum()), [frequency], 1), field[None], feeds)
         np.testing.assert_array_equal(scan.estimate(measurement).directions, result.directions)
-        u, v = scan.direction_cosines
+        u, v = scan.beamspace_axes
         np.testing.assert_allclose(result.directions, [[u[target[0]], v[target[1]]]])
 
 

@@ -1,12 +1,12 @@
 """Camera overlays for fitted arrival directions and polarizations."""
 
 import numpy as np
-from espargos.algorithms.beamforming import direction_cosine_axis
+from espargos.algorithms.beamforming import beamspace_axis
 from espargos.polarization import polarization_ellipse
 
 
 def path_marker(u, v, direction, width):
-    """Gaussian marker on horizontal and vertical direction-cosine axes."""
+    """Gaussian marker on horizontal and vertical beamspace axes."""
     x, y = direction
     horizontal = np.exp(-0.5 * ((u - x) / width) ** 2)
     vertical = np.exp(-0.5 * ((v - y) / width) ** 2)
@@ -20,7 +20,7 @@ def render_estimate(result, shape, *, path_polarization):
     if power is not None and not fit_field:
         return power, field
 
-    u, v = map(direction_cosine_axis, shape)
+    u, v = map(beamspace_axis, shape)
     draw_power = power is None
     if draw_power:
         power = np.zeros(shape)

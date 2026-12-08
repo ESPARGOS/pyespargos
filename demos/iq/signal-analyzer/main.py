@@ -353,10 +353,8 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
     def _drain_sets(self):
         """Drain raw or accumulated clusters into 256-sample display sets.
 
-        An accumulated vector is split back into its ordered vector sections,
-        using ``source_chunk_start + lane`` as the display-grid index. This is
-        the same mapping as the controller web waterfall and lets the existing
-        fft_size/256 block assembler consume either wire format unchanged.
+        Each 256-sample section of an accumulated vector occupies one display
+        slot, indexed by its source chunk start plus the section offset.
         """
         with self._pending_lock:
             cutoff = time.monotonic() - DISPLAY_SETTLE_SECONDS

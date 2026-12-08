@@ -126,10 +126,7 @@ class IQSignalAssembler:
         event = self._events.pop(key, None)
         self._remember_finished(key)
         self._record_drop(reason)
-        # Rejection is a host-side delivery decision, just like acceptance.
-        # Retire the exact sensor snapshot after recording the failure so one
-        # bad/UDP-lost event cannot exhaust the bounded outstanding-event
-        # window and stop otherwise valid captures.
+        # Release the rejected capture on the sensors so it cannot occupy an outstanding-event slot indefinitely.
         if event is not None and self._on_rejected_event is not None:
             self._on_rejected_event(event.generation, event.capture_id, reason)
 

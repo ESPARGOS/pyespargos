@@ -189,7 +189,7 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
                 samples = self.pool.geometry.in_grid_order(csi)
                 scan = self._snapshot_beamformer(beamformer_type)
                 if receiver_state is None:
-                    # Older captures with no feed metadata can supply scalar CSI.
+                    # Without feed metadata, only the scalar channel is available.
                     axes = espargos.MeasurementAxes(np.flatnonzero(occupied), (center,), self.pool.clock_groups[0])
                     estimate = espargos.CovarianceEstimate.from_samples(axes, samples.transpose(1, 0, 2).reshape(1, occupied.sum(), -1))
                     result = scan.estimate(estimate)

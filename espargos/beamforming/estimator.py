@@ -9,14 +9,14 @@ from .history import BeamformingHistory, _Observation
 from .measurements import ComplexField, CovarianceEstimate, _pairwise_covariance
 from .feeds import reconstruct_feeds, polarized_covariance
 from .sparse import fit_polarized_wave
-from ..algorithms.beamforming import _steering_forms, grid_direction_cosines, music_spectrum, mvdr_spectrum, root_music_2d, spatial_smoothing_2d, mdl_source_count
+from ..algorithms.beamforming import _steering_forms, grid_beamspace_coordinates, music_spectrum, mvdr_spectrum, root_music_2d, spatial_smoothing_2d, mdl_source_count
 from .. import constants
 from ..polarization import inverse_jones_response, jones_response
 
 
 @dataclass(frozen=True)
 class BeamformingResult:
-    """A grid spectrum or fitted paths in horizontal/vertical direction cosines.
+    """A grid spectrum or fitted paths in horizontal/vertical normalized beamspace coordinates.
 
     Path strengths retain the estimator's relative scale. Jones vectors, when
     available, follow the supplied steering grid. ``path_jones`` holds jointly
@@ -137,7 +137,7 @@ class SnapshotBeamformer:
         if response.shape != (bands, n, 2, 2) or not np.isfinite(response).all():
             raise ValueError("Expected a finite two-by-two Jones response per frequency and antenna")
         if any(axis.ndim != 1 or not axis.size or not np.isfinite(axis).all() for axis in (u, v)):
-            raise ValueError("Expected two finite direction-cosine axes")
+            raise ValueError("Expected two finite beamspace axes")
         if method not in ("MUSIC", "MVDR"):
             raise ValueError("Choose MUSIC or MVDR for an adaptive feed scan")
         self._response = np.array(response, dtype=complex, copy=True)
@@ -190,7 +190,7 @@ def _scan_grid(scan, steering, frequency, return_polarization, direction_grid):
     angular = AngularCost()
     angular.accumulate(scan, project)
     if direction_grid is None and steering.ndim == 4 and min(steering.shape[:2]) >= 2:
-        direction_grid = grid_direction_cosines(steering, frequency)
+        direction_grid = grid_beamspace_coordinates(steering, frequency)
     return _adaptive_result(angular, *(direction_grid or ()), return_polarization=return_polarization)
 
 
@@ -235,7 +235,7 @@ def beamform(measurement, steering, *, method="Bartlett", band=0, orientations=N
 
     Supply steering vectors in (rows, columns, azimuths, elevations) order.
     For an irregular aperture pass (antenna, azimuths, elevations) for a grid
-    spectrum. Supply direction_axes=(u, v) to label its pixels in direction cosines.
+    spectrum. Supply direction_axes=(u, v) to label its pixels in normalized beamspace coordinates.
     Root-MUSIC uses the largest complete rectangle in a partial grid. An
     orientation per antenna enables H/V estimation for fields with known feeds.
     multipath enables spatial smoothing on rectangles and automatic signal rank
@@ -342,7 +342,7 @@ def _polarized_beams(observations, steering, band, frequency, orientations, meth
         response = jones_response(orientations, [frequency]).reshape(-1, 2, 2)
         visible = None
         if min(array_shape) >= 2:
-            u, v = grid_direction_cosines(steering, frequency)
+            u, v = grid_beamspace_coordinates(steering, frequency)
             visible = u**2 + v**2 <= 1 + 1e-7
         # A late partial packet can arrive while a better-covered snapshot
         # is still in the window. Equal coverage favors the latest packet.
@@ -441,9 +441,9 @@ def _covariance_beams(covariance, steering, observations, band, frequency, metho
         directions = np.empty((0, 2))
         path_jones = None
         if direction_grid is None and physical_grid is not None:
-            # Read physical direction cosines from the supplied steering
+            # Read normalized beamspace coordinates from the supplied steering
             # vectors, supporting either endpoint or pixel-center grids.
-            direction_grid = grid_direction_cosines(physical_grid, frequency)
+            direction_grid = grid_beamspace_coordinates(physical_grid, frequency)
         if direction_grid is not None:
             u, v = direction_grid
             power = np.where(u**2 + v**2 <= 1 + 1e-7, power, 0)

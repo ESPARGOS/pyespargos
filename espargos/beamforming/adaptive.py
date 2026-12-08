@@ -132,7 +132,6 @@ def _aperture_terms(method, multipath, bands, antennas, feeds, covariance, count
         smoothed = _translated_covariance(positions, response, covariance, counts)
         if smoothed is not None:
             left, subarray, use = smoothed
-            # Both contributions go through the same polarization scan.
             yield from _aperture_terms(method, multipath, bands[use], antennas[left], feeds[left], subarray[use], counts[use], response[use][:, left])
             if use.all():
                 return

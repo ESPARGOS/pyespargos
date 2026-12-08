@@ -29,7 +29,6 @@ Drawer {
 	// IQController backend (context property provided by the application)
 	property var controller: null
 
-	// Match app-wide Material settings (same conventions as PoolDrawer)
 	Material.theme: Material.Dark
 	Material.primary: "#227b3d"
 	Material.accent: "#227b3d"

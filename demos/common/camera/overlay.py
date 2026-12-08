@@ -57,7 +57,7 @@ class CameraOverlayModel(QtCore.QObject):
         self.publish_image("polarization", image)
 
     def publish_markers(self, directions, labels=None):
-        """Mark emitter directions, given as direction cosines ``(u, v)``, in the view."""
+        """Mark emitter directions, given as normalized beamspace coordinates ``(u, v)``, in the view."""
         camera = self.appconfig.get("camera")
         visualization = self.appconfig.get("visualization")
         azimuth, elevation = np.radians(visualization["azimuth_correction"]), np.radians(visualization["elevation_correction"])

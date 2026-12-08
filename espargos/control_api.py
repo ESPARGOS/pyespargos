@@ -142,8 +142,7 @@ class ControllerResources:
             return None
         return _decode_radio(resource, json.loads(response))
 
-    # The SDK historically calls the TX outlets antenna_r, antenna_l and isolated.
-    # Keep those names in transmit recipes and calibration snapshots.
+    # Map transmit recipe and calibration output names to their wire values.
     _tx_output = {"antenna_r": "right", "antenna_l": "left", "isolated": "isolation", "reference": "reference"}
 
     def decode(self, resource, state):
