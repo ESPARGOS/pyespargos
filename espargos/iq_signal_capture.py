@@ -70,6 +70,7 @@ class IQSignalCapture:
 
     board: object = None
     clock_group: object = None
+    _references: tuple = field(default=(), repr=False, compare=False)
 
     @property
     def completion(self):
@@ -366,6 +367,8 @@ class IQSignalAssembler:
             return None
 
         capture = IQSignalCapture(
+            # A reference change mid-event leaves the raw event usable.
+            _references=first._references if hasattr(first, "_references") and all(part._references is first._references for part in run) else (),
             capture_id=event.capture_id,
             sample_rate_hz=sample_rate,
             center_freq_hz=center_freq,

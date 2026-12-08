@@ -336,22 +336,17 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         generations = np.asarray(source.config_generation).reshape(len(source.config_generation), -1)
         if self.receiver.calibrating or not np.all(generations == generations[:, :1]):
             return
-        if not self.receiver.calibration_applies_to(source):
+        correction = self.receiver.correction_for(source, bins)
+        if correction is None:
             return
         now = time.monotonic()
         beamformer = self.appconfig.get("beamformer")
         sample_rate = float(np.ravel(source.sample_rate_hz)[0])
         center = float(np.ravel(source.center_freq_hz)[0])
 
-        calibration = self.receiver.calibration
-        if calibration is None:
-            return
-        if calibration is not self._correction_source or self._correction.shape[-1] != bins:
-            correction = self.receiver.cal_correction(bins)
-            if correction is None:
-                return
+        if correction is not self._correction_source:
             self._correction = self._combine(correction).astype(np.complex64).reshape(-1, 1, bins)
-            self._correction_source = calibration
+            self._correction_source = correction
         antennas = self._combine(iq)
         samples = antennas.reshape(len(antennas), -1, bins)
         # AGC can choose a new gain on every chunk. Reset the noise estimator
@@ -364,7 +359,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             kind = "stream"
         elif isinstance(source, espargos.IQAccumCluster):
             kind = "accumulate"
-        noise_key = (kind, sample_rate, center, tuple(generations[:, 0]), id(calibration))
+        noise_key = (kind, sample_rate, center, tuple(generations[:, 0]), id(correction))
         visualization = dict(self.appconfig.get("visualization"))
         if preview:
             visualization["waterfall"] = False  # The full event supplies every waterfall row once.
@@ -392,7 +387,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         result = self._dsp_executor.submit(process_capture, *args).result()
         self.dsp_ms = result["dsp_ms"]
         with self._lock:
-            if received_at < self._cleared_at or calibration is not self.receiver.calibration:
+            if received_at < self._cleared_at:
                 return
             self._noise_power = result["noise"]
             if result["rows"] is not None:

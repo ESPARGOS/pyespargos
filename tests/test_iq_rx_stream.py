@@ -95,23 +95,34 @@ def test_delayed_reports_do_not_redeliver_an_array_block():
     assert received[0].complete
 
 
+def bind_reference(receiver, source, fire, rate, center, ids=range(8)):
+    from espargos.calibration import Antenna, AntennaCorrection, CalibrationGroup
+    from espargos._iq_calibration.response import IQGroupResponse
+
+    corrections = []
+    for a in ids:
+        epoch = int(fire.flat[a])
+        state = CalibrationState(Antenna("board0", a), "rx", center, rate, 7, epoch, sample_origin_ns=epoch)
+        corrections.append(AntennaCorrection(state, a * 0.1, a * 1e-9))
+    group = CalibrationGroup(tuple(corrections), clock_group=receiver._board_clocks[0])
+    source._references = (IQGroupResponse(group, receiver.boards),)
+
+
 def test_calibration_follows_each_present_antenna_on_a_partial_grid():
     revision = SimpleNamespace(antenna_id_to_row_col=lambda n: divmod(n, 4))
     packet = IQStreamPacket(record(grid=(1 << 18) | (1 << 16) | 7))
     block = IQStreamBlock(packet, [revision])
     epochs = np.full(block.shape, packet.fire_time_ns, dtype=np.uint64)
-    model = SimpleNamespace(phase_offsets=np.zeros(block.shape))
     receiver = iq_receiver()
-    fit = receiver._fit()
-    fit.model, fit.epoch, fit.sample_rate, fit.center_frequency = model, epochs.tobytes(), 16000, 2437000000
+    bind_reference(receiver, block, epochs, 16000, 2437000000)
     assert not IQReceiver.calibration_applies_to(receiver, block)
     block.add_message(0, SimpleNamespace(antenna_id=2, payload=packet))
     assert IQReceiver.calibration_applies_to(receiver, block)
     state = CalibrationState.from_iq_packet("array", 2, packet, boot_id=4)
     assert (state.epoch, state.sample_origin_ns) == (packet.fire_time_ns, packet.grid_origin_ns)
-    model.phase_offsets[0, 0, 2] = np.nan
+    bind_reference(receiver, block, epochs, 16000, 2437000000, [0, 1])
     assert not IQReceiver.calibration_applies_to(receiver, block)
-    model.phase_offsets.fill(0)
+    bind_reference(receiver, block, epochs, 16000, 2437000000)
     block.fire_time_ns[0, 0, 2] += 1
     assert not IQReceiver.calibration_applies_to(receiver, block)
     with pytest.raises(ValueError, match="synchronized"):
@@ -185,20 +196,16 @@ def test_applied_generation_waits_for_each_selected_receiver():
 
 @pytest.mark.parametrize("per_sensor_rate", [True, False])
 def test_raw_calibration_tracks_filter_and_frequency_of_present_antennas(per_sensor_rate):
-    from espargos.calibration import Antenna
-
     shape = (1, 2, 4)
-    model = SimpleNamespace(phase_offsets=np.zeros(shape))
     fire = np.arange(8, dtype=np.uint64).reshape(shape) + 1
     receiver = iq_receiver()
-    fit = receiver._fit()
-    fit.model, fit.epoch, fit.sample_rate, fit.center_frequency = model, fire.tobytes(), 3_200_000, 2_440_000_000
     source = SimpleNamespace(fire_time_ns=fire, completion=np.ones(shape, bool), center_freq_hz=2_440_000_000, sample_rate_hz=3_200_000)
+    bind_reference(receiver, source, fire, source.sample_rate_hz, source.center_freq_hz)
     if per_sensor_rate:
         source.sample_rate_hz = np.full(shape, source.sample_rate_hz)
         source.center_freq_hz = np.full(shape, source.center_freq_hz)
     assert IQReceiver.calibration_applies_to(receiver, source)
-    IQReceiver._invalidate_rx_phases(receiver, {Antenna("board0", 5)})
+    bind_reference(receiver, source, fire, 3_200_000, 2_440_000_000, [0, 1, 2, 3, 4, 6, 7])
     assert not IQReceiver.calibration_applies_to(receiver, source)
     source.completion[0, 1, 1] = False
     assert IQReceiver.calibration_applies_to(receiver, source)
@@ -207,6 +214,25 @@ def test_raw_calibration_tracks_filter_and_frequency_of_present_antennas(per_sen
     source.center_freq_hz -= 1_000_000
     source.sample_rate_hz *= 2
     assert not IQReceiver.calibration_applies_to(receiver, source)
+
+
+def test_iq_phase_uses_one_measured_reference_even_on_a_shared_clock():
+    from espargos import CalibrationError
+
+    receiver = iq_receiver()
+    fire = np.arange(8, dtype=np.uint64).reshape(1, 2, 4) + 1
+    source = SimpleNamespace(iq=np.ones((1, 2, 4, 16), complex), fire_time_ns=fire, completion=np.ones(fire.shape, bool), center_freq_hz=2432e6, sample_rate_hz=20e6)
+    bind_reference(receiver, source, fire, 20e6, 2432e6, range(4))
+    left = source._references
+    bind_reference(receiver, source, fire, 20e6, 2432e6, range(4, 8))
+    source._references += left
+    with pytest.raises(CalibrationError):
+        receiver.apply_calibration(source)
+    source.completion[0, 0] = False
+    corrected = receiver.apply_calibration(source)
+    expected = np.exp(1j * np.arange(4, 8) * 0.1)
+    np.testing.assert_allclose(corrected[0, 1, :, 0], expected)
+    assert np.isnan(corrected[0, 0]).all()
 
 
 def test_pilot_ignores_other_grid_even_when_generation_matches():

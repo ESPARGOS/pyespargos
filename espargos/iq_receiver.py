@@ -364,6 +364,7 @@ class IQReceiver(ClusterAssembler):
         self._unwrap_latest = OrderedDict()
         self._unwrap_limit = 4 * (1 + len(self.boards) * SENSOR_COUNT)
 
+        self._capture_calibration = None
         self._fits = {group: _ReceiveCalibration() for group in owner.clock_groups}
         self._calibrating = False
         self._reference_lock = threading.Lock()
@@ -529,10 +530,20 @@ class IQReceiver(ClusterAssembler):
             self._recent_stream_blocks.clear()
 
     def _create_cluster(self, cache_name, cluster_key, board_index, first_message) -> IQCluster:
+        from ._iq_calibration.response import group_responses
+
+        clock = self._board_clocks[board_index]
+        active = self._owner.calibrations
+        cached = self._capture_calibration
+        if cached is None or cached[0] is not active:
+            cached = active, group_responses(active, self.boards)
+            self._capture_calibration = cached
+        references = cached[1].get(clock, ())
         if cache_name == _CACHE_STREAM:
             block = IQStreamBlock(first_message.payload, self.board_revisions)
             block.settled = not block.synchronized or self._board_clocks[board_index] in self._owner._clock_errors
-            block.clock_group = self._board_clocks[board_index]
+            block._references = references
+            block.clock_group = clock
             return block
         if cache_name == _CACHE_ACCUMULATIONS:
             cluster = IQAccumCluster(
@@ -540,7 +551,8 @@ class IQReceiver(ClusterAssembler):
                 self.board_revisions,
                 gain_phase_compensation=self._gain_phase_enabled,
             )
-            cluster.clock_group = self._board_clocks[board_index]
+            cluster._references = references
+            cluster.clock_group = clock
             cluster.settled = not (first_message.payload.sync_info & IQ_SYNC_INFO_GRID_SYNCED) or cluster.clock_group in self._owner._clock_errors
             return cluster
         cluster = IQCluster(
@@ -549,7 +561,8 @@ class IQReceiver(ClusterAssembler):
             gain_phase_compensation=self._gain_phase_enabled,
         )
 
-        cluster.clock_group = self._board_clocks[board_index]
+        cluster._references = references
+        cluster.clock_group = clock
         if cache_name == _CACHE_CHUNKS:
             cluster.settled = not (first_message.payload.sync_info & IQ_SYNC_INFO_GRID_SYNCED) or cluster.clock_group in self._owner._clock_errors
         elif cache_name == _CACHE_SIGNAL_CHUNKS:
@@ -779,42 +792,51 @@ class IQReceiver(ClusterAssembler):
 
         return self._fit().center_frequency
 
-    def calibration_applies_to(self, source) -> bool:
-        """Whether the stored calibration was measured in the capture epoch of
-        ``source`` (an :class:`.IQCluster`, :class:`.IQStreamBlock`, :class:`.IQAccumCluster` or
-        :class:`.IQSignalCapture`).
+    def _reference_for(self, capture):
+        if isinstance(capture, IQStreamBlock) and not capture.synchronized:
+            return None
+        rows = slice(None)
+        if isinstance(capture, IQSignalCapture) and capture.board is not None:
+            board = self.boards.index(capture.board)
+            rows = slice(board, board + 1)
+        for group in getattr(capture, "_references", ()):
+            if group.matches(capture, rows):
+                return group, rows
+        return None
 
-        A restarted sample engine has a new epoch. Same-frequency IQ mode
-        switches through the pool transfer the correction to that epoch.
-        Unhandled restarts and retunes remain detectable as a mismatch."""
-        fit = self._fit(getattr(source, "clock_group", None))
-        if fit.model is None or fit.epoch is None:
-            return False
-        if isinstance(source, IQStreamBlock) and not source.synchronized:
-            return False
-        fire = np.asarray(source.fire_time_ns, dtype=np.uint64)
-        phases = fit.model.phase_offsets
-        epochs = np.frombuffer(fit.epoch, np.uint64).reshape(phases.shape)
-        if isinstance(source, IQSignalCapture) and source.board is not None:
-            board_index = self.boards.index(source.board)
-            phases = phases[board_index : board_index + 1]
-            epochs = epochs[board_index : board_index + 1]
-        if fire.shape != phases.shape:
-            return False
-        centers = np.asarray(source.center_freq_hz)
-        rates = np.asarray(source.sample_rate_hz)
-        present = getattr(source, "completion", None)
-        # Complete captures already use the full array. Only materialize the
-        # masked sensor vectors when an incomplete cluster actually needs them.
-        if present is not None and not present.all():
-            if not present.any():
-                return False
-            phases = phases[present]
-            epochs = epochs[present]
-            centers = np.broadcast_to(centers, fire.shape)[present]
-            rates = np.broadcast_to(rates, fire.shape)[present]
-            fire = fire[present]
-        return bool(fire.size and np.isfinite(phases).all() and np.array_equal(epochs, fire) and (centers == fit.center_frequency).all() and (rates == fit.sample_rate).all())
+    def calibration_applies_to(self, capture):
+        """Whether every reporting antenna shares a reference valid for this capture."""
+        return self._reference_for(capture) is not None
+
+    def correction_for(self, capture, fft_size):
+        """Read-only FFT-shifted correction factors, or None without a matching reference."""
+        if not isinstance(fft_size, (int, np.integer)) or fft_size < 1:
+            raise ValueError("FFT size must be a positive integer")
+        match = self._reference_for(capture)
+        if match is None:
+            return None
+        group, rows = match
+        weights = group.weights(fft_size)
+        return weights if rows == slice(None) else weights[rows]
+
+    def apply_calibration(self, capture, *, spectrum=None):
+        """Return calibrated IQ samples, or correct a supplied FFT-shifted spectrum.
+
+        The first three axes are boards, rows and columns. For a supplied
+        spectrum the final axis is frequency. Intermediate axes may hold
+        multiple FFT windows from the same capture.
+        """
+        time_domain = spectrum is None
+        values = capture.iq if time_domain else np.asarray(spectrum)
+        if values.ndim < 4 or values.shape[:3] != capture.completion.shape:
+            raise ValueError("Expected board, row and column axes followed by samples or frequency bins")
+        weights = self.correction_for(capture, values.shape[-1])
+        if weights is None:
+            raise IQCalibrationError("No common IQ calibration for the reporting antennas at this frequency, sample rate and capture epoch")
+        if time_domain:
+            values = np.fft.fftshift(np.fft.fft(values, axis=-1), axes=-1)
+        corrected = values * weights.reshape((*weights.shape[:3], *((1,) * (values.ndim - 4)), weights.shape[-1]))
+        return np.fft.ifft(np.fft.ifftshift(corrected, axes=-1), axis=-1) if time_domain else corrected
 
     def cal_correction(self, fft_size=CHUNK_SAMPLES, *, clock_group=None):
         """Per-bin correction vectors synthesized from the stored calibration

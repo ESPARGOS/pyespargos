@@ -30,15 +30,15 @@ reported the event. You can process a saved capture after retuning the array
 or measuring another reference. An event received before calibration remains
 available as raw data.
 
-* For native WiFi CSI, call ``pool.wifi.apply_calibration(packet, "lltf")``.
-  The packet supplies the channel and antenna selection. You can pass an
-  explicitly aligned result with ``calibration=combined``.
-* For raw IQ, ``pool.iq.correction_for(capture, fft_size)`` returns the
-  correction on the capture's FFT grid, or ``None`` if its sample clock,
-  tuning or participating antennas do not match.
-* For WiFi IQ, ``pool.wifi_iq.calibration_for(packet)`` accounts for the
-  gain reported with the packet. For BLE, ``pool.ble.packet_iq(packet)``
-  handles packet timing and applies the reference correction.
+Call ``receiver.apply_calibration(capture)`` when you need corrected data.
+The result follows the signal you received:
+
+* Native WiFi and WiFi IQ return channel coefficients. Pass a format such
+  as ``"ht20"`` for native CSI or ``"spatial"`` for WiFi IQ spatial streams.
+* Raw IQ returns complex samples. If you already computed an FFT, pass its
+  shifted bins as ``spectrum=values`` to correct the spectrum directly.
+* BLE returns aligned full-packet IQ. Call ``.phase()`` on the result for
+  relative antenna phase or ``.channel_response()`` for its frequency response.
 * For transmission, the SDK checks the active transmitters when applying a
   beam. A stored receive capture and a command about to start playback need
   different checks because the latter depends on the hardware *now*.
@@ -311,10 +311,8 @@ matches the capture:
        result = pool.calibrate()
 
        def receive(cluster):
-           if not receiver.calibration_applies_to(cluster):
-               raise RuntimeError("IQ capture does not match the calibration")
            spectrum = np.fft.fftshift(np.fft.fft(cluster.iq, axis=-1), axes=-1)
-           spectrum *= receiver.cal_correction(fft_size=cluster.iq.shape[-1], clock_group=cluster.clock_group)
+           spectrum = receiver.apply_calibration(cluster, spectrum=spectrum)
            print(spectrum.shape)
 
        receiver.measurements["interval"].subscribe(receive)
@@ -392,9 +390,7 @@ of a sensor's settings. It also identifies the device restart and capture or
 playback session, so an old correction does not accidentally match a new
 session with the same frequency and sample rate.
 
-Refresh these snapshots after configuration changes or reconnects. They do
-not update themselves, and reading the current frequency cannot reveal a
-retune away and back. After changing
-tuning or modes outside the pool, recalibrate. For WiFi, first call
-:meth:`invalidate_calibration() <espargos.wifi_transceiver.WiFiTransceiver.invalidate_calibration>`.
-WiFi states belong to the pool that created them.
+The receiver records the applicable states when assembling a capture. When
+another client retunes a sensor away and back, the final frequency alone
+cannot identify the intervening change. After external changes, invalidate
+the WiFi reference and recalibrate before collecting new data.

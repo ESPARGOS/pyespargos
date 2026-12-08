@@ -25,7 +25,7 @@ def test_capture_rows_are_preserved_before_gui_refresh_and_during_warmup():
     window = (np.hanning(256) / np.hanning(256).sum()).astype(np.float32)
     app = SimpleNamespace(
         _dsp_executor=executor,
-        receiver=SimpleNamespace(calibrating=False, calibration_applies_to=lambda _: True, calibration=object(), cal_correction=lambda _: np.ones((1, 2, 4, 256))),
+        receiver=SimpleNamespace(calibrating=False, calibration_applies_to=lambda _: True, calibration=object(), correction_for=lambda capture, size: np.ones((1, 2, 4, 256))),
         n_rows=2,
         n_cols=4,
         _combine=lambda x: x.reshape(8, -1),
@@ -61,7 +61,7 @@ def test_capture_finishing_after_clear_cannot_repopulate_display():
         return SimpleNamespace(result=lambda: dict(dsp_ms=5))
 
     app = SimpleNamespace(
-        receiver=SimpleNamespace(calibrating=False, calibration=object(), calibration_applies_to=lambda _: True, cal_correction=lambda _: np.ones((1, 2, 4, CHUNK_SAMPLES))),
+        receiver=SimpleNamespace(calibrating=False, calibration=object(), calibration_applies_to=lambda _: True, correction_for=lambda capture, size: np.ones((1, 2, 4, CHUNK_SAMPLES))),
         _lock=threading.Lock(),
         _dsp_executor=SimpleNamespace(submit=submit),
         _correction_source=None,
