@@ -1,23 +1,22 @@
-Estimating direction from array measurements
-============================================
+Direction finding from received signals
+=======================================
 
-To find the direction of a WiFi transmitter, start with a packet heard by
-several antennas. The receiver supplies its channel estimates and the RF input
-each antenna used. The beamformer uses these measurements together with the
-antenna positions and orientations in ``pool.geometry``.
+If you can receive WiFi packets from a transmitter, you can estimate its
+bearing from the channel estimates in a single packet. For a signal such as
+an LTE carrier, use raw IQ and combine several bursts. Both examples below
+use one calibrated array. Replace the IP address with that of your board.
 
 Direction from a received WiFi packet
 -------------------------------------
 
-Set the address to your array and the channel to one carrying WiFi traffic.
-This example scans each complete packet with L-LTF CSI for ten seconds.
-It uses one board with the internal calibration reference enabled as
-described in :doc:`wifi-reception`.
+Choose a channel with WiFi traffic. This example listens for ten seconds
+and prints a bearing for each arrival that MUSIC can resolve. It uses the
+internal calibration reference described in :doc:`wifi-reception`.
 
 .. code-block:: python
 
    from time import monotonic
-   from espargos import Beamformer, Pool
+   from espargos import DirectionEstimator, Pool
    from espargos.csi_processing import get_frequencies_lltf, scale_csi_by_reported_gain
 
    channel = 5
@@ -27,16 +26,16 @@ described in :doc:`wifi-reception`.
        rx.set_csi_acquisition_config({"acquire_csi_force_lltf": True})
        calibration = pool.calibrate(duration=2)
        states = rx.get_calibration_states()
-       scan = Beamformer(pool.geometry, method="MUSIC")
+       estimator = DirectionEstimator(pool.geometry, method="MUSIC")
        frequencies = get_frequencies_lltf(channel)
 
        def receive(packet):
            csi = rx.apply_calibration(packet, "lltf", calibration=calibration, states=states)
            csi = scale_csi_by_reported_gain(csi, packet.rx_gain, packet.fft_gain)
            # Grid order follows the physical rows and columns of the aperture.
-           antennas = pool.geometry.in_grid_order(csi[None])[0]
+           packet_csi = pool.geometry.in_grid_order(csi[None])[0].T  # (subcarriers, antennas)
            feeds = pool.geometry.in_grid_order(packet.rf_switch_state[None])[0]
-           result = scan.estimate_packets(antennas.T, feeds=feeds, frequencies_hz=frequencies)
+           result = estimator.estimate_packets(packet_csi, feeds=feeds, frequencies_hz=frequencies)
            for u, v in result.directions:
                print(f"Horizontal {u:+.2f}, vertical {v:+.2f}")
 
@@ -45,26 +44,70 @@ described in :doc:`wifi-reception`.
        while monotonic() < deadline:
            pool.run()
 
-Each printed pair gives horizontal and vertical direction cosines in the
-array's coordinate system. Both are zero for a source directly in front of
-the array. A packet can yield several arrivals or no unique bearing.
-To see the power across all candidate directions, use ``result.spectrum``.
+The output is a pair of direction cosines in the array's horizontal and
+vertical directions. A source directly in front of the array gives
+``(0, 0)``. A reflection can give a second bearing. If MUSIC finds no
+unique bearing, inspect ``result.spectrum`` to see which directions fit.
+
+Pass the feed each antenna actually used, especially with random polarization
+switching. When the feed selections give enough information to distinguish
+horizontal and vertical polarization, ``result.jones`` contains both
+components across the scan. To combine several packets from one transmitter,
+pass CSI in ``(packets, subcarriers, antennas)`` order and feeds in
+``(packets, antennas)`` order to the same estimator.
+
+How the array finds a direction
+-------------------------------
+
+A wave arriving from a particular direction produces a predictable pattern
+of relative phases across the antennas. That pattern is its *steering vector*.
+As the trial bearing changes, the tip of the vector traces the *array manifold*.
+
+With two independent transmitters, each snapshot is a different mixture of
+two fixed steering vectors. All those mixtures lie in a plane, even when the
+array has many antennas. The two leading eigenvectors of the measured
+covariance estimate that plane, the *signal subspace*. To recover the
+bearings, look for steering vectors that lie close to it.
+
+.. figure:: _static/direction-finding.svg
+   :alt: The snapshot cloud lies near a plane. The steering-vector curve crosses it near −16° and +16°. A dotted segment shows how far a trial vector lies above the plane.
+
+   Two simulated arrivals on a three-antenna row. Viewed edge-on, the fitted
+   plane becomes a line and the scatter from receiver noise is visible.
+   The green dots mark the true bearings. All three scans use the same
+   measurements and each curve is scaled to its own peak.
+
+* **Bartlett** measures the average power after aligning the antennas for
+  each trial direction. The two arrivals here produce one broad peak.
+* **MUSIC** looks for steering vectors with the smallest component
+  perpendicular to the plane. The dotted segment is that component.
+  It nearly vanishes at both bearings.
+* **MVDR (Capon)** weights each component of the trial vector by the inverse
+  power of its covariance mode. Components in the quiet noise modes carry
+  a large penalty, without requiring an explicit choice of signal rank.
+
+On a filled rectangular array, try ``method="Root-MUSIC"`` in the WiFi
+example. It fits bearings between grid points and returns their relative
+powers in ``result.strengths``. Missing antennas are fine if the remaining
+measurements cover a rectangle of at least two rows and two columns.
+Root-MUSIC pools the CSI at one representative frequency. If the steering
+phase varies appreciably across the band on a large aperture, pass a narrower
+slice of both ``packet_csi`` and ``frequencies``.
 
 Averaging raw IQ bursts
 -----------------------
 
-For a continuous transmitter, the array can take short, simultaneous IQ
-captures at regular intervals. The example below tunes to 2630 MHz. Set
-``frequency`` and the receiver gain for the signal at your site. The example
-estimates the strongest direction across the capture bandwidth. If several
-signals share the band, select the frequencies of interest before estimating
-direction, as the IQ camera does.
+Tune to a transmitter at your site and set the gain for its signal level.
+This example uses Bartlett to find the strongest direction across the
+capture bandwidth. It keeps 32 bursts and estimates the direction from the
+latest eight. Those eight bursts form the *covariance window*. Each antenna pair contributes
+up to eight bursts of 256 simultaneous samples to one estimate.
 
 .. code-block:: python
 
    from time import monotonic
    import numpy as np
-   from espargos import Beamformer, BeamformingHistory, CovarianceEstimate, Pool
+   from espargos import DirectionEstimator, BeamformingHistory, CovarianceEstimate, Pool
 
    frequency = 2630e6
    with Pool("192.168.1.2") as pool:
@@ -74,9 +117,9 @@ direction, as the IQ camera does.
        rx.apply_config({"trigger": {"mode": "interval", "interval_chunks": 16384, "burst_chunks": 1}})
        pool.calibrate()
        correction = rx.cal_correction(256)
-       scan = Beamformer(pool.geometry, method="Bartlett")
+       estimator = DirectionEstimator(pool.geometry, method="Bartlett")
        history = BeamformingHistory(size=32)
-       u, v = scan.direction_cosines
+       u, v = estimator.direction_cosines
        visible = u[:, None] ** 2 + v[None, :] ** 2 <= 1
 
        def receive(burst):
@@ -89,7 +132,7 @@ direction, as the IQ camera does.
            covariance = CovarianceEstimate.from_iq(samples, frequency_hz=frequency,
                                                     coherence=burst.clock_group)
            history.put(int(burst.source_chunk_index.flat[0]), covariance=covariance)
-           result = scan.estimate(history, count=8)
+           result = estimator.estimate(history, count=8)
            if result.spectrum is not None:
                power = np.where(visible, result.spectrum, -np.inf)
                i, j = np.unravel_index(power.argmax(), power.shape)
@@ -100,79 +143,22 @@ direction, as the IQ camera does.
        while monotonic() < deadline:
            pool.run()
 
-A *snapshot* contains the samples from all antennas at the same instant.
-The covariance matrix summarizes how their amplitudes and phases relate.
-For example, its entry for antennas 2 and 5 averages :math:`x_2 x_5^*`
-over the snapshots. This product retains the phase difference even if the
-transmitter's phase changes between bursts. Each diagonal entry gives one
-antenna's average received power.
+Increase ``count`` for a weak stationary source. Averaging the sample
+products between antenna pairs reduces the contribution of independent
+receiver noise in the cross-correlations while preserving the signal's relative phase. Reduce
+``count`` to follow a moving source. Even a noise-only map has a maximum, so a peak alone is insufficient
+to detect a transmitter.
 
-The *covariance window* is the set of acquisitions used for one estimate.
-Here each burst contains one chunk of 256 snapshots. The history keeps 32
-bursts and ``count=8`` selects the latest eight available. Once eight complete
-bursts have arrived, each antenna pair contributes 2,048 sample products.
+If two transmitters occupy different parts of the band, select the bins
+for the one you want. For example, to keep baseband offsets from +1 to
++3 MHz at the 20 MSa/s rate above, insert these lines just before computing
+``aligned``::
 
-A longer window helps reveal a weak stationary source because independent
-receiver noise averages out of the off-diagonal entries. A shorter window
-tracks a moving source more closely. Omitting ``count`` uses all retained
-acquisitions. To inspect the covariance itself, use ``history.covariance(count=8)``.
+   offsets = np.fft.fftshift(np.fft.fftfreq(spectrum.shape[-1], d=1 / 20e6))
+   spectrum[..., (offsets < 1e6) | (offsets > 3e6)] = 0
 
-Use NaN for missing measurements. Each antenna pair contributes whenever
-both antennas supplied a sample. If additional antennas report a packet
-later, use the same event ID and a higher ``revision`` in ``history.put``.
-For a burst delivered in chunks, ``history.add_chunk(burst_id, chunk_id, estimate)``
-counts each chunk once.
-
-Use a separate history for each clock group and calibration, and for each
-transmitter you want to locate individually. You can combine power maps
-from independently clocked groups after scanning each group. For measurements
-with several RF bands, ``scan.estimate(history, band=2)`` selects the third
-band and uses its center frequency to compute the steering vectors.
-
-Switched antenna feeds
-----------------------
-
-With random feed selection, two antennas can hear the same packet through
-different feeds. Their phase difference depends on both arrival direction
-and polarization. Passing the packet's actual feed IDs, as in the WiFi
-example above, lets MUSIC or MVDR account for this even when the selection
-changes on every packet.
-
-For a live camera, reuse the beamformer and pass the current packet window
-on each update. CSI then has shape ``(packets, subcarriers, antennas)``
-and feeds have shape ``(packets, antennas)``. Late or revised measurements
-are included when you pass the updated window. Set ``return_polarization=False``
-when you only need the direction spectrum.
-
-The scan fits one polarization per arrival across the supplied subcarriers
-within the antenna model's measured range, 2.400 to 2.484 GHz. A measurable
-polarization appears in ``result.jones`` as complex horizontal and vertical
-components. With every antenna on the same feed and facing the same way,
-direction is still measurable, but the two polarization components cannot
-be separated. Some sparse feed patterns leave more than one possible
-bearing. Inspect ``result.spectrum`` to see the ambiguity.
-
-For a history of individual packet fields, store a
-:class:`~espargos.beamforming.ComplexField` with its frequencies and feeds
-and call ``scan.estimate(history)`` to scan one band. For a custom antenna
-response or scan grid, :class:`~espargos.beamforming.SnapshotBeamformer`
-accepts positions, response matrices and direction coordinates directly.
-The NumPy functions in :mod:`espargos.algorithms.beamforming` also work
-directly on covariance matrices and steering vectors.
-
-BLE and wideband IQ cameras
----------------------------
-
-The BLE camera keeps a history per advertiser. This lets several packets
-contribute to a bearing without mixing different transmitters. A calibrated
-packet supplies a complex field, its feed IDs, and a covariance from the
-packet waveform. The camera passes that history to ``scan.estimate``.
-When only phase is available, it uses ``history.covariance(feeds="same")``
-to combine antenna pairs that heard the packet on the same feed.
-
-The raw IQ camera also uses :class:`~espargos.beamforming.BeamformingHistory`.
-A single wideband capture can contain transmitters in different directions
-on different frequencies. The camera therefore accumulates covariance by
-frequency band, tests each band for a spatially coherent signal, and combines
-the resulting power maps. This preserves a weak signal that becomes visible
-only after several bursts and avoids assigning one direction to the whole band.
+Use the selected band's RF center (``frequency + 2e6`` here) for
+``CovarianceEstimate.from_iq``. Keep a separate history for each clock group
+and start a fresh one after recalibrating. For packet measurements, also keep
+separate histories for the transmitters you want to locate, as the
+:doc:`BLE camera <ble-reception>` does for each advertiser.
