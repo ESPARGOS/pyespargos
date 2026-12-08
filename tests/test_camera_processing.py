@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from espargos.array_processing import steering_vectors_2d, root_music_2d, bartlett_fft_2d
+from espargos.algorithms.beamforming import steering_vectors_2d, root_music_2d, bartlett_fft_2d
 from demos.iq.camera.processing import channelize, direction_grid, locate
 
 
@@ -21,6 +21,16 @@ class CameraProcessingTests(unittest.TestCase):
         self.assertGreater(purity, 0.9)
         spectrum, _ = locate(covariance, direction_grid(rows, cols, frequency, na, ne), snapshots=200)
         np.testing.assert_allclose(np.unravel_index(np.argmax(spectrum), spectrum.shape), target, atol=1)
+
+    def test_direction_map_preserves_source_power(self):
+        grid = direction_grid(2, 4, 2500e6, 64, 32)
+        field = steering_vectors_2d(2, 4, 64, 32, frequency_hz=2500e6, pixel_centers=True)[:, :, 38, 18].ravel()
+        covariance = np.outer(field, field.conj())
+        for method in ("MUSIC", "Bartlett"):
+            image, purity = locate(covariance, grid, method)
+            louder, same_purity = locate(4 * covariance, grid, method)
+            np.testing.assert_allclose(louder, 4 * image, atol=1e-8)
+            self.assertAlmostEqual(purity, same_purity)
 
     def test_sparse_bartlett_keeps_physical_spacing_and_full_purity(self):
         rows, cols, na, ne, frequency = 4, 9, 64, 48, 2437e6

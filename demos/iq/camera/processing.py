@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
@@ -11,7 +12,7 @@ try:
 except ImportError:
     from numpy.fft import fft as _fft
 
-from espargos.array_processing import root_music_2d, bartlett_fft_2d
+from espargos.algorithms.beamforming import root_music_2d, bartlett_fft_2d
 from espargos import constants
 
 __all__ = ["NoiseFloor", "channelize", "covariance_bands", "direction_grid", "locate", "peak_directions", "flash_image", "spatial_noise_power"]
@@ -91,29 +92,15 @@ def covariance_bands(spectra, allowed, bins_per_band):
     return bands, np.asarray(covariances, dtype=np.complex128)
 
 
-def resolved_signal_covariance(covariance, effective_samples, band_count):
-    """Estimate the coherent part when the received power is dominated by noise."""
-    n = len(covariance)
-    if effective_samples < 2 * n:
-        return None
-    powers = covariance.diagonal().real
-    if np.any(powers <= 0):
-        return None
-    # Receivers have different noise powers. Under uncorrelated noise the
-    # correlation matrix has unit diagonal and an identity population matrix.
-    scale = 1 / np.sqrt(powers)
-    correlation = scale[:, None] * covariance * scale
-    values, vectors = np.linalg.eigh(correlation)
-    # Upper sample eigenvalue under independent Gaussian noise, with a
-    # margin for searching several bands. The effective count is approximate.
-    edge = (1 + (np.sqrt(n) + np.sqrt(np.log(100 * band_count))) / np.sqrt(effective_samples)) ** 2
-    keep = values > edge
-    if not np.any(keep):
-        return None
-    noise = np.mean(values[~keep])
-    signal = (vectors[:, keep] * (values[keep] - noise)) @ vectors[:, keep].conj().T
-    # Return to the original sensor power scale for beamforming and weighting.
-    return signal / (scale[:, None] * scale), int(np.count_nonzero(keep))
+@lru_cache(maxsize=64)
+def detection_grid(rows, columns, frequency, cells):
+    # Two look directions per nominal beamwidth along each array axis.
+    u, v, outside = _display_grid(2 * columns, 2 * rows)
+    r, c = np.indices((rows, columns))
+    positions = np.arange(rows * columns) if cells is None else list(cells)
+    delay = c.ravel()[positions, None, None] * u[:, None] + r.ravel()[positions, None, None] * v
+    phase = 2 * np.pi * frequency * constants.ANTENNA_SEPARATION / constants.SPEED_OF_LIGHT
+    return np.exp(1j * phase * delay[:, ~outside])
 
 
 class DirectionHistory:
@@ -173,7 +160,14 @@ def direction_grid(rows, columns, frequency_hz, resolution_azimuth, resolution_e
     return DirectionGrid(rows, columns, frequency_hz, resolution_azimuth, resolution_elevation)
 
 
-def locate(covariance, steering, method="MUSIC", *, snapshots=1024, source_count=None, dynamic_range_db=12.0, marker_width_deg=None, cells=None):
+@lru_cache(maxsize=16)
+def _display_grid(azimuth, elevation):
+    u = (2 * np.arange(azimuth) + 1) / azimuth - 1
+    v = (2 * np.arange(elevation) + 1) / elevation - 1
+    return u, v, u[:, None] ** 2 + v[None, :] ** 2 > 1
+
+
+def locate(covariance, steering, method="MUSIC", *, snapshots=1024, source_count=None, dynamic_range_db=12.0, marker_width_deg=None, cells=None, min_purity=0.0):
     """Locate using algebraic roots or a spatial FFT, then render the result.
 
     MUSIC pixels are Gaussian markers of estimated roots, not a sampled
@@ -181,12 +175,13 @@ def locate(covariance, steering, method="MUSIC", *, snapshots=1024, source_count
     a reflection may fit just as well as a direct arrival.
     """
     g = steering
-    u = (2 * np.arange(g.resolution_azimuth) + 1) / g.resolution_azimuth - 1
-    v = (2 * np.arange(g.resolution_elevation) + 1) / g.resolution_elevation - 1
+    u, v, outside = _display_grid(*g.shape[:2])
     if method == "MUSIC":
         if cells is not None:
             raise ValueError("2-D root-MUSIC requires a filled rectangle. Select Bartlett for this layout.")
         directions, powers, purity = root_music_2d(covariance, g.rows, g.columns, frequency_hz=g.frequency_hz, snapshots=snapshots, source_count=source_count, dynamic_range_db=dynamic_range_db)
+        if purity < min_purity:
+            return None, purity
         spectrum = np.zeros(g.shape[:2])
         # Render only after solving directions. Width is a display choice.
         sigma = max(2 / min(g.shape[:2]), 0.025)
@@ -198,6 +193,7 @@ def locate(covariance, steering, method="MUSIC", *, snapshots=1024, source_count
             np.maximum(spectrum, power * horizontal[:, None] * vertical, out=spectrum)
     else:
         spectrum = bartlett_fft_2d(covariance, g.rows, g.columns, *g.shape[:2], frequency_hz=g.frequency_hz, cells=cells)
+        spectrum /= len(covariance) ** 2  # Unit gain for a plane wave, as in the MUSIC power fit.
         i, j = np.unravel_index(np.argmax(spectrum), spectrum.shape)
         r, c = np.indices((g.rows, g.columns))
         scale = 2 * np.pi * constants.ANTENNA_SEPARATION * g.frequency_hz / constants.SPEED_OF_LIGHT
@@ -206,8 +202,8 @@ def locate(covariance, steering, method="MUSIC", *, snapshots=1024, source_count
             a = a[list(cells)]
         values, vectors = np.linalg.eigh(covariance)
         purity = float(abs(a.conj() @ vectors[:, -1]) ** 2 / len(a) * values[-1] / max(values.sum(), 1e-30))
-    spectrum[u[:, None] ** 2 + v[None, :] ** 2 > 1] = 0
-    return spectrum / max(float(np.max(spectrum)), 1e-30), purity
+    spectrum[outside] = 0
+    return spectrum, purity
 
 
 def peak_directions(spectrum: np.ndarray, minimum: float, limit: int = 4, separation: float = 0.3, *, array_rows: int = 2) -> list[tuple[float, float]]:
@@ -254,7 +250,7 @@ def flash_image(spectrum, width_degrees=4.0, azimuth_only=False, *, array_rows=2
     The default display marks the estimated peak; the spectrum remains available
     as a separate diagnostic display. Marker width is a presentation setting.
     """
-    peaks = peak_directions(spectrum, 0.1, limit=4, array_rows=2 if azimuth_only else array_rows)
+    peaks = peak_directions(spectrum, 0.1 * np.max(spectrum), limit=4, array_rows=2 if azimuth_only else array_rows)
     result = np.zeros_like(spectrum)
     x = (2 * np.arange(spectrum.shape[0]) + 1) / spectrum.shape[0] - 1
     y = (2 * np.arange(spectrum.shape[1]) + 1) / spectrum.shape[1] - 1

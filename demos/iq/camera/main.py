@@ -359,9 +359,13 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         # AGC can choose a new gain on every chunk. Reset the noise estimator
         # for commanded hardware changes, never for one sensor's first sample.
         preview = _is_signal_preview(source)
-        kind = "signal" if preview or isinstance(source, espargos.IQSignalCapture) else type(source).__name__
-        if isinstance(source, espargos.IQStreamBlock):
+        kind = "interval"
+        if preview or isinstance(source, espargos.IQSignalCapture):
+            kind = "signal"
+        elif isinstance(source, espargos.IQStreamBlock):
             kind = "stream"
+        elif isinstance(source, espargos.IQAccumCluster):
+            kind = "accumulate"
         noise_key = (kind, sample_rate, center, tuple(generations[:, 0]), id(calibration))
         visualization = dict(self.appconfig.get("visualization"))
         if preview:
@@ -385,7 +389,8 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         elif isinstance(source, espargos.IQAccumCluster):
             event_count = int(beamformer["accumulation_windows"])
             event_id = received_at
-        args = (samples, self._correction, window, (self.n_rows, self.n_cols), center, sample_rate, noise_key, dict(beamformer), visualization, now, backlog_since, event_id, event_count, self._occupied_cells)
+        part_id = source.chunk_index if isinstance(source, espargos.IQCluster) else None
+        args = (samples, self._correction, window, (self.n_rows, self.n_cols), center, sample_rate, noise_key, dict(beamformer), visualization, now, backlog_since, event_id, event_count, self._occupied_cells, part_id)
         result = self._dsp_executor.submit(process_capture, *args).result()
         self.dsp_ms = result["dsp_ms"]
         with self._lock:

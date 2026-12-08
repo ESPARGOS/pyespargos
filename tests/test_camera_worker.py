@@ -36,23 +36,24 @@ def test_burst_and_trigger_backlogs_include_quiet_rows_and_evict_whole_events():
     beamformer = {**config["beamformer"], "reject_dc": False}
     window = np.ones(16) / 16
 
-    def process(key, event, amplitudes, count=2):
+    def process(key, event, amplitudes, count=2, part=None):
         samples = np.broadcast_to(np.asarray(amplitudes)[None, :, None], (8, len(amplitudes), 16))
         with patch("demos.iq.camera.worker.render_bands", return_value=(None, None)) as render:
-            worker.process(samples, 1, window, (2, 4), 2.45e9, 16e6, ("rx",), beamformer, config["visualization"], 1.0, key, event, count)
+            worker.process(samples, 1, window, (2, 4), 2.45e9, 16e6, ("rx",), beamformer, config["visualization"], 1.0, key, event, count, part_id=part)
         bands, matrices, segments = render.call_args.args[:3]
         matrix = next(m for (first, stop), m in zip(bands, matrices) if first <= 8 < stop)
         np.testing.assert_allclose(matrix, matrix[0, 0])
         return segments, matrix[0, 0].real
 
-    assert process("interval", 0, [0.125]) == (1, 1 / 64)
-    assert process("interval", 0, [1]) == (2, 1 + 1 / 64)
+    assert process("interval", 0, [0.125], part=0) == (1, 1 / 64)
+    assert process("interval", 0, [1], part=1) == (2, 1 + 1 / 64)
+    assert process("interval", 0, [1], part=1) == (2, 1 + 1 / 64)
     assert process("interval", 32, [0.5]) == (3, 1.25 + 1 / 64)
     assert process("interval", 64, [0]) == (2, 0.25)
     assert process("interval", 96, [2], count=1) == (1, 4)
     assert process("interval", 128, [1], count=5) == (6, 6.25 + 1 / 64)
     # A late chunk contributes only when its burst belongs to the selected window.
-    assert process("interval", 0, [8], count=2) == (2, 5)
+    assert process("interval", 0, [8], count=2, part=2) == (2, 5)
     assert process("signal", 1, [1, 0.5, 0], count=1) == (3, 1.25)
     assert process("signal", 2, [0.25]) == (4, 1.3125)
     assert process("signal", None, [0, 1], count=1) == (2, 1)
@@ -60,7 +61,7 @@ def test_burst_and_trigger_backlogs_include_quiet_rows_and_evict_whole_events():
     for event in range(101):
         process("accumulate", event, [1 if event == 0 else 0], count=1)
     assert process("accumulate", 101, [0], count=100) == (100, 0)
-    assert len(worker.backlog.events) == 100
+    assert len(worker.backlog) == 100
 
 
 def test_wideband_signal_keeps_directions_that_differ_across_frequency():
@@ -142,3 +143,54 @@ def test_stream_resolves_weak_plane_wave_above_unequal_receiver_noise():
         assert overlay is not None
         peak = (np.array(np.unravel_index(overlay.argmax(), overlay.shape)) + 0.5) * 2 / overlay.shape - 1
         np.testing.assert_allclose(peak, direction, atol=0.06)
+
+
+def test_purity_bound_retains_directions_on_an_irregular_aperture():
+    from espargos.algorithms.beamforming import plane_wave_power_bound, steering_vectors_2d
+
+    rng = np.random.default_rng(42)
+    cells = (6, 2, 0, 7, 3)
+    grid = steering_vectors_2d(2, 4, 33, 17, frequency_hz=2630e6).reshape(8, -1)[list(cells)]
+    fields = rng.normal(size=(12, 5)) + 1j * rng.normal(size=(12, 5))
+    fields[0] = grid[:, 127]
+    matrices = fields[:, :, None] * fields[:, None, :].conj()
+    measured = abs(fields.conj() @ grid).max(axis=1) ** 2 / len(cells)
+    bound = plane_wave_power_bound(matrices, 2, 4, cells=cells)
+    assert np.all(measured <= bound + 1e-12)
+    np.testing.assert_allclose(measured[0], bound[0])
+
+
+def test_wideband_plane_wave_below_receiver_noise():
+    from espargos.constants import ANTENNA_SEPARATION, SPEED_OF_LIGHT
+
+    rng = np.random.default_rng(815)
+    rate, center, bins = 40e6, 2.45e9, 256
+    frequencies = center + np.fft.fftfreq(bins, 1 / rate)
+    rows, cols = np.indices((2, 4))
+    direction = (0.25, -0.375)
+    delay = ANTENNA_SEPARATION / SPEED_OF_LIGHT * (direction[0] * cols + direction[1] * rows)
+    steering = np.exp(2j * np.pi * delay.reshape(8, 1, 1) * frequencies)
+
+    def noise(shape):
+        return rng.standard_normal(shape) + 1j * rng.standard_normal(shape)
+
+    independent = noise((8, 160, bins)) * np.linspace(0.65, 1.35, 8)[:, None, None]
+    signal = 10 ** (-16 / 20) * noise((160, bins)) * (abs(frequencies - center) < 9e6)
+    window = np.hanning(bins)
+    config = EspargosIQCamera.DEFAULT_CONFIG
+    processor = CaptureProcessor()
+
+    def estimate(spectra):
+        iq = np.fft.ifft(spectra, axis=-1).astype(np.complex64)
+        return processor.process(iq, 1, window / window.sum(), (2, 4), center, rate, ("interval",), config["beamformer"], config["visualization"], 0)["image"]
+
+    # A broadband impulse provides one random antenna field per row, even
+    # though every frequency bin sees it. It has no persistent bearing.
+    phases = np.exp(2j * np.pi * rng.random((8, 160, 1)))
+    delay = rng.integers(bins, size=(160, 1))
+    impulses = phases * np.exp(-2j * np.pi * delay * np.fft.fftfreq(bins))
+    assert estimate(impulses) is None
+    assert estimate(independent) is None
+    image = estimate(independent + signal * steering)
+    peak = (2 * np.array(np.unravel_index(image.argmax(), image.shape)) + 1) / image.shape - 1
+    np.testing.assert_allclose(peak, direction, atol=0.1)

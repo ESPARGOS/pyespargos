@@ -82,12 +82,15 @@ between receivers even when their independent noise dominates total power.
 
 ## Reading the overlay
 
-For a wideband signal such as LTE, different parts of the
-channel can arrive with different antenna phases. The camera runs MUSIC or
-Bartlett in frequency bands about 3 MHz wide and adds their direction maps,
-weighted by received energy and quality of fit. Restricting the search band
-lets you isolate a narrow signal. The frequency readout identifies the band contributing most to
-the overlay.
+MUSIC fits arrival directions in overlapping frequency bands. Bartlett measures
+the power of a beam aimed in each direction. The camera adds directional power
+across the selected bandwidth, sharing each FFT bin between overlapping bands.
+A wideband source can contribute across many bands. Different bearings can
+appear if parts of the spectrum arrive along different paths.
+
+For faint signals, the camera also checks whether the correlations between
+receivers support a plane wave from a particular direction. The frequency readout
+gives the analysis band with the largest contribution to the image.
 
 A new arrival updates the overlay immediately after processing. With the default persistence, the
 last detection stays bright for 0.5 s and fades over the next 0.2 s. This
@@ -149,7 +152,7 @@ projection/model sharing and calibration filter restoration.
 
 SciPy is optional (`pip install scipy`) and accelerates the short FFTs on
 installations where NumPy's single-precision FFT is slower. NumPy remains
-the fallback. Array algorithms are shared in `espargos.array_processing`.
+the fallback. Array algorithms are shared in `espargos.algorithms.beamforming`.
 Run the waveform-independent synthetic accuracy/timing experiment with:
 
 ```sh
