@@ -21,6 +21,33 @@ For the phase and delay
 model behind these measurements, see :doc:`calibration-methods`. For the delay between
 transmission and reception, see :doc:`iq-timing`.
 
+Who keeps the calibration?
+--------------------------
+
+Choose the antennas and measure the reference once. The receiver associates
+subsequent captures with the reference that was active when the first sensor
+reported the event. You can process a saved capture after retuning the array
+or measuring another reference. An event received before calibration remains
+available as raw data.
+
+* For native WiFi CSI, call ``pool.wifi.apply_calibration(packet, "lltf")``.
+  The packet supplies the channel and antenna selection. You can pass an
+  explicitly aligned result with ``calibration=combined``.
+* For raw IQ, ``pool.iq.correction_for(capture, fft_size)`` returns the
+  correction on the capture's FFT grid, or ``None`` if its sample clock,
+  tuning or participating antennas do not match.
+* For WiFi IQ, ``pool.wifi_iq.calibration_for(packet)`` accounts for the
+  gain reported with the packet. For BLE, ``pool.ble.packet_iq(packet)``
+  handles packet timing and applies the reference correction.
+* For transmission, the SDK checks the active transmitters when applying a
+  beam. A stored receive capture and a command about to start playback need
+  different checks because the latter depends on the hardware *now*.
+
+A selection can leave out antennas that receive other signals or perform
+another role. Calibrating two selections independently gives each its own
+phase reference. To compare phases across those selections, measure them
+together or connect their references as described below.
+
 Which antennas does a calibration cover?
 ----------------------------------------
 
