@@ -24,7 +24,8 @@ def test_progressive_delivery_revises_the_original_row():
             assert revisions[0].id is revisions[1].id
             assert revisions[0].revision < revisions[1].revision
             assert len(early) == len(final) == len(scoped) == 1
-            assert scoped[0].complete and scoped[0].completion.sum() == 2
+            assert not scoped[0].complete
+            assert scoped[0].expected_sensors_present and scoped[0].completion.sum() == 2
             assert np.all(scoped[0].rf_switch_state[~scoped[0].completion] == 255)
             assert log.total_appended == 1 and log.get("completion").all()
 

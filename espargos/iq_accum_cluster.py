@@ -179,7 +179,7 @@ class IQAccumCluster(SensorCluster):
     def coverage_consistent(self):
         """Whether every sensor accumulated the same source chunks per lane."""
 
-        if not self.complete:
+        if not self.expected_sensors_present:
             return False
         expected = getattr(self, "expected", self.completion)
         flat_counts = self._counts[expected]

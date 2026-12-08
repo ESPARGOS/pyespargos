@@ -69,7 +69,7 @@ The transceiver associates received packets with sensor TX reports. This
 allows applications to compare receive and transmit timestamps using their
 clock calibration. To receive the report together with CSI from all expected receivers::
 
-    pool.wifi.frames.subscribe(record, predicate=lambda f: f.has_tx_report and f.complete)
+    pool.wifi.frames.subscribe(record, predicate=lambda f: f.has_tx_report and f.expected_sensors_present)
 
 Once the transmit report identifies the transmitting antenna, the completion
 check excludes it. The CSI array retains an empty position for that antenna.

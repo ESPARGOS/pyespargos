@@ -204,7 +204,7 @@ class CSIBacklog(SensorBacklog):
 
     def set_callback_predicate(self, callback_predicate=None) -> None:
         deprecated("set_callback_predicate", "backlog.predicate")
-        self.predicate = callback_predicate or (lambda c: c.complete)
+        self.predicate = callback_predicate or (lambda c: c.expected_sensors_present)
 
     @property
     def predicate(self):

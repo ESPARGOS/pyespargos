@@ -34,7 +34,7 @@ def capture(host, seconds, rounds, output, routes):
         def complete(cluster):
             stage = current
             if stage is not None and cluster.id in stage["events"]:
-                stage["events"][cluster.id][1:] = [time.monotonic() if cluster.complete else None, cluster]
+                stage["events"][cluster.id][1:] = [time.monotonic() if cluster.expected_sensors_present else None, cluster]
 
         def packet(message):
             stage = active

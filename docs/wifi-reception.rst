@@ -64,7 +64,7 @@ The following code example receives clustered CSI from one ESPARGOS device:
 
        receiver.frames.subscribe(
            handle_csi,
-           predicate=lambda c: c.complete and c.has_lltf,
+           predicate=lambda c: c.expected_sensors_present and c.has_lltf,
        )
        while True:
            pool.run()
@@ -97,7 +97,7 @@ can look identical each time. A callback predicate decides when the
 observations already associated with a packet suffice for that application.
 
 To require all configured WiFi receivers across the pool, subscribe with
-``predicate=lambda packet: packet.complete``. To accept a packet as soon as at
+``predicate=lambda packet: packet.expected_sensors_present``. To accept a packet as soon as at
 least one antenna in each of the three locations has reported CSI::
 
    def heard_at_all_locations(packet):

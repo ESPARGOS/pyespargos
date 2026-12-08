@@ -120,7 +120,7 @@ class SensorBacklog:
             deprecated("Receiver-based backlog registration or legacy predicate", "a measurement source with predicate and delivery")
             if predicate is not None:
                 raise ValueError("Supply only one predicate")
-            predicate = callback_predicate if callback_predicate is not None or include_partial else lambda c: c.complete
+            predicate = callback_predicate if callback_predicate is not None or include_partial else lambda c: c.expected_sensors_present
             delivery = "final" if include_partial and callback_predicate is None else "first"
         self._callback_handle = source.subscribe(callback, predicate=predicate, antennas=antennas, delivery=delivery or "updates")
 

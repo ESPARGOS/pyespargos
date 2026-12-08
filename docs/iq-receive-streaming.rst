@@ -122,7 +122,7 @@ the samples across a gap introduces a false phase or frequency change.
 Start a new recording segment after synchronization or a change of sample
 rate or center frequency.
 
-Use ``predicate=lambda block: block.complete`` to require all active receivers in the group. Otherwise inspect ``block.completion`` for missing antennas.
+Use ``predicate=lambda block: block.expected_sensors_present`` to require all active receivers in the group. Otherwise inspect ``block.completion`` for missing antennas.
 Missing samples are NaNs. Partial blocks may arrive after more recent
 complete blocks, so use the sample index when assembling a recording.
 

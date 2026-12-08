@@ -84,10 +84,10 @@ class SensorCluster(ABC):
         return view
 
     @property
-    def complete(self):
+    def expected_sensors_present(self):
         """Whether every expected antenna in this snapshot has contributed."""
         if not hasattr(self, "expected"):
-            return self.is_complete
+            return self.complete
         return bool(self.expected.any() and self.completion[self.expected].all())
 
     def get_sensor_position(self, board_index: int, antenna_id: int) -> tuple[int, int, int]:
@@ -103,10 +103,12 @@ class SensorCluster(ABC):
         return self._completion
 
     @property
-    def is_complete(self) -> bool:
+    def complete(self) -> bool:
         """Return whether every sensor supplied its part of the measurement."""
 
         return bool(np.all(self._completion))
+
+    is_complete = complete
 
     @property
     def age(self) -> float:

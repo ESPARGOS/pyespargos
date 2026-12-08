@@ -65,7 +65,7 @@ An IQ stream carries blocks of samples. Receivers on a common sample grid
 can contribute to the same block. Equal sample indices from two independently clocked boards can refer to different instants.
 
 One IQ callback can serve the entire pool. Each synchronized capture
-identifies its ``clock_group``. Use ``predicate=lambda c: c.complete`` to require every active receiver in that group. For example, an application can process kit captures as they arrive::
+identifies its ``clock_group``. Use ``predicate=lambda c: c.expected_sensors_present`` to require every active receiver in that group. For example, an application can process kit captures as they arrive::
 
    def receive(capture):
        if capture.clock_group == kit:
