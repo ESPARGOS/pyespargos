@@ -67,7 +67,7 @@ def main():
     parser.add_argument("--trigger-mode", choices=["interval", "accumulate", "signal"], default="interval")
     args = parser.parse_args()
     owner = espargos.Pool(args.host).open(transports=[args.transport])
-    pool = owner.iq
+    pool = owner.iq_rx
     board = owner.boards[0]
     owner.start_processing()
     saved = board.iq.get_config()

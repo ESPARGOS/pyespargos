@@ -122,7 +122,7 @@ def test_reconnect_restores_requested_settings_only_after_role_loss(reboot):
     camera.receiver = Mock()
     from demos.iq.common.application import IQController
 
-    camera.pool.iq = camera.receiver
+    camera.pool.iq_rx = camera.receiver
     camera.iqcontrol = IQController(camera.pool, capture_config={"rf_freq_hz": 2457000000, "trigger": {"mode": "interval"}})
     camera.iqcontrol._check_calibration_config = Mock()
     camera.iqcontrol.apply_config_json('{"rx_gain": 28}')
@@ -180,7 +180,7 @@ def test_partial_array_role_change_is_unwound_before_pool_closes():
     assert pool.configure.call_args_list == [call(mode="iq_rx"), call(mode="wifi")]
     for board in pool.boards:
         assert board.set_controller_mode.call_args_list == [call(m) for m in ("iq", "wifi")]
-    pool.iq.apply_config.assert_not_called()
+    pool.iq_rx.apply_config.assert_not_called()
 
 
 def test_queued_initialization_after_shutdown_cannot_reopen_the_pool():

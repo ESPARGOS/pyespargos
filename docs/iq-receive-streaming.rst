@@ -73,7 +73,7 @@ address.
        pool.configure(mode="iq_rx", frequency_hz=2437e6,
                       sample_rate_hz=16000, rx_gain=30, output="antenna_r")
        pool.calibrate()
-       pool.iq.measurements["downsample"].subscribe(report)
+       pool.iq_rx.measurements["downsample"].subscribe(report)
        pool.start_processing()
        input("Receiving. Press Enter to stop. ")
 
@@ -85,7 +85,7 @@ the callback registration in the example above:
 
 .. code-block:: python
 
-   receiver = pool.iq
+   receiver = pool.iq_rx
 
    def compare_phase(block):
        if block.first_sample % 16000 == 0 and receiver.calibration_applies_to(block):

@@ -168,7 +168,7 @@ enabled, calibrate the two halves separately and then connect their references::
            csi = pool.wifi.apply_calibration(packet, "lltf", calibration=combined)
            print(csi.shape)
 
-       pool.wifi.frames.subscribe(receive, accept_when=lambda p: p.expected_sensors_present and p.has_lltf)
+       pool.wifi.measurements.subscribe(receive, accept_when=lambda p: p.expected_sensors_present and p.has_lltf)
        for _ in range(100):
            pool.run()
 
@@ -272,7 +272,7 @@ separate groups.
            # Missing or unselected antennas contain NaN.
            print(calibrated.shape)
 
-       receiver.frames.subscribe(
+       receiver.measurements.subscribe(
            receive,
            sensors=pool.select(sensors=[0, 1, 2, 3]),
            accept_when=lambda c: c.lltf.valid_count == 4,
@@ -329,7 +329,7 @@ matches the capture:
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="iq_rx", frequency_hz=2437e6,
                       sample_rate_hz=80e6, output="antenna_r")
-       receiver = pool.iq
+       receiver = pool.iq_rx
        result = pool.calibrate()
 
        def receive(cluster):
@@ -341,7 +341,7 @@ matches the capture:
        for _ in range(100):
            pool.run(timeout=0.05)
 
-:attr:`pool.iq.calibration <espargos.iq.rx.receiver.IQReceiver.calibration>` holds
+:attr:`pool.iq_rx.calibration <espargos.iq.rx.receiver.IQReceiver.calibration>` holds
 the latest receive model, with NaN outside its selection.
 :meth:`cal_correction() <espargos.iq.rx.receiver.IQReceiver.cal_correction>` evaluates
 it on an FFT grid. For stored groups or a different sensor order, use

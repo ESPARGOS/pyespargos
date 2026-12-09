@@ -73,7 +73,7 @@ filters. Use ``pool.wifi_iq`` for CSI estimated from packet IQ::
 
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="wifi_iq", channel=6)
-       log = CSIBacklog(pool.wifi_iq.frames, fields=["lltf", "dsss", "mac", "host_timestamp"],
+       log = CSIBacklog(pool.wifi_iq.measurements, fields=["lltf", "dsss", "mac", "host_timestamp"],
                         apply_calibration=False, size=32)
        # Optional: select one transmitter using its 12 hexadecimal digits.
        # log.add_filter(source_mac_matches("3cdc75888801$"))
@@ -145,7 +145,7 @@ subscribe to the WiFi IQ receiver::
        pool.configure(mode="wifi_iq", channel=11)
        receiver = pool.wifi_iq
        receiver.configure({"ofdm_words": 2048, "boot_sync": True})
-       receiver.frames.subscribe(channels)
+       receiver.measurements.subscribe(channels)
        pool.start_processing()
        input("Press Enter to stop receiving\n")
 
@@ -170,7 +170,7 @@ With reference generation enabled during calibration, run::
    pool.configure(mode="wifi_iq", channel=6, rx_gain=30,
                   output="antenna_r")
    pool.wifi_iq.calibrate(board_index=0)
-   log = CSIBacklog(pool.wifi_iq.frames, fields=["lltf", "mac"])
+   log = CSIBacklog(pool.wifi_iq.measurements, fields=["lltf", "mac"])
    pool.start_processing()
 
 Calibration temporarily routes the sensors to the reference input, measures

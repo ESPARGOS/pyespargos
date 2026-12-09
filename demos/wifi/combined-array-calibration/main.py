@@ -73,7 +73,7 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
 
     def onInitComplete(self):
         # Set up CSI callback
-        self.receiver.frames.subscribe(self.onCSI)
+        self.receiver.measurements.subscribe(self.onCSI)
 
         # Set up poll timer
         self.poll_timer = PyQt6.QtCore.QTimer(self)

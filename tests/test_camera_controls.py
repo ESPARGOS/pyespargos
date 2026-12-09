@@ -32,7 +32,7 @@ def test_receiver_edits_coalesce_off_gui_and_replace_trigger_mode():
         get_config=lambda: {},
         apply_config=apply,
     )
-    controller = IQController(SimpleNamespace(iq=receiver))
+    controller = IQController(SimpleNamespace(iq_rx=receiver))
     try:
         controller.queue_config_json('{"rx_gain":35}')
         assert entered.wait(1)  # GUI call already returned while RPC is blocked
@@ -53,7 +53,7 @@ def test_closed_controller_does_not_start_hardware_edits():
     app = QCoreApplication.instance() or QCoreApplication([])
     calls = []
     receiver = SimpleNamespace(measurements=SimpleNamespace(subscribe=lambda cb: None))
-    controller = IQController(SimpleNamespace(iq=receiver, configure=lambda **cfg: calls.append(cfg)))
+    controller = IQController(SimpleNamespace(iq_rx=receiver, configure=lambda **cfg: calls.append(cfg)))
     controller.close()
     controller.apply_config_json('{"rx_gain":40}')
     controller.queue_config_json('{"rx_gain":40}')
@@ -69,7 +69,7 @@ def test_shutdown_waits_for_calibration_before_pool_can_close():
         assert release.wait(2)
 
     receiver = SimpleNamespace(measurements=SimpleNamespace(subscribe=lambda cb: None))
-    controller = IQController(SimpleNamespace(iq=receiver, boards=[], calibrate=calibrate))
+    controller = IQController(SimpleNamespace(iq_rx=receiver, boards=[], calibrate=calibrate))
     controller.sync_async()
     assert entered.wait(1)
 
@@ -109,7 +109,7 @@ def test_slow_receiver_snapshot_does_not_block_qt():
         calibration_center_frequency=None,
         calibration_sample_rate=None,
     )
-    controller = IQController(SimpleNamespace(iq=receiver))
+    controller = IQController(SimpleNamespace(iq_rx=receiver))
     received = []
     controller.configSnapshot.connect(lambda value: received.append(json.loads(value)))
     try:
@@ -139,7 +139,7 @@ def test_invalidated_sensor_marks_sync_needed_without_another_capture():
         calibration_center_frequency=2457000000,
         calibration_sample_rate=80000000,
     )
-    controller = IQController(SimpleNamespace(iq=receiver))
+    controller = IQController(SimpleNamespace(iq_rx=receiver))
     controller._set_sync_needed(False)
     controller._check_calibration_config({"rx_gain": 28})
     assert not controller.syncNeeded
@@ -171,7 +171,7 @@ def test_calibration_waits_for_preceding_receiver_edits():
         calibration_center_frequency=None,
         calibration_sample_rate=None,
     )
-    controller = IQController(SimpleNamespace(iq=receiver, boards=[], calibrate=calibrate))
+    controller = IQController(SimpleNamespace(iq_rx=receiver, boards=[], calibrate=calibrate))
     try:
         controller.queue_config_json('{"rx_gain": 28}')
         assert entered.wait(1)

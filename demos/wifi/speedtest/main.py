@@ -65,7 +65,7 @@ class EspargosDemoSpeedtest(ESPARGOSWiFiApplication):
 
     def _register_callback(self):
         if self._callback_handle is None:
-            self._callback_handle = self.receiver.frames.subscribe(
+            self._callback_handle = self.receiver.measurements.subscribe(
                 self._on_csi,
                 accept_when=self._make_predicate(),
             )

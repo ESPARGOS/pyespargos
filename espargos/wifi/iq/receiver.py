@@ -327,7 +327,7 @@ class WiFiIQReceiver(ClusterAssembler):
 
     def __init__(self, owner):
         super().__init__(owner)
-        self.frames = ClusterSource(self, WiFiIQCluster)
+        self.measurements = ClusterSource(self, WiFiIQCluster)
         self._estimator = "training"
         self._expected = np.ones(self.shape, bool)
         self._corrections = {}
@@ -693,7 +693,7 @@ class WiFiIQReceiver(ClusterAssembler):
             result.append(_PhaseCorrection(cluster, weights, epochs=epochs, gains=gains))
             done.set()
 
-        handle = self.frames.subscribe(observe)
+        handle = self.measurements.subscribe(observe)
         restore.callback(handle.close)
         deadline = time.monotonic() + timeout
         while not done.is_set():

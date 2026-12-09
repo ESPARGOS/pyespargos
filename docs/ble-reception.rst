@@ -83,7 +83,7 @@ on channel 37 and prints the address and name of each advertiser it sees.
        pool.configure(mode="ble", channel=37, output="antenna_r")
        receiver = pool.ble
        receiver.apply_config({"phy": "LE1M", "decimation": 0})  # Auto
-       receiver.packets.subscribe(
+       receiver.measurements.subscribe(
            on_first=show_advertiser
        )
        pool.start_processing()
@@ -122,7 +122,7 @@ For a bounded recording, create a ``BLEBacklog`` before processing starts::
 
    from espargos import BLEBacklog
 
-   backlog = BLEBacklog(receiver.packets, fields=["packets", "completion"],
+   backlog = BLEBacklog(receiver.measurements, fields=["packets", "completion"],
                         delivery="updates", size=100)
 
 Then run pool processing as in the discovery example.

@@ -276,15 +276,15 @@ class SensorSelection:
             centers = {frequency for antenna, _, frequency in keys if antenna in iq_selected}
             if len(centers) != 1 or len(iq_rates) > 1:
                 raise ValueError("Selected IQ sensors require one frequency and RX sample rate")
-            scope = CalibrationScope(owner.iq, iq_selected)
+            scope = CalibrationScope(owner.iq_rx, iq_selected)
             scope.check_sync(configs)
             cables = owner.reference_cables
             try:
                 if tx_selected:
-                    measured = calibrate(owner.iq, method=tx_method, path=path, scope=scope, **cables)
+                    measured = calibrate(owner.iq_rx, method=tx_method, path=path, scope=scope, **cables)
                 else:
-                    owner.iq._sync(center_hz=next(iter(centers)), scope=scope, publish=False, **cables)
-                    measured = snapshot(owner.iq, scope=scope)
+                    owner.iq_rx._sync(center_hz=next(iter(centers)), scope=scope, publish=False, **cables)
+                    measured = snapshot(owner.iq_rx, scope=scope)
             except Exception:
                 owner._forget_calibration(iq_selected)
                 raise
@@ -483,7 +483,7 @@ class Pool(SensorSelection):
         self._forget_calibration(sensors)
         if (wifi := self._receivers.get("wifi")) is not None:
             wifi.invalidate_calibration(sensors=sensors)
-        if (iq := self._receivers.get("iq")) is not None:
+        if (iq := self._receivers.get("iq_rx")) is not None:
             iq._invalidate_rx_phases(sensors)
             iq.clear_chunks()
         for name in ("ble", "wifi_iq"):
@@ -627,8 +627,8 @@ class Pool(SensorSelection):
             return self._receivers[name]
 
     @property
-    def iq(self):
-        return self.get_receiver("iq")
+    def iq_rx(self):
+        return self.get_receiver("iq_rx")
 
     @property
     def wifi(self):
@@ -643,7 +643,7 @@ class Pool(SensorSelection):
         return self.get_receiver("ble")
 
     @property
-    def tx(self):
+    def iq_tx(self):
         with self._lock:
             self.open()
             if self._tx is None or self._tx.closed:

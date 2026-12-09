@@ -56,7 +56,7 @@ align transmissions across sensors or boards.
 
 :meth:`stop_transmission() <espargos.wifi.transceiver.WiFiTransceiver.stop_transmission>` disables the WiFi TX schedules and leaves reception
 running. Closing the pool also stops transmission. These controls are
-separate from :attr:`pool.tx <espargos.pool.Pool.tx>`, which transmits custom IQ waveforms in IQ TX mode.
+separate from :attr:`pool.iq_tx <espargos.pool.Pool.iq_tx>`, which transmits custom IQ waveforms in IQ TX mode.
 
 Receive while scheduling transmissions
 ---------------------------------------
@@ -69,7 +69,7 @@ The transceiver associates received packets with sensor TX reports. This
 allows applications to compare receive and transmit timestamps using their
 clock calibration. To receive the report together with CSI from all expected receivers::
 
-    pool.wifi.frames.subscribe(record, accept_when=lambda f: f.has_tx_report and f.expected_sensors_present)
+    pool.wifi.measurements.subscribe(record, accept_when=lambda f: f.has_tx_report and f.expected_sensors_present)
 
 Once the transmit report identifies the transmitting antenna, the completion
 check excludes it. The CSI array retains an empty position for that antenna.

@@ -217,9 +217,9 @@ class PoolTests(unittest.TestCase):
 
     def test_receive_pools_share_connections_and_are_closed(self):
         iq, csi = Mock(), Mock()
-        with patch.dict(Pool._receiver_factories, iq=(iq, "iq_rx"), wifi=(csi, "wifi")):
+        with patch.dict(Pool._receiver_factories, iq_rx=(iq, "iq_rx"), wifi=(csi, "wifi")):
             with Pool("a") as a:
-                self.assertIs(a.iq, a.iq)
+                self.assertIs(a.iq_rx, a.iq_rx)
                 self.assertIs(a.wifi, a.wifi)
                 iq.assert_called_once_with(a)
                 csi.assert_called_once_with(a)
@@ -426,7 +426,7 @@ class ProcessingTests(unittest.TestCase):
 
         csi_seen, iq_seen = threading.Event(), threading.Event()
         iq, csi = Mock(), Mock()
-        with patch.dict(Pool._receiver_factories, iq=(iq, "iq_rx"), wifi=(csi, "wifi")):
+        with patch.dict(Pool._receiver_factories, iq_rx=(iq, "iq_rx"), wifi=(csi, "wifi")):
             csi.return_value._run.side_effect = lambda **k: (csi_seen.set(), 0)[1]
             iq.return_value._run.side_effect = lambda **k: (iq_seen.set(), 0)[1]
             with Pool("a") as owner:
@@ -434,7 +434,7 @@ class ProcessingTests(unittest.TestCase):
                 owner.start_processing()
                 worker = owner._processing_thread
                 self.assertTrue(csi_seen.wait(1))
-                owner.iq
+                owner.iq_rx
                 owner.start_processing()
                 self.assertIs(owner._processing_thread, worker)
                 self.assertTrue(iq_seen.wait(1))
@@ -468,20 +468,20 @@ class ProcessingTests(unittest.TestCase):
 
         with Pool("a") as owner:
             owner._receivers["wifi"] = Mock()
-            owner._receivers["iq"] = Mock()
+            owner._receivers["iq_rx"] = Mock()
             a, b = owner.select(sensors=[0, 1]), owner.select(sensors=[1, 2])
             a.configure(mode="wifi")
             b.configure(mode="iq_tx")
             self.assertEqual(owner.boards[0].iq.config["modes"][:3], ["wifi", "iq_tx", "iq_tx"])
             self.assertEqual(owner._receivers["wifi"]._expected.reshape(-1).tolist(), [True, False, False, True, True, True, True, True])
-            self.assertFalse(np.any(owner._receivers["iq"]._expected))
+            self.assertFalse(np.any(owner._receivers["iq_rx"]._expected))
 
     def test_mixed_roles_dispatch_wifi_and_tx_calibration(self):
         from espargos import Calibration
 
         with Pool(["a", "b"]) as owner:
             owner.boards[1].iq.config["modes"][1] = "iq_tx"
-            owner._receivers["iq"] = Mock(boards=owner.boards)
+            owner._receivers["iq_rx"] = Mock(boards=owner.boards)
             with patch("espargos.iq.calibration.orchestration.calibrate", return_value=Calibration()) as iq, patch("espargos.wifi.native.scoped_calibration.calibrate", return_value=Calibration()) as wifi:
                 owner.select(sensors=[Sensor("a", 0), Sensor("b", 1)]).calibrate(tx_method="monitor")
                 self.assertEqual(iq.call_args.kwargs["scope"].sensors, {Sensor("b", 1)})
@@ -492,7 +492,7 @@ class ProcessingTests(unittest.TestCase):
 
         with Pool("a") as owner:
             owner.boards[0].iq.config["modes"][0] = "iq_rx"
-            iq = owner._receivers["iq"] = Mock(boards=owner.boards)
+            iq = owner._receivers["iq_rx"] = Mock(boards=owner.boards)
             with patch("espargos.wifi.native.scoped_calibration.calibrate", return_value=Calibration()) as wifi, patch("espargos.iq.calibration.orchestration.snapshot", return_value=Calibration()):
                 owner.calibrate()
             self.assertEqual(iq._sync.call_args.kwargs["scope"].sensors, {Sensor("a", 0)})
@@ -503,7 +503,7 @@ class ProcessingTests(unittest.TestCase):
 
         with Pool(["a", "b"]) as owner:
             owner.boards[1].iq.config["modes"] = ["iq_rx"] * 8
-            iq = owner._receivers["iq"] = Mock(boards=owner.boards)
+            iq = owner._receivers["iq_rx"] = Mock(boards=owner.boards)
 
             def wifi(receiver, **kwargs):
                 self.assertEqual(iq._sync.call_args.kwargs["scope"].active, [1])

@@ -49,7 +49,7 @@ The tone is available at the Reference port.
        pool.configure(mode="iq_tx", frequency_hz=2380e6,
                       bandwidth_mhz=40, rf_gain={"a": 0, "b": 0},
                       output="reference")
-       tx = pool.tx
+       tx = pool.iq_tx
        tone = tx.signals.add(waveform=CW(offset_hz=1.25e6), amplitude=0.05)
        pool.calibrate(tx_method="reciprocity")
 
@@ -223,7 +223,7 @@ Beamspace steering across boards requires their antenna positions, one calibrate
 
    with Pool.from_config("config/aperture-kit-8x4.yml") as pool:
        pool.configure(mode="iq_tx", frequency_hz=2380e6)
-       tx = pool.tx
+       tx = pool.iq_tx
        # Add signals, calibrate and start as above.
 
 Independent antenna signals and custom weights

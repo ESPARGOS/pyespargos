@@ -382,7 +382,7 @@ def configure(selection, *, mode=None, **options):
             plans.append((bi, board, ids, before, modes, iq, updates))
         # No writes occur until every board and mode planner has validated.
         owner._forget_calibration(invalidated)
-        iq_receiver = owner._receivers.get("iq")
+        iq_receiver = owner._receivers.get("iq_rx")
         if iq_receiver is not None and invalidated:
             iq_receiver._invalidate_rx_phases(invalidated)
         try:

@@ -94,7 +94,7 @@ corrections put the antenna phases and amplitudes on a common scale.
            for u, v in result.directions:
                print(f"Horizontal {u:+.2f}, vertical {v:+.2f}")
 
-       rx.frames.subscribe(receive, accept_when=lambda p: p.expected_sensors_present and p.has_lltf and not p.is_calibration)
+       rx.measurements.subscribe(receive, accept_when=lambda p: p.expected_sensors_present and p.has_lltf and not p.is_calibration)
        deadline = monotonic() + 10
        while monotonic() < deadline:
            pool.run()
@@ -169,7 +169,7 @@ of the covariance matrix.
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="iq_rx", capture_path="wifi", frequency_hz=frequency,
                       sample_rate_hz=20e6, rx_gain=64, input="right")
-       rx = pool.iq
+       rx = pool.iq_rx
        rx.apply_config({"trigger": {"mode": "interval", "interval_chunks": 16384, "burst_chunks": 1}})
        pool.calibrate()
        estimator = DirectionEstimator(pool.geometry, method="Bartlett")

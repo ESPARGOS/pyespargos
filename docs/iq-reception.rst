@@ -8,7 +8,7 @@ SDR write-up <https://espargos.net/espsdr/>`_.
 Receive your first samples
 --------------------------
 
-Open a :class:`Pool <espargos.pool.Pool>`, configure reception and calibrate it. :attr:`pool.iq <espargos.pool.Pool.iq>` provides
+Open a :class:`Pool <espargos.pool.Pool>`, configure reception and calibrate it. :attr:`pool.iq_rx <espargos.pool.Pool.iq_rx>` provides
 the sample callbacks and trigger controls. See :doc:`calibration` for what
 calibration measures and how to apply the corrections:
 
@@ -22,7 +22,7 @@ calibration measures and how to apply the corrections:
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="iq_rx", frequency_hz=2437e6,
                        sample_rate_hz=80e6, input="right")
-       receiver = pool.iq
+       receiver = pool.iq_rx
        receiver.apply_config({"trigger": {
            "mode": "interval", "interval_chunks": 16384,
            "offset_chunks": 0, "burst_chunks": 4,
@@ -71,7 +71,7 @@ identifies its ``clock_group``. Use ``accept_when=lambda c: c.expected_sensors_p
        if capture.clock_group == kit:
            process_kit(capture.iq, capture.completion)
 
-   pool.iq.measurements["interval"].subscribe(receive)
+   pool.iq_rx.measurements["interval"].subscribe(receive)
 
 Here ``kit`` is the four-board group from :doc:`clock-groups`. Array-shaped IQ
 results keep the pool's board indexing. The completion mask is false for

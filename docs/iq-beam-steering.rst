@@ -51,7 +51,7 @@ With an open pool configured for 80 MSa/s IQ transmission::
    from espargos.steering import Beamspace
    from espargos.iq.tx.waveforms import LFM
 
-   tx = pool.tx
+   tx = pool.iq_tx
    with tx.update(samples=256):
        tx.signals.add(waveform=LFM(-35e6, 35e6, duration_s=0.2e-6), amplitude=0.05,
                       steering=Beamspace.from_angles(20, 10))

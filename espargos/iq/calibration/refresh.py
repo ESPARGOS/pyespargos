@@ -83,7 +83,7 @@ def refresh(owner, timeout):
             if owner._phase_delay_calibration is not calibration:
                 raise RuntimeError("A calibration was invalidated while transferring sample origins")
             owner._phase_delay_calibration = updated
-        receiver = owner._receivers.get("iq")
+        receiver = owner._receivers.get("iq_rx")
         for group, fit in (receiver._fits.items() if receiver is not None else ()):
             if fit.model is None:
                 continue

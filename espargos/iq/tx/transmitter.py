@@ -44,7 +44,7 @@ class IQTransmitter:
             self.positions = geometry.positions(self.boards) if geometry is not None and geometry.indices is not None else None
             self.capture = TXStatus(self.boards)
             self.uplink = Uplink(self.boards)
-            self.receiver = owner.iq
+            self.receiver = owner.iq_rx
             self.authorization = self.authorized()
             self._parallel(lambda i, b: _rpc(b, "iq/tx", {"muted": True}) if self.authorization[i] else None)
             self.states = self.read()

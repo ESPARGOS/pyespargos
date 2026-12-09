@@ -26,7 +26,7 @@ def main():
     with Pool(host) as pool:
         selected = pool.select(sensors=[0, 1, 2, 3])
         selected.configure(mode="iq_tx", frequency_hz=2385e6, output="reference", rf_gain={"a": 0, "b": 0}, bandwidth_mhz=60)
-        tx = pool.tx
+        tx = pool.iq_tx
         with tx.update(samples=256):
             tx.signals.add(waveform=CW(offset_hz=1.25e6), amplitude=0.05, sensors=selected)
         pool.select(sensors=[0, 1, 4, 5]).calibrate(tx_method="monitor")

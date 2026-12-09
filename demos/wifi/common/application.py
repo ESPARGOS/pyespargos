@@ -165,7 +165,7 @@ class CSIBacklogMixin:
         available = espargos.CSIBacklog.fields_for(self.receiver)
         defaults = espargos.CSIBacklog.default_fields_for(self.receiver)
         self.backlog = espargos.CSIBacklog(
-            self.receiver.frames,
+            self.receiver.measurements,
             delivery=self.backlog_delivery,
             fields={field for field in available if config["fields"].get(field, field in defaults)},
             size=config["size"],

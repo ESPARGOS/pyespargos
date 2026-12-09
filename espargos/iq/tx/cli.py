@@ -10,7 +10,7 @@ from espargos.pool import Pool
 
 def transmit(source, pool):
     """Preserve the prepared scene and stream bytes until EOF."""
-    tx = pool.tx
+    tx = pool.iq_tx
     with tx.open_configured_stream() as stream:
         if stream.mode == "gfsk":
             return transmit_packets(source, tx, stream)

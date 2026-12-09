@@ -348,7 +348,7 @@ class MIMORadar(ESPARGOSIQApplication):
             if not board.transmit_authorized:
                 raise PermissionError(f"Enable transmit authorization on {board.host} before starting this demo.")
 
-        tx = self._pool.tx
+        tx = self._pool.iq_tx
         self._processor = MIMOProcessor(tx.positions.reshape(-1, 2), self._frequency, history=self._history, sample_rate=self._sampling.rate, range_maximum=self._settings["range_maximum"])
         antennas = list(self._pool.sensors)
         self._tx_antennas = [antennas[i] for i in self._processor.tx_indices]
@@ -367,7 +367,7 @@ class MIMORadar(ESPARGOSIQApplication):
         self.request_mode(self._pool)
         self._pool.select(sensors=self._rx_antennas).configure(mode="iq_rx", frequency_hz=self._frequency, rx_gain=self._settings["rx_gain"])
         decimation = next(key for key, rate in DECIM_TO_FS.items() if rate == self._sampling.rate)
-        self._pool.iq.apply_config(
+        self._pool.iq_rx.apply_config(
             {
                 "capture_path": "wifi",
                 "adc_decimation": decimation,
@@ -399,8 +399,8 @@ class MIMORadar(ESPARGOSIQApplication):
         status("Measuring TX–RX timing through Reference…")
         self._timing = self._pool.calibrate_tx_rx_delay()
 
-        self._pool.iq.apply_config({"trigger": {"mode": "accumulate", "vector_chunks": 1, "interval_chunks": self._sampling.accumulation_chunks}})
-        self._callback = self._pool.iq.measurements["accumulate"].subscribe(self._capture, accept_when=lambda w: w.coverage_consistent)
+        self._pool.iq_rx.apply_config({"trigger": {"mode": "accumulate", "vector_chunks": 1, "interval_chunks": self._sampling.accumulation_chunks}})
+        self._callback = self._pool.iq_rx.measurements["accumulate"].subscribe(self._capture, accept_when=lambda w: w.coverage_consistent)
         self._set_running(True)
 
         status("Collecting the initial background…")
@@ -452,7 +452,7 @@ class MIMORadar(ESPARGOSIQApplication):
         self.logger.info("TX–RX hardware delays (ns): %s", {str(a): round(d * 1e9, 3) for a, d in self._timing.delays_s.items()})
 
     def _check_transmitters(self):
-        statuses = dict(zip(self._pool.hosts, self._pool.tx.read()))
+        statuses = dict(zip(self._pool.hosts, self._pool.iq_tx.read()))
         for antenna in self._tx_antennas:
             state = CalibrationState.from_tx_status(antenna.host, statuses[antenna.host]["sensors"][antenna.index])
             if not self._calibration.covers([state]):
@@ -510,10 +510,10 @@ class MIMORadar(ESPARGOSIQApplication):
 
     def _capture_boundary(self):
         # Advance the generation so buffered captures can be rejected.
-        self._pool.iq.apply_config({})
+        self._pool.iq_rx.apply_config({})
         generations = {b.host: b.iq.get_config()["config_generation"] for b in self._pool.boards}
         self._generations = np.array([generations[a.host] for a in self._rx_antennas], np.uint32)
-        self._pool.iq.clear_chunks()
+        self._pool.iq_rx.clear_chunks()
 
     def _set_feed(self, direction, feed):
         if feed not in ("antenna_l", "antenna_r"):
@@ -524,7 +524,7 @@ class MIMORadar(ESPARGOSIQApplication):
         if direction == "tx":
             self._transmitters.configure(output=feed)
         elif direction == "rx":
-            self._pool.iq.apply_config({"rf_switch": 3 if feed == "antenna_l" else 2})
+            self._pool.iq_rx.apply_config({"rf_switch": 3 if feed == "antenna_l" else 2})
         else:
             raise ValueError("Select TX or RX")
         self._capture_boundary()
@@ -537,8 +537,8 @@ class MIMORadar(ESPARGOSIQApplication):
         running = self._capturing
         self._capturing = False
         if "amplitude" in changed:
-            with self._pool.tx.update():
-                for tx_signal in self._pool.tx.signals:
+            with self._pool.iq_tx.update():
+                for tx_signal in self._pool.iq_tx.signals:
                     tx_signal.amplitude = config["amplitude"]
             if not running:
                 self._transmitters.stop_transmission()
@@ -552,7 +552,7 @@ class MIMORadar(ESPARGOSIQApplication):
         if changed & {"integration_time", "range_maximum"}:
             previous = self._processor
             self._processor = MIMOProcessor(
-                self._pool.tx.positions.reshape(-1, 2),
+                self._pool.iq_tx.positions.reshape(-1, 2),
                 self._frequency,
                 history=self._history,
                 sample_rate=self._sampling.rate,

@@ -9,7 +9,7 @@ def test_progressive_delivery_revises_the_original_row():
     board = FakeBoard()
     early, revisions, final, scoped = [], [], [], []
     with Pool([board]) as pool:
-        source = pool.ble.packets
+        source = pool.ble.measurements
         require_four = lambda packet: packet.completion.sum() >= 4
         source.subscribe(on_first=early.append, on_update=revisions.append, on_final=final.append, accept_when=require_four)
         source.subscribe(scoped.append, sensors=pool.select(sensors=[0, 1]))
@@ -32,7 +32,7 @@ def test_equivalent_antenna_selections_share_a_snapshot():
     board = FakeBoard()
     first, same, other = [], [], []
     with Pool([board]) as pool:
-        source = pool.ble.packets
+        source = pool.ble.measurements
         for antennas, received in (([0, 1], first), ([1, 0], same), ([0], other)):
             source.subscribe(on_update=received.append, sensors=pool.select(sensors=antennas))
         for a in range(2):
@@ -45,7 +45,7 @@ def test_equivalent_antenna_selections_share_a_snapshot():
 @pytest.mark.parametrize("evict", ["overwrite", "clear", "resize"])
 def test_late_antenna_cannot_resurrect_evicted_cluster(evict):
     board = FakeBoard()
-    with Pool([board]) as pool, BLEBacklog(pool.ble.packets, fields=["completion"], size=2) as log:
+    with Pool([board]) as pool, BLEBacklog(pool.ble.measurements, fields=["completion"], size=2) as log:
         for index in range(3 if evict == "overwrite" else 2):
             board.emit(0, sequence=index + 1, time_us=(index + 1) * 5000)
             pool.run(0)
@@ -65,7 +65,7 @@ def test_timeout_notifies_final_even_after_the_last_revision_was_seen():
     board = FakeBoard()
     events = []
     with Pool([board]) as pool:
-        source = pool.ble.packets
+        source = pool.ble.measurements
         source.subscribe(on_first=lambda c: events.append(("first", c)), on_update=lambda c: events.append(("update", c)), on_final=lambda c: events.append(("final", c)))
         board.emit(0)
         pool.run(0)

@@ -43,8 +43,8 @@ def capture(host, seconds, rounds, output, routes):
                 stage["record_bytes"] += len(bytes(message.payload))
                 stage["crc_records"] += int(message.payload.crc_valid)
 
-        receiver.packets.subscribe(on_first=discover)
-        receiver.packets.subscribe(complete)
+        receiver.measurements.subscribe(on_first=discover)
+        receiver.measurements.subscribe(complete)
         handle = board.ble.subscribe_packets(packet)
         try:
             board.control.post_json("set_controller_mode", {"mode": "ble"})

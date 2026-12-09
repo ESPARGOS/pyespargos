@@ -149,9 +149,9 @@ for running in (False, True):
         config = dict(main.MIMORadar.DEFAULT_CONFIG)
         pool = Mock()
         signals = [SimpleNamespace(amplitude=.4), SimpleNamespace(amplitude=.4)]
-        pool.tx.signals = signals
-        pool.tx.update.return_value = nullcontext()
-        pool.tx.positions = np.zeros((8, 2))
+        pool.iq_tx.signals = signals
+        pool.iq_tx.update.return_value = nullcontext()
+        pool.iq_tx.positions = np.zeros((8, 2))
         previous = SimpleNamespace(range_weights=np.arange(256))
         processor = SimpleNamespace()
         main.MIMOProcessor = Mock(return_value=processor)
@@ -171,7 +171,7 @@ for running in (False, True):
         if key in ('integration_time', 'range_maximum'):
             np.testing.assert_array_equal(processor.range_weights, previous.range_weights)
             pool.select.assert_not_called()
-            pool.tx.update.assert_not_called()
+            pool.iq_tx.update.assert_not_called()
             radar._capture_boundary.assert_not_called()
         elif key == 'amplitude':
             assert all(s.amplitude == .3 for s in signals)

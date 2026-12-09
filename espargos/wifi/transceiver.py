@@ -69,7 +69,7 @@ class WiFiTransceiver(ClusterAssembler):
                                         additional rotation.
         """
         super().__init__(owner)
-        self.frames = ClusterSource(self, csi_cluster.CSICluster)
+        self.measurements = ClusterSource(self, csi_cluster.CSICluster)
         self._expected = np.ones(self.shape, dtype=bool)
         # Matching timestamps within FRAME_TIMESTAMP_TOLERANCE_NS is not transitive, so it cannot define dictionary-key equality.
         # Group candidates by exact Wi-Fi frame key, then check signatures and timestamp tolerance within that group.

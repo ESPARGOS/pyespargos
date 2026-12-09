@@ -94,13 +94,13 @@ Working with the library
 
 1. **Choose transmitters and receivers.** Use :meth:`pool.select() <espargos.pool.Pool.select>` and
    :meth:`configure() <espargos.pool.SensorSelection.configure>` to assign sensor modes, frequency and antenna feeds.
-2. **Prepare the waveforms.** Add signals through :attr:`pool.tx.signals <espargos.iq.tx.transmitter.IQTransmitter.signals>` and set
+2. **Prepare the waveforms.** Add signals through :attr:`pool.iq_tx.signals <espargos.iq.tx.transmitter.IQTransmitter.signals>` and set
    the replay length before calibration. See :doc:`iq-transmission` for
    waveform generation and steering.
 3. **Calibrate.** Call :meth:`pool.calibrate() <espargos.pool.Pool.calibrate>` to align the sensors. Measure the
    remaining TX–RX hardware delay with :meth:`pool.calibrate_tx_rx_delay() <espargos.pool.Pool.calibrate_tx_rx_delay>` if
    you need a propagation delay or range measurement.
-4. **Capture.** Configure :attr:`pool.iq <espargos.pool.Pool.iq>`, register a callback, and start transmission
+4. **Capture.** Configure :attr:`pool.iq_rx <espargos.pool.Pool.iq_rx>`, register a callback, and start transmission
    on the selected antennas. See :doc:`iq-reception` for capture modes and
    sample timing. The capture interval and waveform repetition period are
    separate settings.

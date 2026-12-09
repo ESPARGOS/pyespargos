@@ -97,7 +97,7 @@ class IQTxController(QObject):
             if self.session is None:
                 if self.session_factory is None:
                     self.pool.open()
-                    self.session = self.pool.tx
+                    self.session = self.pool.iq_tx
                 else:
                     self.session = self.session_factory(self.pool)
             elif not self.data["connected"]:

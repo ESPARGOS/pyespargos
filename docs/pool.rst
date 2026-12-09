@@ -77,7 +77,7 @@ phase corrections again.
 Receive and transmit
 ---------------------
 
-:attr:`pool.iq <espargos.pool.Pool.iq>`, :attr:`pool.wifi <espargos.pool.Pool.wifi>`,
+:attr:`pool.iq_rx <espargos.pool.Pool.iq_rx>`, :attr:`pool.wifi <espargos.pool.Pool.wifi>`,
 :attr:`pool.wifi_iq <espargos.pool.Pool.wifi_iq>` and
 :attr:`pool.ble <espargos.pool.Pool.ble>` provide shared receivers.
 Use their callbacks and backlogs, with :class:`Pool <espargos.pool.Pool>` driving processing, as described in
@@ -87,7 +87,7 @@ and :class:`Pool <espargos.pool.Pool>` manages their lifetime.
 WiFi packet transmission also uses :attr:`pool.wifi <espargos.pool.Pool.wifi>`, as described in
 :doc:`wifi-transmission`.
 
-:attr:`pool.tx <espargos.pool.Pool.tx>` provides waveform and beam controls, described in
+:attr:`pool.iq_tx <espargos.pool.Pool.iq_tx>` provides waveform and beam controls, described in
 :doc:`iq-transmission`. For live sources, see :doc:`iq-transmit-streaming`.
 Both use the pool's connections and IQ receiver.
 Beamspace steering across boards requires geometry from :meth:`from_config() <espargos.pool.Pool.from_config>`.
@@ -134,11 +134,11 @@ mistaken for part of the next.
 
 Choose a source for the data you want. WiFi and WiFi IQ each expose
 ``frames``, BLE exposes ``packets``, and IQ exposes ``measurements``. Select a trigger mode with
-``pool.iq.measurements["interval"]``, for example, or subscribe to all modes.
+``pool.iq_rx.measurements["interval"]``, for example, or subscribe to all modes.
 
 For example, to display CSI as soon as four antennas hear a packet::
 
-    with pool.wifi.frames.subscribe(on_update=display, accept_when=lambda p: p.completion.sum() >= 4):
+    with pool.wifi.measurements.subscribe(on_update=display, accept_when=lambda p: p.completion.sum() >= 4):
         pool.start_processing()
         input("Press Enter to stop. ")
 
@@ -167,7 +167,7 @@ use ``source.subscribe(on_first=callback, accept_when=predicate)`` to keep
 receiving one callback when the predicate first passes. For example, the
 former default of waiting for all WiFi receivers is::
 
-    subscription = pool.wifi.frames.subscribe(
+    subscription = pool.wifi.measurements.subscribe(
         on_first=receive_csi, accept_when=lambda frame: frame.expected_sensors_present,
     )
 

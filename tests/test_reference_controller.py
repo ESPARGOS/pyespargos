@@ -26,11 +26,11 @@ def test_unplaced_master_can_supply_reference_for_an_aperture():
     with patch("espargos.pool.Board", side_effect=boards.__getitem__), Pool.from_config(config) as pool:
         master = boards["master"]
         assert pool.master_for(pool.clock_groups[0]) is master
-        assert pool.iq.master_board is master
+        assert pool.iq_rx.master_board is master
         assert {a.host for a in pool.apertures["panel"].sensors} == {"left", "right"}
         assert pool.indexing_matrix.shape == (2, 8)
         assert pool.reference_cables["cable_lengths"].shape == (3,)
-        for receiver, count in [(pool.wifi, 12), (pool.wifi_iq, 3), (pool.ble, 3), (pool.iq, 3)]:
+        for receiver, count in [(pool.wifi, 12), (pool.wifi_iq, 3), (pool.ble, 3), (pool.iq_rx, 3)]:
             assert receiver.boards == pool.boards == list(boards.values())
             assert receiver._expected.sum() == count
         with patch("espargos.configuration._wait"):

@@ -64,7 +64,7 @@ The following code example receives clustered CSI from one ESPARGOS device:
            calibrated = receiver.apply_calibration(cluster, "lltf")
            print("Got channel coefficients with shape:", calibrated.shape)
 
-       receiver.frames.subscribe(
+       receiver.measurements.subscribe(
            handle_csi,
            accept_when=lambda c: c.expected_sensors_present and c.has_lltf,
        )
@@ -106,7 +106,7 @@ least one antenna in each of the three locations has reported CSI::
        seen = packet.completion  # axes: board, row, column
        return seen[:4].any() and seen[4].any() and seen[5].any()
 
-   pool.wifi.frames.subscribe(on_first=receive_csi, accept_when=heard_at_all_locations)
+   pool.wifi.measurements.subscribe(on_first=receive_csi, accept_when=heard_at_all_locations)
 
 
 Processing CSI reports
@@ -120,7 +120,7 @@ WiFi reception settings and individual CSI messages are available through :attr:
 The optional :attr:`~espargos.board.Board.wifi_tx` interface controls scheduled WiFi transmissions.
 Most CSI applications use :class:`.WiFiTransceiver`, even when working with only one ESPARGOS device.
 
-Obtain receivers through :attr:`pool.wifi <espargos.pool.Pool.wifi>` or :attr:`pool.iq <espargos.pool.Pool.iq>`. They share the connections
+Obtain receivers through :attr:`pool.wifi <espargos.pool.Pool.wifi>` or :attr:`pool.iq_rx <espargos.pool.Pool.iq_rx>`. They share the connections
 and processing lifecycle owned by the pool.
 Call :meth:`pool.start_processing() <espargos.pool.Pool.start_processing>` to run callbacks in the background, or call
 :meth:`pool.run() <espargos.pool.Pool.run>` regularly from your own loop. Backlogs collect data through
@@ -145,7 +145,7 @@ packets given by ``size``.
       receiver.set_csi_acquisition_config({"acquire_csi_force_lltf": True})
       pool.calibrate(duration=2)
       backlog = espargos.CSIBacklog(
-          receiver.frames,
+          receiver.measurements,
           fields=["lltf"],
           size=20,
       )

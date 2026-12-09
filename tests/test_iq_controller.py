@@ -28,7 +28,7 @@ class ReferenceControllerTests(unittest.TestCase):
             synced.set()
 
         receiver = SimpleNamespace(set_reference_tone=tone, measurements=SimpleNamespace(subscribe=lambda cb: None))
-        controller = IQController(SimpleNamespace(iq=receiver, boards=[], calibrate=sync))
+        controller = IQController(SimpleNamespace(iq_rx=receiver, boards=[], calibrate=sync))
         try:
             controller.reference_apply("cw", 2437, 7.5)
             self.assertTrue(entered.wait(2))
@@ -61,7 +61,7 @@ class ReferenceControllerTests(unittest.TestCase):
             calibration_applies_to=lambda capture: capture == "valid",
             apply_config=lambda config: None,
         )
-        controller = IQController(SimpleNamespace(iq=receiver, configure=lambda **kwargs: None))
+        controller = IQController(SimpleNamespace(iq_rx=receiver, configure=lambda **kwargs: None))
         self.assertTrue(controller.syncNeeded)
         controller._begin_reference()
         controller._end_reference(True)
@@ -98,7 +98,7 @@ class ReferenceControllerTests(unittest.TestCase):
                 calls.append(config)
 
             @property
-            def iq(self):
+            def iq_rx(self):
                 self_test.assertEqual(calls, [{"mode": "iq_rx"}])
                 return receiver
 
@@ -115,7 +115,7 @@ class ReferenceControllerTests(unittest.TestCase):
             master_board=SimpleNamespace(iq=SimpleNamespace(set_reference=lambda *args: calls.append(args))),
             set_reference_tone=lambda **kwargs: calls.append(kwargs),
         )
-        controller = IQController(SimpleNamespace(iq=receiver))
+        controller = IQController(SimpleNamespace(iq_rx=receiver))
         controller._apply_tone_request("iq", 2437, 7.5)
         self.assertEqual(calls[-1], ("iq", 2437000000, 30))
         controller._apply_tone_request("iq", 2640, 7.5)

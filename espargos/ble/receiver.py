@@ -35,7 +35,7 @@ class BLEReceiver(ClusterAssembler):
         if settle_timeout <= 0 or max_clusters < 1:
             raise ValueError("Require positive settle timeout and cache limit")
         super().__init__(owner)
-        self.packets = ClusterSource(self, BLECluster)
+        self.measurements = ClusterSource(self, BLECluster)
         self.settle_timeout = float(settle_timeout)
         self.max_clusters = int(max_clusters)
         self._expected = np.ones(self.shape, bool)

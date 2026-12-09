@@ -57,7 +57,7 @@ def test_csi_backlog_from_two_receivers(split):
     expected[:] = False
     for antenna in (0, 7):
         expected[board.revision.sensor_index_to_row_col(antenna)] = True
-    backlog = CSIBacklog(receiver.frames, delivery="first", accept_when=lambda c: c.expected_sensors_present, fields=["lltf", "mac", "rf_switch_state"], apply_calibration=False)
+    backlog = CSIBacklog(receiver.measurements, delivery="first", accept_when=lambda c: c.expected_sensors_present, fields=["lltf", "mac", "rf_switch_state"], apply_calibration=False)
     backlog.add_filter(source_mac_matches(MAC.hex()))
     for antenna in (0, 7):
         tags = [b"WFN2"] if split == "native" else [b"WFM1", b"WFC2"]
@@ -231,7 +231,7 @@ def test_barker_channel_and_symbols_from_recorded_cck_packet():
     decoded = wifi(raw)
     board = SimpleNamespace(revision=EspargosOne(), wifi_iq=Mock())
     rx = WiFiIQReceiver(SimpleNamespace(boards=[board]))
-    backlog = CSIBacklog(rx.frames, delivery="first", fields=["lltf", "dsss", "iq_packets"], apply_calibration=False, accept_when=lambda c: c.completion.sum() == 2)
+    backlog = CSIBacklog(rx.measurements, delivery="first", fields=["lltf", "dsss", "iq_packets"], apply_calibration=False, accept_when=lambda c: c.completion.sum() == 2)
     # Remove one SYNC symbol from the second antenna's training window and
     # rotate its entire waveform by 180 degrees. Both shifts must survive
     # association without introducing a phase slope or a polarity ambiguity.

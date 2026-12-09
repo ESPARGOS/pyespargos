@@ -56,7 +56,7 @@ class IQController(PyQt6.QtCore.QObject):
     ):
         super().__init__(parent)
         self.pool = pool
-        self.receiver = pool.iq
+        self.receiver = pool.iq_rx
         self._desired_capture = None if capture_config is None else dict(capture_config)
         self.logger = logger if logger is not None else logging.getLogger("pyespargos.iq_application")
         # GUI toggle: apply the fine calibration to displayed data
@@ -408,7 +408,7 @@ class IQCaptureApplication(ESPARGOSIQApplication):
 
     def _create_receiver(self, owner) -> IQReceiver:
         self.request_mode(owner)
-        return owner.iq
+        return owner.iq_rx
 
     def _calibrate_pool(self, calibrate: bool, additional_calibrate_args: dict) -> bool:
         # The Sync controller calibrates the pool after processing starts.

@@ -131,7 +131,7 @@ For an over-the-air test, select an antenna output as described in
        pool.configure(mode="iq_tx", frequency_hz=2_402_000_000,
                       sample_rate_hz=16_000_000, output="reference",
                       rf_gain={"a": 0, "b": 0})
-       tx = pool.tx
+       tx = pool.iq_tx
        beam = tx.configure_stream(Stream(sample_rate_hz=8000), amplitude=0.1)
        pool.calibrate(tx_method="monitor")
 
@@ -174,7 +174,7 @@ Use a pool configured for 16 MSa/s IQ transmission and a NumPy array
    from espargos.iq.tx.sources import Stream
    from espargos.steering import Beamspace
 
-   tx = pool.tx
+   tx = pool.iq_tx
    beam = tx.configure_stream(Stream(sample_rate_hz=8_000), amplitude=0.05)
 
    pool.calibrate(tx_method="monitor", path="reference")

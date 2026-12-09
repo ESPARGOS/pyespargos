@@ -327,7 +327,7 @@ class _ReceiveCalibration:
 class IQReceiver(ClusterAssembler):
     """Manage IQ capture and assemble synchronized chunk clusters.
 
-    :param owner: The owning Pool. Obtain this receiver through ``pool.iq``.
+    :param owner: The owning Pool. Obtain this receiver through ``pool.iq_rx``.
     :param chunk_settle_timeout: Seconds an incomplete cluster may wait for
         stragglers before it is offered to ordinary raw-IQ partial-snapshot
         consumers.

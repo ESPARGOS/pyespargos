@@ -158,9 +158,9 @@ class ReceiverTests(unittest.TestCase):
 
     def test_independent_discovery_complete_partial_and_duplicate_callbacks(self):
         early, complete, partial = [], [], []
-        self.receiver.packets.subscribe(on_first=early.append)
-        self.receiver.packets.subscribe(on_first=complete.append, accept_when=lambda c: c.expected_sensors_present)
-        self.receiver.packets.subscribe(partial.append)
+        self.receiver.measurements.subscribe(on_first=early.append)
+        self.receiver.measurements.subscribe(on_first=complete.append, accept_when=lambda c: c.expected_sensors_present)
+        self.receiver.measurements.subscribe(partial.append)
         self.board.emit(0)
         self.pool.run(0)
         self.assertEqual(len(early), 1)
@@ -184,7 +184,7 @@ class ReceiverTests(unittest.TestCase):
 
     def test_unqualified_captures_cannot_borrow_an_identity(self):
         seen = []
-        self.receiver.packets.subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
+        self.receiver.measurements.subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
         for a in range(1, 8):
             self.board.emit(a, crc=False)
         self.board.emit(0)
@@ -196,7 +196,7 @@ class ReceiverTests(unittest.TestCase):
 
     def test_unknown_connection_crc_is_not_claimed_as_verified(self):
         seen = []
-        self.receiver.packets.subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
+        self.receiver.measurements.subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
         for antenna in range(8):
             data = bytearray(record())
             data[80:84] = (0x12345678).to_bytes(4, "little")
@@ -214,7 +214,7 @@ class ReceiverTests(unittest.TestCase):
 
     def test_random_polarization_clusters_keep_each_sensors_actual_input(self):
         seen = []
-        self.receiver.packets.subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
+        self.receiver.measurements.subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
         for a in range(8):
             self.board.emit(a, settings=37 | 4 << 8 | 40 << 16, actual_rf=2 + a % 2)
         self.pool.run(0)
@@ -226,7 +226,7 @@ class ReceiverTests(unittest.TestCase):
 
     def test_nonadvertising_packets_are_delivered(self):
         seen = []
-        self.receiver.packets.subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
+        self.receiver.measurements.subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
         prefix = b"\x03\x0c" + bytes(range(12))
         for a in range(8):
             self.board.emit(a, prefix=prefix)
@@ -249,7 +249,7 @@ class ReceiverTests(unittest.TestCase):
 
     def test_new_generation_continues_raw_delivery_and_rejects_stale_reports(self):
         seen = []
-        self.receiver.packets.subscribe(on_first=seen.append)
+        self.receiver.measurements.subscribe(on_first=seen.append)
         self.board.emit(0)
         self.pool.run(0)
         self.receiver._calibrations[0] = object()
@@ -264,7 +264,7 @@ class ReceiverTests(unittest.TestCase):
 
     def test_controller_reboot_restarts_generation_and_discards_old_datagrams(self):
         seen = []
-        self.receiver.packets.subscribe(on_first=seen.append)
+        self.receiver.measurements.subscribe(on_first=seen.append)
         for clock, generation in [(1, 93), (2, 1), (1, 94), (2, 2)]:
             self.board.emit(0, clock_epoch=clock, generation=generation)
             self.pool.run(0)
@@ -273,8 +273,8 @@ class ReceiverTests(unittest.TestCase):
     def test_cache_bounds(self):
         self.receiver.max_clusters = 3
         partial, complete = [], []
-        self.receiver.packets.subscribe(partial.append)
-        self.receiver.packets.subscribe(on_first=complete.append, accept_when=lambda c: c.expected_sensors_present)
+        self.receiver.measurements.subscribe(partial.append)
+        self.receiver.measurements.subscribe(on_first=complete.append, accept_when=lambda c: c.expected_sensors_present)
         for i in range(10):
             self.board.emit(0, sequence=i + 1)
         self.pool.run(0)
@@ -288,7 +288,7 @@ class ReceiverTests(unittest.TestCase):
         other = FakeBoard("other")
         with Pool([self.board, other]) as pool:
             seen = []
-            pool.ble.packets.subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
+            pool.ble.measurements.subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
             for a in range(8):
                 self.board.emit(a)
                 other.emit(a)
@@ -353,9 +353,9 @@ class PoolExtensionTests(unittest.TestCase):
         board = FakeBoard()
         with Pool([board]) as pool:
             ordinary, extra = [], []
-            pool.ble.packets.subscribe(on_first=ordinary.append, accept_when=lambda c: c.expected_sensors_present)
+            pool.ble.measurements.subscribe(on_first=ordinary.append, accept_when=lambda c: c.expected_sensors_present)
             extension = pool.get_receiver("test_packet_capture")
-            extension.packets.subscribe(on_first=extra.append, accept_when=lambda c: c.expected_sensors_present)
+            extension.measurements.subscribe(on_first=extra.append, accept_when=lambda c: c.expected_sensors_present)
             self.assertIs(pool.get_receiver("test_packet_capture"), extension)
             for a in range(8):
                 board.emit(a)

@@ -141,7 +141,7 @@ class StreamConfigTests(TestCase):
                 assert size == 4096
                 return self.read(1)
 
-        transmit(LiveSource(bytes(20)), SimpleNamespace(tx=tx))
+        transmit(LiveSource(bytes(20)), SimpleNamespace(iq_tx=tx))
         self.assertEqual(events[:3], [("write", 4), ("mute", False), "start"])
         self.assertIn(("write", 1), events)
         self.assertEqual(events[-3:], ["finish", "wait", "close"])
@@ -149,7 +149,7 @@ class StreamConfigTests(TestCase):
         events.clear()
         stream.offset = 0
         stream.sample_rate_hz = 1000
-        transmit(io.BytesIO(bytes(20000)), SimpleNamespace(tx=tx))
+        transmit(io.BytesIO(bytes(20000)), SimpleNamespace(iq_tx=tx))
         self.assertLess(len([e for e in events if isinstance(e, tuple) and e[0] == "write"]), 8)
         self.assertEqual(stream.offset, 20000)
 
@@ -196,10 +196,10 @@ class StreamConfigTests(TestCase):
         stream = Stream()
         tx = SimpleNamespace(open_configured_stream=lambda: stream, mute=lambda value: None)
         data = bytes(range(256)) * 8 + b"abcd"
-        transmit(SplitSource(data), SimpleNamespace(tx=tx))
+        transmit(SplitSource(data), SimpleNamespace(iq_tx=tx))
         self.assertEqual(b"".join(writes), data)
         with self.assertRaisesRegex(ValueError, "incomplete I/Q"):
-            transmit(SplitSource(data[:-1]), SimpleNamespace(tx=tx))
+            transmit(SplitSource(data[:-1]), SimpleNamespace(iq_tx=tx))
 
     def test_cli_uses_one_pool_for_multiple_controllers(self):
         from espargos.iq.tx.cli import main

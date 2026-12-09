@@ -123,7 +123,7 @@ def calibrate(receiver, board_index, samples, timeout, reference_address, sensor
         if gain_mode == "manual" and config["reference_source"] in (1, 2):
             # A cabled master drives the splitter well above typical antenna levels.
             probe["rx_gain"] = 24
-        handle = receiver.packets.subscribe(collect)
+        handle = receiver.measurements.subscribe(collect)
         try:
             with receiver._state_lock:
                 receiver._invalidate_board(board_index)
