@@ -1,6 +1,6 @@
-"""Sensor modes: one registration per mode.
+"""The SDK's internal registry of sensor modes.
 
-A mode's name is the value passed to ``configure(mode=...)``, the name of its
+This module is not part of the supported API. A mode's name is the value passed to ``configure(mode=...)``, the name of its
 handle on the pool (``pool.wifi``, ``pool.iq_rx``, ...) and the key of its
 options in ``calibrate(...)``. Registering a :class:`Mode` supplies everything
 the pool needs to configure, receive and calibrate sensors in that mode, so the

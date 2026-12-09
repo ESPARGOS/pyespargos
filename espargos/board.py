@@ -149,8 +149,8 @@ class BoardControl:
 class BoardCapability:
     """Base class for a lazily instantiated Board capability.
 
-    Extensions normally subclass this class, put controller operations on that
-    subclass, and register it with :meth:`Board.register_capability`.  The
+    Used inside the SDK. A subclass holds the controller operations of one
+    mode and is registered with :meth:`Board.register_capability`. The
     protected subscription helper decodes feature-specific sensor messages and
     ensures that :meth:`close` can detach them as a group.
     """

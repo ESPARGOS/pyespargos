@@ -154,15 +154,6 @@ __all__ = [
     "Reference",
     "Board",
     "Logger",
-    # modes
-    "Mode",
-    "register_mode",
-    "registered_modes",
-    "get_mode",
-    "CalibrationContext",
-    "ConfigurationContext",
-    "ConfigurationUpdate",
-    "BoardCapability",
     # mode handles
     "WiFiTransceiver",
     "WiFiIQReceiver",
