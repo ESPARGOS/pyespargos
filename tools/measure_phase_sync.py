@@ -7,11 +7,12 @@ import pathlib
 import sys
 import time
 import traceback
+import warnings
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import espargos
-from espargos.wifi.tx.schedule import RadarSession, RadarSessionConfig
+from espargos.wifi.frames import WiFiPhyMode, WiFiPhyRate
 
 
 def jsonable(x):
@@ -20,6 +21,41 @@ def jsonable(x):
     if isinstance(x, np.generic):
         return x.item()
     raise TypeError(type(x).__name__)
+
+
+def radar_packet(cluster):
+    """A scheduled transmission that every sensor except the transmitting one received."""
+    return cluster.is_scheduled_tx and cluster.has_tx_report and np.sum(cluster.completion) >= cluster.completion.size - 1
+
+
+def drive(pool, duration):
+    end = time.monotonic() + duration
+    while time.monotonic() < end:
+        pool.run()
+
+
+def lock_gains(pool, duration=3, settle=1):
+    """Let the gain control converge on the single transmitter, then fix each sensor's gains."""
+    rx, fft = [], []
+    pool.configure(gain={"rx_gain_enable": False, "fft_scale_enable": False})
+
+    def collect(cluster):
+        rx.append(cluster.rx_gain)
+        fft.append(cluster.fft_gain)
+
+    handle = pool.wifi.measurements.subscribe(collect, accept_when=radar_packet)
+    drive(pool, duration)
+    handle.close()
+    if not rx:
+        raise RuntimeError("no radar packets collected during gain calibration")
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Mean of empty slice", category=RuntimeWarning)
+        rx = np.rint(np.nanmean(np.asarray(rx, dtype=np.float32), axis=0))[0]
+        fft = np.rint(np.nanmean(np.asarray(fft, dtype=np.float32), axis=0))[0]
+    # Fix a sensor only when both of its gains are known. The others keep automatic gain control.
+    known = np.isfinite(rx) & np.isfinite(fft)
+    pool.configure(gain={"rx_gain_enable": known, "rx_gain_value": np.nan_to_num(rx).astype(int), "fft_scale_enable": known, "fft_scale_value": np.nan_to_num(fft).astype(int)})
+    drive(pool, settle)
 
 
 def main():
@@ -37,24 +73,33 @@ def main():
     r = b.wifi_rx
     saved = dict(wifi=r.get_config(), cfo=r.get_cfo_correction(), gain=r.get_gain_settings(), acquire=r.get_csi_acquisition_config(), tx=b.wifi_tx.get_config(), rf=int(r.get_rf_switch()), mac=r.get_mac_filter(), overrides=r.get_channel_overrides())
     (out / "original_settings.json").write_text(json.dumps(saved, indent=2))
-    owner = espargos.Pool([b]).open()
-    pool = owner.wifi
-    pool._gain_phase_enabled = False
+    pool = espargos.Pool([b]).open()
+    receiver = pool.wifi
+    receiver.gain_phase_compensation = False
     try:
-        b.wifi_tx.set_config({"active_by_antid": [False] * 8})
-        r.clear_mac_filter()
+        # --tx counts sensors in array order. Selections use the hardware index.
+        transmitter = pool.select(sensors=[next(i for i in range(8) if b.revision.sensor_index_to_row_col(i) == divmod(a.tx, 4))])
+        pool.stop_transmission()
+        # configure() has no setting that ends per-sensor channel overrides.
         r.set_channel_overrides({"override_active": False})
-        r.set_cfo_correction(False, 0)
-        r.set_gain_settings({"rx_gain_enable": False, "fft_scale_enable": False, "expert_mode_enable": False})
-        r.set_csi_acquisition_config({"enable": True, "compress_csi": False, "acquire_csi_force_lltf": False, "lltf_8bit_mode": False})
-        r.set_rf_switch(espargos.hardware.sensor.RFSwitchState.SENSOR_RFSWITCH_ANTENNA_R)
-        b.start()
-        pool.calibrate(duration=3)
+        pool.configure(
+            feed="antenna_r",
+            mac_filter=False,
+            cfo_correction_hz=0.0,
+            gain={"rx_gain_enable": False, "fft_scale_enable": False, "expert_mode_enable": False},
+            csi_acquisition={"enable": True, "compress_csi": False, "acquire_csi_force_lltf": False, "lltf_8bit_mode": False},
+        )
+        pool.calibrate(wifi={"duration": 3})
         for fmt in a.formats:
-            r.set_csi_acquisition_config({"acquire_csi_force_lltf": fmt != "he20", "lltf_8bit_mode": fmt == "lltf8"})
-            session = RadarSession(pool, RadarSessionConfig(tx_antennas=[a.tx], interval_s=0.01, preamble_format="he20" if fmt == "he20" else "lltf", tx_power=a.power))
-            session.configure()
-            session.calibrate_gains(duration_s=3, drive_pool=True, settle_s=1)
+            pool.configure(csi_acquisition={"acquire_csi_force_lltf": fmt != "he20", "lltf_8bit_mode": fmt == "lltf8"})
+            if receiver.calibration is None:
+                raise RuntimeError("WiFi calibration is not available")
+            # Start late enough that no sensor's local start time is negative.
+            offset = max(0.0, -float(np.nanmin(receiver.calibration.timing_offsets))) + 1e-6
+            phy, rate = (WiFiPhyMode.WIFI_PHY_MODE_HE20, WiFiPhyRate.WIFI_PHY_RATE_MCS0_LGI) if fmt == "he20" else (WiFiPhyMode.WIFI_PHY_MODE_11G, WiFiPhyRate.WIFI_PHY_RATE_6M)
+            transmitter.configure(schedule={"period_s": 0.01, "offset_s": offset, "power": a.power, "phy": phy, "rate": rate, "feed": "antenna_r"})
+            transmitter.start_transmission()
+            lock_gains(pool)
             metadata = dict(
                 host=a.host,
                 format=fmt,
@@ -62,7 +107,7 @@ def main():
                 duration=a.duration,
                 unix_start=time.time(),
                 settings=dict(cfo=r.get_cfo_correction(), gain=r.get_gain_settings(), acquire=r.get_csi_acquisition_config(), wifi=r.get_config(), tx=b.wifi_tx.get_config()),
-                timing_offsets=pool.calibration.timing_offsets,
+                timing_offsets=receiver.calibration.timing_offsets,
                 sensor_mapping=b.revision.sensor_values_to_index_list(np.arange(8).reshape(2, 4)),
             )
             metadata["debug_start"] = b.control.get_json("get_sensor_debug")
@@ -102,7 +147,7 @@ def main():
                 for name, value in [("rx_t", c.sensor_timestamps), ("rssi", c.rssi), ("cfo", c.cfo), ("rx_gain", c.rx_gain), ("fft_gain", c.fft_gain)]:
                     records[name].append(np.asarray(value).reshape(8).copy())
 
-            cb = pool.wifi.measurements.subscribe(collect, accept_when=session.predicate("all"))
+            cb = receiver.measurements.subscribe(collect, accept_when=radar_packet)
             start = time.monotonic()
             next_log = start
             last_packet_time = start
@@ -110,8 +155,8 @@ def main():
             metadata["capture_end_reason"] = "requested duration"
             try:
                 while time.monotonic() - start < a.duration:
-                    owner.run(timeout=0.05)
-                    if pool.calibration is None:
+                    pool.run(timeout=0.05)
+                    if receiver.calibration is None:
                         metadata["capture_end_reason"] = "sensor timestamp restart"
                         raise RuntimeError("Sensor timestamp restarted; capture ended to avoid mixing clock epochs")
                     if len(records["t"]) != last_packet_count:
@@ -126,7 +171,7 @@ def main():
             finally:
                 cb.close()
                 metadata["wall_elapsed_s"] = time.monotonic() - start
-                metadata["association_stats"] = pool.association_stats
+                metadata["association_stats"] = receiver.association_stats
                 try:
                     metadata["debug_end"] = b.control.get_json("get_sensor_debug")
                     metadata["settings_end"] = dict(cfo=r.get_cfo_correction(), gain=r.get_gain_settings(), acquire=r.get_csi_acquisition_config(), wifi=r.get_config(), tx=b.wifi_tx.get_config())
@@ -138,8 +183,8 @@ def main():
                 print(f'Saved {out/stem}: {len(records["t"])} packets', flush=True)
     finally:
         operations = [
-            lambda: b.wifi_tx.set_config({"active_by_antid": [False] * 8}),
-            owner.close,
+            pool.stop_transmission,
+            pool.close,
             lambda: r.set_config(saved["wifi"]),
             lambda: r.set_csi_acquisition_config(saved["acquire"]),
             lambda: b.control.post_json("set_gain_settings", saved["gain"]),

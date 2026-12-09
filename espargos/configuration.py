@@ -27,7 +27,7 @@ from .iq.rx.packet import DECIM_TO_FS
 from .iq.rx.stream import IQ_RX_STREAM_RATES, receive_sample_rate
 from .iq.tx.control import _rpc, _wait
 
-__all__ = ["ConfigurationContext", "ConfigurationUpdate", "configure", "configuration", "register_configuration"]
+__all__ = ["ConfigurationContext", "ConfigurationUpdate", "configure", "configuration"]
 
 _ROUTES = {"isolated": 0, "reference": 1, "antenna_r": 2, "antenna_l": 3, "random": 4}
 _PLANNERS = {}
@@ -106,7 +106,7 @@ def _selected_paths(ctx, output):
     return {a: path for a in ctx.sensors}
 
 
-_BLE_NATIVE = ("phy", "decimation", "expert_gain_words")
+_BLE_NATIVE = ("phy", "decimation", "capture_samples", "sensor_filter", "expert_gain_words")
 
 
 def _ble(ctx, options):
@@ -159,7 +159,7 @@ def _wifi_channel(options):
     return primary
 
 
-_WIFI_IQ_NATIVE = ("deadline_us", "ofdm_words", "dsss_words", "max_pps", "shared_max_pps", "local_max_pps", "capture_words", "filter_bw_mhz", "boot_trigger_mask", "expert_gain_words")
+_WIFI_IQ_NATIVE = ("deadline_us", "ofdm_words", "dsss_words", "max_pps", "filter_bw_mhz", "boot_trigger_mask", "expert_gain_words")
 
 
 def _wifi_iq(ctx, options):
@@ -229,6 +229,7 @@ def _read_wifi_iq(ctx):
 
 
 _WIFI_SCHEDULE = ("period_s", "offset_s", "mac", "power", "phy", "rate", "feed")
+_PER_SENSOR = {"schedule": ("mac", "offset_s")}
 
 
 def _wifi_schedule(ctx, schedule):
@@ -263,7 +264,11 @@ def _wifi_schedule(ctx, schedule):
             offset = offsets[sensor] if isinstance(offsets, dict) else offsets
             if not math.isfinite(offset):
                 raise ValueError("schedule offset_s must be finite")
-            values[a] = round((offset + alignment[sensor].delay) * 1e6)
+            # The schedule repeats, so the start is the offset in the sensor's own clock, within one period.
+            period_us = (config.get("period_by_antid") or per_sensor("period_by_antid", 0))[a]
+            if period_us <= 0:
+                raise ValueError("schedule offset_s needs a period. Set period_s")
+            values[a] = (round(offset * 1e6) + round(alignment[sensor].delay * 1e6)) % period_us
         config["start_by_antid"] = values
     if "mac" in schedule:
         macs = schedule["mac"]
@@ -276,8 +281,8 @@ def _wifi_schedule(ctx, schedule):
             config[wire] = int(schedule[key])
     if "feed" in schedule:
         feed = schedule["feed"]
-        if feed not in _ROUTES or feed == "random":
-            raise ValueError("schedule feed must be isolated, reference, antenna_r or antenna_l")
+        if feed not in _ROUTES:
+            raise ValueError(f"schedule feed must be one of {', '.join(_ROUTES)}")
         paths = current.get("rfswitch_state", 0)
         paths = list(paths) if isinstance(paths, (list, tuple)) else [paths] * 8
         for a in ctx.sensors:
@@ -312,21 +317,21 @@ def _wifi(ctx, options):
             value = {"enable": True, "mac": value}
         elif not isinstance(value, dict):
             raise ValueError("mac_filter must be a MAC address, a filter mapping or False")
-        writes.append(lambda: rx.set_mac_filter(value))
+        writes.append(lambda value=value: rx.set_mac_filter(value))
     if "csi_acquisition" in options:
         if not isinstance(options["csi_acquisition"], dict):
             raise ValueError("csi_acquisition must be a mapping")
-        writes.append(lambda: rx.set_csi_acquisition_config(dict(options["csi_acquisition"])))
+        writes.append(lambda value=dict(options["csi_acquisition"]): rx.set_csi_acquisition_config(value))
     if "cfo_correction_hz" in options:
         from .wifi import cfo
 
         value = options["cfo_correction_hz"]
         raw = 0 if value == "auto" else cfo.correction_hz_to_raw(value)
-        writes.append(lambda: rx.set_cfo_correction(value == "auto", raw))
+        writes.append(lambda auto=value == "auto", raw=raw: rx.set_cfo_correction(auto, raw))
     if "gain" in options:
         if not isinstance(options["gain"], dict):
             raise ValueError("gain must be a mapping")
-        writes.append(lambda: rx.set_gain_settings(dict(options["gain"])))
+        writes.append(lambda value=dict(options["gain"]): rx.set_gain_settings(value))
     schedule = _wifi_schedule(ctx, options["schedule"]) if "schedule" in options else None
 
     def apply():
@@ -359,12 +364,18 @@ def _read_wifi(ctx):
         cfo_correction_hz="auto" if correction["auto"] else cfo.correction_raw_to_hz(correction["value"]),
     )
     tx = ctx.board.wifi_tx.get_config()
+    # Schedule offsets are in the calibration's reference time, so they are readable only with a WiFi calibration.
+    receiver = ctx.pool._receivers.get("wifi")
+    alignment = receiver._alignment() if receiver is not None else {}
     result = {}
     for a in ctx.sensors:
         primary, secondary = overrides["channel-primary"][a], overrides["channel-secondary"][a]
         row = dict(common, channel=primary, secondary_channel=-1 if secondary == 2 else secondary, frequency_hz=get_center_frequency(primary), feed=_feed_of(paths, a))
         row["gain"] = {key: _per_sensor(value, a) for key, value in gain.items()}
         row["schedule"] = dict(period_s=tx["period_by_antid"][a] / 1e6, mac=tx["mac_by_antid"][a], power=tx["tx_power"], phy=tx["tx_phymode"], rate=tx["tx_rate"], feed=_feed_of(tx["rfswitch_state"], a))
+        sensor = Sensor(ctx.board.host, a)
+        if sensor in alignment:
+            row["schedule"]["offset_s"] = (tx["start_by_antid"][a] - round(alignment[sensor].delay * 1e6)) % max(tx["period_by_antid"][a], 1) / 1e6
         result[a] = row
     return result
 
@@ -469,8 +480,13 @@ def _iq_rx(ctx, options):
     if trigger is not None:
         if not isinstance(trigger, dict):
             raise ValueError("trigger must be a mapping")
-        if "trigger" in settings and settings["trigger"] != trigger:
-            raise ValueError("This sample rate or filter selects the trigger itself. Set them in separate calls")
+        # Sampling settings imply a trigger only where they must: continuous downsampling needs its own
+        # trigger, and leaving it needs another one. An explicit trigger that agrees with that is used as given.
+        implied = settings.get("trigger", {}).get("mode")
+        if implied is not None and (implied == "downsample") != (trigger.get("mode") == "downsample"):
+            raise ValueError("Continuous downsampling uses the downsample trigger, and other sampling settings cannot use it" if implied == "downsample" else "The downsample trigger requires a continuous downsampling sample rate")
+        if implied == "downsample" and trigger != settings["trigger"]:
+            raise ValueError("The downsample trigger's sample rate is set by sample_rate_hz")
         settings["trigger"] = dict(trigger)
         if receive_sample_rate(ctx.snapshot | settings) != receive_sample_rate(ctx.snapshot):
             invalidated.update(_identities(ctx))
@@ -579,6 +595,13 @@ def configuration(selection, *, per_sensor=False):
     modes = sorted({v["mode"] for v in values})
     if len(modes) > 1:
         raise ValueError(f"Selected sensors are in different modes ({', '.join(modes)}). Select sensors in one mode or pass per_sensor=True")
+    for setting, names in _PER_SENSOR.items():
+        # These are distinct per sensor by nature. Return them as {Sensor: value}, which configure() accepts back.
+        if all(isinstance(v.get(setting), dict) for v in values):
+            for name in names:
+                entries = {sensor: row[setting].get(name) for sensor, row in rows.items()}
+                if len(set(entries.values())) > 1:
+                    values = [{**v, setting: {**v[setting], name: entries}} for v in values]
     differing = sorted(k for k in set().union(*values) if any(k not in v or v[k] != values[0].get(k) for v in values))
     if differing:
         raise ValueError(f"Selected sensors differ in {', '.join(differing)}. Select sensors with common settings or pass per_sensor=True")
@@ -606,7 +629,7 @@ def configure(selection, mode=None, **options):
             ids = tuple(a.index for a in selection.sensors if a.host == board.host)
             if not ids:
                 continue
-            snapshot = board.iq.get_config()
+            snapshot = board.iq.get_config() if board.api_version[0] >= 4 else {"modes": ["wifi"] * 8}
             before = tuple(snapshot["modes"])
             modes = tuple(mode if mode is not None and a in ids else before[a] for a in range(8))
             updates = []

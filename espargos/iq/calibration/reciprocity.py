@@ -10,7 +10,7 @@ than the controller's monitor. REF signals travel between splitter outputs,
 so no reverse RF path through the amplifier to the controller is needed.
 The sensor links must provide sufficient reciprocal connectivity.
 
-Configure IQ TX roles and source waveforms before calling ``pool.calibrate(tx_method="reciprocity")``.
+Configure IQ TX roles and source waveforms before calling ``pool.calibrate(iq_tx={"method": "reciprocity"})``.
 The boards must share their sample clock and REF source.
 """
 
@@ -59,7 +59,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
     if any(s.get("sample_rate_hz", 80000000) != 80000000 for s in source):
         # Half-rate replay starts have an unresolved sample ambiguity after
         # RX/TX transitions. A good reciprocal fit cannot detect the later jump.
-        raise ValueError("Reciprocity calibration requires 80 MSa/s. Use tx_method='monitor' at lower playback rates, including 16 MSa/s for TX streaming.")
+        raise ValueError('Reciprocity calibration requires 80 MSa/s. Use iq_tx={"method": "monitor"} at lower playback rates, including 16 MSa/s for TX streaming.')
     length = source[0]["samples"]
     center = source[0]["frequency_hz"]
     if not length or any(s["samples"] != length for s in source):

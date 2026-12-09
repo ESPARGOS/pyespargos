@@ -42,7 +42,7 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
     """Display CSI supplied by the receiver selected by the application."""
 
     DEFAULT_CONFIG = {
-        "receiver": {"mac_list_enabled": False, "additional_calibration": "", "min_antennas": 2},
+        "receiver": {"mac_list_enabled": False, "min_antennas": 2},
         "camera": CameraView.DEFAULT_CONFIG,
         "beamformer": {
             "type": "Bartlett",
@@ -81,10 +81,6 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
             self.appconfig.set({"beamformer": {"type": "Bartlett"}})
         if self.args.no_camera:
             self.appconfig.set({"camera": {"enable": False}})
-
-        self.additional_calibration = None
-        if self.appconfig.get("receiver", "additional_calibration"):
-            self.additional_calibration = np.load(self.appconfig.get("receiver", "additional_calibration"))
 
         # Check video input before opening hardware connections or starting workers.
         self.camera_view = CameraView(self.appconfig, parent=self, update_signal=self.appConfigChanged)
@@ -169,12 +165,6 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
         use_covariance = beamformer_type in ("MUSIC", "MVDR", "Root-MUSIC")
         if not use_covariance:
             espargos.wifi.processing.remove_mean_sto(csi)
-        if self.additional_calibration is not None:
-            csi = np.einsum(
-                "dbrcs,brcs->dbrcs",
-                csi,
-                np.exp(-1.0j * np.angle(self.additional_calibration)),
-            )
         csi = self.normalize_channel(csi, levels)
         dual_feed = False
         if receiver_state is not None and np.any(receiver_state == 2) and np.any(receiver_state == 3):

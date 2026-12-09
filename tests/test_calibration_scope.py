@@ -126,7 +126,7 @@ def test_store_versions_notifies_and_reports_coverage():
 
     states, measure = _measurements()
     tracked = {s.sensor: s for s in states[:2]}
-    pool = SimpleNamespace(_tracked_states=lambda: tracked)
+    pool = SimpleNamespace(_tracked_states=lambda: tracked, _refer_to_antennas=lambda measured: measured)
     store = CalibrationStore(pool)
     seen = []
     handle = store.on_change(lambda changed: seen.append(changed.version))

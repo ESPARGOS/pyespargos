@@ -56,7 +56,7 @@ class ControllerTests(unittest.TestCase):
         self.wait_idle(controller)
         self.assertFalse(controller.needsCalibration)
         self.assertEqual(changed[-1]["polarization"], 4)
-        with patch.object(pool.ble, "calibrate", side_effect=RuntimeError("reference absent")) as calibrate:
+        with patch.object(pool.ble, "_calibrate", side_effect=RuntimeError("reference absent")) as calibrate:
             controller.configureReceiver({"channel": 38})
             self.wait_idle(controller)
             self.assertTrue(controller.needsCalibration)
@@ -85,10 +85,14 @@ class ControllerTests(unittest.TestCase):
             self.addCleanup(controller.close)
             probes = []
 
-            def probe(*, board_index, reference_address):
-                probes.append((board_index, reference_address, master.config["rf_switch"]))
+            def probe(sensors, *, reference_address, **options):
+                from espargos import Calibration
 
-            with patch("espargos.configuration._wait"), patch.object(pool.ble, "calibrate", side_effect=probe):
+                self.assertEqual(len({s.host for s in sensors}), 1)
+                probes.append((pool.hosts.index(sensors[0].host), reference_address, master.config["rf_switch"]))
+                return Calibration()
+
+            with patch("espargos.configuration._wait"), patch.object(pool.ble, "_calibrate", side_effect=probe):
                 controller.start(lambda: pool)
                 self.wait_idle(controller)
             self.assertEqual(probes, [(0, None, 2), (1, None, 2)])

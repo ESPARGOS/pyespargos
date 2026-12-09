@@ -24,13 +24,16 @@ the two polarization components. Choose random antenna feeds to collect a
 range of feed combinations. Camera field of view, alignment and flip settings
 are shared with the other radio cameras.
 
-To change the minimum packet coverage or load an additional phase correction,
-pass configuration overrides at startup:
+To change the minimum packet coverage, pass a configuration override at
+startup:
 
 ```sh
 -o app.receiver.min_antennas=2
--o 'app.receiver.additional_calibration="calibration.npy"'
 ```
+
+A per-sensor phase and delay that the cabled reference cannot see belongs in
+the array layout file as `installation_residual`. Measure it with the
+combined array calibration demo.
 
 ## Shaders
 

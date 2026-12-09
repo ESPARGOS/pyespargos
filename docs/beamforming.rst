@@ -67,7 +67,7 @@ This example requests the legacy long training field (L-LTF) and listens
 for ten seconds. For each packet,
 :meth:`~espargos.beamforming.DirectionEstimator.estimate_packets` uses the
 subcarriers to estimate a bearing. The calibration and reported gain
-corrections put the antenna phases and amplitudes on a common scale.
+corrections put the sensor phases and amplitudes on a common scale.
 
 .. code-block:: python
 
@@ -77,10 +77,10 @@ corrections put the antenna phases and amplitudes on a common scale.
 
    channel = 5
    with Pool("192.168.1.2") as pool:
-       pool.configure(mode="wifi", channel=channel, secondary_channel=0, input="right")
+       pool.configure(mode="wifi", channel=channel, secondary_channel=0, feed="antenna_r",
+                      csi_acquisition={"acquire_csi_force_lltf": True})
        rx = pool.wifi
-       rx.set_csi_acquisition_config({"acquire_csi_force_lltf": True})
-       pool.calibrate(duration=2)
+       pool.calibrate(wifi={"duration": 2})
        estimator = DirectionEstimator(pool.geometry, method="MUSIC", spatial_smoothing=False)
        frequencies = get_frequencies_lltf(channel)
 
@@ -110,10 +110,10 @@ inspect ``result.spectrum``. Root-MUSIC returns fitted directions and their
 relative strengths.
 
 **Using several packets.** For one packet the CSI shape is
-``(subcarriers, antennas)``, with one feed ID per antenna. For a window, pass CSI as ``(packets, subcarriers, antennas)``
+``(subcarriers, antennas)``, with one feed ID per sensor. For a window, pass CSI as ``(packets, subcarriers, antennas)``
 and feed IDs as ``(packets, antennas)`` to ``estimate_packets()``. Group
 packets by transmitter and calibrated clock group. Use NaN for missing CSI
-and keep each antenna in its original column. MUSIC and MVDR evaluate each
+and keep each sensor in its original column. MUSIC and MVDR evaluate each
 subcarrier at its own RF frequency and combine the directional evidence.
 Root-MUSIC pools subcarriers into one covariance at a representative
 frequency. On a large aperture, choose a narrower slice if the steering
@@ -134,8 +134,8 @@ Create ``bartlett = DirectionEstimator(pool.geometry, method="Bartlett")``
 once before subscribing.
 
 **Polarization.** One fixed feed measures only one polarization component on
-an upright board. With random feeds, antennas can sample both components
-across a run of packets. Overlap matters. If all antennas switch feeds
+an upright board. With random feeds, sensors can sample both components
+across a run of packets. Overlap matters. If all sensors switch feeds
 together, no packet measures the relative phase between the feeds. When
 the observations sufficiently constrain the polarization, ``result.jones``
 gives the relative
@@ -147,14 +147,14 @@ Direction from raw IQ bursts
 ----------------------------
 
 For a weak stationary source, accumulate the products of simultaneous
-samples at pairs of antennas. The common phase of a burst cancels in
+samples at pairs of sensors. The common phase of a burst cancels in
 each product, so the bursts can have gaps between them. Independent
 receiver noise averages down in the cross-correlations. A longer history
 helps with a weak signal but also includes older positions of a moving source.
 
 Set ``frequency`` to the RF center of the signal you want to locate. The
 example prints the strongest direction in the selected bandwidth.
-Each interval burst contains one chunk of 256 samples per antenna. A
+Each interval burst contains one chunk of 256 samples per sensor. A
 :class:`~espargos.beamforming.BeamformingHistory`
 with room for eight bursts contributes up to 2048 sample pairs to each entry
 of the covariance matrix.
@@ -168,9 +168,9 @@ of the covariance matrix.
    frequency = 2450e6
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="iq_rx", capture_path="wifi", frequency_hz=frequency,
-                      sample_rate_hz=20e6, rx_gain=64, input="right")
+                      sample_rate_hz=20e6, rx_gain=64, feed="antenna_r",
+                      trigger={"mode": "interval", "interval_chunks": 16384, "burst_chunks": 1})
        rx = pool.iq_rx
-       rx.apply_config({"trigger": {"mode": "interval", "interval_chunks": 16384, "burst_chunks": 1}})
        pool.calibrate()
        estimator = DirectionEstimator(pool.geometry, method="Bartlett")
        history = BeamformingHistory(size=8)
@@ -178,12 +178,13 @@ of the covariance matrix.
        visible = u[:, None] ** 2 + v[None, :] ** 2 <= 1
 
        def receive(burst):
-           if not rx.calibration_applies_to(burst):
+           reference = rx.reference_id(burst)
+           if reference is None:
                return
            aligned = rx.apply_calibration(burst)
            samples = pool.geometry.in_grid_order(aligned[None])[0]
            measurement = SpatialMeasurement.from_iq(samples, frequency_hz=frequency,
-                                                    phase_reference_id=rx.phase_reference_id(burst))
+                                                    phase_reference_id=reference)
            history.put(burst.id, measurement)
            result = estimator.estimate(history)
            if result.spectrum is not None:
@@ -204,14 +205,18 @@ bursts and ``estimator.estimate(history)`` for all eight.
 
 If another transmitter dominates part of the capture bandwidth, select the
 frequencies of interest before forming the covariance. For example, to keep
-only +1 to +3 MHz relative to the tuned frequency, insert the following lines
-before computing ``aligned`` and use ``frequency + 2e6`` as the RF frequency
-in ``from_iq()``::
+only +1 to +3 MHz relative to the tuned frequency, compute ``aligned`` from a
+masked spectrum and use ``frequency + 2e6`` as the RF frequency in
+``from_iq()``::
 
+   spectrum = np.fft.fftshift(np.fft.fft(burst.iq, axis=-1), axes=-1)
    offsets = np.fft.fftshift(np.fft.fftfreq(spectrum.shape[-1], d=1 / 20e6))
    spectrum[..., (offsets < 1e6) | (offsets > 3e6)] = 0
+   spectrum = rx.apply_calibration(burst, spectrum=spectrum)
+   aligned = np.fft.ifft(np.fft.ifftshift(spectrum, axes=-1), axis=-1)
 
-Start a fresh history after retuning or recalibrating. With multiple boards,
+Start a fresh history after retuning or recalibrating: ``rx.reference_id()``
+changes when the phase reference does. With multiple boards,
 combine complex measurements only within one calibrated :doc:`clock group
 <clock-groups>`. Two independent arrays can still estimate bearings from the
 same transmitter separately.

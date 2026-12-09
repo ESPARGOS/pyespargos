@@ -149,9 +149,12 @@ class WiFiPacketCalibrations:
             channel = settings["primary"], settings["secondary"]
             self.by_channel.setdefault(channel, []).append(_WiFiGroupResponse(boards, group.corrections, group))
 
-    def for_cluster(self, cluster):
+    def matching(self, cluster):
         groups = self.by_channel.get((cluster.primary_channel, cluster.secondary_channel_relative), ())
-        matches = [group for group in groups if np.any(group.mask & cluster.completion)]
+        return [group for group in groups if np.any(group.mask & cluster.completion)]
+
+    def for_cluster(self, cluster):
+        matches = self.matching(cluster)
         return matches[0] if len(matches) == 1 else None
 
 

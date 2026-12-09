@@ -10,10 +10,12 @@ from the signal's travel time along the measured path.
 :meth:`pool.calibrate_tx_rx_delay() <espargos.pool.Pool.calibrate_tx_rx_delay>` sends its own probes through
 the selected path, then restores the application waveforms and settings.
 The default is the reference network. Antenna paths are also supported.
+The pool keeps the returned record in ``pool.calibrations.links`` while the
+RX and TX groups it relates stay calibrated.
 
 .. code-block:: python
 
-   pool.calibrate(tx_method="monitor")       # or "reciprocity"
+   pool.calibrate(iq_tx={"method": "monitor"})   # or "reciprocity"
    timing = pool.calibrate_tx_rx_delay()
 
    hardware_delay_s = timing.delays_s[transmitter]
@@ -21,14 +23,14 @@ The default is the reference network. Antenna paths are also supported.
 
 Select one RX calibration group and one TX calibration group. Both must
 belong to the same :doc:`clock group <clock-groups>` and use the same frequency.
-Prepare the TX buffers and :doc:`calibrate the antennas <calibration>` first. Sensors within
+Prepare the TX buffers and :doc:`calibrate the sensors <calibration>` first. Sensors within
 each group share a phase reference. Timing probes temporarily use 80 MSa/s
 reception, then restore the selected RX rate and application waveforms.
 The TX replay length stays unchanged. For buffers longer than 1024 samples,
 the probe repeats every 1024 samples. The reference path must be shorter than
 this probe period to avoid ambiguous delays. Changing the TX replay length
-invalidates the old calibration.
-``transmitter`` is an :class:`Sensor <espargos.calibration.Sensor>` from the TX selection.
+invalidates the calibration.
+``transmitter`` is a :class:`Sensor <espargos.calibration.Sensor>` from the TX selection.
 
 Use :meth:`pool.select(sensors=...).calibrate_tx_rx_delay() <espargos.pool.SensorSelection.calibrate_tx_rx_delay>` to measure a subset,
 including both TX and RX sensors. Below 80 MSa/s, include all active RX sensors
@@ -43,8 +45,8 @@ For an antenna path, supply its propagation delay explicitly::
 
    timing = pool.calibrate_tx_rx_delay(
        path="antenna_r",
-       reference_delays_s={(tx, rx): path_delay_s for tx in tx_antennas
-                           for rx in rx_antennas},
+       reference_delays_s={(tx, rx): path_delay_s for tx in tx_sensors
+                           for rx in rx_sensors},
    )
 
 Timing between already calibrated groups
@@ -124,7 +126,7 @@ For example, after measuring both directions for the selected transmitters::
 
    transmitters.stop_transmission()
    transmitters.configure(mode="iq_rx")
-   # These antennas can now receive using their retained RX corrections.
+   # These sensors receive using their retained RX corrections.
    transmitters.configure(mode="iq_tx")
    calibration = pool.calibrations
    timing = timing.for_calibration(calibration)

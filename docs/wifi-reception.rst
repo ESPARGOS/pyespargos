@@ -15,8 +15,8 @@ For CSI estimated in Python from packet waveforms, see :doc:`wifi-iq-reception`.
 Both receivers use the same CSI backlog. To deliver packets from one transmitter
 to a host callback, pass ``accept_when=espargos.source_mac_matches("3cdc75888801$")``
 when subscribing. The pattern matches lowercase hexadecimal digits without separators.
-In regular WiFi mode, ``pool.wifi.set_mac_filter(...)`` also lets you filter
-on the sensors to reduce traffic to the host.
+In regular WiFi mode, ``pool.configure(mac_filter="3c:dc:75:88:88:01")`` also filters
+on the sensors to reduce traffic to the host. ``mac_filter=False`` removes the filter.
 
 WiFi Settings
 -------------
@@ -26,6 +26,44 @@ board. Use ``pool.configure(mode="wifi", channel=6)`` to select the transmitter'
 channel. Set the internal reference to generate packets during calibration. Reference transmission
 requires transmit authorization. For a shared reference across boards, see
 :doc:`combined-arrays`.
+
+All WiFi settings are arguments of
+:meth:`selection.configure() <espargos.pool.SensorSelection.configure>`, and
+:meth:`selection.configuration() <espargos.pool.SensorSelection.configuration>`
+returns them under the same names:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 26 74
+
+   * - Setting
+     - Meaning
+   * - ``channel``, ``secondary_channel``
+     - Primary channel 1–14 and the position of the secondary channel:
+       ``0`` for 20 MHz, ``1`` above or ``-1`` below the primary channel.
+   * - ``frequency_hz``
+     - Center frequency of the primary channel, as an alternative to ``channel``.
+   * - ``feed``
+     - ``"antenna_r"``, ``"antenna_l"``, ``"reference"``, ``"isolated"`` or
+       ``"random"``.
+   * - ``mac_filter``
+     - A MAC address, a filter dictionary, or ``False`` for no filter.
+   * - ``csi_acquisition``
+     - Dictionary of CSI acquisition options, such as
+       ``{"acquire_csi_force_lltf": True}``.
+   * - ``cfo_correction_hz``
+     - ``"auto"`` or a fixed correction in Hz.
+   * - ``gain``
+     - Dictionary of receiver gain settings.
+   * - ``schedule``
+     - Scheduled packet transmission. See :doc:`wifi-transmission`.
+
+``mac_filter``, ``csi_acquisition``, ``cfo_correction_hz`` and ``gain`` apply
+to a whole board. Select every WiFi sensor of the board to change them.
+Channel and feed can differ between sensors::
+
+   pool.configure(mode="wifi", channel=6, mac_filter=False, cfo_correction_hz="auto")
+   print(pool.configuration()["channel"])
 
 Different channels within a pool
 ----------------------------------
@@ -55,10 +93,9 @@ The following code example receives clustered CSI from one ESPARGOS device:
    import espargos
 
    with espargos.Pool("192.168.1.2") as pool:
-       pool.configure(mode="wifi")
+       pool.configure(mode="wifi", csi_acquisition={"acquire_csi_force_lltf": True})
        receiver = pool.wifi
-       receiver.set_csi_acquisition_config({"acquire_csi_force_lltf": True})
-       pool.calibrate(duration=2)
+       pool.calibrate(wifi={"duration": 2})
 
        def handle_csi(cluster):
            calibrated = receiver.apply_calibration(cluster, "lltf")
@@ -75,10 +112,10 @@ The example requests L-LTF estimates for all supported OFDM packet formats.
 The callback skips packets without L-LTF CSI, such as 802.11b packets.
 To estimate direction from several packets, group the calibrated CSI by
 transmitter and clock group. See :doc:`beamforming` for how to combine
-measurements with missing antennas or different antenna feeds.
+measurements with missing sensors or different antenna feeds.
 
 :class:`Pool <espargos.pool.Pool>` manages connections and cleanup. :attr:`pool.wifi <espargos.pool.Pool.wifi>` supplies a shared
-:class:`WiFiTransceiver <espargos.wifi.transceiver.WiFiTransceiver>` for packet processing. For antenna selections, combined arrays and
+:class:`WiFiTransceiver <espargos.wifi.transceiver.WiFiTransceiver>` for packet processing. For sensor selections, combined arrays and
 mixed RX/TX operation, see :doc:`pool`.
 
 .. _wifi-packet-matching:
@@ -100,7 +137,7 @@ observations already associated with a packet suffice for that application.
 
 To require all configured WiFi receivers across the pool, subscribe with
 ``accept_when=lambda packet: packet.expected_sensors_present``. To accept a packet as soon as at
-least one antenna in each of the three locations has reported CSI::
+least one sensor in each of the three locations has reported CSI::
 
    def heard_at_all_locations(packet):
        seen = packet.completion  # axes: board, row, column
@@ -114,14 +151,16 @@ Processing CSI reports
 
 The lower-level classes remain available for custom integrations:
 
-**The** :class:`.Board` **class** represents one ESPARGOS controller.
+**The** :class:`Board <espargos.board.Board>` **class** represents one ESPARGOS controller.
 It connects to the controller and receives measurements from its sensors over Ethernet or USB.
-WiFi reception settings and individual CSI messages are available through :attr:`~espargos.board.Board.wifi_rx`.
-The optional :attr:`~espargos.board.Board.wifi_tx` interface controls scheduled WiFi transmissions.
-Most CSI applications use :class:`.WiFiTransceiver`, even when working with only one ESPARGOS device.
+Individual CSI messages and the board-level WiFi reception interface are available through ``board.wifi_rx``.
+The ``board.wifi_tx`` interface is the board-level counterpart for scheduled WiFi transmissions.
+Settings written on a board directly bypass the pool's calibration tracking, so prefer ``pool.configure()``.
+Most CSI applications use :class:`WiFiTransceiver <espargos.wifi.transceiver.WiFiTransceiver>`, even when working with only one ESPARGOS device.
 
 Obtain receivers through :attr:`pool.wifi <espargos.pool.Pool.wifi>` or :attr:`pool.iq_rx <espargos.pool.Pool.iq_rx>`. They share the connections
-and processing lifecycle owned by the pool.
+and processing lifecycle owned by the pool. Receivers deliver and correct data.
+Hardware settings, calibration and transmission belong to the pool.
 Call :meth:`pool.start_processing() <espargos.pool.Pool.start_processing>` to run callbacks in the background, or call
 :meth:`pool.run() <espargos.pool.Pool.run>` regularly from your own loop. Backlogs collect data through
 callbacks and do not own a worker thread.
@@ -130,7 +169,7 @@ Use ``timeout=0`` when integrating with a GUI or another event loop that must ne
 
 With CSI Backlog
 ----------------
-Use :class:`.CSIBacklog` when you need a window of recent packets. It stores
+Use :class:`CSIBacklog <espargos.wifi.backlog.CSIBacklog>` when you need a window of recent packets. It stores
 the fields you select, such as CSI, timestamps or RSSI, up to the number of
 packets given by ``size``.
 
@@ -140,10 +179,9 @@ packets given by ``size``.
   import time
 
   with espargos.Pool("192.168.1.2") as pool:
-      pool.configure(mode="wifi")
+      pool.configure(mode="wifi", csi_acquisition={"acquire_csi_force_lltf": True})
       receiver = pool.wifi
-      receiver.set_csi_acquisition_config({"acquire_csi_force_lltf": True})
-      pool.calibrate(duration=2)
+      pool.calibrate(wifi={"duration": 2})
       backlog = espargos.CSIBacklog(
           receiver.measurements,
           fields=["lltf"],
@@ -161,7 +199,7 @@ packets given by ``size``.
       finally:
           backlog.close()
 
-The backlog supports multiple data fields that can be retrieved using the :meth:`~espargos.wifi.backlog.CSIBacklog.get` method:
+The backlog supports multiple data fields that can be retrieved using the :meth:`~espargos.delivery.backlog.SensorBacklog.get` method:
 
 * ``lltf`` - L-LTF CSI data
 * ``ht20`` - CSI on the primary 20 MHz channel. For an HT40 packet the two
@@ -173,7 +211,7 @@ The backlog supports multiple data fields that can be retrieved using the :meth:
 * ``host_timestamp`` - Host timestamps
 * ``mac`` - Source MAC addresses
 
-You can also use :meth:`~espargos.wifi.backlog.CSIBacklog.get_multiple` to retrieve multiple fields atomically.
+You can also use :meth:`~espargos.delivery.backlog.SensorBacklog.get_multiple` to retrieve multiple fields atomically.
 
 Advanced Usage
 --------------

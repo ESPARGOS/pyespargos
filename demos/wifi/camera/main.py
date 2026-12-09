@@ -26,12 +26,12 @@ class CSICameraDemo(CSICamera, ESPARGOSWiFiApplication):
 
     @QtCore.pyqtSlot(str)
     def setMacFilter(self, mac):
-        self.receiver.set_mac_filter({"enable": True, "mac": mac})
+        self.pool.configure(mac_filter=mac)
         self.pooldrawer.configManager().set({"mac_filter": {"enable": True, "mac": mac}})
 
     @QtCore.pyqtSlot()
     def clearMacFilter(self):
-        self.receiver.clear_mac_filter()
+        self.pool.configure(mac_filter=False)
         self.pooldrawer.configManager().set({"mac_filter": {"enable": False}})
 
 

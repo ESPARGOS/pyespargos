@@ -8,6 +8,11 @@ pytest.importorskip("PyQt6")
 from demos.iq.camera.main import EspargosIQCamera
 
 
+def capture_reader(trigger):
+    """The camera's view of the first board: every sensor receives IQ with trigger()."""
+    return dict(_read_capture=lambda: [{"mode": "iq_rx", "trigger": trigger()}] * 8, _capture_settings=EspargosIQCamera._capture_settings)
+
+
 def test_threshold_update_cannot_restore_a_stale_trigger_mode():
     applied = []
     old = {"mode": "signal", "threshold": 64}
@@ -17,7 +22,7 @@ def test_threshold_update_cannot_restore_a_stale_trigger_mode():
         _noise_power=None,
         _capture_time=0,
         iqcontrol=SimpleNamespace(referenceBusy=False, _reference_io_lock=threading.Lock(), apply_capture_patch=applied.append),
-        receiver=SimpleNamespace(get_config=lambda: {"trigger": current}, apply_config=applied.append),
+        **capture_reader(lambda: current),
     )
     EspargosIQCamera._adjust_trigger_threshold(app, {"trigger": old})
     assert applied == []
@@ -34,7 +39,7 @@ def test_threshold_update_preserves_a_new_manual_threshold():
         _noise_power=None,
         _capture_time=0,
         iqcontrol=SimpleNamespace(referenceBusy=False, _reference_io_lock=threading.Lock(), apply_capture_patch=applied.append),
-        receiver=SimpleNamespace(get_config=lambda: {"trigger": {"mode": "signal", "threshold": 128}}, apply_config=applied.append),
+        **capture_reader(lambda: {"mode": "signal", "threshold": 128}),
     )
     EspargosIQCamera._adjust_trigger_threshold(app, {"trigger": {"mode": "signal", "threshold": 64}})
     assert applied == []
@@ -47,7 +52,7 @@ def test_late_repaired_capture_cannot_rewind_live_camera():
 
     app = SimpleNamespace(
         _stop=threading.Event(),
-        receiver=SimpleNamespace(calibrating=False, calibration_applies_to=lambda _: True),
+        receiver=SimpleNamespace(calibrating=False, reference_id=lambda _: "reference"),
         _latest_signal_position=None,
         dropped_captures=0,
         queue_dropped_captures=0,
@@ -73,17 +78,19 @@ def test_camera_chooses_supported_trigger_and_sends_only_its_fields(monkeypatch,
     from demos.iq.common.application import IQCaptureApplication
 
     patches = []
-    owner = SimpleNamespace(boards=[None] * boards)
+    owner = SimpleNamespace(boards=[None] * boards, configure=lambda **settings: patches.append(settings))
     capture = dict(EspargosIQCamera.DEFAULT_CONFIG["capture"])
     capture["trigger"] = {**capture["trigger"], "mode": mode}
     config = SimpleNamespace(get=lambda _: capture)
     # Real QObject type for the base-class call, without opening a GUI.
     app = EspargosIQCamera.__new__(EspargosIQCamera)
     app.appconfig = config
-    receiver = SimpleNamespace(apply_config=patches.append)
+    receiver = object()
     monkeypatch.setattr(IQCaptureApplication, "_create_receiver", lambda self, pool: receiver)
     assert app._create_receiver(owner) is receiver
-    trigger = patches[0]["trigger"]
+    assert patches[0]["frequency_hz"] == 2472000000 and patches[0]["feed"] == "antenna_r" and "trigger" not in patches[0]
+    assert list(patches[1]) == ["trigger"]
+    trigger = patches[1]["trigger"]
     assert trigger["mode"] == expected
     assert ("capture_chunks" in trigger) == (expected == "signal")
     assert ("interval_chunks" in trigger) == (expected != "signal")
@@ -103,7 +110,7 @@ def test_auto_threshold_respects_firmware_limits(power, age, quiet, expected):
         _noise_power=np.array([power]) if power is not None else None,
         _capture_time=time.monotonic() - age,
         iqcontrol=SimpleNamespace(referenceBusy=False, _reference_io_lock=threading.Lock(), apply_capture_patch=updates.append),
-        receiver=SimpleNamespace(get_config=lambda: {"trigger": trigger}, apply_config=updates.append),
+        **capture_reader(lambda: trigger),
     )
     EspargosIQCamera._adjust_trigger_threshold(app, {"trigger": trigger})
     assert updates == [{"trigger": {**trigger, "threshold": expected}}]
@@ -111,22 +118,21 @@ def test_auto_threshold_respects_firmware_limits(power, age, quiet, expected):
 
 @pytest.mark.parametrize("reboot", [False, True])
 def test_reconnect_restores_requested_settings_only_after_role_loss(reboot):
-    from unittest.mock import Mock
+    from unittest.mock import Mock, call
 
     camera = EspargosIQCamera.__new__(EspargosIQCamera)
     camera.pool = Mock()
-    healthy, disconnected = Mock(), Mock()
-    healthy.iq.get_config.return_value = {"modes": ["iq_rx"] * 8}
-    disconnected.iq.get_config.return_value = {"modes": ["wifi" if reboot else "iq_rx"] * 8}
-    camera.pool.boards = [healthy, disconnected]
+    modes = ["iq_rx"] * 8 + ["wifi" if reboot else "iq_rx"] * 8
+    camera.pool.configuration.return_value = {sensor: {"mode": mode} for sensor, mode in enumerate(modes)}
     camera.receiver = Mock()
     from demos.iq.common.application import IQController
 
     camera.pool.iq_rx = camera.receiver
-    camera.iqcontrol = IQController(camera.pool, capture_config={"rf_freq_hz": 2457000000, "trigger": {"mode": "interval"}})
+    camera.iqcontrol = IQController(camera.pool, capture_config={"frequency_hz": 2457000000, "trigger": {"mode": "interval"}})
     camera.iqcontrol._check_calibration_config = Mock()
     camera.iqcontrol.apply_config_json('{"rx_gain": 28}')
-    camera.receiver.apply_config.reset_mock()
+    camera.pool.configure.assert_called_once_with(rx_gain=28)
+    camera.pool.configure.reset_mock()
     camera.iqcontrol._set_sync_needed(False)
     camera._latest_signal_position = (3, 45, 56)
     camera._reconnect_capture()
@@ -134,38 +140,36 @@ def test_reconnect_restores_requested_settings_only_after_role_loss(reboot):
     camera.receiver.clear_chunks.assert_called_once()
     assert camera._latest_signal_position is None
     if reboot:
-        camera.pool.configure.assert_called_once_with(mode="iq_rx")
-        camera.receiver.apply_config.assert_called_once_with({"rf_freq_hz": 2457000000, "rx_gain": 28, "trigger": {"mode": "interval"}})
+        assert camera.pool.configure.call_args_list == [call(mode="iq_rx", frequency_hz=2457000000, rx_gain=28), call(trigger={"mode": "interval"})]
         assert camera.iqcontrol.syncNeeded
     else:
         camera.pool.configure.assert_not_called()
-        camera.receiver.apply_config.assert_not_called()
         assert not camera.iqcontrol.syncNeeded
 
 
 def test_feed_change_discards_old_image_and_gain_edit_preserves_it():
     from unittest.mock import Mock
 
-    camera = SimpleNamespace(_display_feed=2, clearImage=Mock(), iqcontrol=SimpleNamespace(syncNeeded=False))
-    for patch in ({"rx_gain": 31}, {"rf_switch": 2}, {"rf_switch": 3}):
+    camera = SimpleNamespace(_display_feed="antenna_r", clearImage=Mock(), iqcontrol=SimpleNamespace(syncNeeded=False))
+    for patch in ({"rx_gain": 31}, {"feed": "antenna_r"}, {"feed": "antenna_l"}):
         EspargosIQCamera._capture_config_applied(camera, patch)
     camera.clearImage.assert_called_once()
-    assert camera._display_feed == 3
+    assert camera._display_feed == "antenna_l"
 
 
 def test_rejected_startup_settings_release_hardware_before_pool_closes(monkeypatch):
-    from unittest.mock import Mock
+    from unittest.mock import Mock, call
     from demos.iq.common.application import IQCaptureApplication
 
     owner = Mock(boards=[Mock(host="a", api_version=(5, 0))])
     receiver = Mock()
-    receiver.apply_config.side_effect = ValueError("holdoff outside range")
+    owner.configure.side_effect = [ValueError("holdoff outside range"), None]
     app = EspargosIQCamera.__new__(EspargosIQCamera)
     app.appconfig = SimpleNamespace(get=lambda _: EspargosIQCamera.DEFAULT_CONFIG["capture"])
     monkeypatch.setattr(IQCaptureApplication, "_create_receiver", lambda self, pool: receiver)
     with pytest.raises(ValueError, match="holdoff"):
         app._create_receiver(owner)
-    owner.configure.assert_called_once_with(mode="wifi")
+    assert len(owner.configure.call_args_list) == 2 and owner.configure.call_args_list[1] == call(mode="wifi")
 
 
 def test_partial_array_role_change_is_unwound_before_pool_closes():
@@ -180,7 +184,6 @@ def test_partial_array_role_change_is_unwound_before_pool_closes():
     assert pool.configure.call_args_list == [call(mode="iq_rx"), call(mode="wifi")]
     for board in pool.boards:
         assert board.set_controller_mode.call_args_list == [call(m) for m in ("iq", "wifi")]
-    pool.iq_rx.apply_config.assert_not_called()
 
 
 def test_queued_initialization_after_shutdown_cannot_reopen_the_pool():
@@ -200,7 +203,7 @@ def test_signal_previews_use_one_grid_and_never_rewind_a_complete_capture():
     camera._pending = queue.Queue(maxsize=1)
     camera._latest_signal_position = None
     camera.dropped_captures = camera.queue_dropped_captures = camera.late_captures = 0
-    camera.receiver = SimpleNamespace(calibrating=False, calibration_applies_to=lambda _: True)
+    camera.receiver = SimpleNamespace(calibrating=False, reference_id=lambda _: "reference")
 
     def part(event, offset):
         cluster = _cluster(event, offset, chunk_count=56)
@@ -247,16 +250,17 @@ def test_silent_scheduled_capture_and_role_loss(mode, period, role, expect_statu
     import time
     from unittest.mock import Mock
 
-    config = {"modes": ["iq_rx"] * 8, "trigger": {"mode": mode, "interval_chunks": period}, "adc_decimation": 1}
-    second = Mock()
-    second.iq.get_config.return_value = {"modes": [role] * 8}
-    state = SimpleNamespace(pool=SimpleNamespace(boards=[Mock(), second]), _capture_time=time.monotonic() - 10, iqcontrol=Mock(syncNeeded=False))
-    status = EspargosIQCamera._receiver_status(state, config)
+    rows = [{"mode": "iq_rx", "trigger": {"mode": mode, "interval_chunks": period}, "sample_rate_hz": 80e6}] * 8
+    pool = Mock(hosts=["first", "second"])
+    pool.select.return_value.configuration.return_value = {sensor: {"mode": role} for sensor in range(8)}
+    state = SimpleNamespace(pool=pool, _capture_time=time.monotonic() - 10, iqcontrol=Mock(syncNeeded=False), _capture_settings=EspargosIQCamera._capture_settings)
+    status = EspargosIQCamera._receiver_status(state, rows)
     if expect_status:
         assert status
+        pool.select.assert_called_once_with(boards=["second"])
     else:
         assert status is None
-        second.iq.get_config.assert_not_called()
+        pool.select.assert_not_called()
     if role != "iq_rx":
         state.iqcontrol._set_sync_needed.assert_called_once_with(True)
     else:

@@ -79,6 +79,7 @@ def refresh(owner, timeout):
         final = [_rpc(b, "iq/tx") for b in boards]
         if any((x["boot_id"], x["origin_ns"]) != (y["boot_id"], y["origin_ns"]) for old, new in zip(after, final) for x, y in zip(old["sensors"], new["sensors"])):
             raise RuntimeError("Sensor restarted while transferring calibration")
+
         def swap(current):
             if current is not calibration:
                 raise RuntimeError("A calibration was invalidated while transferring sample origins")

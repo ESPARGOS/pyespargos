@@ -6,6 +6,8 @@ import time
 from types import SimpleNamespace
 import unittest
 
+from test_camera_controls import iq_calibration, iq_pool
+
 
 @unittest.skipUnless(importlib.util.find_spec("PyQt6"), "requires optional demo dependencies")
 class ReferenceControllerTests(unittest.TestCase):
@@ -27,12 +29,12 @@ class ReferenceControllerTests(unittest.TestCase):
             calls.append("sync")
             synced.set()
 
-        receiver = SimpleNamespace(set_reference_tone=tone, measurements=SimpleNamespace(subscribe=lambda cb: None))
-        controller = IQController(SimpleNamespace(iq_rx=receiver, boards=[], calibrate=sync))
+        reference = SimpleNamespace(configure=tone, configuration=lambda: {})
+        controller = IQController(iq_pool(reference=reference, configuration=lambda per_sensor: {}, calibrate=sync))
         try:
-            controller.reference_apply("cw", 2437, 7.5)
+            controller.reference_apply("tone", 2437, 7.5)
             self.assertTrue(entered.wait(2))
-            controller.reference_apply("cw", 2440, 7.5)
+            controller.reference_apply("tone", 2440, 7.5)
             controller.sync_async()
             controller.sync_async()
             self.assertTrue(controller.referenceBusy)
@@ -53,25 +55,18 @@ class ReferenceControllerTests(unittest.TestCase):
         from demos.iq.common.application import IQController
 
         callbacks = []
-        receiver = SimpleNamespace(
-            measurements=SimpleNamespace(subscribe=callbacks.append),
-            calibration=SimpleNamespace(phase_offsets=[0.0]),
-            calibration_center_frequency=2437e6,
-            calibration_sample_rate=80e6,
-            calibration_applies_to=lambda capture: capture == "valid",
-            apply_config=lambda config: None,
-        )
-        controller = IQController(SimpleNamespace(iq_rx=receiver, configure=lambda **kwargs: None))
+        receiver = SimpleNamespace(measurements=SimpleNamespace(subscribe=callbacks.append), reference_id=lambda capture: "reference" if capture == "valid" else None)
+        controller = IQController(iq_pool(receiver, iq_calibration(frequency_hz=2437e6), configure=lambda **kwargs: None))
         self.assertTrue(controller.syncNeeded)
         controller._begin_reference()
         controller._end_reference(True)
         self.assertFalse(controller.syncNeeded)
         controller.apply_config_json('{"rx_gain": 40}')
         self.assertFalse(controller.syncNeeded)
-        controller.apply_config_json('{"adc_decimation": 4}')
+        controller.apply_config_json('{"sample_rate_hz": 20000000}')
         self.assertTrue(controller.syncNeeded)
         controller._end_reference(True)
-        controller.apply_config_json('{"receivers": [{"rf_freq_hz": 2438000000}]}')
+        controller.apply_config_json('{"frequency_hz": 2438000000}')
         self.assertTrue(controller.syncNeeded)
         controller.set_apply_calibration(True)
         self.assertTrue(controller.apply_calibration)
@@ -110,17 +105,15 @@ class ReferenceControllerTests(unittest.TestCase):
         from demos.iq.common.application import IQController
 
         calls = []
-        receiver = SimpleNamespace(
-            measurements=SimpleNamespace(subscribe=lambda cb: None),
-            master_board=SimpleNamespace(iq=SimpleNamespace(set_reference=lambda *args: calls.append(args))),
-            set_reference_tone=lambda **kwargs: calls.append(kwargs),
-        )
-        controller = IQController(SimpleNamespace(iq_rx=receiver))
-        controller._apply_tone_request("iq", 2437, 7.5)
-        self.assertEqual(calls[-1], ("iq", 2437000000, 30))
-        controller._apply_tone_request("iq", 2640, 7.5)
-        self.assertEqual(calls[-1], ("iq", 2640000000, 30))
+        reference = SimpleNamespace(configure=lambda signal, **settings: calls.append((signal, settings)), configuration=lambda: {"approximate": False, "frequency_hz": 2600e6})
+        controller = IQController(iq_pool(reference=reference))
+        controller._apply_tone_request("noise", 2437, 7.5)
+        self.assertEqual(calls[-1], ("noise", {"frequency_hz": 2437000000, "backoff_db": 7.5}))
+        controller._apply_tone_request("noise", 2640, 7.5)
+        self.assertEqual(calls[-1], ("noise", {"frequency_hz": 2640000000, "backoff_db": 7.5}))
         with self.assertRaises(ValueError):
-            controller._apply_tone_request("iq", 2641, 7.5)
+            controller._apply_tone_request("noise", 2641, 7.5)
+        controller._apply_tone_request("tone", 2600, 25)
+        self.assertEqual(calls[-1], ("tone", {"frequency_hz": 2600000000, "backoff_db": 20.0}))
         controller._apply_tone_request("off", 2437, 7.5)
-        self.assertEqual(calls[-1], {"enable": False})
+        self.assertEqual(calls[-1], ("off", {}))

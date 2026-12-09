@@ -702,6 +702,8 @@ class WiFiIQReceiver(ClusterAssembler):
                     measured = self._measure_reference(board_index, timeout, restore, indices)
                 group = self._owner._publish_calibration(self._reference_group(board_index, measured))
                 self._sessions[board_index] = _Session(measured["generation"], measured["clock_epoch"], measured["frequency"], measured["timing"], group.reference_id)
+                # The measurement itself is the latest observation of these sensors.
+                self._tracked = {**self._tracked, **{c.state.sensor: c.state for c in group.corrections}}
                 groups.append(group)
         return Calibration(tuple(groups), {"method": "wifi-iq-reference"})
 

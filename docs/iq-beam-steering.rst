@@ -12,15 +12,15 @@ For faster changes, precise timing or a repeating sweep, choose one of two
 ways to steer the beam while its waveform plays.
 
 * **Interactive updates.** Call ``tx.steer({beam: direction})`` whenever you
-  have a new direction, for example to follow a moving receiver. Updates
+  have another direction, for example to follow a moving receiver. Updates
   travel over the pool's UDP or WebSocket connection. You can give an update
-  a playback timestamp to synchronize it across antennas in one :ref:`clock group <pool-clock-groups>`.
+  a playback timestamp to synchronize it across sensors in one :ref:`clock group <pool-clock-groups>`.
 * **Prepared scans.** Upload directions and dwell times once with
   ``tx.prepare_steering()``. The sensors can repeat the scan on their own,
   for example while you measure received power at each angle.
 
 A direction can be a :class:`~espargos.steering.Beamspace` direction or explicit
-per-antenna :class:`~espargos.steering.Weights`. The live stream has its own
+per-sensor :class:`~espargos.steering.Weights`. The live stream has its own
 beam. See :ref:`steering the streamed beam <iq-stream-beam-direction>`.
 
 .. _iq-loop-steering-clock:
@@ -57,7 +57,7 @@ With an open pool configured for 80 MSa/s IQ transmission::
                       steering=Beamspace.from_angles(20, 10))
        scanning = tx.signals.add(waveform=LFM(-35e6, 35e6, duration_s=0.2e-6, delay_s=1.6e-6),
                                  amplitude=0.05)
-   pool.calibrate(tx_method="reciprocity", path="reference")
+   pool.calibrate(iq_tx={"method": "reciprocity", "path": "reference"})
 
    azimuths = range(-60, 61, 5)
    sweep = []
@@ -118,24 +118,24 @@ continuous stream of updates. UDP delivery is best effort. If a datagram is lost
 update has played, the sensor can only confirm that newer update.
 
 A running sweep controls the cyclic beams named in its table. You can steer
-another cyclic beam on the same antennas while the sweep continues. Stop
+another cyclic beam on the same sensors while the sweep continues. Stop
 the sweep before steering a beam in its table. For timed interactive updates,
 wait for the receipt before sending another update to the same sensors.
 
 Rapid changes apply during playback. Preparing the waveforms again restores
-the signal’s configured direction and per-antenna delays.
-Prepare a new table after replacing a waveform or changing beam assignments.
+the signal’s configured direction and per-sensor delays.
+Prepare another table after replacing a waveform or changing beam assignments.
 Sequence uploads, starts, stops and completion checks use HTTP. Interactive
 receipts use sensor status from the open connection and recover missing
 reports over HTTP. A prepared sequence needs no host stream during playback.
 
-Per-antenna weights
--------------------
+Per-sensor weights
+------------------
 
 An explicit coefficient multiplies the signal's configured amplitude. A
-missing antenna in a ``Weights`` mapping has unit weight. A zero silences that
-antenna's contribution to the signal. Sensor objects identify both board
-and sensor, including when several boards use the same sensor ID.
+missing sensor in a ``Weights`` mapping has unit weight. A zero silences that
+sensor's contribution to the signal. Sensor objects identify both board
+and sensor, including when several boards use the same sensor index.
 
 .. code-block:: python
 
@@ -147,7 +147,7 @@ and sensor, including when several boards use the same sensor ID.
 
 Prepared weights are stored as signed 16-bit I and Q values. Every addressed
 sensor checks the combined magnitude budget of its beams. Its calibrated
-waveform synthesis and fixed per-antenna delays are shared by the prepared
+waveform synthesis and fixed per-sensor delays are shared by the prepared
 and interactive paths.
 
 Independent arrays
@@ -158,7 +158,7 @@ Independent arrays
    :width: 430px
    :align: center
 
-Signals assigned to disjoint antennas can use independent programs. For
+Signals assigned to disjoint sensors can use independent programs. For
 example, after configuring ``left`` and ``right`` on separate boards::
 
    left_scan = tx.prepare_steering([

@@ -3,8 +3,8 @@
 """Shared Qt controls for IQ demos.
 
 IQController runs Pool configuration and calibration calls without blocking
-QML. Receiver-specific controls, such as capture triggers and reference tones,
-use Pool.iq. ESPARGOSIQApplication connects these controls to the common shell.
+QML. Capture settings use ``pool.configure(...)`` names and reference tones use
+``pool.reference``. ESPARGOSIQApplication connects these controls to the common shell.
 """
 
 import json
@@ -12,17 +12,28 @@ import logging
 import signal
 import threading
 
-import numpy as np
 import PyQt6.QtCore
 
 from demos.common.application import ESPARGOSApplication
 
 from espargos import Pool
-from espargos.iq.calibration import tone as iq_tone
-from espargos.iq.rx.stream import receive_sample_rate
-from espargos.iq.rx.receiver import IQReceiver, iq_receiver_config
+from espargos.iq.rx.stream import IQ_RX_STREAM_RATES
+from espargos.iq.rx.receiver import IQReceiver
 
-__all__ = ["ESPARGOSIQApplication", "IQCaptureApplication", "IQController"]
+__all__ = ["ESPARGOSIQApplication", "IQCaptureApplication", "IQController", "configure_capture"]
+
+
+def configure_capture(selection, **settings):
+    """Apply a complete set of IQ receive settings, whatever the receivers used before.
+
+    A sample rate or filter can select the trigger itself, for example when
+    the receivers leave digital downsampling. The requested trigger therefore
+    follows in a second call.
+    """
+    trigger = settings.pop("trigger", None)
+    selection.configure(**settings)
+    if trigger is not None:
+        selection.configure(trigger=trigger)
 
 
 class IQController(PyQt6.QtCore.QObject):
@@ -100,21 +111,17 @@ class IQController(PyQt6.QtCore.QObject):
             self.syncNeededChanged.emit()
 
     def _observe_capture(self, capture):
-        if not self._reference_busy and not self.receiver.calibration_applies_to(capture):
+        if not self._reference_busy and self.receiver.reference_id(capture) is None:
             self._set_sync_needed(True)
 
     def _check_calibration_config(self, config):
-        center = self.receiver.calibration_center_frequency
-        rate = self.receiver.calibration_sample_rate
-        frequencies = [r.get("rf_freq_hz", center) for r in config.get("receivers", [])]
-        frequencies.append(config.get("rf_freq_hz", center))
-        capture_rate = rate
-        if config.get("trigger", {}).get("mode") == "downsample" or "adc_decimation" in config:
-            capture_rate = receive_sample_rate(config)
-        elif "bluetooth_sample_rate_hz" in config:
-            capture_rate = config["bluetooth_sample_rate_hz"]
-        calibration = self.receiver.calibration
-        if calibration is None or not np.all(np.isfinite(calibration.phase_offsets)) or any(f != center for f in frequencies) or capture_rate != rate:
+        """Require a new sync when a sensor has no stored correction for these settings."""
+        states = {c.state.sensor: c.state for group in self.pool.calibrations.select(mode="iq_rx").groups for c in group.corrections}
+        stale = any(sensor not in states for sensor in self.pool.sensors)
+        for key in ("frequency_hz", "sample_rate_hz"):
+            if key in config:
+                stale = stale or any(getattr(state, key) != config[key] for state in states.values())
+        if stale:
             self._set_sync_needed(True)
 
     def _begin_reference(self):
@@ -204,7 +211,7 @@ class IQController(PyQt6.QtCore.QObject):
 
     def _apply_config(self, config):
         try:
-            # The IQ API accepts one patch for tuning, gain, path and trigger.
+            # One configure() call takes tuning, gain, path and trigger.
             # Apply coupled changes together so the sensors never briefly run
             # a new trigger on the previous path or sample rate.
             with self._reference_io_lock:
@@ -215,7 +222,7 @@ class IQController(PyQt6.QtCore.QObject):
             self.configApplied.emit(config)
             self.configChanged.emit(config)
         except Exception as e:
-            self.logger.error(f"set_iq_control failed: {e}")
+            self.logger.error(f"Receiver configuration failed: {e}")
             self.configFailed.emit(str(e))
             self.request_config()
 
@@ -232,7 +239,7 @@ class IQController(PyQt6.QtCore.QObject):
                 with self._reference_io_lock:
                     if self._closing or self._reference_busy:
                         return
-                    config = self.receiver.get_config()
+                    config = self.capture_settings()
                 self._check_calibration_config(config)
                 self.configChanged.emit(config)
                 self.configSnapshot.emit(json.dumps(config))
@@ -259,20 +266,37 @@ class IQController(PyQt6.QtCore.QObject):
 
     # ---- combined synchronization and calibration ----
 
+    def capture_settings(self):
+        """Read the IQ receive settings shared by the pool, as ``pool.configure()`` accepts them.
+
+        ``feed`` is None when the receivers use different RF paths.
+        """
+        rows = [row for row in self.pool.configuration(per_sensor=True).values() if row["mode"] == "iq_rx"]
+        if not rows:
+            raise RuntimeError("No sensor is in IQ receive mode")
+        config = dict(rows[0])
+        if any(row["feed"] != config["feed"] for row in rows):
+            config["feed"] = None
+        return config
+
     def apply_capture_patch(self, config):
         """Apply and remember a receiver edit while the caller holds the I/O lock."""
-        self.receiver.apply_config(config)
-        if self._desired_capture is not None:
-            self._desired_capture.update(config)
+        self.pool.configure(**config)
+        desired = self._desired_capture
+        if desired is not None:
+            streamed = desired.get("sample_rate_hz") in IQ_RX_STREAM_RATES
+            desired.update(config)
+            if streamed and "sample_rate_hz" not in config and desired.get("trigger", {}).get("mode") != "downsample":
+                # Leaving digital downsampling keeps the Bluetooth path at its input rate.
+                desired["sample_rate_hz"] = 1600000
 
     def ensure_capture_mode(self):
         """Called under the reference I/O lock before calibration or after reconnect."""
-        if all(mode == "iq_rx" for board in self.pool.boards for mode in board.iq.get_config()["modes"]):
+        if all(row["mode"] == "iq_rx" for row in self.pool.configuration(per_sensor=True).values()):
             return
         if self._desired_capture is None:
             raise RuntimeError("Receiver left IQ mode. Restart the IQ demo to restore its capture settings.")
-        self.pool.configure(mode="iq_rx")
-        self.receiver.apply_config(self._desired_capture)
+        configure_capture(self.pool, mode="iq_rx", **self._desired_capture)
         self._set_sync_needed(True)
 
     @PyQt6.QtCore.pyqtSlot()
@@ -311,14 +335,14 @@ class IQController(PyQt6.QtCore.QObject):
     # ---- reference tone ----
 
     @PyQt6.QtCore.pyqtSlot(str, float, float)
-    def reference_apply(self, mode, freq_mhz, atten_db):
-        """Queue the latest Off/CW/noise request without blocking the GUI."""
-        if mode not in ("off", "cw", "iq"):
-            raise ValueError("Unknown reference mode")
+    def reference_apply(self, signal, freq_mhz, atten_db):
+        """Queue the latest off/tone/noise request without blocking the GUI."""
+        if signal not in ("off", "tone", "noise"):
+            raise ValueError("Unknown reference signal")
         if self._reference_busy or self._closing:
             return
         with self._tone_state_lock:
-            self._tone_pending = (mode, float(freq_mhz), float(atten_db))
+            self._tone_pending = (signal, float(freq_mhz), float(atten_db))
             if self._tone_busy:
                 return  # in-flight worker will pick up the latest
             self._tone_busy = True
@@ -343,31 +367,30 @@ class IQController(PyQt6.QtCore.QObject):
             finally:
                 self.toneChanged.emit()
 
-    def _apply_tone_request(self, mode, freq_mhz, atten_db):
-        if mode == "off":
-            self.receiver.set_reference_tone(enable=False)
+    def _apply_tone_request(self, signal, freq_mhz, atten_db):
+        reference = self.pool.reference
+        if signal == "off":
+            reference.configure("off")
             return
-        backoff = int(round(max(0.0, min(atten_db, 20.0)) * 4))
+        backoff_db = round(max(0.0, min(atten_db, 20.0)) * 4) / 4
         freq_hz = freq_mhz * 1e6
-        if mode == "iq":
-            if not 2310e6 <= freq_hz <= 2640e6:
-                raise ValueError("Reference noise requires 2310–2640 MHz")
-            self.receiver.master_board.iq.set_reference("iq", freq_hz, backoff)
-        elif freq_hz <= iq_tone.TONE_MAX_HZ:
-            self.receiver.set_reference_tone(freq_hz, backoff_qdb=backoff)
-        else:
-            cap, f_expected, approximate = self.receiver.place_highband_tone(freq_hz, backoff_qdb=backoff)
-            if approximate:
-                self.logger.info(f"high-band tone at ~{f_expected:.0f} MHz (cap {cap}, target {freq_hz/1e6:.0f}; wandering band, drifts ±10+ MHz, read exact frequency off the waterfall)")
-            else:
-                self.logger.info(f"high-band tone at ~{f_expected:.0f} MHz (cap {cap}, target {freq_hz/1e6:.0f})")
+        if signal == "noise" and not 2310e6 <= freq_hz <= 2640e6:
+            raise ValueError("Reference noise requires 2310–2640 MHz")
+        reference.configure(signal, frequency_hz=freq_hz, backoff_db=backoff_db)
+        if signal == "tone":
+            state = reference.configuration()
+            if "approximate" in state:
+                # The controller's high-band oscillator range only approximates the requested frequency.
+                wandering = " (wandering band, drifts ±10+ MHz, read exact frequency off the waterfall)" if state["approximate"] else ""
+                self.logger.info(f"high-band tone at ~{state['frequency_hz'] / 1e6:.0f} MHz (target {freq_mhz:.0f}){wandering}")
 
     @PyQt6.QtCore.pyqtSlot(result=str)
     def tone_get_json(self):
+        """The reference state under the names ``pool.reference.configure()`` accepts."""
         try:
-            return json.dumps(self.receiver.get_reference_tone())
+            return json.dumps(self.pool.reference.configuration())
         except Exception as e:
-            self.logger.error(f"get_reference failed: {e}")
+            self.logger.error(f"Could not read the reference: {e}")
             return "{}"
 
 

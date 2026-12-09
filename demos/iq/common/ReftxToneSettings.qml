@@ -21,7 +21,7 @@ GridLayout {
 			return
 		if (modeSelect.currentIndex === 2 && parseFloat(freqField.text) > 2640)
 			freqField.text = "2640"
-		controller.reference_apply(["off", "cw", "iq"][modeSelect.currentIndex],
+		controller.reference_apply(["off", "tone", "noise"][modeSelect.currentIndex],
 		                          parseFloat(freqField.text) || 2437, attenSlider.value)
 	}
 
@@ -31,11 +31,12 @@ GridLayout {
 		_loading = true
 		try {
 			var t = JSON.parse(controller.tone_get_json())
-			modeSelect.currentIndex = Math.max(0, ["off", "cw", "iq"].indexOf(t.mode))
-			if (t.backoff_qdb !== undefined && t.mode !== "off") attenSlider.value = t.backoff_qdb / 4
-			if (t.freq_khz > 0)
+			// Reference packets ("packets") mean that neither a tone nor noise is active.
+			modeSelect.currentIndex = Math.max(0, ["off", "tone", "noise"].indexOf(t.signal))
+			if (t.backoff_db !== undefined) attenSlider.value = t.backoff_db
+			if (t.frequency_hz > 0)
 				// kHz resolution, trailing zeros trimmed ("2437", "2437.25")
-				freqField.text = Number((t.freq_khz / 1000).toFixed(3)).toString()
+				freqField.text = Number((t.frequency_hz / 1e6).toFixed(3)).toString()
 		} catch (e) {
 			console.warn("ReftxToneSettings: could not load tone state: " + e)
 		}

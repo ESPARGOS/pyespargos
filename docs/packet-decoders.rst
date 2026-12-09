@@ -5,12 +5,12 @@ A sensor can record the waveform of a Wi-Fi or Bluetooth LE packet. The
 decoder reads that waveform and looks for the packet's timing, header and
 identity. Use it when you have a saved IQ capture, for example to find the
 start of a Wi-Fi training sequence and compare the same part of the packet
-across antennas.
+across sensors.
 
 If a live receiver in your pool already gives you a packet's address or
 channel estimate, use those fields directly. The decoder operates on one
-antenna's capture at a time. The pool handles collecting reports from
-several antennas for you.
+sensor's capture at a time. The pool handles collecting reports from
+several sensors for you.
 
 ``espargos.packet_decoders`` is a Python wrapper around the
 `espargos-packet-decoders <https://github.com/ESPARGOS/espargos-packet-decoders>`_

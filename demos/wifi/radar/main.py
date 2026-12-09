@@ -8,6 +8,7 @@ import threading
 sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 
 from demos.wifi.common.application import ESPARGOSWiFiApplication
+from demos.wifi.common.wifi_transceiver_drawer import RF_SWITCH_FEEDS
 
 import espargos
 import espargos.constants
@@ -107,26 +108,32 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
         min_safe_start_s = max(0.0, -float(np.nanmin(calibration.timing_offsets))) + 1e-6
         effective_start_s = max(requested_start_s, min_safe_start_s)
         slot_s = self._get_schedule_ms("slot") / 1e3
-        sensor_shape = (espargos.constants.ROWS_PER_BOARD, espargos.constants.ANTENNAS_PER_ROW)
-        t0_by_sensor = effective_start_s + np.arange(espargos.constants.ANTENNAS_PER_BOARD, dtype=np.float64).reshape(sensor_shape) * slot_s
-        period_by_sensor = np.full(sensor_shape, self._get_schedule_ms("period") / 1e3, dtype=np.float64)
+        # Every board transmits in the same slots, ordered by sensor position.
+        offsets, macs = {}, {}
+        for board_index, board in enumerate(self.pool.boards):
+            for sensor_index in range(espargos.constants.ANTENNAS_PER_BOARD):
+                row, col = board.revision.sensor_index_to_row_col(sensor_index)
+                sensor = espargos.Sensor(board.host, sensor_index)
+                offsets[sensor] = effective_start_s + (row * espargos.constants.ANTENNAS_PER_ROW + col) * slot_s
+                macs[sensor] = f"72:61:64:61:{board_index:02x}:{sensor_index:02x}"
 
-        pool_tx_config = espargos.wifi.tx.schedule.build_tx_config(
-            calibration=calibration,
-            active_by_sensor=True,
-            t0_by_sensor=t0_by_sensor,
-            period_by_sensor=period_by_sensor,
-            tx_power=espargos.wifi.frames.WiFiTxPower(int(self.appconfig.get("tx_power"))),
-            tx_phy_mode=espargos.wifi.frames.WiFiPhyMode(int(self.appconfig.get("tx_phymode"))),
-            tx_rate=espargos.wifi.frames.WiFiPhyRate(int(self.appconfig.get("tx_rate"))),
-            rf_switch_state=espargos.hardware.sensor.RFSwitchState(int(self.appconfig.get("rfswitch_state"))),
+        self.pool.configure(
+            schedule={
+                "period_s": self._get_schedule_ms("period") / 1e3,
+                "offset_s": offsets,
+                "mac": macs,
+                "power": espargos.wifi.frames.WiFiTxPower(int(self.appconfig.get("tx_power"))),
+                "phy": espargos.wifi.frames.WiFiPhyMode(int(self.appconfig.get("tx_phymode"))),
+                "rate": espargos.wifi.frames.WiFiPhyRate(int(self.appconfig.get("tx_rate"))),
+                "feed": RF_SWITCH_FEEDS[espargos.hardware.sensor.RFSwitchState(int(self.appconfig.get("rfswitch_state")))],
+            }
         )
-        self.receiver.set_tx_config(pool_tx_config)
+        self.pool.start_transmission()
 
     @PyQt6.QtCore.pyqtSlot()
     def disableRadarSchedule(self):
         if hasattr(self, "pool"):
-            self.receiver.set_tx_config({"active_by_antid": [False] * espargos.constants.ANTENNAS_PER_BOARD})
+            self.pool.stop_transmission()
 
     def _subcarrier_frequencies(self, channel_primary) -> np.ndarray:
         if channel_primary != self._subcarrier_frequency_channel:

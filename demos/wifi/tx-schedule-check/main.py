@@ -14,6 +14,7 @@ sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 import espargos
 import espargos.constants
 from demos.wifi.common.application import ESPARGOSWiFiApplication
+from demos.wifi.common.wifi_transceiver_drawer import RF_SWITCH_FEEDS
 
 
 class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
@@ -61,7 +62,7 @@ class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
 
     def _finalize_pool_init(self, backlog_cb_predicate, calibrate):
         super()._finalize_pool_init(backlog_cb_predicate, calibrate)
-        self.receiver.set_tx_config({"active_by_antid": [False] * espargos.constants.ANTENNAS_PER_BOARD})
+        self.pool.stop_transmission()
         self._measure_reference(duration=2)
         self._residuals_us = np.full(np.prod(self.receiver.shape), np.nan, dtype=np.float64)
         self._residual_std_us = np.full_like(self._residuals_us, np.nan, dtype=np.float64)
@@ -118,18 +119,22 @@ class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
     def _normalize_mac(mac: str) -> str:
         return str(mac).replace(":", "").lower()
 
-    def _build_schedule_lookup(self, pool_tx_config: espargos.wifi.tx.schedule.WiFiTxConfig):
+    def _build_schedule_lookup(self, offsets: dict, macs: dict, period_s: float):
         schedule_by_source_mac = {}
         calibration = self.receiver.calibration
-        for board_index, (board_obj, board_config) in enumerate(zip(self.receiver.boards, pool_tx_config.board_configs)):
-            for antid, mac in enumerate(board_config["mac_by_antid"]):
+        time_scale = espargos.wifi.tx.schedule.WIFI_TX_TIME_SCALE
+        for board_index, board_obj in enumerate(self.receiver.boards):
+            for antid in range(espargos.constants.ANTENNAS_PER_BOARD):
+                sensor = espargos.Sensor(board_obj.host, antid)
                 row, col = board_obj.revision.sensor_index_to_row_col(antid)
-                reference_start_s = board_config["start_by_antid"][antid] / espargos.wifi.tx.schedule.WIFI_TX_TIME_SCALE - calibration.timing_offsets[board_index, row, col]
-                schedule_by_source_mac[self._normalize_mac(mac)] = {
+                # The controller starts each transmission at a whole time step of the sensor's own clock.
+                timing_offset = calibration.timing_offsets[board_index, row, col]
+                reference_start_s = round((offsets[sensor] + timing_offset) * time_scale) / time_scale - timing_offset
+                schedule_by_source_mac[self._normalize_mac(macs[sensor])] = {
                     "board_index": board_index,
                     "antid": antid,
                     "reference_start_s": reference_start_s,
-                    "period_s": board_config["period_by_antid"][antid] / espargos.wifi.tx.schedule.WIFI_TX_TIME_SCALE,
+                    "period_s": round(period_s * time_scale) / time_scale,
                 }
         self._radar_schedule_by_source_mac = schedule_by_source_mac
 
@@ -188,35 +193,42 @@ class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
             self.appconfig.set({"start_us": int(np.ceil(effective_start_s * 1e6))})
 
         slot_s = float(self.appconfig.get("slot_us")) / 1e6
-        sensor_shape = (espargos.constants.ROWS_PER_BOARD, espargos.constants.ANTENNAS_PER_ROW)
-        t0_by_sensor = effective_start_s + np.arange(espargos.constants.ANTENNAS_PER_BOARD, dtype=np.float64).reshape(sensor_shape) * slot_s
-        period_by_sensor = np.full(sensor_shape, float(self.appconfig.get("period_us")) / 1e6, dtype=np.float64)
+        period_s = float(self.appconfig.get("period_us")) / 1e6
+        # Sensors transmit in consecutive slots, ordered by their position on the board.
+        offsets, macs = {}, {}
+        for board_index, board in enumerate(self.pool.boards):
+            for sensor_index in range(espargos.constants.ANTENNAS_PER_BOARD):
+                row, col = board.revision.sensor_index_to_row_col(sensor_index)
+                sensor = espargos.Sensor(board.host, sensor_index)
+                offsets[sensor] = effective_start_s + (row * espargos.constants.ANTENNAS_PER_ROW + col) * slot_s
+                macs[sensor] = f"72:61:64:61:{board_index:02x}:{sensor_index:02x}"
 
         try:
-            pool_tx_config = espargos.wifi.tx.schedule.build_tx_config(
-                calibration=calibration,
-                active_by_sensor=True,
-                t0_by_sensor=t0_by_sensor,
-                period_by_sensor=period_by_sensor,
-                tx_power=espargos.wifi.frames.WiFiTxPower(int(self.appconfig.get("tx_power"))),
-                tx_phy_mode=espargos.wifi.frames.WiFiPhyMode(int(self.appconfig.get("tx_phymode"))),
-                tx_rate=espargos.wifi.frames.WiFiPhyRate(int(self.appconfig.get("tx_rate"))),
-                rf_switch_state=espargos.hardware.sensor.RFSwitchState(int(self.appconfig.get("rfswitch_state"))),
+            self.pool.configure(
+                schedule={
+                    "period_s": period_s,
+                    "offset_s": offsets,
+                    "mac": macs,
+                    "power": espargos.wifi.frames.WiFiTxPower(int(self.appconfig.get("tx_power"))),
+                    "phy": espargos.wifi.frames.WiFiPhyMode(int(self.appconfig.get("tx_phymode"))),
+                    "rate": espargos.wifi.frames.WiFiPhyRate(int(self.appconfig.get("tx_rate"))),
+                    "feed": RF_SWITCH_FEEDS[espargos.hardware.sensor.RFSwitchState(int(self.appconfig.get("rfswitch_state")))],
+                }
             )
-            self.receiver.set_tx_config(pool_tx_config)
+            self.pool.start_transmission()
         except Exception as exc:
             self._status_text = f"Failed to apply radar schedule: {exc}"
             self.statusTextChanged.emit()
             return
 
-        self._build_schedule_lookup(pool_tx_config)
+        self._build_schedule_lookup(offsets, macs, period_s)
         self._reset_packet_state()
         self._status_text = "Applied radar schedule for all 8 transmitters"
         self.statusTextChanged.emit()
 
     @PyQt6.QtCore.pyqtSlot()
     def disableRadarSchedule(self, update_status: bool = True):
-        self.receiver.set_tx_config({"active_by_antid": [False] * espargos.constants.ANTENNAS_PER_BOARD})
+        self.pool.stop_transmission()
         self._radar_schedule_by_source_mac = {}
         if update_status:
             self._status_text = "Disabled radar schedule"

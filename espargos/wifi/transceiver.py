@@ -174,8 +174,15 @@ class WiFiTransceiver(ClusterAssembler):
         formats = {"lltf": "lltf", "ht20": "ht20ltf", "ht40": "ht40ltf", "he20": "he20ltf"}
         if csi_format not in formats or not getattr(cluster, "has_" + formats[csi_format]):
             raise ValueError(f"Packet does not contain {csi_format} CSI")
-        correction = self._calibration_for(cluster, calibration=getattr(calibration, "snapshot", calibration))
+        calibration = getattr(calibration, "snapshot", calibration)
+        correction = self._calibration_for(cluster, calibration=calibration)
         if correction is None:
+            from .native.scoped_calibration import WiFiPacketCalibrations
+
+            available = WiFiPacketCalibrations(self.boards, calibration, cluster._capture_states) if calibration is not None else cluster._packet_calibrations
+            references = len(available.matching(cluster)) if available else 0
+            if references > 1:
+                raise CalibrationError(f"The reporting sensors use {references} separate phase references. Subscribe with sensors= for the sensors of one reference at a time")
             raise CalibrationError("No common WiFi calibration for the reporting sensors on this channel")
         return correction.apply(csi_format, getattr(cluster, "deserialize_csi_" + formats[csi_format])())
 

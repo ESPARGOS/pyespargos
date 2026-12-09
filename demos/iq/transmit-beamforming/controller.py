@@ -383,7 +383,7 @@ class IQTxController(QObject):
                             i, q = words & 1023, (words >> 10) & 1023
                             previews[index] = (key, (np.where(i >= 512, i - 1024, i) + 1j * np.where(q >= 512, q - 1024, q)) / 511)
                 self.steering_cleared = True
-                result = self.pool.calibrate(tx_method=method, path=path) if "calibrate" in kinds else None
+                result = self.pool.calibrate(iq_tx={"method": method, "path": path}) if "calibrate" in kinds else None
                 if "start" in kinds and not self.closing:
                     if not any("iq_tx" in m for m in modes):
                         raise ValueError("Select at least one IQ TX sensor.")

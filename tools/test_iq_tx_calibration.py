@@ -67,12 +67,12 @@ def main():
             pool.select(boards=board.host).configure(mode="iq_tx", frequency_hz=round(args.frequency * 1e6))
             wait(board, lambda s: all(x["enabled"] and x["applied_mode"] == "iq_tx" for x in s["sensors"]))
         began = time.monotonic()
-        result = pool.calibrate(tx_method=args.method, path=args.path)
+        result = pool.calibrate(iq_tx={"method": args.method, "path": args.path})
         elapsed = time.monotonic() - began
         for group in result.select(direction="tx").groups:
             for correction in group.corrections:
                 state = correction.state
-                print(f"{state.antenna.host} / {state.antenna.index}: " f"{correction.phase_rad * 180 / 3.141592653589793:.2f} degrees, " f"{correction.delay_s * state.sample_rate_hz:.4f} samples")
+                print(f"{state.sensor.host} / {state.sensor.index}: " f"{correction.phase_rad * 180 / 3.141592653589793:.2f} degrees, " f"{correction.delay_s * state.sample_rate_hz:.4f} samples")
         print(f"Validated {args.method} calibration: {result.diagnostics}")
         print(f"Calibration completed in {elapsed:.2f} seconds.")
         print("TX is calibrated and silent. Use Start on the IQ Transmission page to resume.")

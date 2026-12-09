@@ -9,9 +9,14 @@ WiFi Transmission
    confirming that you are legally permitted to transmit with the selected
    frequency, bandwidth, power and antenna configuration.
 
-ESPARGOS sensors can send WiFi packets on a repeating schedule. We use
-:attr:`pool.wifi <espargos.pool.Pool.wifi>` for both transmission and CSI reception: both operate in the
-same ``wifi`` sensor mode. There is no separate WiFi TX mode.
+ESPARGOS sensors can send WiFi packets on a repeating schedule. Transmission
+and CSI reception both operate in the same ``wifi`` sensor mode. There is no
+separate WiFi TX mode. Prepare a schedule with
+:meth:`selection.configure(schedule={...}) <espargos.pool.SensorSelection.configure>`
+and control it with
+:meth:`start_transmission() <espargos.pool.SensorSelection.start_transmission>` and
+:meth:`stop_transmission() <espargos.pool.SensorSelection.stop_transmission>`.
+:attr:`pool.wifi <espargos.pool.Pool.wifi>` delivers the received CSI and transmit reports.
 
 A sensor cannot receive while actively transmitting a packet. Between
 transmissions it resumes reception, even while its TX schedule remains
@@ -31,13 +36,11 @@ remaining sensors receive only:
 
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="wifi", channel=6, secondary_channel=0)
-       pool.wifi.set_tx_config({
-           "active_by_antid": [True] + [False] * 7,
-           "start_by_antid": [0] * 8,
-           "period_by_antid": [100000] * 8,
-       })
+       transmitter = pool.select(sensors=[0])
+       transmitter.configure(schedule={"period_s": 0.1, "feed": "antenna_r"})
+       transmitter.start_transmission()
        input("Transmitting. Press Enter to stop... ")
-       pool.wifi.stop_transmission()
+       transmitter.stop_transmission()
 
 Set the channel on each transmitting sensor. HT40 needs a secondary channel.
 For HE20, set ``secondary_channel=0`` on the transmitter. Other sensors can
@@ -50,13 +53,52 @@ For HE20, the long-guard rates use a 3.2 µs guard and a 4× HE-LTF.
 Choose these for radar measurements that need training on every active
 subcarrier. The short-guard rates use a 0.8 µs guard and a 2× HE-LTF.
 
-The schedule arrays use hardware antenna IDs 0–7. Start times and periods
-are expressed in microseconds on the sensor clock. This example does not
-align transmissions across sensors or boards.
+Schedule settings
+-----------------
 
-:meth:`stop_transmission() <espargos.wifi.transceiver.WiFiTransceiver.stop_transmission>` disables the WiFi TX schedules and leaves reception
-running. Closing the pool also stops transmission. These controls are
-separate from :attr:`pool.iq_tx <espargos.pool.Pool.iq_tx>`, which transmits custom IQ waveforms in IQ TX mode.
+``schedule`` is a mapping. Only the fields you supply change, and only on the
+selected sensors:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 82
+
+   * - Field
+     - Meaning
+   * - ``period_s``
+     - Time between packets, in seconds.
+   * - ``offset_s``
+     - Start time within the period, in the time reference of the WiFi
+       calibration. One value, or ``{Sensor: value}`` for different offsets.
+       Requires a WiFi calibration of the selected sensors, also to read
+       it back. Offsets wrap at the period.
+   * - ``mac``
+     - Source address of the packets. One address, or ``{Sensor: address}``.
+   * - ``power``, ``phy``, ``rate``
+     - Transmit power, PHY mode and rate, as values of
+       :class:`WiFiTxPower <espargos.wifi.frames.WiFiTxPower>`,
+       :class:`WiFiPhyMode <espargos.wifi.frames.WiFiPhyMode>` and
+       :class:`WiFiPhyRate <espargos.wifi.frames.WiFiPhyRate>`. These three
+       apply to every sensor of the board.
+   * - ``feed``
+     - RF path used for transmission: ``"antenna_r"``, ``"antenna_l"``,
+       ``"reference"`` or ``"isolated"``. It is independent of the receive
+       ``feed`` of the sensor.
+
+``selection.configuration()["schedule"]`` returns ``period_s``, ``mac``,
+``power``, ``phy``, ``rate`` and ``feed`` of the selected sensors.
+
+Preparing a schedule does not transmit.
+:meth:`start_transmission() <espargos.pool.SensorSelection.start_transmission>`
+activates the schedules of the selected sensors. It raises ``PermissionError``
+without transmit authorization and ``ValueError`` for a sensor without a
+schedule period. :meth:`stop_transmission() <espargos.pool.SensorSelection.stop_transmission>`
+pauses the selected schedules and leaves reception running. Closing the pool
+pauses the schedules that the pool started.
+
+The same two calls start and silence IQ transmitters. A selection can contain
+sensors in ``wifi`` and ``iq_tx`` mode. See :doc:`iq-transmission` for custom
+IQ waveforms.
 
 Receive while scheduling transmissions
 ---------------------------------------
@@ -71,22 +113,38 @@ clock calibration. To receive the report together with CSI from all expected rec
 
     pool.wifi.measurements.subscribe(record, accept_when=lambda f: f.has_tx_report and f.expected_sensors_present)
 
-Once the transmit report identifies the transmitting antenna, the completion
-check excludes it. The CSI array retains an empty position for that antenna.
+Once the transmit report identifies the transmitting sensor, the completion
+check excludes it. The CSI array retains an empty position for that sensor.
 
 Schedules across boards
 -------------------------
 
-A dictionary passed to :meth:`set_tx_config() <espargos.wifi.transceiver.WiFiTransceiver.set_tx_config>` applies the same configuration to
-every board. For different schedules per board, pass an
-:class:`espargos.wifi.tx.schedule.WiFiTxConfig <espargos.wifi.tx.schedule.WiFiTxConfig>`. :func:`espargos.wifi.tx.schedule.build_tx_config() <espargos.wifi.tx.schedule.build_tx_config>`
-converts a schedule expressed in common calibrated time into individual
-sensor clock times. This requires the corresponding WiFi clock calibration
-within one :doc:`clock group <clock-groups>` for all sensors on the common schedule.
+Each sensor counts schedule time on its own clock. Without ``offset_s``, the
+transmissions of different sensors are not aligned. To place them on a common
+time grid, calibrate the WiFi sensors first and give offsets in the
+calibration's time reference. The pool converts each offset to the sensor's
+clock using its measured delay. This requires all sensors on the common
+schedule to be in one :doc:`clock group <clock-groups>`.
 
-:meth:`get_tx_configs() <espargos.wifi.transceiver.WiFiTransceiver.get_tx_configs>` returns each board's configuration. :meth:`get_tx_config() <espargos.wifi.transceiver.WiFiTransceiver.get_tx_config>`
-returns a single configuration only when the boards agree. For direct
-control of one board, use ``board.wifi_tx``.
+For example, to send from one sensor of each board in turn, 10 ms apart::
+
+   from espargos import Pool, Sensor
+
+   with Pool(["192.168.1.3", "192.168.1.4"]) as pool:
+       pool.configure(mode="wifi", channel=6, secondary_channel=0)
+       pool.calibrate()
+       first, second = Sensor("192.168.1.3", 0), Sensor("192.168.1.4", 0)
+       transmitters = pool.select(sensors=[first, second])
+       transmitters.configure(schedule={
+           "period_s": 0.1,
+           "offset_s": {first: 0.0, second: 0.01},
+           "feed": "antenna_r",
+       })
+       transmitters.start_transmission()
+
+Sensors in one selection receive the same ``period_s`` and ``feed``. For
+different values, configure separate selections. For direct control of one
+board's schedule in controller units, use ``board.wifi_tx``.
 
 Transmit reports
 ----------------

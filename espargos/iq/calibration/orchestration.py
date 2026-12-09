@@ -14,7 +14,7 @@ def snapshot(pool, tx_result=None, method="rx", scope=None):
     scope = scope or CalibrationScope(pool)
     configs = _map(lambda b: b.iq.get_config(), pool.boards)
     states = _map(lambda b: _rpc(b, "iq/tx"), pool.boards)
-    rx, tx = [], []
+    rx, tx, paths = [], [], {}
     if tx_result is not None:
         selected = {(bi, a) for bi, c in enumerate(configs) for a, mode in enumerate(c["modes"]) if mode == "iq_tx" and a in scope.ids[bi]}
         if selected != set(tx_result["_tx_states"]):
@@ -39,6 +39,7 @@ def snapshot(pool, tx_result=None, method="rx", scope=None):
                 phase = -model.phase_offsets[pos] - 2 * np.pi * center * model.reference_path_delays[pos]
                 delay = model.reference_path_delays[pos] - model.timing_offsets[pos]
                 rx.append(SensorCorrection(state, float(phase), float(delay)))
+                paths[antenna] = float(model.reference_path_delays[pos])
             elif mode == "iq_tx" and tx_result is not None:
                 if not sensor.get("origin_ns") or not sensor["enabled"]:
                     raise RuntimeError(f"{antenna}: transmitter has no replay timestamp")
@@ -47,7 +48,13 @@ def snapshot(pool, tx_result=None, method="rx", scope=None):
                 state = CalibrationState.from_tx_status(board.host, sensor)
                 correction = tx_result["calibration"][bi]
                 tx.append(SensorCorrection(state, np.deg2rad(correction["phase_deg"][a]), correction["delay_samples"][a] / state.sample_rate_hz))
-    groups = tuple(CalibrationGroup(tuple(corrections), clock_group=pool._owner._selected_clock(scope.sensors)) for corrections in (rx, tx) if corrections)
+    clock = pool._owner._selected_clock(scope.sensors)
+    groups = []
+    if rx:
+        groups.append(CalibrationGroup(tuple(rx), clock_group=clock, method="iq-reference", reference_path_s=paths))
+    if tx:
+        groups.append(CalibrationGroup(tuple(tx), clock_group=clock, method=f"iq-{method}"))
+    groups = tuple(groups)
     diagnostics = {k: v for k, v in (tx_result or {}).items() if k != "calibration" and not k.startswith("_")}
     result = Calibration(groups, {"method": method, **diagnostics})
     return result

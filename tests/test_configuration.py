@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
-from espargos import Pool, ConfigurationUpdate
+from espargos import Sensor, Pool, ConfigurationUpdate
 from test_ble_api import FakeBoard, seed, calibrated, stored_settings
 
 
@@ -66,6 +66,41 @@ class ConfigurationTests(unittest.TestCase):
         self.assertFalse(_iq_rx(ctx, {"bandwidth_hz": 2.1e6}).invalidated)
         snapshot["capture_path"] = "wifi"
         self.assertFalse(_iq_rx(ctx, {"bandwidth_hz": 40e6}).invalidated)
+
+    def test_sampling_change_and_trigger_in_one_call(self):
+        from espargos.configuration import ConfigurationContext, _iq_rx
+
+        board = FakeBoard()
+        modes = ("iq_rx",) * 8
+        snapshot = dict(receivers=[{"rf_freq_hz": 2440e6}] * 8, modes=modes, capture_path="bluetooth", bluetooth_sample_rate_hz=1600000, bluetooth_filter_khz=1200, adc_decimation=1, trigger={"mode": "downsample", "sample_rate_hz": 16000})
+        ctx = ConfigurationContext(None, board, 0, tuple(range(8)), modes, modes, snapshot)
+        # Leaving continuous downsampling with an explicit trigger uses that trigger.
+        trigger = {"mode": "interval", "burst_chunks": 2}
+        self.assertEqual(_iq_rx(ctx, {"capture_path": "wifi", "sample_rate_hz": 80e6, "trigger": trigger}).iq_settings["trigger"], trigger)
+        with self.assertRaisesRegex(ValueError, "requires a continuous downsampling sample rate"):
+            _iq_rx(ctx, {"capture_path": "wifi", "sample_rate_hz": 80e6, "trigger": {"mode": "downsample", "sample_rate_hz": 16000}})
+        # Entering it accepts only its own trigger.
+        snapshot.update(capture_path="wifi", trigger={"mode": "interval"})
+        self.assertEqual(_iq_rx(ctx, {"sample_rate_hz": 16000, "trigger": {"mode": "downsample", "sample_rate_hz": 16000}}).iq_settings["trigger"]["mode"], "downsample")
+        with self.assertRaisesRegex(ValueError, "downsample trigger"):
+            _iq_rx(ctx, {"sample_rate_hz": 16000, "trigger": {"mode": "interval"}})
+
+    def test_schedule_offsets_wrap_into_the_period_and_read_back(self):
+        from types import SimpleNamespace
+        from espargos.configuration import ConfigurationContext, _wifi_schedule
+
+        board = FakeBoard()
+        state = {"period_by_antid": [40000] * 8, "start_by_antid": [0] * 8, "mac_by_antid": ["00:00:00:00:00:00"] * 8, "rfswitch_state": 2}
+        board.wifi_tx = SimpleNamespace(get_config=lambda: state)
+        alignment = {Sensor(board.host, a): SimpleNamespace(delay=-0.404772 + 0.1 * a) for a in range(8)}
+        pool = SimpleNamespace(wifi=SimpleNamespace(_alignment=lambda: alignment))
+        modes = ("wifi",) * 8
+        ctx = ConfigurationContext(pool, board, 0, tuple(range(8)), modes, modes, {})
+        config = _wifi_schedule(ctx, {"offset_s": {Sensor(board.host, a): 0.005 * a for a in range(8)}, "feed": "random"})
+        self.assertTrue(all(0 <= start < 40000 for start in config["start_by_antid"]))
+        self.assertEqual(config["rfswitch_state"], 4)
+        for a, start in enumerate(config["start_by_antid"]):
+            self.assertEqual((start - round(alignment[Sensor(board.host, a)].delay * 1e6)) % 40000, 5000 * a)
 
     def test_validate_every_board_before_writing(self):
         a, b = FakeBoard("a"), FakeBoard("b")
@@ -135,6 +170,19 @@ class ConfigurationTests(unittest.TestCase):
             self.assertEqual(path, "set_wifi_channel_overrides")
             self.assertEqual(actual["channel-primary"], [1, 1, 6, 1, 1, 6, 1, 1])
             self.assertEqual(actual["channel-secondary"], [0, 0, 2, 0, 0, 2, 0, 0])
+
+    def test_board_wide_wifi_settings_written_together_keep_their_own_values(self):
+        board = FakeBoard()
+        board.modes = ["wifi"] * 8
+        rx = board.wifi_rx
+        for name in ("set_mac_filter", "set_csi_acquisition_config", "set_cfo_correction", "set_gain_settings"):
+            setattr(rx, name, Mock())
+        with Pool([board]) as pool:
+            pool.configure(mac_filter="02:00:00:00:00:01", csi_acquisition={"enable": True}, cfo_correction_hz="auto", gain={"automatic": True})
+        rx.set_mac_filter.assert_called_once_with({"enable": True, "mac": "02:00:00:00:00:01"})
+        rx.set_cfo_correction.assert_called_once_with(True, 0)
+        rx.set_csi_acquisition_config.assert_called_once_with({"enable": True})
+        rx.set_gain_settings.assert_called_once_with({"automatic": True})
 
     def test_failed_wifi_channel_write_invalidates_selected_sensors(self):
         board = FakeBoard()

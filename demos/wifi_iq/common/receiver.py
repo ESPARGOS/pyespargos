@@ -19,7 +19,6 @@ class WiFiIQControls(QtCore.QObject):
     def __init__(self, pool, parent=None):
         super().__init__(parent)
         self.pool = pool
-        self.board = pool.boards[0]
         self._settings = {}
         self._backlog = None
         self._filter = None
@@ -67,22 +66,29 @@ class WiFiIQControls(QtCore.QObject):
         self.changed.emit()
         return self._executor.submit(self._configure, settings, calibrate)
 
+    def _read_settings(self):
+        """Settings of the receiving sensors. A setting that differs between sensors is a list."""
+        sensors = list(self.pool.configuration(per_sensor=True).values())
+        return {key: value if all(s.get(key) == value for s in sensors) else [s.get(key) for s in sensors] for key, value in sensors[0].items()}
+
     def _configure(self, settings, calibrate):
         actual, error = None, ""
         try:
             if settings:
-                actual = self.pool.wifi_iq.configure(settings)
+                if "rx_gain" in settings:
+                    # The gain slider reports a floating-point value.
+                    settings = {**settings, "rx_gain": round(settings["rx_gain"])}
+                self.pool.configure(**settings)
             if calibrate:
-                self.pool.wifi_iq.calibrate()
+                self.pool.calibrate()
         except Exception as exc:
             error = str(exc)
             logging.getLogger(__name__).exception("WiFi IQ configuration or calibration failed")
         finally:
-            if actual is None or calibrate:
-                try:
-                    actual = self.board.wifi_iq.get_config()
-                except Exception as exc:
-                    error = error or str(exc)
+            try:
+                actual = self._read_settings()
+            except Exception as exc:
+                error = error or str(exc)
             self._finished.emit(actual, error or ("Calibrated" if calibrate else "Configured"))
 
     @QtCore.pyqtSlot(object, str)
@@ -93,7 +99,7 @@ class WiFiIQControls(QtCore.QObject):
         self._status = status
         if config is not None:
             self._settings = config
-        self._calibrated = self.pool.wifi_iq.has_calibration()
+        self._calibrated = self.pool.calibrations.covers(self.pool)
         if self._pending:
             pending, self._pending = self._pending, {}
             self._submit(pending)
@@ -105,7 +111,7 @@ class WiFiIQControls(QtCore.QObject):
     def _refresh_calibration(self):
         if self._busy:
             return
-        calibrated = self.pool.wifi_iq.has_calibration()
+        calibrated = self.pool.calibrations.covers(self.pool)
         if self._calibrated != calibrated:
             self._calibrated = calibrated
             self.changed.emit()

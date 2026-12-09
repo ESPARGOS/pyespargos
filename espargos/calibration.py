@@ -64,7 +64,7 @@ def selected_receivers(receiver, board_index, sensor_indices):
         mask = np.zeros_like(active)
         for a in sensor_indices:
             if not isinstance(a, Integral) or not 0 <= a < 8:
-                raise ValueError("Select hardware antenna IDs 0–7")
+                raise ValueError("Select hardware sensor IDs 0–7")
             mask[receiver.board_revisions[board_index].sensor_index_to_row_col(a)] = True
     if not mask.any() or (mask & ~active).any():
         raise ValueError("Select active receivers on the board being calibrated")
@@ -80,7 +80,7 @@ class Sensor:
 
     def __post_init__(self):
         if not self.host or not isinstance(self.index, Integral) or not 0 <= self.index < 8:
-            raise ValueError("An antenna needs a controller address and ID 0–7")
+            raise ValueError("A sensor needs a controller address and ID 0–7")
 
 
 @dataclass(frozen=True)
@@ -618,7 +618,18 @@ class Calibration:
         """
 
         def state(s):
-            return dict(host=s.sensor.host, index=s.sensor.index, mode=s.mode, frequency_hz=s.frequency_hz, sample_rate_hz=s.sample_rate_hz, boot_id=int(s.boot_id), epoch=int(s.epoch), settings=_plain(s.settings), sample_origin_ns=None if s.sample_origin_ns is None else int(s.sample_origin_ns), valid_from_generation=s.valid_from_generation)
+            return dict(
+                host=s.sensor.host,
+                index=s.sensor.index,
+                mode=s.mode,
+                frequency_hz=s.frequency_hz,
+                sample_rate_hz=s.sample_rate_hz,
+                boot_id=int(s.boot_id),
+                epoch=int(s.epoch),
+                settings=_plain(s.settings),
+                sample_origin_ns=None if s.sample_origin_ns is None else int(s.sample_origin_ns),
+                valid_from_generation=s.valid_from_generation,
+            )
 
         document = dict(
             format="espargos-calibration",
@@ -650,7 +661,9 @@ class Calibration:
             corrections = []
             for c in g["corrections"]:
                 s = c["state"]
-                state = CalibrationState(Sensor(s["host"], s["index"]), s["mode"], s["frequency_hz"], s["sample_rate_hz"], s["boot_id"], s["epoch"], _frozen(s["settings"]), sample_origin_ns=s["sample_origin_ns"], valid_from_generation=s["valid_from_generation"])
+                state = CalibrationState(
+                    Sensor(s["host"], s["index"]), s["mode"], s["frequency_hz"], s["sample_rate_hz"], s["boot_id"], s["epoch"], _frozen(s["settings"]), sample_origin_ns=s["sample_origin_ns"], valid_from_generation=s["valid_from_generation"]
+                )
                 corrections.append(SensorCorrection(state, c["phase_rad"], c["delay_s"]))
             clock = g["clock_group"]
             groups.append(
@@ -730,11 +743,16 @@ class CalibrationStore:
         return calibration
 
     def publish(self, measured):
-        """Add measured groups (a :class:`Calibration` or one group)."""
-        if isinstance(measured, CalibrationGroup):
-            measured = Calibration((measured,))
+        """Add a fresh measurement (a :class:`Calibration` or one group) and return it as stored.
+
+        A pool's store adds the layout's installation residual to receive
+        corrections, so that every mode's corrections refer to the antennas.
+        """
+        if self._pool is not None:
+            measured = self._pool._refer_to_antennas(measured)
         with self._lock:
-            return self._replace(self._current.merge(measured))
+            self._replace(self._current.merge(Calibration((measured,)) if isinstance(measured, CalibrationGroup) else measured))
+        return measured
 
     def forget(self, sensors=None, *, mode=None):
         """Drop the corrections of these sensors (all sensors when omitted), optionally for one mode."""

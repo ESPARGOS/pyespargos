@@ -115,17 +115,6 @@ class AcknowledgementTests(unittest.TestCase):
         finally:
             session.capture.close()
 
-    def test_failed_calibration_refreshes_actual_modes(self):
-        session = IQTransmitter.__new__(IQTransmitter)
-        session.geometry = ArrayGeometry(["localhost"])
-        session._stream = None
-        session.owner = Mock()
-        session.owner.calibrate.side_effect = RuntimeError("calibration failed")
-        session.read = Mock()
-        with self.assertRaisesRegex(RuntimeError, "calibration failed"):
-            session.calibrate()
-        session.read.assert_called_once()
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""A collection of ESPARGOS boards, shared connections and antenna selections."""
+"""A collection of ESPARGOS boards, shared connections and sensor selections."""
 
 from __future__ import annotations
 
@@ -58,13 +58,13 @@ class SensorSelection:
                 match = lambda a: a in requested
             else:
                 if any(type(a) is not int or not 0 <= a < 8 for a in requested):
-                    raise ValueError("Use hardware antenna IDs 0–7 or Sensor identities")
+                    raise ValueError("Use hardware sensor IDs 0–7 or Sensor identities")
                 match = lambda a: a.index in requested
         else:
             match = lambda a: True
         selected = tuple(a for a in self.sensors if a.host in hosts and match(a))
         if not selected:
-            raise ValueError("Selection contains no antennas")
+            raise ValueError("Selection contains no sensors")
         return SensorSelection(owner, selected)
 
     def configure(self, mode=None, **settings):
@@ -325,14 +325,17 @@ class SensorSelection:
             members = tuple(a for a in self.sensors if roles[a] in mode.calibrates)
             if members:
                 plans.append(mode.plan_calibration(context, members))
-        for measure in plans:
-            progress.append(measure())
-        if owner._tx is not None and not owner._tx.closed:
-            owner._tx.read()
+        try:
+            for measure in plans:
+                progress.append(measure())
+        finally:
+            # A measurement switches sensor roles, also when it fails. Show the transmitter what they are.
+            if owner._tx is not None and not owner._tx.closed:
+                owner._tx.read()
 
 
 class Aperture(SensorSelection):
-    """Antennas on one physical panel and their geometry in pool data."""
+    """Sensors on one physical panel and their geometry in pool data."""
 
     def __init__(self, owner, names, geometry):
         super().__init__(owner, owner.select(boards=names).sensors)
@@ -555,10 +558,7 @@ class Pool(SensorSelection):
                 board.reboot()
 
     def _publish_calibration(self, measured):
-        """Publish a fresh measurement, referred to the antenna ports, and return it as stored."""
-        measured = self._refer_to_antennas(measured)
-        self._calibrations.publish(measured)
-        return measured
+        return self._calibrations.publish(measured)
 
     def _refer_to_antennas(self, measured):
         """Add the layout's installation residual to freshly measured receive corrections."""
@@ -607,7 +607,9 @@ class Pool(SensorSelection):
 
     def _tracked_states(self):
         """Current state of each sensor as last observed by its receiver, without hardware I/O."""
-        states = {}
+        # IQ corrections are forgotten by the pool as soon as a setting or relock ends their validity,
+        # so a stored IQ state is the sensor's current one.
+        states = {c.state.sensor: c.state for g in self._calibrations.snapshot.groups if g.mode in ("iq_rx", "iq_tx") for c in g.corrections}
         for receiver in tuple(self._receivers.values()):
             tracked = getattr(receiver, "_tracked_states", None)
             if tracked is not None:

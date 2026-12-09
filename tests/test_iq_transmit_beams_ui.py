@@ -68,9 +68,9 @@ class TransmitBeamUITests(unittest.TestCase):
         self.assertEqual(c.data["output"], "antenna_r")
         c.flush()  # Start the monitor first.
         c.flush()
-        c.session.calibrate.assert_called_once_with(tx_method="monitor", path="reference")
+        c.session.calibrate.assert_called_once_with(iq_tx={"method": "monitor", "path": "reference"})
         calls = c.session.mock_calls
-        self.assertLess(calls.index(unittest.mock.call.calibrate(tx_method="monitor", path="reference")), calls.index(unittest.mock.call.mute(False)))
+        self.assertLess(calls.index(unittest.mock.call.calibrate(iq_tx={"method": "monitor", "path": "reference"})), calls.index(unittest.mock.call.mute(False)))
         self.assertTrue(c.data["playing"])
         self.assertFalse(c.data["calibrating"])
 

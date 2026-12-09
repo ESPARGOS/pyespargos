@@ -81,8 +81,11 @@ class ESPARGOSWiFiApplication(CSIApplication):
         for board in owner.boards:
             if board.api_version[0] >= 4:
                 # These demos use one channel per board. Clear overrides left
-                # by an application using independently tuned antennas.
-                board.wifi_rx.set_channel_overrides({"override_active": False})
+                # by an application using independently tuned sensors. A common
+                # channel is kept: it is what the receiver drawer last selected.
+                channels = board.wifi_rx.get_channel_overrides()
+                if channels["override_active"] and len(set(zip(channels["channel-primary"], channels["channel-secondary"]))) > 1:
+                    board.wifi_rx.set_channel_overrides({"override_active": False})
         pool = owner.wifi
         pool.gain_phase_compensation = bool(self.get_initial_config("pool", "gain_phase_compensation", default=True))
         return pool
@@ -114,7 +117,7 @@ class ESPARGOSWiFiApplication(CSIApplication):
         self._measuring_reference = True
         self.progressChanged.emit()
         try:
-            self.pool.calibrate(**settings)
+            self.pool.calibrate(wifi=settings)
         finally:
             self._measuring_reference = False
             self.progressChanged.emit()

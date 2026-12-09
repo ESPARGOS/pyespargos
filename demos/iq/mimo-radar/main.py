@@ -21,7 +21,6 @@ from PyQt6 import QtCore, QtGui, QtQuick, QtQml
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
 from demos.iq.common.application import ESPARGOSIQApplication
-from espargos.iq.rx.packet import DECIM_TO_FS
 from espargos.calibration import CalibrationState
 from mimo_processing import MIMOProcessor, pilots, C, RATE, SAMPLES, INTERVAL, DOPPLER_WINDOWS, DOPPLER_OVERSAMPLING, SAMPLE_RATES, Sampling, render_maps
 
@@ -365,17 +364,18 @@ class MIMORadar(ESPARGOSIQApplication):
 
         status(f"Configuring two transmitters and {len(self._rx_antennas)} receivers…")
         self.request_mode(self._pool)
-        self._pool.select(sensors=self._rx_antennas).configure(mode="iq_rx", frequency_hz=self._frequency, rx_gain=self._settings["rx_gain"])
-        decimation = next(key for key, rate in DECIM_TO_FS.items() if rate == self._sampling.rate)
-        self._pool.iq_rx.apply_config(
-            {
-                "capture_path": "wifi",
-                "adc_decimation": decimation,
-                "filter_bw_mhz": 0,
-                "rf_switch": (3, 2)[self._rx_feed],
-                "trigger": {"mode": "interval"},
-            }
+        # Capture settings are shared by a board's receivers, so every sensor receives before the transmitters are selected.
+        self._pool.configure(
+            mode="iq_rx",
+            frequency_hz=self._frequency,
+            rx_gain=self._settings["rx_gain"],
+            capture_path="wifi",
+            sample_rate_hz=self._sampling.rate,
+            bandwidth_hz=0,
+            feed=("antenna_l", "antenna_r")[self._rx_feed],
         )
+        self._pool.configure(trigger={"mode": "interval"})
+        self._receivers = self._pool.select(sensors=self._rx_antennas)
 
         self._transmitters = self._pool.select(sensors=self._tx_antennas)
         self._transmitters.configure(
@@ -383,8 +383,8 @@ class MIMORadar(ESPARGOSIQApplication):
             frequency_hz=self._frequency,
             sample_rate_hz=int(RATE),
             rf_gain={"a": 2, "b": 0},
-            bandwidth_mhz=0,
-            output=("antenna_l", "antenna_r")[self._tx_feed],
+            bandwidth_hz=0,
+            feed=("antenna_l", "antenna_r")[self._tx_feed],
         )
         with tx.update(samples=self._processor.tx_samples):
             for antenna, waveform in zip(self._tx_antennas, pilots(self._sampling.rate)):
@@ -394,12 +394,12 @@ class MIMORadar(ESPARGOSIQApplication):
         if tx_method == "auto":
             tx_method = self._default_tx_calibration(self._pool)
         status(f"Calibrating RX and TX through Reference ({tx_method})…")
-        self._pool.calibrate(tx_method=tx_method)
+        self._pool.calibrate(iq_tx={"method": tx_method})
 
         status("Measuring TX–RX timing through Reference…")
         self._timing = self._pool.calibrate_tx_rx_delay()
 
-        self._pool.iq_rx.apply_config({"trigger": {"mode": "accumulate", "vector_chunks": 1, "interval_chunks": self._sampling.accumulation_chunks}})
+        self._receivers.configure(trigger={"mode": "accumulate", "vector_chunks": 1, "interval_chunks": self._sampling.accumulation_chunks})
         self._callback = self._pool.iq_rx.measurements["accumulate"].subscribe(self._capture, accept_when=lambda w: w.coverage_consistent)
         self._set_running(True)
 
@@ -509,8 +509,9 @@ class MIMORadar(ESPARGOSIQApplication):
         self._processor.reset()
 
     def _capture_boundary(self):
-        # Advance the generation so buffered captures can be rejected.
-        self._pool.iq_rx.apply_config({})
+        # Advance the generation so buffered captures can be rejected. An empty write changes no setting.
+        for board in self._pool.boards:
+            board.iq.set_config({})
         generations = {b.host: b.iq.get_config()["config_generation"] for b in self._pool.boards}
         self._generations = np.array([generations[a.host] for a in self._rx_antennas], np.uint32)
         self._pool.iq_rx.clear_chunks()
@@ -522,9 +523,9 @@ class MIMORadar(ESPARGOSIQApplication):
         running = self._capturing
         self._capturing = False
         if direction == "tx":
-            self._transmitters.configure(output=feed)
+            self._transmitters.configure(feed=feed)
         elif direction == "rx":
-            self._pool.iq_rx.apply_config({"rf_switch": 3 if feed == "antenna_l" else 2})
+            self._receivers.configure(feed=feed)
         else:
             raise ValueError("Select TX or RX")
         self._capture_boundary()

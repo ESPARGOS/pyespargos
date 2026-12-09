@@ -53,7 +53,7 @@ Radar types and examples
 ------------------------
 
 Radar systems differ in the signals they transmit and how they use their
-antennas. These choices affect detection range, the ability to separate nearby
+sensors. These choices affect detection range, the ability to separate nearby
 targets, and how much of the scene can be observed at once.
 
 **Waveform and timing**
@@ -72,22 +72,22 @@ targets, and how much of the scene can be observed at once.
   peak (*pulse compression*), combining the energy of a long pulse with the
   ability to distinguish targets close together in range.
 
-**Antenna use**
+**Sensor use**
 
 * **MIMO radar**
   separates signals from several transmitters to measure each TX/RX pair.
-  With suitable antenna positions, these pairs form a larger virtual aperture
+  With suitable sensor positions, these pairs form a larger virtual aperture
   and improve angular resolution. Separating and processing the signals adds
   complexity.
 * **Radar with TX beamforming** sends the same waveform coherently from several
-  antennas. Concentrating energy toward a target can increase detection range,
+  sensors. Concentrating energy toward a target can increase detection range,
   but covers a narrower region at once. Wider coverage requires scanning or
   sharing power between beams. See :doc:`iq-transmission` for steering.
 
 ESPARGOS provides waveform uploads, per-sensor TX/RX roles, synchronized IQ
 capture and beam steering. These building blocks support many radar designs
 on one board or several arrays, within the hardware's bandwidth and timing
-limits. Your application chooses the waveforms, antenna layout and processing.
+limits. Your application chooses the waveforms, sensor layout and processing.
 
 Working with the library
 ------------------------
@@ -100,12 +100,15 @@ Working with the library
 3. **Calibrate.** Call :meth:`pool.calibrate() <espargos.pool.Pool.calibrate>` to align the sensors. Measure the
    remaining TX–RX hardware delay with :meth:`pool.calibrate_tx_rx_delay() <espargos.pool.Pool.calibrate_tx_rx_delay>` if
    you need a propagation delay or range measurement.
-4. **Capture.** Configure :attr:`pool.iq_rx <espargos.pool.Pool.iq_rx>`, register a callback, and start transmission
-   on the selected antennas. See :doc:`iq-reception` for capture modes and
+4. **Capture.** Set the trigger with ``configure(trigger={...})``, register a callback on
+   :attr:`pool.iq_rx <espargos.pool.Pool.iq_rx>`, and start transmission
+   on the selected sensors with
+   :meth:`start_transmission() <espargos.pool.SensorSelection.start_transmission>`. See :doc:`iq-reception` for capture modes and
    sample timing. The capture interval and waveform repetition period are
    separate settings.
-5. **Apply corrections and process.** Check that calibration is still valid
-   and apply the RX correction to the received spectra. TX corrections are
+5. **Apply corrections and process.** Check that the capture has a matching
+   calibration (``pool.iq_rx.reference_id(capture) is not None``) and apply the
+   RX correction with ``pool.iq_rx.apply_calibration(capture, spectrum=...)``. TX corrections are
    already applied by the sensors. Remove the TX–RX hardware delay once,
    either from the spectra or from the measured delay.
 
@@ -129,27 +132,27 @@ With separated transmit and receive arrays, this delay gives the sum of the
 two path lengths, not the distance from either array alone.
 
 Changes in phase over successive captures reveal motion through the Doppler
-effect. Phase differences between antennas provide information about direction.
+effect. Phase differences between sensors provide information about direction.
 Both measurements need stable phase references. Restarting or retuning sensors
 can introduce changes unrelated to the target.
 
-Measurements are often arranged by antenna, sample or frequency, and capture
+Measurements are often arranged by sensor, sample or frequency, and capture
 time. This is called a *radar data cube*. The figure shows the frequency-domain
 form, after estimating channel responses:
 
 .. figure:: _static/radar-cube.svg
-   :alt: Measurements arranged by antenna, frequency and capture time, used to estimate direction, delay and motion.
+   :alt: Measurements arranged by sensor, frequency and capture time, used to estimate direction, delay and motion.
    :width: 100%
 
    Each dimension provides information about a different target property.
 
 More bandwidth improves range resolution, a longer observation helps separate
-Doppler frequencies, and a larger antenna array can separate closer directions.
+Doppler frequencies, and a larger array can separate closer directions.
 For the processing theory, see Mark A. Richards, `Fundamentals of Radar Signal
 Processing, third edition
 <https://www.mheducation.com/highered/mhp/product/fundamentals-radar-signal-processing-third-edition.html>`_.
 
-RX and TX calibration align the antennas within each group. To keep hardware
+RX and TX calibration align the sensors within each group. To keep hardware
 delay from appearing as target distance, also measure the TX–RX delay. See
 :ref:`calibration-range-zero` for the procedure and reuse after RX/TX switches.
 
@@ -182,7 +185,7 @@ The sensors average repeated captures before sending them to Python. The demo
 then displays moving reflections by range and velocity, or by range and
 horizontal direction. Its processing is written for these two waveforms and
 the chosen capture interval. Other applications can choose their own waveforms,
-antenna selections and processing through the same library APIs.
+sensor selections and processing through the same library APIs.
 
 Startup measures RX, TX and TX–RX delay through Reference. Single arrays use
 the controller monitor for TX calibration. Aperture kits use sensor

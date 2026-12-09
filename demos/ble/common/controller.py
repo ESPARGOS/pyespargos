@@ -8,10 +8,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import logging
 from PyQt6 import QtCore
-from espargos.ble.capability import BLECapability
 
 
 class BLEController(QtCore.QObject):
+    FEEDS = ("isolated", "reference", "antenna_r", "antenna_l", "random")  # indexed by the "polarization" setting
     DEFAULT_CONFIG = dict(channel=37, gain=40, polarization=2, phy="LE1M", gain_mode="auto", decimation=0, reference_address=None)
     stateChanged = QtCore.pyqtSignal()
     configChanged = QtCore.pyqtSignal(dict)
@@ -39,11 +39,23 @@ class BLEController(QtCore.QObject):
         self._calibration_timer.timeout.connect(self._refresh_calibration)
         self._calibration_timer.start()
 
-    @staticmethod
-    def receiver_settings(config):
-        settings = {key: config[key] for key in BLECapability.CONFIG_KEYS if key in config}
-        settings.update(rx_gain=config["gain"], rf_switch=config["polarization"])
+    @classmethod
+    def receiver_settings(cls, config):
+        """The BLE settings of ``selection.configure()`` for a controller configuration."""
+        settings = {key: config[key] for key in ("channel", "phy", "gain_mode", "expert_gain_words", "decimation") if key in config}
+        settings.update(rx_gain=config["gain"], feed=cls.FEEDS[config["polarization"]])
         return settings
+
+    def _selection(self, board_index=None):
+        """The sensors of one board, or of every board this controller configures."""
+        if board_index is None:
+            board_index = self.board_index
+        return self.pool if board_index is None else self.pool.select(boards=[self.pool.hosts[board_index]])
+
+    def _calibrated(self):
+        """Whether every controlled board holds a BLE reference measurement."""
+        stored = self.pool.calibrations
+        return all(stored.select(sensors=self._selection(i).sensors, mode="ble").groups for i in self._saved)
 
     def _submit(self, action, status, *, calibrating=False):
         if self._closed or self._busy:
@@ -77,7 +89,7 @@ class BLEController(QtCore.QObject):
         connected = self.receiver is not None and not self._ready
         self._ready = self.receiver is not None
         self._busy = self._calibrating = False
-        self._last_calibrated = self._ready and all(self.receiver.is_calibrated(i) for i in self._saved)
+        self._last_calibrated = self._ready and self._calibrated()
         if self._config["polarization"] in (0, 1):
             status = "RF input is isolated" if self._config["polarization"] == 0 else "RF input uses the reference network"
         else:
@@ -112,7 +124,7 @@ class BLEController(QtCore.QObject):
             if self.buffering is not None:
                 self._saved_buffer_policy = self.receiver.buffer_policy
                 self.receiver.configure_buffering(self.buffering)
-            self.receiver.apply_config(self.receiver_settings(self._config), board_index=self.board_index)
+            self._selection().configure(**self.receiver_settings(self._config))
             if not self.pool.processing:
                 self.pool.start_processing()
                 self._started_processing = True
@@ -125,7 +137,7 @@ class BLEController(QtCore.QObject):
     def _refresh_calibration(self):
         if self._busy or not self._ready:
             return
-        calibrated = all(self.receiver.is_calibrated(i) for i in self._saved)
+        calibrated = self._calibrated()
         if calibrated != self._last_calibrated:
             self._last_calibrated = calibrated
             if self._status in ("Receiving", "Reference calibration is needed"):
@@ -151,7 +163,7 @@ class BLEController(QtCore.QObject):
             config["decimation"] = 0
 
         def apply():
-            self.receiver.apply_config(self.receiver_settings(config), board_index=self.board_index)
+            self._selection().configure(**self.receiver_settings(config))
             return config
 
         self._submit(apply, "Applying receiver settings")
@@ -163,7 +175,7 @@ class BLEController(QtCore.QObject):
 
     def _calibrate(self):
         for i in self._saved:
-            self.receiver.calibrate(board_index=i, reference_address=self._config.get("reference_address"))
+            self._selection(i).calibrate(ble={"reference_address": self._config.get("reference_address")})
 
     def report_error(self, message):
         if not self._closed and message != self._status:
@@ -219,7 +231,7 @@ class BLEController(QtCore.QObject):
                 except Exception as error:
                     errors.append(error)
             if self.receiver is not None:
-                self.receiver.invalidate_calibration(i)
+                self.pool.calibrations.forget(self._selection(i).sensors, mode="ble")
         if self._saved:
             self._saved.clear()
             try:

@@ -15,7 +15,8 @@ import QtQuick.Layouts
  * application enters IQ mode at startup and restores WiFi/CSI mode on exit.
  *
  * The controller is the source of truth: values are loaded from it on
- * completion and every change is pushed immediately via set_iq_control.
+ * completion and every change is pushed immediately. Settings use the names
+ * of pool.configure(mode="iq_rx", ...).
  *
  * Usage inside a Common.AppDrawer (2-column GridLayout):
  *
@@ -45,12 +46,14 @@ GridLayout {
 	property bool allowSignal: true
 	property bool allowStreaming: false
 	readonly property var bluetoothRates: [32000000, 16000000, 8000000, 4000000, 3200000, 1600000]
-	property var bluetoothFilters: [1200, 1500, 2100, 2900, 3800, 5200, 8300]
+	readonly property var bluetoothFilters: [1200, 1500, 2100, 2900, 3800, 5200, 8300]
+	// RF paths in the numbering of Common.RFSwitchControl.
+	readonly property var feeds: ["isolated", "reference", "antenna_r", "antenna_l"]
 	readonly property bool bluetooth: streaming || capturePath.currentIndex === 1
 	readonly property var streamRates: [16000, 32000, 64000, 80000, 100000]
 	readonly property bool streaming: triggerModes[triggerCombo.currentIndex]?.mode === "downsample"
 
-	// Named trigger fields, matching the controller HTTP API.
+	// Named fields of the "trigger" setting.
 	property var triggerModes: [
 		{ name: "Interval", mode: "interval", fields: [
 			{k: "interval_chunks", l: "Interval chunks", v: "16384"},
@@ -102,11 +105,11 @@ GridLayout {
 	function pathConfig() {
 		if (bluetooth) {
 			return {capture_path: "bluetooth",
-					bluetooth_sample_rate_hz: streaming ? 1600000 : bluetoothRates[btRate.currentIndex],
-					bluetooth_filter_khz: streaming ? 1200 : bluetoothFilters[Math.round(btFilter.value)]}
+					sample_rate_hz: streaming ? streamRates[streamRate.currentIndex] : bluetoothRates[btRate.currentIndex],
+					bandwidth_hz: (streaming ? 1200 : bluetoothFilters[Math.round(btFilter.value)]) * 1000}
 		}
-		return {capture_path: "wifi", adc_decimation: decimationCombo.currentValue,
-				adc_source_sel: 15, filter_bw_mhz: lpfSwitch.checked ? lpfBwSlider.value : 0}
+		return {capture_path: "wifi", sample_rate_hz: decimationCombo.currentValue,
+				adc_source_sel: 15, bandwidth_hz: lpfSwitch.checked ? lpfBwSlider.value * 1e6 : 0}
 	}
 
 	function pushConfig(patch) {
@@ -126,38 +129,40 @@ GridLayout {
 		_loading = true
 		try {
 			const cfg = JSON.parse(snapshot)
-			var rx = Array.isArray(cfg.receivers) && cfg.receivers.length > 0
-				? cfg.receivers[0] : {}
-			if (rx.rf_freq_hz && !freqField.edited)
-				freqField.text = String(rx.rf_freq_hz / 1e6)
+			const downsampling = cfg.trigger?.mode === "downsample"
+			if (cfg.frequency_hz && !freqField.edited)
+				freqField.text = String(cfg.frequency_hz / 1e6)
 			capturePath.currentIndex = cfg.capture_path === "bluetooth" ? 1 : 0
-			btRate.currentIndex = Math.max(0, bluetoothRates.indexOf(cfg.bluetooth_sample_rate_hz))
-			if (!btFilter.pressed && cfg.bluetooth_filter_khz !== undefined) {
-				const steps = cfg.bluetooth_filter_steps_khz
-				if (steps?.length) bluetoothFilters = steps
-				btFilter.value = bluetoothFilters.reduce((best, khz, i) =>
-					Math.abs(khz - cfg.bluetooth_filter_khz) < Math.abs(bluetoothFilters[best] - cfg.bluetooth_filter_khz) ? i : best, 0)
-			}
-			if (cfg.adc_decimation !== undefined) {
-				var di = decimationCombo.indexOfValue(cfg.adc_decimation)
+			// The snapshot describes the active capture path. Controls of the other path keep their values.
+			if (cfg.capture_path === "bluetooth") {
+				// Digital downsampling reads the Bluetooth path at 1.6 MSa/s through its 1.2 MHz filter.
+				btRate.currentIndex = Math.max(0, bluetoothRates.indexOf(downsampling ? 1600000 : cfg.sample_rate_hz))
+				if (!btFilter.pressed && cfg.bandwidth_hz !== undefined) {
+					const khz = cfg.bandwidth_hz / 1000
+					btFilter.value = bluetoothFilters.reduce((best, step, i) =>
+						Math.abs(step - khz) < Math.abs(bluetoothFilters[best] - khz) ? i : best, 0)
+				}
+			} else {
+				var di = decimationCombo.indexOfValue(cfg.sample_rate_hz)
 				if (di >= 0) decimationCombo.currentIndex = di
+				if (cfg.bandwidth_hz !== undefined) {
+					const mhz = cfg.bandwidth_hz / 1e6
+					lpfSwitch.checked = mhz > 0
+					if (mhz > 0 && !lpfBwSlider.pressed)
+						lpfBwSlider.value = Math.min(Math.max(mhz, lpfBwSlider.from), lpfBwSlider.to)
+				}
 			}
-			if (cfg.filter_bw_mhz !== undefined) {
-				lpfSwitch.checked = cfg.filter_bw_mhz > 0
-				if (cfg.filter_bw_mhz > 0 && !lpfBwSlider.pressed)
-					lpfBwSlider.value = Math.min(Math.max(cfg.filter_bw_mhz, lpfBwSlider.from), lpfBwSlider.to)
-			}
-			if (cfg.rf_switch !== undefined)
-				rfSwitchCombo.value = typeof cfg.rf_switch === "number" ? cfg.rf_switch : -1
-			if (rx.gain_mode !== undefined)
-				agcSwitch.checked = rx.gain_mode === "auto"
-			if (rx.rx_gain !== undefined && !rxGainSlider.pressed)
-				rxGainSlider.value = Math.min(Math.max(rx.rx_gain, rxGainSlider.from), rxGainSlider.to)
+			if (cfg.feed !== undefined)
+				rfSwitchCombo.value = feeds.indexOf(cfg.feed)
+			if (cfg.gain_mode !== undefined)
+				agcSwitch.checked = cfg.gain_mode === "auto"
+			if (cfg.rx_gain !== undefined && !rxGainSlider.pressed)
+				rxGainSlider.value = Math.min(Math.max(cfg.rx_gain, rxGainSlider.from), rxGainSlider.to)
 			if (cfg.trigger !== undefined) {
 				const nextMode = triggerModeIndex(cfg.trigger.mode)
 				if (nextMode !== triggerCombo.currentIndex) editingTriggerField = -1
 				triggerCombo.currentIndex = nextMode
-				if (cfg.trigger.mode === "downsample") streamRate.currentIndex = Math.max(0, streamRates.indexOf(cfg.trigger.sample_rate_hz))
+				if (downsampling) streamRate.currentIndex = Math.max(0, streamRates.indexOf(cfg.sample_rate_hz))
 				var defs = triggerModes[triggerCombo.currentIndex].fields
 				var vals = []
 				for (var i = 0; i < defs.length; ++i) {
@@ -221,7 +226,7 @@ GridLayout {
 		implicitWidth: 210
 		validator: DoubleValidator { bottom: 2000; top: 7000 }
 		onEditingFinished: {
-			if (edited && acceptableInput) pushConfig({rf_freq_hz: Math.round(parseFloat(text) * 1e6)})
+			if (edited && acceptableInput) pushConfig({frequency_hz: Math.round(parseFloat(text) * 1e6)})
 			edited = false
 		}
 	}
@@ -229,7 +234,7 @@ GridLayout {
 	Label { text: "RF input"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 	Common.RFSwitchControl {
 		id: rfSwitchCombo
-		onActivated: pushConfig({rf_switch: value})
+		onActivated: pushConfig({feed: iqsettings.feeds[value]})
 	}
 
 	// A loaded expert gain configuration is displayed as manual gain.
@@ -259,7 +264,7 @@ GridLayout {
 			const selected = iqsettings.triggerModes[currentIndex]
 			const defaults = iqsettings.triggerDefaults[selected.mode] ?? {}
 			iqsettings.triggerValues = selected.fields.map(field => String(defaults[field.k] ?? field.v))
-			// Digital downsampling requires the Bluetooth path and its matching rate.
+			// Digital downsampling requires the Bluetooth path, its 1.2 MHz filter and an output rate.
 			const patch = iqsettings.streaming ? iqsettings.pathConfig() : {}
 			patch.trigger = iqsettings.triggerConfig()
 			iqsettings.pushConfig(patch)
@@ -335,11 +340,11 @@ GridLayout {
 			valueRole: "value"
 			currentIndex: 4
 			model: [
-				{ text: "80 MSa/s", value: 1 }, { text: "40 MSa/s", value: 2 },
-				{ text: "20 MSa/s", value: 4 }, { text: "10 MSa/s", value: 6 },
-				{ text: "8 MSa/s", value: 8 }, { text: "4 MSa/s", value: 10 }
+				{ text: "80 MSa/s", value: 80000000 }, { text: "40 MSa/s", value: 40000000 },
+				{ text: "20 MSa/s", value: 20000000 }, { text: "10 MSa/s", value: 10000000 },
+				{ text: "8 MSa/s", value: 8000000 }, { text: "4 MSa/s", value: 4000000 }
 			]
-			onActivated: pushConfig({adc_decimation: currentValue})
+			onActivated: pushConfig({sample_rate_hz: currentValue})
 		}
 
 		ComboBox {
@@ -347,14 +352,15 @@ GridLayout {
 			visible: iqsettings.bluetooth && !iqsettings.streaming
 			implicitWidth: 210
 			model: iqsettings.bluetoothRates.map(hz => (hz / 1e6) + " MSa/s")
-			onActivated: pushConfig({bluetooth_sample_rate_hz: bluetoothRates[currentIndex]})
+			onActivated: pushConfig({sample_rate_hz: bluetoothRates[currentIndex]})
 		}
 		ComboBox {
 			id: streamRate
 			visible: iqsettings.streaming
 			implicitWidth: 210
 			model: iqsettings.streamRates.map(hz => (hz / 1000) + " kSa/s")
-			onActivated: pushConfig({trigger: triggerConfig()})
+			// The output rate and the downsampling trigger are one setting.
+			onActivated: pushConfig({sample_rate_hz: streamRates[currentIndex], trigger: triggerConfig()})
 		}
 		// Analog RX (WifiRX0) low-pass filter: off = open (widest, ~54 MHz);
 		// on = continuous cap-DAC tuning over the calibrated 13..54 MHz range
@@ -365,7 +371,7 @@ GridLayout {
 			id: lpfSwitch
 			visible: !iqsettings.bluetooth
 			checked: true
-			onToggled: pushConfig({filter_bw_mhz: checked ? lpfBwSlider.value : 0})
+			onToggled: pushConfig({bandwidth_hz: checked ? lpfBwSlider.value * 1e6 : 0})
 			ToolTip.visible: hovered
 			ToolTip.text: "Analog RX low-pass filter ahead of the ADC (anti-aliasing / adjacent-channel rejection). Off = open (widest, ~54 MHz)."
 		}
@@ -379,7 +385,7 @@ GridLayout {
 				from: 13; to: 54; stepSize: 1; value: 40
 				implicitWidth: 160
 				enabled: lpfSwitch.checked
-				onPressedChanged: if (!pressed) pushConfig({filter_bw_mhz: value})
+				onPressedChanged: if (!pressed) pushConfig({bandwidth_hz: value * 1e6})
 			}
 			Label {
 				text: Math.round(lpfBwSlider.value) + " MHz"
@@ -394,7 +400,7 @@ GridLayout {
 			enabled: !iqsettings.streaming
 			from: 0; to: iqsettings.bluetoothFilters.length - 1; stepSize: 1
 			valueText: (iqsettings.streaming ? 1.2 : iqsettings.bluetoothFilters[Math.round(value)] / 1000) + " MHz"
-			onEdited: iqsettings.pushConfig({bluetooth_filter_khz: iqsettings.bluetoothFilters[Math.round(value)]})
+			onEdited: iqsettings.pushConfig({bandwidth_hz: iqsettings.bluetoothFilters[Math.round(value)] * 1000})
 		}
 
 		Label { visible: !iqsettings.streaming; Layout.columnSpan: 2; text: "Corrections"; color: "#9fb3c8" }

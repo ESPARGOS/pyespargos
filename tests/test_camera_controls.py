@@ -7,6 +7,20 @@ import pytest
 pytest.importorskip("PyQt6")
 from PyQt6.QtCore import QCoreApplication
 from demos.iq.common.application import IQController
+from espargos.calibration import Calibration, CalibrationGroup, CalibrationState, Sensor, SensorCorrection
+
+SENSORS = tuple(Sensor("array", index) for index in range(8))
+
+
+def iq_calibration(sensors=SENSORS, frequency_hz=2457000000, sample_rate_hz=80000000):
+    """Stored IQ receive corrections as pool.calibrations holds them after a sync."""
+    corrections = tuple(SensorCorrection(CalibrationState(s, "iq_rx", frequency_hz, sample_rate_hz, 1, 2), 0.0, 0.0) for s in sensors)
+    return Calibration((CalibrationGroup(corrections),))
+
+
+def iq_pool(receiver=None, calibrations=None, **members):
+    receiver = receiver or SimpleNamespace(measurements=SimpleNamespace(subscribe=lambda _: None))
+    return SimpleNamespace(iq_rx=receiver, sensors=SENSORS, calibrations=calibrations or Calibration(), **members)
 
 
 def test_receiver_edits_coalesce_off_gui_and_replace_trigger_mode():
@@ -24,15 +38,7 @@ def test_receiver_edits_coalesce_off_gui_and_replace_trigger_mode():
         else:
             finished.set()
 
-    receiver = SimpleNamespace(
-        measurements=SimpleNamespace(subscribe=lambda cb: None),
-        calibration=SimpleNamespace(phase_offsets=[0.0]),
-        calibration_center_frequency=2472000000,
-        calibration_sample_rate=80000000,
-        get_config=lambda: {},
-        apply_config=apply,
-    )
-    controller = IQController(SimpleNamespace(iq_rx=receiver))
+    controller = IQController(iq_pool(calibrations=iq_calibration(), configure=lambda **config: apply(config)))
     try:
         controller.queue_config_json('{"rx_gain":35}')
         assert entered.wait(1)  # GUI call already returned while RPC is blocked
@@ -68,8 +74,7 @@ def test_shutdown_waits_for_calibration_before_pool_can_close():
         entered.set()
         assert release.wait(2)
 
-    receiver = SimpleNamespace(measurements=SimpleNamespace(subscribe=lambda cb: None))
-    controller = IQController(SimpleNamespace(iq_rx=receiver, boards=[], calibrate=calibrate))
+    controller = IQController(iq_pool(configuration=lambda per_sensor: {}, calibrate=calibrate))
     controller.sync_async()
     assert entered.wait(1)
 
@@ -95,21 +100,15 @@ def test_slow_receiver_snapshot_does_not_block_qt():
 
     app = QCoreApplication.instance() or QCoreApplication([])
     entered, release = threading.Event(), threading.Event()
-    snapshot = {"adc_decimation": 1, "trigger": {"mode": "interval", "interval_chunks": 4096}}
+    snapshot = {"mode": "iq_rx", "sample_rate_hz": 80000000, "feed": "antenna_r", "trigger": {"mode": "interval", "interval_chunks": 4096}}
 
-    def get_config():
+    def configuration(per_sensor):
+        assert per_sensor
         entered.set()
         assert release.wait(2)
-        return snapshot
+        return {sensor: dict(snapshot) for sensor in SENSORS}
 
-    receiver = SimpleNamespace(
-        get_config=get_config,
-        measurements=SimpleNamespace(subscribe=lambda _: None),
-        calibration=None,
-        calibration_center_frequency=None,
-        calibration_sample_rate=None,
-    )
-    controller = IQController(SimpleNamespace(iq_rx=receiver))
+    controller = IQController(iq_pool(configuration=configuration))
     received = []
     controller.configSnapshot.connect(lambda value: received.append(json.loads(value)))
     try:
@@ -129,22 +128,14 @@ def test_slow_receiver_snapshot_does_not_block_qt():
 
 
 def test_invalidated_sensor_marks_sync_needed_without_another_capture():
-    import numpy as np
-
     app = QCoreApplication.instance() or QCoreApplication([])
-    calibration = SimpleNamespace(phase_offsets=np.zeros((1, 2, 4)))
-    receiver = SimpleNamespace(
-        measurements=SimpleNamespace(subscribe=lambda _: None),
-        calibration=calibration,
-        calibration_center_frequency=2457000000,
-        calibration_sample_rate=80000000,
-    )
-    controller = IQController(SimpleNamespace(iq_rx=receiver))
+    pool = iq_pool(calibrations=iq_calibration())
+    controller = IQController(pool)
     controller._set_sync_needed(False)
     controller._check_calibration_config({"rx_gain": 28})
     assert not controller.syncNeeded
-    calibration.phase_offsets[0, 1, 2] = np.nan
-    controller._check_calibration_config({"filter_bw_mhz": 10})
+    pool.calibrations = pool.calibrations.without(SENSORS[6:7])
+    controller._check_calibration_config({"bandwidth_hz": 10000000})
     assert controller.syncNeeded
     controller.close()
 
@@ -164,23 +155,16 @@ def test_calibration_waits_for_preceding_receiver_edits():
         calls.append("calibrate")
         calibrated.set()
 
-    receiver = SimpleNamespace(
-        measurements=SimpleNamespace(subscribe=lambda _: None),
-        apply_config=apply,
-        calibration=None,
-        calibration_center_frequency=None,
-        calibration_sample_rate=None,
-    )
-    controller = IQController(SimpleNamespace(iq_rx=receiver, boards=[], calibrate=calibrate))
+    controller = IQController(iq_pool(configure=lambda **config: apply(config), configuration=lambda per_sensor: {}, calibrate=calibrate))
     try:
         controller.queue_config_json('{"rx_gain": 28}')
         assert entered.wait(1)
-        controller.queue_config_json('{"rf_freq_hz": 2457000000}')
+        controller.queue_config_json('{"frequency_hz": 2457000000}')
         controller.sync_async()
         controller.queue_config_json('{"rx_gain": 99}')  # Controls are locked during calibration.
         release.set()
         assert calibrated.wait(1)
-        assert calls == [{"rx_gain": 28}, {"rf_freq_hz": 2457000000}, "calibrate"]
+        assert calls == [{"rx_gain": 28}, {"frequency_hz": 2457000000}, "calibrate"]
     finally:
         release.set()
         controller.close()

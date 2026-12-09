@@ -5,12 +5,12 @@ The WiFi and WiFi IQ cameras show the same scene from two different
 measurements. The WiFi camera reads CSI from the modem. The WiFi IQ camera
 estimates CSI from the packet waveform. Each has its own receiver controls,
 but both feed a CSI backlog into the same beamformer, camera overlay and QML
-window. When writing a new demo, start with the application that supplies
+window. When writing a demo, start with the application that supplies
 your measurement. You can reuse its controls even if your plot looks nothing
 like a camera.
 
 The framework lives in the checkout under ``demos/``. For a recorder or
-another application without a Qt interface, use :class:`.Pool` directly.
+another application without a Qt interface, use :class:`Pool <espargos.pool.Pool>` directly.
 
 Choose a starting point
 -----------------------
@@ -39,7 +39,7 @@ Each application selects the controller profile on its sensing boards at
 startup. WiFi, WiFi IQ and Bluetooth demos also request the corresponding
 sensor mode. IQ demos share the ``iq`` controller profile and assign sensor
 roles for the measurement. For example, the MIMO radar assigns its two corner
-transmitters to ``iq_tx`` and its receiving antennas to ``iq_rx``.
+transmitters to ``iq_tx`` and its receiving sensors to ``iq_rx``.
 
 Packet backlog controls
 -----------------------
@@ -52,7 +52,7 @@ WiFi storage and format filters appear below these controls.
 Use ``common/BacklogWindowSettings.qml`` to bind these controls to a demo's
 existing settings. CSI demos use ``wifi/common/CSIBacklogSettings.qml``,
 which binds the packet count and storage filters to the CSI backlog.
-Both WiFi demos subscribe to ``receiver.measurements``. When another antenna
+Both WiFi demos subscribe to ``receiver.measurements``. When another sensor
 reports a displayed packet, its existing backlog row gains that CSI.
 Use ``backlog.version`` to detect such changes between redraws.
 
@@ -61,8 +61,10 @@ A pool for the whole application
 
 ``ESPARGOSApplication`` reads the configuration and owns the Qt window and
 shutdown hooks. Receive demos call ``initialize_pool()`` to open the pool and
-set up their receiver. The receiver, settings drawer and backlog use the same
-board connections. When a demo needs antenna positions, ``CombinedArrayMixin``
+set up their receiver. The application keeps both: ``self.pool`` takes
+hardware settings, calibration and transmission control, and ``self.receiver``
+delivers and corrects the data. The receiver, settings drawer and backlog use
+the same board connections. When a demo needs antenna positions, ``CombinedArrayMixin``
 loads the layout and cable lengths. Pass ``-c FILE`` for an assembled array or
 ``-s HOST`` for one board in its standard orientation.
 

@@ -275,7 +275,7 @@ class TXSignals:
                 if np.any(total > 1.000001):
                     raise ValueError("Sum of signal amplitude × weight magnitude must not exceed 1 per sensor")
                 if not records:
-                    records = [(CW(), dict(waveform=dict(type="cw", frequency_hz=0, samples=self._samples, amplitude=0, sensors=sensors), real=[1.0] * 8, imag=[0.0] * 8))]
+                    records = [(CW(), dict(waveform=dict(type="cw", frequency_hz=0, samples=self._samples, amplitude=0, antennas=sensors), real=[1.0] * 8, imag=[0.0] * 8))]
                 board_plan.append((sensors, records))
             plans.append(board_plan)
         return plans, targets

@@ -32,8 +32,7 @@ from demos.common.camera.view import CameraView
 from demos.common.application import CombinedArrayMixin
 from espargos import CHUNK_SAMPLES
 from espargos.iq.rx.packet import IQ_SYNC_INFO_GRID_SYNCED
-from espargos.iq.rx.stream import receive_sample_rate
-from demos.iq.common.application import IQCaptureApplication
+from demos.iq.common.application import IQCaptureApplication, configure_capture
 from demos.iq.camera.processing import DirectionHistory, channelize, peak_directions
 from demos.iq.camera.worker import process_capture, initialize_processor
 from demos.iq.common.iq_waterfall import WaterfallImageProvider
@@ -109,14 +108,14 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
     DEFAULT_CONFIG = {
         "camera": CameraView.DEFAULT_CONFIG,
         "capture": {
-            "rf_freq_hz": 2472000000,
+            "frequency_hz": 2472000000,
             "capture_path": "wifi",
-            "adc_decimation": 1,
+            "sample_rate_hz": 80000000,
             "adc_source_sel": 15,
-            "filter_bw_mhz": 20,
+            "bandwidth_hz": 20000000,
             "gain_mode": "manual",
             "rx_gain": 35,
-            "rf_switch": 2,
+            "feed": "antenna_r",
             "trigger": {"mode": "auto", "threshold": 64, "antennas": list(range(8)), "holdoff_ms": 10, "capture_chunks": 56, "quiet_threshold": 0},
         },
         "receiver": {
@@ -229,12 +228,13 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             raise ValueError(f"Unknown capture trigger mode: {mode}")
         capture["trigger"] = {"mode": mode, **{key: trigger.get(key, value) for key, value in defaults[mode].items() if key != "mode"}}
         if mode == "downsample":
-            capture.update(capture_path="bluetooth", bluetooth_sample_rate_hz=1600000, bluetooth_filter_khz=1200)
+            # Digital downsampling reads the Bluetooth path through its 1.2 MHz filter. Its output rate is the sample rate.
+            capture.update(capture_path="bluetooth", sample_rate_hz=capture["trigger"]["sample_rate_hz"], bandwidth_hz=1200000)
         if len(owner.boards) > 1 and capture["trigger"]["mode"] == "signal":
             raise ValueError("Signal trigger requires one board; choose capture.trigger.mode=interval or accumulate for a combined array")
         try:
             receiver = super()._create_receiver(owner)
-            receiver.apply_config(capture)
+            configure_capture(owner, **capture)
         except Exception as error:
             # initialize_pool closes the connection when receiver setup fails.
             # Release the sensors while the controller is still reachable.
@@ -245,7 +245,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             raise
         self._capture_trigger = capture["trigger"]
         self._initial_capture = capture
-        self._display_feed = capture["rf_switch"]
+        self._display_feed = capture["feed"]
         return receiver
 
     # ---- capture events (pool processing thread) ----
@@ -269,7 +269,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
     def _on_capture(self, source):
         received_at = time.monotonic()
         self._capture_time = received_at
-        if self._stop.is_set() or self.receiver.calibrating or not self.receiver.calibration_applies_to(source):
+        if self._stop.is_set() or self.receiver.calibrating or self.receiver.reference_id(source) is None:
             return
         preview = _is_signal_preview(source)
         if preview or isinstance(source, espargos.IQSignalCapture):
@@ -424,7 +424,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             self.overlay.set_capture_status("Calibrating")
         elif self.iqcontrol.calibrationError:
             self.overlay.set_capture_status("Calibration failed · open RX for details")
-        elif self.iqcontrol.syncNeeded or self.receiver.calibration is None:
+        elif self.iqcontrol.syncNeeded or not self.pool.calibrations.select(mode="iq_rx").groups:
             self.overlay.set_capture_status("Calibration needed · open RX to calibrate")
         else:
             self.overlay.set_capture_status("Calibrated")
@@ -480,7 +480,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
                 self.triggerModeChanged.emit()
 
     def _capture_config_applied(self, patch):
-        feed = patch.get("rf_switch", self._display_feed)
+        feed = patch.get("feed", self._display_feed)
         changed_feed = feed != self._display_feed
         self._display_feed = feed
         if changed_feed or self.iqcontrol.syncNeeded:
@@ -494,14 +494,24 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             self._latest_signal_position = None
             self.iqcontrol.ensure_capture_mode()
 
-    def _receiver_status(self, config):
+    def _read_capture(self):
+        """Mode and settings of each sensor on the first board. All boards share one capture configuration."""
+        return list(self.pool.select(boards=self.pool.hosts[:1]).configuration(per_sensor=True).values())
+
+    @staticmethod
+    def _capture_settings(rows):
+        return next((row for row in rows if row["mode"] == "iq_rx"), {})
+
+    def _receiver_status(self, rows):
         """Distinguish an idle RF scene from missing scheduled array captures."""
-        wrong_mode = any(mode != "iq_rx" for mode in config["modes"])
-        trigger = config["trigger"]
-        if not wrong_mode and trigger["mode"] == "interval" and not self.iqcontrol.syncNeeded:
-            interval = trigger["interval_chunks"] * CHUNK_SAMPLES / receive_sample_rate(config)
+        wrong_mode = any(row["mode"] != "iq_rx" for row in rows)
+        config = self._capture_settings(rows)
+        trigger = config.get("trigger", {})
+        if not wrong_mode and trigger.get("mode") == "interval" and not self.iqcontrol.syncNeeded:
+            interval = trigger["interval_chunks"] * CHUNK_SAMPLES / config["sample_rate_hz"]
             if time.monotonic() - self._capture_time > max(2 * STATE_POLL_INTERVAL_S, 3 * interval):
-                wrong_mode = any(mode != "iq_rx" for board in self.pool.boards[1:] for mode in board.iq.get_config()["modes"])
+                others = self.pool.hosts[1:]
+                wrong_mode = bool(others) and any(row["mode"] != "iq_rx" for row in self.pool.select(boards=others).configuration(per_sensor=True).values())
                 if not wrong_mode:
                     return "Waiting for synchronized interval captures"
         if wrong_mode:
@@ -520,9 +530,10 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
                     self._status = "Reconnecting receiver"
                     self._reconnect_capture()
                     reconnect = False
-                config = self.receiver.get_config()
+                rows = self._read_capture()
+                config = self._capture_settings(rows)
                 self.iqcontrol._check_calibration_config(config)
-                self._status = self._receiver_status(config)
+                self._status = self._receiver_status(rows)
                 if self._status is None and not self.iqcontrol.syncNeeded and self.autoThreshold:
                     self._adjust_trigger_threshold(config)
             except Exception as error:
@@ -558,7 +569,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
                     return
                 # A GUI edit can have changed mode or trigger settings since
                 # the poll. Never restore that stale snapshot over the edit.
-                current = self.receiver.get_config().get("trigger", {})
+                current = self._capture_settings(self._read_capture()).get("trigger", {})
                 if current != trigger:
                     return
                 self.iqcontrol.apply_capture_patch({"trigger": {**current, "threshold": threshold}})

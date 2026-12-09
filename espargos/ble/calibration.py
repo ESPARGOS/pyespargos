@@ -26,7 +26,9 @@ def state_of(host, sensor_index, packet):
     if state is None:
         if len(_STATES) > 4096:
             _STATES.clear()
-        state = _STATES[key] = CalibrationState(Sensor(host, sensor_index), "ble", channel_frequency(packet.channel), 2e6 if key[3] == 1 else 1e6, packet.clock_epoch, packet.receiver_epoch, (("generation", packet.generation), ("settings", packet.settings)))
+        state = _STATES[key] = CalibrationState(
+            Sensor(host, sensor_index), "ble", channel_frequency(packet.channel), 2e6 if key[3] == 1 else 1e6, packet.clock_epoch, packet.receiver_epoch, (("generation", packet.generation), ("settings", packet.settings))
+        )
     return state
 
 

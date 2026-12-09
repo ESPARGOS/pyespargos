@@ -1,10 +1,10 @@
 Array layout files
 ==================
 
-Which boards are connected? Which share a clock? Where are their antennas?
+Which boards are connected? Which share a clock? Where are their sensors?
 A layout file answers these questions separately. Its board list sets the order
 of incoming measurements. Clock groups describe the reference wiring. Apertures
-describe the physical arrangement, with a separate antenna grid for each panel.
+describe the physical arrangement, with a separate sensor grid for each panel.
 
 Layout editor
 -------------
@@ -79,9 +79,52 @@ For example, to calibrate the front panel using the reference board::
        front = pool.apertures["front_wall"]
        front.calibrate()
 
-Calling ``pool.calibrate()`` selects all pool antennas. A panel can contain
+Calling ``pool.calibrate()`` selects all pool sensors. A panel can contain
 boards from several clock groups, in which case each group has its own phase
 and time reference. See :doc:`calibration`.
+
+.. _installation-residual:
+
+Installation residual
+---------------------
+
+The cabled reference reaches each sensor through the REF network. It does not
+pass through the antenna feeds, and the mounting can add further offsets. The
+optional ``installation_residual`` section stores the per-sensor phase and
+delay that remain after reference calibration:
+
+.. code-block:: yaml
+
+   installation_residual:
+     front:
+       frequency_hz: 2462000000.0
+       phase_rad: [0.0, 0.12, -0.31, 0.05, 0.22, -0.08, 0.17, -0.19]
+       delay_s: [0.0, 1.1e-10, -6.0e-11, 4.0e-11, 9.0e-11, -3.0e-11, 7.0e-11, -1.2e-10]
+
+Each entry is keyed by a board name from ``boards`` and needs all three
+fields. ``phase_rad`` and ``delay_s`` each hold eight values in sensor-index
+order (0–7), not in row and column order. ``frequency_hz`` is the frequency
+at which the phases apply. Boards without an entry get no residual.
+
+``Pool.from_config()`` reads the section into ``pool.installation_residual``.
+The pool adds the residual to every receive correction it measures for a
+listed board, in every receive mode, before publishing the result to
+``pool.calibrations``. The delay is added to the correction's delay. The
+phase is referred from ``frequency_hz`` to the frequency of the measurement
+using that delay. Transmit corrections are unchanged.
+
+Measure the residual with the combined-array calibration demo. Calibrate
+the array, place a transmitter far away in front of it and pass an output file:
+
+.. code-block:: console
+
+   python demos/wifi/combined-array-calibration/main.py -c layout.yml --outfile residual.yml
+
+On exit, the demo writes an ``installation_residual`` section to
+``residual.yml``. It holds the phase and delay per sensor that make the
+averaged over-the-air response flat across the array. Copy it into the layout
+file. The values are relative: the mean delay is zero. A residual that the
+layout already contained is included in the written values.
 
 Placing and rotating boards
 ---------------------------
@@ -95,7 +138,7 @@ four rows and two columns at 90 or 270 degrees.
 
 Leave gaps by skipping grid cells. Board footprints must fit without overlap
 within an aperture. Each board can have one placement. Rotating a board moves
-its antennas and their feed axes together. Here is the full 6 × 4 kit layout:
+its sensors and their antenna feed axes together. Here is the full 6 × 4 kit layout:
 
 .. literalinclude:: ../config/aperture-kit-6x4.yml
    :language: yaml
@@ -127,8 +170,8 @@ grid to display one panel from a capture::
    occupied = geometry.occupancy_mask
 
 With a single aperture, ``pool.geometry`` accesses that grid directly.
-``to_grid()`` masks gaps by default. Pass ``fill=0`` to preserve the antenna
-spacing in a spatial FFT. For per-antenna statistics,
+``to_grid()`` masks gaps by default. Pass ``fill=0`` to preserve the sensor
+spacing in a spatial FFT. For per-sensor statistics,
 ``geometry.in_grid_order(csi)`` returns the occupied cells in row-major order.
 
 Instantaneous CSI displays all boards in pool order. Camera demos use one

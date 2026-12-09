@@ -8,6 +8,8 @@ Drawer {
     id: drawer
     property int headerHeight: 0
     readonly property int rfSwitchMode: feed.value
+    // The pool's feed names, indexed by the values of the RF input buttons.
+    readonly property var feeds: ["isolated", "reference", "antenna_r", "antenna_l", "random"]
     implicitHeight: parent ? parent.height - headerHeight : 0
     implicitWidth: 400
     y: headerHeight
@@ -37,7 +39,7 @@ Drawer {
         channel.currentIndex = cfg.channel - 1
         gainMode.currentIndex = gainMode.modes.indexOf(cfg.gain_mode)
         if (!gain.pressed && typeof cfg.rx_gain === "number") gain.value = cfg.rx_gain
-        feed.value = typeof cfg.rf_switch === "number" ? cfg.rf_switch : -1
+        feed.value = feeds.indexOf(cfg.feed)
         shared.checked = cfg.boot_sync
         triggers.mask = cfg.boot_trigger_mask ?? 255
         rate.value = cfg.max_pps
@@ -98,7 +100,7 @@ Drawer {
                 onActivated: trainingConfig.onControlChanged(this)
             }
             FieldLabel { text: "RF input" }
-            Common.RFSwitchControl { id: feed; modes: [0, 2, 3, 4, 1]; onActivated: wifiIQControls.apply({rf_switch: value}) }
+            Common.RFSwitchControl { id: feed; modes: [0, 2, 3, 4, 1]; onActivated: wifiIQControls.apply({feed: drawer.feeds[value]}) }
             FieldLabel { text: "Analog RX filter" }
             ComboBox { id: filter; onActivated: wifiIQControls.apply({filter_bw_mhz: [0, 255, bandwidth.value][currentIndex]}); model: ["Native", "Open", "Manual"]; enabled: wifiIQControls.settings.filter_bw_mhz !== undefined }
             FieldLabel { text: "Bandwidth" }

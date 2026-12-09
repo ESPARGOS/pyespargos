@@ -421,14 +421,6 @@ class IQTransmitter:
             self.mute(True)
             raise
 
-    def calibrate(self, *, method="reciprocity", path="reference"):
-        if self._stream is not None and not self._stream.closed:
-            raise RuntimeError("Close the stream before calibrating")
-        try:
-            return self.owner.calibrate(tx_method=method, path=path)
-        finally:
-            self.read()
-
     def __enter__(self):
         return self
 

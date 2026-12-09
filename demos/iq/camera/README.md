@@ -6,7 +6,7 @@ Tune the receiver to the transmitter you want to see. For example, to look
 at WiFi channel 10 on a single ESPARGOS board, run:
 
 ```sh
-./demos/iq/camera/main.py -s 172.16.0.212 -o app.capture.rf_freq_hz=2457000000
+./demos/iq/camera/main.py -s 172.16.0.212 -o app.capture.frequency_hz=2457000000
 ```
 
 Use `-c config/aperture-kit-8x4.yml` for the combined array.

@@ -117,7 +117,7 @@ def test_calibration_follows_each_present_antenna_on_a_partial_grid():
     bind_reference(receiver, block, epochs, 16000, 2437000000)
     assert not (IQReceiver.reference_id(receiver, block) is not None)
     block.add_message(0, SimpleNamespace(sensor_index=2, payload=packet))
-    assert (IQReceiver.reference_id(receiver, block) is not None)
+    assert IQReceiver.reference_id(receiver, block) is not None
     state = CalibrationState.from_iq_packet("array", 2, packet, boot_id=4)
     assert (state.epoch, state.sample_origin_ns) == (packet.fire_time_ns, packet.grid_origin_ns)
     bind_reference(receiver, block, epochs, 16000, 2437000000, [0, 1])
@@ -215,11 +215,11 @@ def test_raw_calibration_tracks_filter_and_frequency_of_present_antennas(per_sen
     if per_sensor_rate:
         source.sample_rate_hz = np.full(shape, source.sample_rate_hz)
         source.center_freq_hz = np.full(shape, source.center_freq_hz)
-    assert (IQReceiver.reference_id(receiver, source) is not None)
+    assert IQReceiver.reference_id(receiver, source) is not None
     bind_reference(receiver, source, fire, 3_200_000, 2_440_000_000, [0, 1, 2, 3, 4, 6, 7])
     assert not (IQReceiver.reference_id(receiver, source) is not None)
     source.completion[0, 1, 1] = False
-    assert (IQReceiver.reference_id(receiver, source) is not None)
+    assert IQReceiver.reference_id(receiver, source) is not None
     source.center_freq_hz += 1_000_000
     assert not (IQReceiver.reference_id(receiver, source) is not None)
     source.center_freq_hz -= 1_000_000

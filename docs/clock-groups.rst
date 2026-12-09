@@ -9,10 +9,10 @@ board and tune it to the same WiFi channel, both boards can receive the same
 packet. With each board running on its own clock, though, small differences
 in clock frequency cause their sample timing and carrier phase to drift apart.
 
-To use the antennas on both boards together for direction finding, connect
+To use the sensors on both boards together for direction finding, connect
 the boards to a shared clock through their SYNC ports. The common clock keeps
 the radios in step. Calibration measures the phase and delay offsets that
-remain, so you can compare the signal phase at one antenna with the phase at
+remain, so you can compare the signal phase at one sensor with the phase at
 another. See :doc:`combined-arrays` for the wiring.
 
 Which measurements can you combine?
@@ -76,7 +76,7 @@ clock::
        result = pool.calibrate()
 
 Here one call calibrates all three arrays. Each array gets its own phase
-reference. See :ref:`calibration-clock-groups` for how to tell which antennas
+reference. See :ref:`calibration-clock-groups` for how to tell which sensors
 were calibrated together.
 
 List each measurement board once, in the group that supplies its clock.
@@ -87,7 +87,7 @@ the first four board positions, followed by the two standalone boards.
 If you also want to describe where the boards are mounted, use an
 :doc:`array layout file <array-layouts>`. You can place independently clocked
 boards side by side in the same layout. In a layout file, the top-level
-``boards`` entries determine antenna indexing in the order they appear.
+``boards`` entries determine board indexing in the order they appear.
 
 .. _choosing-the-clock-master:
 
@@ -107,7 +107,7 @@ configuration, pass its address as ``master=``::
    pair = ClockGroup(["192.168.1.3", "192.168.1.4"], master="192.168.1.3")
 
 When a third board supplies the clock for two receiving boards, include all
-three in the group. Select the receivers when calibrating their antennas::
+three in the group. Select the receivers when calibrating their sensors::
 
    group = ClockGroup(["192.168.1.2", "192.168.1.3", "192.168.1.4"], master="192.168.1.2")
    with Pool(clock_groups=[group]) as pool:

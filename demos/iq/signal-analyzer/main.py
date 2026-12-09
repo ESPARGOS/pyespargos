@@ -333,10 +333,9 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
             return
         self._spectrum_config_read_at = now
         try:
-            cfg = self.receiver.get_config()
-            sample_rate_hz = DECIM_TO_FS.get(int(cfg.get("adc_decimation", 1)), DECIM_TO_FS[1])
-            receivers = cfg.get("receivers", [])
-            center_hz = float(receivers[0].get("rf_freq_hz", 2437e6)) if receivers else 2437e6
+            cfg = self.pool.select(boards=self.pool.hosts[:1], sensors=[0]).configuration()
+            sample_rate_hz = float(cfg.get("sample_rate_hz", DECIM_TO_FS[1]))
+            center_hz = float(cfg.get("frequency_hz", 2437e6))
             with self._sample_window_lock:
                 self._spectrum_sample_rate_hz = sample_rate_hz
                 self._spectrum_center_hz = center_hz

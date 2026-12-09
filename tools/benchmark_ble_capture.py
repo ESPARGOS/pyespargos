@@ -16,6 +16,8 @@ import time
 
 from espargos import Pool
 
+FEEDS = {2: "antenna_r", 3: "antenna_l", 4: "random"}
+
 
 def capture(host, seconds, rounds, output, routes):
     active = current = None
@@ -52,14 +54,16 @@ def capture(host, seconds, rounds, output, routes):
             pool.start_processing()
             for route in routes:
                 for repeat in range(rounds):
-                    receiver.apply_config(dict(channel=37, phy="LE1M", gain_mode="auto", rf_switch=route, decimation=4, capture_samples=3072))
+                    # The capture length is not a configure() setting. Write it first, so the receiver tracks the generation of the configure() below.
+                    board.ble.set_config({"capture_samples": 3072})
+                    pool.configure(channel=37, phy="LE1M", gain_mode="auto", feed=FEEDS[route], decimation=4)
                     time.sleep(1.5)
                     config = board.ble.get_config()
                     stage = dict(source=15, route=route, repeat=repeat, generation=config["generation"], seconds=seconds, config=config, events={}, records=0, record_bytes=0, crc_records=0)
                     active = current = stage
                     time.sleep(seconds)
                     active = None
-                    if not pool._processing_thread.is_alive():
+                    if not pool.processing:
                         raise RuntimeError("Receiver worker stopped during the trial")
                     time.sleep(receiver.settle_timeout + 0.2)
                     events = []

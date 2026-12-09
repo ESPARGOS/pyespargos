@@ -1,14 +1,16 @@
 #!/usr/bin/env python
 
 import argparse
-from html import parser
+import math
 import pathlib
 import sys
 
 sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 
 import numpy as np
+import yaml
 import espargos
+from espargos.calibration import fit_phase_delay
 
 import PyQt6.QtCharts
 import PyQt6.QtCore
@@ -16,6 +18,32 @@ import PyQt6.QtCore
 from demos.wifi.common.application import ESPARGOSWiFiApplication, SingleCSIFormatMixin
 from demos.common.application import CombinedArrayMixin
 from demos.common.config_manager import ConfigManager
+
+
+def installation_residual(csi, frequency_hz, subcarriers, names, hosts, revisions, previous=None):
+    """Per-sensor phase and delay that make the averaged over-the-air response flat.
+
+    ``csi`` is the calibrated response of a far source in front of the array,
+    shaped (boards, rows, columns, subcarriers). The result has the layout
+    file's ``installation_residual`` form. It is relative: the mean delay is
+    zero and the first sensor's phase is unchanged. ``previous`` is the
+    residual that was already applied while measuring (``pool.installation_residual``).
+    """
+    offsets = np.asarray(subcarriers) * 312.5e3
+    fits = np.asarray([[[fit_phase_delay(sensor, offsets) for sensor in row] for row in board] for board in csi])
+    phases, delays = fits[..., 0] - fits[0, 0, 0, 0], fits[..., 1] - np.mean(fits[..., 1])
+    result = {}
+    for b, (name, host, revision) in enumerate(zip(names, hosts, revisions)):
+        old_frequency, old_phases, old_delays = (previous or {}).get(host, (frequency_hz, (0.0,) * 8, (0.0,) * 8))
+        entry = {"frequency_hz": float(frequency_hz), "phase_rad": [], "delay_s": []}
+        for index in range(8):
+            row, column = revision.sensor_index_to_row_col(index)
+            # The correction removes what was observed. An earlier residual is referred to this frequency and kept.
+            phase = old_phases[index] - 2 * math.pi * (frequency_hz - old_frequency) * old_delays[index] - phases[b, row, column]
+            entry["phase_rad"].append(round(float(np.angle(np.exp(1j * phase))), 5))
+            entry["delay_s"].append(float(f"{old_delays[index] - delays[b, row, column]:.4e}"))
+        result[name] = entry
+    return result
 
 
 class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
@@ -36,7 +64,7 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
             "--outfile",
             type=str,
             default="",
-            help="Path to .npy file to save calibration result upon exit",
+            help="Write the installation residual (per-sensor phase and delay) to this YAML file upon exit. Copy it into the array layout file.",
         )
 
         super().__init__(
@@ -53,6 +81,7 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
 
         # Calibration setup
         self.calibration_values = None
+        self._frequency_hz = None
         self._subcarrier_range = [
             -32,
             32,
@@ -124,6 +153,7 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
             csi = self.receiver.apply_calibration(clustered_csi, preamble_format)
         except (ValueError, espargos.CalibrationError):
             return
+        self._frequency_hz = next(iter(clustered_csi.states.values())).frequency_hz
         espargos.wifi.processing.remove_mean_sto(csi)
         interpolate = {
             "lltf": espargos.wifi.processing.interpolate_lltf_gap,
@@ -165,8 +195,12 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
 
     def onAboutToQuit(self):
         outfile = self.args.outfile
-        if len(outfile) > 0:
-            np.save(outfile, self.calibration_values)
+        if len(outfile) > 0 and self.calibration_values is not None:
+            residual = installation_residual(
+                self.calibration_values, self._frequency_hz, self._subcarrier_range, self.pool.names, self.pool.hosts, [b.revision for b in self.pool.boards], self.pool.installation_residual
+            )
+            pathlib.Path(outfile).write_text("# Copy into the array layout file.\n" + yaml.safe_dump({"installation_residual": residual}, default_flow_style=None, sort_keys=False))
+            self.logger.info(f"Wrote the installation residual to {outfile}")
         super().onAboutToQuit()
 
     @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=sensorCountChanged)

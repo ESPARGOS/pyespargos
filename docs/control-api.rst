@@ -10,12 +10,12 @@ version, send a GET request to its network address::
 This reference describes controller API 6.2. Each operation lists the
 request format and the response. Radio settings generally accept partial
 updates. For example, to select the right antenna feed on all WiFi receivers
-except antenna 3::
+except sensor 3::
 
    curl --json '{"input":"right","sensors":[{"antid":3,"input":"left"}]}' \
        http://192.168.1.2/api/v6/wifi/rx
 
-Read the same resource to see the resulting settings. Antenna IDs run from
+Read the same resource to see the resulting settings. Sensor IDs (``antid``) run from
 0 to 7 on each board. For operations that complete asynchronously, the
 reference explains how to check progress.
 

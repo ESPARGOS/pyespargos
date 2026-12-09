@@ -44,6 +44,7 @@ class BLEReceiver(ClusterAssembler):
         self._generations = {}
         self._calibrated_epochs = {}
         self._last_states = {}
+        self._measured_states = {}
         self._models = {}
         self._hosts = tuple(b.host for b in self.boards)
         self._state_lock = threading.RLock()
@@ -186,11 +187,15 @@ class BLEReceiver(ClusterAssembler):
 
         with self._state_lock:
             packets = dict(self._last_states)
-        return {state.sensor: state for (b, a), p in packets.items() for state in [state_of(self._hosts[b], a, p)] if p.rf_switch_mode != 1}
+            states = {sensor: state for b, measured in self._measured_states.items() if b in self._calibrated_epochs for sensor, state in measured.items()}
+        states.update({state.sensor: state for (b, a), p in packets.items() for state in [state_of(self._hosts[b], a, p)] if p.rf_switch_mode != 1})
+        return states
 
     def _published(self, board_index, group):
         with self._state_lock:
             self._calibrated_epochs[board_index] = {c.state.sensor.index: c.state.session for c in group.corrections}
+            # A measurement is itself an observation of these sensors, until a packet shows otherwise.
+            self._measured_states[board_index] = {c.state.sensor: c.state for c in group.corrections}
 
     def _apply_settings(self, config, board_indices):
         """Write board-wide live BLE settings, keeping the reference where the change allows it.

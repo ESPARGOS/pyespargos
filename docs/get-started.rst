@@ -14,11 +14,11 @@ Receive or transmit
 -------------------
 
 * Use :doc:`wifi-reception` to measure how a Wi-Fi signal arrives at each
-  antenna. Use :doc:`wifi-iq-reception` to capture the packet waveform at
-  each antenna, for example to study an 802.11b preamble.
+  sensor. Use :doc:`wifi-iq-reception` to capture the packet waveform at
+  each sensor, for example to study an 802.11b preamble.
   :doc:`wifi-transmission` can send packets on a schedule for those measurements.
 * Use :doc:`ble-reception` to find nearby Bluetooth LE advertisers or
-  compare the phase of their packets across antennas.
+  compare the phase of their packets across sensors.
 * Use :doc:`iq-reception` to capture the waveform itself as a sequence of
   complex I/Q samples. This works with signals that are outside the Wi-Fi
   and Bluetooth packet formats.
@@ -43,7 +43,7 @@ connects to the controller and puts all eight sensors into Wi-Fi reception::
        receiver = pool.wifi
        # Register callbacks and process incoming measurements here.
 
-See :doc:`pool` for antenna selection and :doc:`modes` to choose what
+See :doc:`pool` for sensor selection and :doc:`modes` to choose what
 each sensor and the controller radio do.
 
 To use several boards as a single phase-coherent array, connect them to a
