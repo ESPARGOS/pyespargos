@@ -23,6 +23,20 @@ ColumnLayout {
         onPaint: {
             let c = getContext("2d"), r = Math.min(width,height)/2-25, cx=width/2, cy=height/2;
             c.reset(); c.fillStyle="#11191e"; c.fillRect(0,0,width,height);
+            // Predicted pattern of the selected beam, 0 dB (bright) to -30 dB (background).
+            let n=48, pattern=root.controller.pattern(root.beamIndex,n);
+            if(pattern.length===n*n) {
+                let cell=2*r/n;
+                for(let row=0;row<n;row++) for(let col=0;col<n;col++) {
+                    let u=(2*col+1)/n-1, v=1-(2*row+1)/n;
+                    if(u*u+v*v>1) continue;
+                    let level=Math.max(0,Math.min(1,1+pattern[row*n+col]/30));
+                    if(level<=0) continue;
+                    c.fillStyle=Qt.rgba(0.44,0.81,0.56,0.75*level*level);
+                    let x0=Math.round(cx+u*r-cell/2), y0=Math.round(cy-v*r-cell/2);
+                    c.fillRect(x0,y0,Math.round(cx+u*r+cell/2)-x0,Math.round(cy-v*r+cell/2)-y0);
+                }
+            }
             c.strokeStyle="#405159"; c.lineWidth=1;
             c.beginPath(); c.arc(cx,cy,r,0,2*Math.PI); c.stroke();
             for(let angle=-60;angle<=60;angle+=30) {

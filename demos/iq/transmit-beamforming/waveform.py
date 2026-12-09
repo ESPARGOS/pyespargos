@@ -18,6 +18,12 @@ def default_beam_settings():
         file="",
         u=0.0,
         v=0.0,
+        beamformer="bartlett",
+        taper="none",
+        sidelobe_db=30.0,
+        null_others=True,
+        focus=False,
+        distance_m=1.0,
     )
 
 

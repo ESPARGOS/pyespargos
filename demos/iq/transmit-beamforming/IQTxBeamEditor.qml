@@ -140,6 +140,65 @@ GridLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
         }
+        GridLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 8
+            columns: 2
+            columnSpacing: 16
+            rowSpacing: 8
+            Label { text: "Beamformer" }
+            ComboBox {
+                objectName: "txBeamformer"
+                Layout.fillWidth: true
+                textRole: "label"
+                valueRole: "value"
+                model: [
+                    {label: "Bartlett (conventional)", value: "bartlett"},
+                    {label: "MVDR (null steering)", value: "mvdr"}
+                ]
+                currentIndex: ["bartlett","mvdr"].indexOf(root.beam.beamformer)
+                onActivated: root.controller.setBeam(root.beamIndex,"beamformer",currentValue)
+            }
+            Label { text: "Taper"; visible: root.beam.beamformer === "bartlett" }
+            ComboBox {
+                objectName: "txTaper"
+                visible: root.beam.beamformer === "bartlett"
+                Layout.fillWidth: true
+                textRole: "label"
+                valueRole: "value"
+                model: [
+                    {label: "None", value: "none"},
+                    {label: "Chebyshev", value: "chebyshev"},
+                    {label: "Hamming", value: "hamming"}
+                ]
+                currentIndex: ["none","chebyshev","hamming"].indexOf(root.beam.taper)
+                onActivated: root.controller.setBeam(root.beamIndex,"taper",currentValue)
+            }
+            Label { text: "Sidelobe level (dB)"; visible: root.beam.beamformer === "bartlett" && root.beam.taper === "chebyshev" }
+            IQTxNumber { Layout.fillWidth: true; visible: root.beam.beamformer === "bartlett" && root.beam.taper === "chebyshev"; value: root.beam.sidelobe_db; minimum: 10; maximum: 60; decimals: 0; onEdited: number => root.controller.setBeam(root.beamIndex,"sidelobe_db",number) }
+            Label { text: "Focus on a point" }
+            RowLayout {
+                Layout.fillWidth: true
+                Switch {
+                    objectName: "txFocus"
+                    checked: root.beam.focus
+                    onToggled: root.controller.setBeam(root.beamIndex,"focus",checked)
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Focus the beam at a distance in front of the array, for receivers close to it. Off: the receiver is far away."
+                }
+                Label { text: "Distance (m)"; visible: root.beam.focus }
+                IQTxNumber { Layout.fillWidth: true; visible: root.beam.focus; value: root.beam.distance_m; minimum: 0.05; maximum: 100; decimals: 2; onEdited: number => root.controller.setBeam(root.beamIndex,"distance_m",number) }
+            }
+            Label { text: "Null the other beams"; visible: root.beam.beamformer === "mvdr" }
+            Switch {
+                objectName: "txNullOthers"
+                visible: root.beam.beamformer === "mvdr"
+                checked: root.beam.null_others
+                onToggled: root.controller.setBeam(root.beamIndex,"null_others",checked)
+                ToolTip.visible: hovered
+                ToolTip.text: "Suppress this beam in the directions of the other beams. With one beam, MVDR equals Bartlett."
+            }
+        }
     }
     FileDialog { id: fileDialog; title: "Complex I/Q samples"; nameFilters: ["I/Q samples (*.npy *.csv *.txt)"]; onAccepted: root.controller.setBeam(root.beamIndex,"file",selectedFile.toString()) }
 }
