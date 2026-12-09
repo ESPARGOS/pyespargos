@@ -181,7 +181,7 @@ Each mode accepts these settings:
        ``phy``, ``rate``, ``feed``, see :doc:`wifi-transmission`)
    * - ``ble``
      - ``channel``, ``frequency_hz``, ``rx_gain``, ``gain_mode``, ``feed``,
-       ``phy``, ``decimation``, ``capture_samples``, ``sensor_filter``,
+       ``phy``, ``decimation``, ``sensor_filter``,
        ``expert_gain_words``
    * - ``wifi_iq``
      - ``channel``, ``frequency_hz``, ``sample_rate_hz`` (20 MSa/s),

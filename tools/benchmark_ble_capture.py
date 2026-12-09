@@ -54,8 +54,6 @@ def capture(host, seconds, rounds, output, routes):
             pool.start_processing()
             for route in routes:
                 for repeat in range(rounds):
-                    # The capture length is not a configure() setting. Write it first, so the receiver tracks the generation of the configure() below.
-                    board.ble.set_config({"capture_samples": 3072})
                     pool.configure(channel=37, phy="LE1M", gain_mode="auto", feed=FEEDS[route], decimation=4)
                     time.sleep(1.5)
                     config = board.ble.get_config()

@@ -106,7 +106,7 @@ def _selected_paths(ctx, output):
     return {a: path for a in ctx.sensors}
 
 
-_BLE_NATIVE = ("phy", "decimation", "capture_samples", "sensor_filter", "expert_gain_words")
+_BLE_NATIVE = ("phy", "decimation", "sensor_filter", "expert_gain_words")
 
 
 def _ble(ctx, options):
