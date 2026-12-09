@@ -47,8 +47,8 @@ The tone is available at the Reference port.
 
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="iq_tx", frequency_hz=2380e6,
-                      bandwidth_hz=40e6, rf_gain={"a": 0, "b": 0},
-                      feed="reference")
+                      sample_rate_hz=80e6, bandwidth_hz=40e6,
+                      rf_gain={"a": 0, "b": 0}, feed="reference")
        tx = pool.iq_tx
        tone = tx.signals.add(waveform=CW(offset_hz=1.25e6), amplitude=0.05)
        pool.calibrate(iq_tx={"method": "reciprocity"})
