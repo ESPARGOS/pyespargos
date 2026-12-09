@@ -194,11 +194,10 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
                 phase_series.replace([PyQt6.QtCore.QPointF(s, p) for s, p in zip(self._subcarrier_range, ant_phase)])
 
     def onAboutToQuit(self):
+        self.poll_timer.stop()
         outfile = self.args.outfile
         if len(outfile) > 0 and self.calibration_values is not None:
-            residual = installation_residual(
-                self.calibration_values, self._frequency_hz, self._subcarrier_range, self.pool.names, self.pool.hosts, [b.revision for b in self.pool.boards], self.pool.installation_residual
-            )
+            residual = installation_residual(self.calibration_values, self._frequency_hz, self._subcarrier_range, self.pool.names, self.pool.hosts, [b.revision for b in self.pool.boards], self.pool.installation_residual)
             pathlib.Path(outfile).write_text("# Copy into the array layout file.\n" + yaml.safe_dump({"installation_residual": residual}, default_flow_style=None, sort_keys=False))
             self.logger.info(f"Wrote the installation residual to {outfile}")
         super().onAboutToQuit()

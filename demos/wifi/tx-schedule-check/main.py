@@ -290,7 +290,7 @@ class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
             self._residuals_us[sensor_index] = float(np.mean(history_array))
             self._residual_std_us[sensor_index] = float(np.std(history_array))
 
-        self._latest_source = f"Latest radar packet: board {schedule['board_index']}, antid {schedule['antid']}"
+        self._latest_source = f"Latest radar packet: board {schedule['board_index']}, sensor {schedule['antid']}"
         self._packet_count += 1
         if np.isfinite(self._schedule_offset_us):
             self._status_text = f"Radar schedule active (common offset {self._schedule_offset_us:+.1f} us, stats over last {history_length} packets)"

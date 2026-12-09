@@ -419,7 +419,7 @@ class MIMORadar(ESPARGOSIQApplication):
         # into the receiver equalizer once per calibration.
         timing_response = np.sum(tx_response * self._processor.masks, axis=0)
 
-        states = {c.state.sensor: c.state for g in rx_calibration.phase_delay_groups for c in g.corrections}
+        states = {c.state.sensor: c.state for g in rx_calibration.groups for c in g.corrections}
         if set(states) != set(self._rx_antennas):
             raise RuntimeError("RX calibration is no longer valid. Recalibrate the radar.")
 
