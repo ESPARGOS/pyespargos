@@ -3,8 +3,8 @@
 from espargos.delivery.subscriptions import ClusterSource, Subscription
 from .accum_cluster import IQAccumCluster
 from .cluster import IQCluster
-from .signal_capture import IQSignalCapture
-from .stream import IQStreamBlock
+from .signal_capture import IQSignalCluster
+from .stream import IQStreamCluster
 
 
 class _IQSubscription(Subscription):
@@ -64,15 +64,15 @@ class IQMeasurements(_ModeSource):
     """Subscribe across trigger modes, or select a source by its trigger mode name."""
 
     def __init__(self, receiver):
-        super().__init__(receiver, None, (IQCluster, IQAccumCluster, IQStreamBlock, IQSignalCapture))
+        super().__init__(receiver, None, (IQCluster, IQAccumCluster, IQStreamCluster, IQSignalCluster))
         self._modes = {
             mode: _ModeSource(receiver, mode, kind)
             for mode, kind in (
                 ("interval", IQCluster),
-                ("signal", IQSignalCapture),
+                ("signal", IQSignalCluster),
                 ("accumulate", IQAccumCluster),
                 ("batched_accumulate", IQAccumCluster),
-                ("downsample", IQStreamBlock),
+                ("downsample", IQStreamCluster),
             )
         }
         self._modes["signal"].chunks = _ModeSource(receiver, "signal", IQCluster, preview=True)

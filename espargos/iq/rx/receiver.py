@@ -29,10 +29,10 @@ from espargos.iq.calibration import reference as iq_reference
 from espargos.hardware.control_legacy import check_iq_rx_settings
 from espargos.iq.calibration import tone as iq_tone
 from .accum_cluster import IQAccumCluster
-from .stream import IQ_RX_STREAM_RATES, IQStreamBlock, IQStreamPacket, receive_sample_rate
+from .stream import IQ_RX_STREAM_RATES, IQStreamCluster, IQStreamPacket, receive_sample_rate
 from .cluster import CHUNK_SAMPLES, IQCluster
 from .packet import DECIM_TO_FS, IQ_SYNC_INFO_GRID_SYNCED, IQAccumPacket
-from .signal_capture import IQSignalAssembler, IQSignalCapture
+from .signal_capture import IQSignalAssembler, IQSignalCluster
 
 __all__ = ["DECIM_TO_FS", "IQCalibrationError", "IQReceiver", "SENSOR_COUNT", "iq_receiver_config"]
 
@@ -539,7 +539,7 @@ class IQReceiver(ClusterAssembler):
             self._capture_calibration = cached
         references = cached[1].get(clock, ())
         if cache_name == _CACHE_STREAM:
-            block = IQStreamBlock(first_message.payload, self.board_revisions)
+            block = IQStreamCluster(first_message.payload, self.board_revisions)
             block.settled = not block.synchronized or self._board_clocks[board_index] in self._owner._clock_errors
             block._references = references
             block._hosts = self._owner.hosts
@@ -655,10 +655,10 @@ class IQReceiver(ClusterAssembler):
         return self._calibrating
 
     def _reference_for(self, capture, calibration=None):
-        if isinstance(capture, IQStreamBlock) and not capture.synchronized:
+        if isinstance(capture, IQStreamCluster) and not capture.synchronized:
             return None
         rows = slice(None)
-        if isinstance(capture, IQSignalCapture) and capture.board is not None:
+        if isinstance(capture, IQSignalCluster) and capture.board is not None:
             board = self.boards.index(capture.board)
             rows = slice(board, board + 1)
         groups = getattr(capture, "_references", ())

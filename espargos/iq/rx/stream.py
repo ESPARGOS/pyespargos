@@ -47,7 +47,7 @@ class IQStreamPacket:
         return self.samples.astype(np.float32).view(np.complex64).reshape(-1) / 32
 
 
-class IQStreamBlock(SensorCluster):
+class IQStreamCluster(SensorCluster):
     """Time-aligned samples with shape (board, row, column, sample).
 
     Missing sensors have NaN samples and a false entry in :attr:`completion`.

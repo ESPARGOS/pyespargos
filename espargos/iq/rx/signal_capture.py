@@ -34,7 +34,7 @@ __all__ = [
     "IQ_SIGNAL_BANK_CHUNKS",
     "IQ_SIGNAL_MAX_CAPTURE_CHUNKS",
     "IQSignalAssembler",
-    "IQSignalCapture",
+    "IQSignalCluster",
 ]
 
 IQ_SIGNAL_BANK_CHUNKS = 56
@@ -45,7 +45,7 @@ _SIGNAL_FLAG_MASK = IQ_CHUNK_FLAG_SIGNAL_CAPTURE | IQ_CHUNK_FLAG_SIGNAL_FIRST | 
 
 
 @dataclass(frozen=True)
-class IQSignalCapture:
+class IQSignalCluster:
     """One complete capture from all active IQ receivers on one array.
 
     ``iq`` and ``sample_rx_gain`` have shape
@@ -366,7 +366,7 @@ class IQSignalAssembler:
         if mismatch(field("source_chunk_index") & _SOURCE_INDEX_MASK, (source_start + offsets) & _SOURCE_INDEX_MASK, "non-contiguous sensor source indices"):
             return None
 
-        capture = IQSignalCapture(
+        capture = IQSignalCluster(
             # A reference change mid-event leaves the raw event usable.
             _references=first._references if hasattr(first, "_references") and all(part._references is first._references for part in run) else (),
             capture_id=event.capture_id,

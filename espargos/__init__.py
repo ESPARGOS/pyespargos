@@ -80,9 +80,9 @@ from .iq.rx.signal_capture import (
     IQ_SIGNAL_BANK_CHUNKS,
     IQ_SIGNAL_MAX_CAPTURE_CHUNKS,
     IQSignalAssembler,
-    IQSignalCapture,
+    IQSignalCluster,
 )
-from .iq.rx.stream import IQStreamBlock, IQStreamPacket
+from .iq.rx.stream import IQStreamCluster, IQStreamPacket
 from .iq.tx.transmitter import IQTransmitter
 from .beamforming import DirectionEstimator, BeamformingHistory, DirectionEstimate, SpatialMeasurement, MeasurementAxes, fit_polarized_wave
 
@@ -177,8 +177,8 @@ __all__ = [
     "BLECluster",
     "IQCluster",
     "IQAccumCluster",
-    "IQStreamBlock",
-    "IQSignalCapture",
+    "IQStreamCluster",
+    "IQSignalCluster",
     "ClusterSource",
     "Subscription",
     "SensorBacklog",

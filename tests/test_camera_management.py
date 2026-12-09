@@ -48,7 +48,7 @@ def test_threshold_update_preserves_a_new_manual_threshold():
 def test_late_repaired_capture_cannot_rewind_live_camera():
     import queue
     import numpy as np
-    from espargos import IQSignalCapture
+    from espargos import IQSignalCluster
 
     app = SimpleNamespace(
         _stop=threading.Event(),
@@ -62,7 +62,7 @@ def test_late_repaired_capture_cannot_rewind_live_camera():
 
     def capture(generation, identity):
         data = np.zeros((1, 2, 4))
-        return IQSignalCapture(identity, 80000000, 2472000000, np.full((1, 2, 4), generation), data, 0, data, data, data, data)
+        return IQSignalCluster(identity, 80000000, 2472000000, np.full((1, 2, 4), generation), data, 0, data, data, data, data)
 
     for generation, identity in [(0xFFFFFFFE, 10), (0xFFFFFFFE, 9), (0xFFFFFFFE, 10), (1, 1), (0xFFFFFFFE, 11), (2, 0xFFFFFFFE), (2, 0)]:
         EspargosIQCamera._on_capture(app, capture(generation, identity))
@@ -194,7 +194,7 @@ def test_queued_initialization_after_shutdown_cannot_reopen_the_pool():
 
 def test_signal_previews_use_one_grid_and_never_rewind_a_complete_capture():
     import queue
-    from espargos import IQSignalCapture
+    from espargos import IQSignalCluster
     from test_iq_signal_capture import _cluster
 
     camera = EspargosIQCamera.__new__(EspargosIQCamera)
@@ -224,7 +224,7 @@ def test_signal_previews_use_one_grid_and_never_rewind_a_complete_capture():
     camera._on_signal_preview(first)
     camera._on_signal_preview(part(10, 12))
     assert camera._pending.get_nowait()[1] is first
-    complete = IQSignalCapture(10, 80_000_000, 2457000000, first.config_generation, first.fire_time_ns, 0, first.source_chunk_index, first.source_chunk_index + 55, first.iq.repeat(56, axis=-1), first.sample_rx_gain.repeat(56, axis=-1))
+    complete = IQSignalCluster(10, 80_000_000, 2457000000, first.config_generation, first.fire_time_ns, 0, first.source_chunk_index, first.source_chunk_index + 55, first.iq.repeat(56, axis=-1), first.sample_rx_gain.repeat(56, axis=-1))
     camera._on_capture(complete)
     camera._on_signal_preview(part(11, 4))
     assert camera._pending.get_nowait()[1] is complete

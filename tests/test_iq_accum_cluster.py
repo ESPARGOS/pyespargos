@@ -231,7 +231,7 @@ def test_batched_profile_reports_input_coverage_even_with_missing_sections():
 
 
 def test_mode_subscriptions_follow_reports_and_keep_previews_separate():
-    from espargos.iq.rx.stream import IQStreamBlock, IQStreamPacket
+    from espargos.iq.rx.stream import IQStreamCluster, IQStreamPacket
     from test_iq_rx_stream import record
 
     receiver = iq_receiver()
@@ -248,7 +248,7 @@ def test_mode_subscriptions_follow_reports_and_keep_previews_separate():
         average = IQAccumCluster(_packet(0), [_Revision()])
         batch = IQAccumCluster(_packet(0), [_Revision()])
         batch.is_batched = True
-        stream = IQStreamBlock(IQStreamPacket(record()), [_Revision()])
+        stream = IQStreamCluster(IQStreamPacket(record()), [_Revision()])
         for cluster in (interval, batch, signal, stream, average):
             cluster.clock_group = receiver._board_clocks[0]
             receiver._try_callbacks(cluster, final=True)

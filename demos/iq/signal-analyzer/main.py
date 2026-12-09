@@ -47,7 +47,7 @@ import PyQt6.QtCharts
 
 import espargos
 
-from espargos import CHUNK_SAMPLES, DECIM_TO_FS, IQAccumCluster, IQStreamBlock, SENSOR_COUNT
+from espargos import CHUNK_SAMPLES, DECIM_TO_FS, IQAccumCluster, IQStreamCluster, SENSOR_COUNT
 from demos.iq.common.application import IQCaptureApplication
 from demos.iq.common.iq_waterfall import WaterfallImageProvider, power_db_row
 
@@ -372,7 +372,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
         positions = [revision.sensor_index_to_row_col(sensor_index) for sensor_index in range(SENSOR_COUNT)]
         sets = []
         for arrived, cluster in clusters:
-            if isinstance(cluster, IQStreamBlock):
+            if isinstance(cluster, IQStreamCluster):
                 present = cluster.completion[board]
                 if not np.any(present) or (self.display_mode == "phase" and not cluster.synchronized):
                     continue
@@ -402,7 +402,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
                 self.last_display_block = -1
                 sets.clear()
             self._display_epoch_time = arrived
-            if isinstance(cluster, IQStreamBlock):
+            if isinstance(cluster, IQStreamCluster):
                 self.display_chunk_samples = cluster.iq.shape[-1]
                 with self._sample_window_lock:
                     self._spectrum_center_hz = cluster.center_freq_hz

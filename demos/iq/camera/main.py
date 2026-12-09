@@ -59,7 +59,7 @@ def _is_signal_preview(source):
 
 @dataclass
 class StreamFrame:
-    block: espargos.IQStreamBlock  # Shared calibration and timing metadata.
+    block: espargos.IQStreamCluster  # Shared calibration and timing metadata.
     iq: np.ndarray
 
 
@@ -272,7 +272,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         if self._stop.is_set() or self.receiver.calibrating or self.receiver.reference_id(source) is None:
             return
         preview = _is_signal_preview(source)
-        if preview or isinstance(source, espargos.IQSignalCapture):
+        if preview or isinstance(source, espargos.IQSignalCluster):
             generation = int(source.config_generation.flat[0])
             capture = int(source.capture_id.flat[0]) if preview else source.capture_id
             offset = int(source.capture_chunk_offset.flat[0]) if preview else source.chunk_count
@@ -287,7 +287,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
                     self.late_captures += 1
                     return
             self._latest_signal_position = (generation, capture, offset)
-        elif isinstance(source, espargos.IQStreamBlock):
+        elif isinstance(source, espargos.IQStreamCluster):
             epoch = (source.config_generation.tobytes(), source.sync_info, source.center_freq_hz, source.sample_rate_hz, self.receiver.reference_id(source), self._backlog_since)
             source = self._stream_frames.add(source, epoch)
             if source is None:
@@ -349,9 +349,9 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         # for commanded hardware changes, never for one sensor's first sample.
         preview = _is_signal_preview(source)
         kind = "interval"
-        if preview or isinstance(source, espargos.IQSignalCapture):
+        if preview or isinstance(source, espargos.IQSignalCluster):
             kind = "signal"
-        elif isinstance(source, espargos.IQStreamBlock):
+        elif isinstance(source, espargos.IQStreamCluster):
             kind = "stream"
         elif isinstance(source, espargos.IQAccumCluster):
             kind = "accumulate"
@@ -369,10 +369,10 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             # Subtract the position within the burst from the SDK's unwrapped index.
             raw = int(source.source_chunk_index.flat[0]) & 0xFFFFFF
             event_id = source.chunk_index - (raw - trigger.get("offset_chunks", 0)) % period
-        elif isinstance(source, espargos.IQSignalCapture):
+        elif isinstance(source, espargos.IQSignalCluster):
             event_count = int(beamformer["signal_triggers"])
             event_id = received_at  # Complete captures are delivered in acquisition order.
-        elif isinstance(source, espargos.IQStreamBlock):
+        elif isinstance(source, espargos.IQStreamCluster):
             event_count = int(beamformer["stream_frames"])
             event_id = source.first_sample
         elif isinstance(source, espargos.IQAccumCluster):

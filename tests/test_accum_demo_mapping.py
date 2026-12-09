@@ -87,7 +87,7 @@ def test_signal_analyzer_splits_accumulation_into_display_sections():
 
 def test_delayed_stream_block_keeps_the_current_spectrum_axis():
     from collections import deque
-    from espargos import IQStreamBlock
+    from espargos import IQStreamCluster
 
     module = _load_demo("iq_signal_analyzer_rate_test", "demos/iq/signal-analyzer/main.py")
     demo = SimpleNamespace(
@@ -104,7 +104,7 @@ def test_delayed_stream_block_keeps_the_current_spectrum_axis():
         packet = SimpleNamespace(
             sync_info=7, first_sample=0, sample_rate_hz=rate, center_freq_hz=2437000000, synchronized=True, SAMPLE_COUNT=128, fire_time_ns=1, grid_origin_ns=1, config_generation=generation, decode_iq=lambda: np.zeros(128, dtype=np.complex64)
         )
-        cluster = IQStreamBlock(packet, [_Revision()])
+        cluster = IQStreamCluster(packet, [_Revision()])
         cluster.add_message(0, SimpleNamespace(sensor_index=0, payload=packet))
         demo._pending_clusters = {cluster.id: (0.0, cluster)}
         sets = module.EspargosSignalAnalyzer._drain_sets(demo)

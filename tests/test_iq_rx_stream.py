@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from espargos.iq.rx.receiver import IQReceiver
-from espargos.iq.rx.stream import IQStreamBlock, IQStreamPacket
+from espargos.iq.rx.stream import IQStreamCluster, IQStreamPacket
 from espargos.calibration import CalibrationState
 
 
@@ -50,7 +50,7 @@ def test_array_alignment_requires_a_common_grid():
     assert key(0, 0, a) == key(1, 7, b)
     assert key(0, 0, a) != key(1, 7, IQStreamPacket(record(grid=grid + 1)))
     revision = SimpleNamespace(sensor_index_to_row_col=lambda n: divmod(n, 4))
-    cluster = IQStreamBlock(a, [revision, revision])
+    cluster = IQStreamCluster(a, [revision, revision])
     for board, antenna, packet in ((0, 0, a), (1, 7, b)):
         cluster.add_message(board, SimpleNamespace(payload=packet, sensor_index=antenna))
     # A tail from the previous settings can arrive on the same sample grid.
@@ -111,7 +111,7 @@ def bind_reference(receiver, source, fire, rate, center, ids=range(8), valid_fro
 def test_calibration_follows_each_present_antenna_on_a_partial_grid():
     revision = SimpleNamespace(sensor_index_to_row_col=lambda n: divmod(n, 4))
     packet = IQStreamPacket(record(grid=(1 << 18) | (1 << 16) | 7))
-    block = IQStreamBlock(packet, [revision])
+    block = IQStreamCluster(packet, [revision])
     epochs = np.full(block.shape, packet.fire_time_ns, dtype=np.uint64)
     receiver = iq_receiver()
     bind_reference(receiver, block, epochs, 16000, 2437000000)
@@ -132,7 +132,7 @@ def test_calibration_follows_each_present_antenna_on_a_partial_grid():
 def test_buffered_samples_preceding_reference_switch_are_rejected_across_counter_wrap():
     receiver = iq_receiver()
     packet = IQStreamPacket(record(grid=(1 << 18) | (1 << 16) | 7))
-    block = IQStreamBlock(packet, receiver.board_revisions)
+    block = IQStreamCluster(packet, receiver.board_revisions)
     block.add_message(0, SimpleNamespace(sensor_index=2, payload=packet))
     bind_reference(receiver, block, block.fire_time_ns, packet.sample_rate_hz, packet.center_freq_hz, valid_from=0xFFFFFFFF)
     for generation, expected in [(0xFFFFFFFE, False), (0xFFFFFFFF, True), (0, True)]:
@@ -255,7 +255,7 @@ def test_pilot_ignores_other_grid_even_when_generation_matches():
     frames = []
     for seq in [6, 7]:
         packet = IQStreamPacket(record(grid=flags | seq, fire=100 + seq))
-        block = IQStreamBlock(packet, [revision])
+        block = IQStreamCluster(packet, [revision])
         for a in range(8):
             block.add_message(0, SimpleNamespace(sensor_index=a, payload=packet))
         frames.append(block)

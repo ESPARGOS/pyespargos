@@ -6,7 +6,7 @@ import time
 import numpy as np
 
 from espargos.iq.rx.packet import IQ_CHUNK_SAMPLE_WORDS, IQ_SYNC_INFO_GRID_SYNCED, IQ_SYNC_INFO_FIRE_TIME_VALID, IQ_SYNC_INFO_SEQ_MASK
-from espargos.iq.rx.stream import IQStreamBlock, IQStreamPacket
+from espargos.iq.rx.stream import IQStreamCluster, IQStreamPacket
 from .tone import TONE_MAX_HZ, TONE_MIN_HZ
 
 
@@ -26,7 +26,7 @@ def _observe(receiver, scope, center, rate, timeout, count, extract, description
         nonlocal epoch, origin
         if wake.is_set():
             return
-        if isinstance(block, IQStreamBlock):
+        if isinstance(block, IQStreamCluster):
             valid = block.synchronized and (block.center_freq_hz, block.sample_rate_hz) == (center, rate)
         else:
             flags = IQ_SYNC_INFO_GRID_SYNCED | IQ_SYNC_INFO_FIRE_TIME_VALID
@@ -38,7 +38,7 @@ def _observe(receiver, scope, center, rate, timeout, count, extract, description
                 return
             seq = config.get("sync_seq")
             if seq is not None:
-                actual = block.sync_info if isinstance(block, IQStreamBlock) else block.sync_info[i][scope.mask[i]]
+                actual = block.sync_info if isinstance(block, IQStreamCluster) else block.sync_info[i][scope.mask[i]]
                 if not seq or np.any((actual & IQ_SYNC_INFO_SEQ_MASK) != (seq & IQ_SYNC_INFO_SEQ_MASK)):
                     return
         if epoch is None or not np.array_equal(epoch[scope.mask], block.fire_time_ns[scope.mask]):
