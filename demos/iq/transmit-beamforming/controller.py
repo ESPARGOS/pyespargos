@@ -370,8 +370,16 @@ class IQTxController(QObject):
                     self.session.settings(rf)
                 elif not self.steering_cleared:
                     self.session.settings({"steering": rf["steering"]})
+                signals_pending = False
                 if prepare_waveform:
-                    self._apply_signals(snapshot)
+                    try:
+                        self._apply_signals(snapshot)
+                    except KeyError:
+                        # Steered signals need the calibration that a frequency or mode change ended.
+                        # They are applied once a calibration has measured the new settings.
+                        if "start" in kinds and "calibrate" not in kinds:
+                            raise ValueError("Calibrate before starting the transmission.") from None
+                        signals_pending = True
                 previews = {}
                 for index, beam in enumerate(snapshot[0] if prepare_waveform else []):
                     if beam["type"] == "file":
@@ -384,6 +392,8 @@ class IQTxController(QObject):
                             previews[index] = (key, (np.where(i >= 512, i - 1024, i) + 1j * np.where(q >= 512, q - 1024, q)) / 511)
                 self.steering_cleared = True
                 result = self.pool.calibrate(iq_tx={"method": method, "path": path}) if "calibrate" in kinds else None
+                if signals_pending and "calibrate" in kinds:
+                    self._apply_signals(snapshot)
                 if "start" in kinds and not self.closing:
                     if not any("iq_tx" in m for m in modes):
                         raise ValueError("Select at least one IQ TX sensor.")
