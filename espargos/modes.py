@@ -92,9 +92,9 @@ class Mode:
 def register_mode(mode):
     """Register a sensor mode with its receiver, settings and calibration.
 
-    This is the one registration a mode needs. Registering the same mode again
-    is allowed; a different one under the same name is not. Registration never
-    changes hardware.
+    The SDK registers its own modes on import. Registering the same mode again
+    is allowed. A different mode under the same name is rejected. Registration
+    never changes hardware.
     """
     if not isinstance(mode, Mode):
         raise TypeError("register_mode() takes a Mode")

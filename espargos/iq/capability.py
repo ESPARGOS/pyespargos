@@ -44,15 +44,15 @@ class IQCapability(BoardCapability):
         contain an ``antid`` and may contain ``rf_freq_hz``, ``gain_mode``
         (``"auto"``, ``"manual"`` or ``"expert"``), ``rx_gain``, and
         ``expert_gain_words``. Use a scalar ``rf_switch`` to set all inputs
-        or a mapping by antenna ID to change selected inputs on API 6.
+        or a mapping by sensor index to change selected inputs.
         Capture-wide settings such as ``adc_decimation`` and ``trigger``
         apply to the whole board.
 
         ``trigger`` is a named object, e.g. ``{"mode": "interval",
-        "interval_chunks": 16384, "burst_chunks": 4}``. On API 6, changing one field retains
+        "interval_chunks": 16384, "burst_chunks": 4}``. Changing one field retains
         the other settings for that trigger mode. Changing modes starts from
-        the new mode's defaults. Older controllers start from defaults on
-        every trigger write. ``get_config()`` returns all applied
+        the new mode's defaults. Controllers with older firmware start from
+        defaults on every trigger write. ``get_config()`` returns all applied
         defaults. The controller validates field names, types, and ranges.
         """
         self._board._resources.write_radio("iq/rx", config)
@@ -105,16 +105,16 @@ class IQCapability(BoardCapability):
         """Atomically discard retained Signal state on all eight sensors.
 
         Starts a new capture generation and resumes acquisition together on
-        this array. Other arrays are unaffected. This does not synchronize
-        Signal triggers across a combined multi-array setup.
+        this board. Other boards are unaffected. This does not synchronize
+        Signal triggers across the boards of a pool.
         """
         self._board._resources.write_radio("iq/rx", {"rearm_signal": True})
 
     def acknowledge_signal_capture(self, config_generation: int, capture_id: int):
-        """Acknowledge one fully validated Signal event to all array sensors.
+        """Acknowledge one fully validated Signal event to all sensors of this board.
 
         Call this after validating a complete capture to release its retained
-        samples. The acknowledgement applies only to this array.
+        samples. The acknowledgement applies only to this board.
         """
 
         self._board._resources.command(
@@ -196,5 +196,5 @@ class IQCapability(BoardCapability):
         )
 
     def subscribe_stream(self, callback: Callable[[SensorMessage[IQStreamPacket]], None]) -> SensorMessageSubscription:
-        """Receive each antenna's narrowband IQ blocks, including its absolute output sample index."""
+        """Receive each sensor's narrowband IQ blocks, including their absolute output sample index."""
         return self._subscribe_decoded_sensor_messages(IQ_RX_STREAM_TYPE_HEADER, IQStreamPacket, callback)

@@ -35,7 +35,7 @@ class Reference:
         setting unchanged. Sensor settings are not touched.
 
         Tones above 2515 MHz use the controller's high-band oscillator range,
-        where the frequency is approximate; :meth:`configuration` reports it.
+        where the frequency is approximate. :meth:`configuration` reports it.
         """
         if signal not in (None, "tone", "noise", "packets", "off"):
             raise ValueError('signal must be "tone", "noise", "packets" or "off"')

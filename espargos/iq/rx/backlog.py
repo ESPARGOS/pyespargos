@@ -7,10 +7,9 @@ The generic ring-buffer and filter-chain mechanics live in
 IQ snapshots and translates each delivered :class:`.IQCluster` into one
 backlog datapoint, the IQ counterpart of :class:`espargos.CSIBacklog`.
 
-The raw time-domain samples are stored uncalibrated: the receiver's fine
-calibration is a per-frequency correction
-(:meth:`espargos.iq.rx.receiver.IQReceiver.cal_correction`), which consumers
-apply in whatever spectral domain they process the samples in.
+The raw time-domain samples are stored uncalibrated. The calibration is a
+per-frequency correction. Apply it to a delivered cluster with
+:meth:`espargos.iq.rx.receiver.IQReceiver.apply_calibration`.
 """
 
 import logging

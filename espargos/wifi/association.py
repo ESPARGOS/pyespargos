@@ -130,7 +130,7 @@ class FrameCandidate:
 
     @property
     def frame_key(self) -> wifi.WiFiFrameKey:
-        """Return the conventional Wi-Fi metadata exposed by ``CSICluster``."""
+        """Return the conventional WiFi metadata exposed by ``CSICluster``."""
 
         return self.signature.frame_key
 

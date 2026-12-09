@@ -38,6 +38,8 @@ _LOCK = RLock()
 
 @dataclass(frozen=True)
 class ConfigurationContext:
+    """What a mode's configuration planner or reader works with on one board."""
+
     pool: object
     board: object
     board_index: int

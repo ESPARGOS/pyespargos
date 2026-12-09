@@ -26,7 +26,7 @@ messages and recover their originating sensor. Counter value zero is skipped,
 and UID zero is reserved for the fragment-list terminator in a sensor packet.
 The UID is only a transport-level reassembly key: the counter restarts with the
 sensor firmware and eventually wraps, so it is not a persistent measurement or
-Wi-Fi frame identifier.
+WiFi frame identifier.
 
 The host groups fragments by this UID and joins them in fragment-index order.
 Once all fragments have arrived, their payload can be decoded into a complete

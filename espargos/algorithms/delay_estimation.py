@@ -130,7 +130,7 @@ def estimate_toas_rootmusic(csi_fdomain: np.ndarray, max_source_count=2, chunksi
     Estimate the time of arrivals (ToAs) of the LoS paths using the root-MUSIC algorithm.
 
     .. warning:: The phase-to-delay conversion assumes the standard 312.5 kHz
-        Wi-Fi subcarrier spacing. HE20 input, whose subcarriers are spaced
+        WiFi subcarrier spacing. HE20 input, whose subcarriers are spaced
         four times finer, would yield ToAs off by a factor of four and needs
         review.
 

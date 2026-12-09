@@ -1,4 +1,4 @@
-"""Shared Wi-Fi protocol types.
+"""Shared WiFi protocol types.
 
 These definitions are used by more than one sensor-message format. Keeping
 them here avoids making WiFi TX reports depend on CSI packet implementation

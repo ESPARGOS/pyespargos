@@ -2,7 +2,7 @@
 
 """Prepare CSI arrays for analysis.
 
-Operations that know the Wi-Fi preamble formats or the ESPARGOS receiver:
+Operations that know the WiFi preamble formats or the ESPARGOS receiver:
 gain compensation, subcarrier-gap interpolation, format extraction and
 subcarrier frequency grids, calibration derivation, timing conditioning,
 coherent combining of repeated CSI snapshots, and RF-switch feed separation.
@@ -189,14 +189,14 @@ def get_frequencies_ht40(primary_channel: int, secondary_channel: int):
 
 def get_center_frequency(primary_channel: int, secondary_channel: int | None = None):
     """
-    Returns the RF center frequency for the provided Wi-Fi channel configuration.
+    Returns the RF center frequency for the provided WiFi channel configuration.
 
     If only ``primary_channel`` is given, this returns the center frequency of that
     20 MHz channel. If ``secondary_channel`` is also given, this returns the center
     frequency halfway between primary and secondary, which corresponds to the HT40 LO.
 
-    :param primary_channel: The primary Wi-Fi channel number.
-    :param secondary_channel: The secondary Wi-Fi channel number. If omitted or equal
+    :param primary_channel: The primary WiFi channel number.
+    :param secondary_channel: The secondary WiFi channel number. If omitted or equal
         to ``primary_channel``, the 20 MHz channel center is returned.
     :return: Center frequency in Hz.
     """

@@ -10,9 +10,9 @@ re-lock, which is why they must be measured by a calibration run.
 
 :class:`SensorCalibration` stores these offsets together with the per-sensor
 reference-path delays and synthesizes the corresponding correction vector for any
-frequency grid on demand. It is a data container plus synthesis: how the
-offsets are estimated is up to the measurement-format-specific code, e.g.
-:meth:`.WiFiTransceiver.calibrate`.
+frequency grid on demand. It does not estimate the offsets. That is done by
+the code of each measurement format, for example the WiFi calibration that
+``pool.calibrate()`` runs.
 
 Static per-sensor hardware characteristics (such as baseband filter ripple)
 are deliberately out of scope: calibration only compensates the phase and
@@ -165,7 +165,7 @@ class SensorCalibration:
         Convert a reference time into the corresponding local time for each sensor.
 
         With a pool-wide clock reference, ``time`` may be a scalar relative to
-        the first measured antenna in array order. With independent timing
+        the first measured sensor in pool order. With independent timing
         references, supply the time in each reference using board order
         (``(boards,)`` or ``(boards, 1, 1)``) or the full sensor shape.
 

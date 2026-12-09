@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 
-"""Assemble one array-wide accumulated IQ vector window."""
+"""Assemble one pool-wide accumulated IQ vector window."""
 
 import time
 
@@ -175,7 +175,7 @@ class IQAccumCluster(SensorCluster):
 
     @property
     def input_coverage(self):
-        """Fraction of the source window accumulated per antenna, counting missing sections as zero."""
+        """Fraction of the source window accumulated per sensor, counting missing sections as zero."""
         window_chunks = (self.source_chunk_end - self.source_chunk_start) & 0xFFFFFFFF
         return np.maximum(self._counts, 0).sum(axis=-1) / window_chunks
 

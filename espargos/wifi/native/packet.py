@@ -382,7 +382,7 @@ class CSIPacket:
         return self._raw
 
     def get_hardware_rx_timestamp_ns(self) -> float:
-        """Return the sensor-local Wi-Fi sampling timestamp in nanoseconds.
+        """Return the sensor-local WiFi sampling timestamp in nanoseconds.
 
         The microsecond timestamp is latched 20.8 microseconds after the
         sampling start. ``rxstart_time_cyc`` supplies the remaining offset in

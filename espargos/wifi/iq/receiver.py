@@ -131,6 +131,7 @@ class _WindowTiming:
 
 
 class WiFiIQCluster(SensorCluster):
+    """WiFi IQ captures that the sensors reported for one packet."""
 
     def __init__(self, key, revisions, timing, estimator="training"):
         super().__init__(revisions)

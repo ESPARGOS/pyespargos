@@ -39,7 +39,7 @@ class CSIBacklog(SensorBacklog):
     """Ring buffer containing selected fields from completed CSI clusters.
 
     Rows follow callback order. The ``host_timestamp`` field records when the
-    first antenna reported each packet, so a late antenna can make consecutive
+    first sensor reported each packet, so a late sensor can make consecutive
     rows appear out of time order.
 
     :param source: CSI receiver from which clusters are collected

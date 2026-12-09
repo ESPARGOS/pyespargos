@@ -4,7 +4,7 @@
 
 The generic calibration model lives in :mod:`espargos.sensor_calibration`:
 every sensor is described by one timing offset and one phase offset.
-:class:`CSICalibration` combines that model with the Wi-Fi channel
+:class:`CSICalibration` combines that model with the WiFi channel
 configuration to synthesize and cache per-format calibration vectors (L-LTF,
 HT20, HT40, HE20) on their respective subcarrier grids. Because the stored
 model is format-independent, calibration measured with one preamble format
@@ -38,7 +38,7 @@ class CSICalibration(SensorCalibration):
         """
         Constructor for the CSICalibration class.
 
-        This class stores the per-sensor phase and time calibration for a Wi-Fi channel
+        This class stores the per-sensor phase and time calibration for a WiFi channel
         configuration and applies it to CSI data of any preamble format. It also supports
         multi-board setups with different lengths for the cables that distribute the clock
         and phase calibration signal.

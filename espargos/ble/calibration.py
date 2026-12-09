@@ -50,7 +50,7 @@ class DenseResponse:
         return cls((len(hosts), 2, 4), positions)
 
     def phase_time_correction(self, frequencies):
-        """Correction of shape ``sensor_shape + (frequencies,)``; NaN where the group has no sensor."""
+        """Correction of shape ``sensor_shape + (frequencies,)``, NaN where the group has no sensor."""
         frequencies = np.asarray(frequencies, dtype=np.float64)
         result = np.full((*self.sensor_shape, len(frequencies)), np.nan + 1j * np.nan, np.complex64)
         for position, correction in self._positions:

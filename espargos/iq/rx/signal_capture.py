@@ -1,7 +1,7 @@
-"""Assemble complete Signal IQ captures from one ESPARGOS array.
+"""Assemble complete Signal IQ captures from one board.
 
-Signal mode captures an event across the active IQ receivers on one array. Separate
-arrays trigger independently, so their events cannot be assumed to match even
+Signal mode captures an event across the active IQ receivers on one board. Boards
+trigger independently, so their events cannot be assumed to match even
 when they share a clock and reference. The firmware always exports
 the complete 56-chunk bank in which threshold detection ran and may append a
 configured prefix of the next bank. Every chunk repeats the event's total
@@ -46,7 +46,7 @@ _SIGNAL_FLAG_MASK = IQ_CHUNK_FLAG_SIGNAL_CAPTURE | IQ_CHUNK_FLAG_SIGNAL_FIRST | 
 
 @dataclass(frozen=True)
 class IQSignalCluster:
-    """One complete capture from all active IQ receivers on one array.
+    """One complete Signal capture from all active IQ receivers on one board.
 
     ``iq`` and ``sample_rx_gain`` have shape
     ``(board, row, column, capture_sample)``. ``source_chunk_start`` and

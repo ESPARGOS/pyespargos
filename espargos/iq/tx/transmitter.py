@@ -22,8 +22,8 @@ from .signals import TXSignals
 class IQTransmitter:
     """Serialized TX operations on each board. Independent boards run in parallel.
 
-    Obtained through Pool.tx, this capability borrows the owner's connections
-    and IQ processor. Closing it mutes TX without closing those connections.
+    Obtain it through ``pool.iq_tx``. It uses the pool's connections and IQ
+    receiver. Closing it mutes TX without closing those connections.
     """
 
     def __init__(self, owner):

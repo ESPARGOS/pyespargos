@@ -205,6 +205,8 @@ class BoardCapability:
 
 
 class Board(object):
+    """Connection to one ESPARGOS board, with its controller API and sensor stream."""
+
     _udp_control_paths = UDP_STREAM_CONTROL_PATHS
     _websocket_paths = WEBSOCKET_STREAM_PATHS
     _stream_timeout = 5
@@ -405,8 +407,8 @@ class Board(object):
         Each board has exactly one sensor stream, shared by all consumers:
         calling :meth:`start` on an already running stream is a no-op, while
         :meth:`stop` tears the stream down for everyone and is reserved for
-        the board's lifecycle owner (other consumers detach via their
-        subscriptions, e.g. :meth:`.WiFiTransceiver.close`). If the stream died on its
+        the board's lifecycle owner (other consumers detach by closing their
+        subscriptions). If the stream died on its
         own (``stream_connected`` became False), calling :meth:`start` again
         reconnects cleanly.
 

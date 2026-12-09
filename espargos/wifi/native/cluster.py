@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 
-"""Store the CSI reported by multiple sensors for one Wi-Fi packet."""
+"""Store the CSI reported by multiple sensors for one WiFi packet."""
 
 import binascii
 import time
@@ -47,7 +47,7 @@ class LLTFMeasurement:
 
 class CSICluster(SensorCluster):
     """
-    CSI reported by the sensor array for one Wi-Fi packet.
+    CSI reported by the sensors of a pool for one WiFi packet.
 
     Sensors report the packet independently. This class places each report at
     its ``(board, row, column)`` position so consumers receive one array-shaped
@@ -124,7 +124,7 @@ class CSICluster(SensorCluster):
         return self._csi_packets[board_index, row, col]
 
     def add_message(self, board_index: int, sensor_message: sensor.SensorMessage) -> bool:
-        """Add CSI or WiFi transmit metadata for this cluster's Wi-Fi frame."""
+        """Add CSI or WiFi transmit metadata for this cluster's WiFi frame."""
 
         stream_packet = sensor_message.payload
         board_index, row, col = self.get_sensor_position(board_index, sensor_message.sensor_index)
@@ -207,7 +207,7 @@ class CSICluster(SensorCluster):
         sensor_position: tuple[int, int, int] | None = None,
     ):
         """
-        Attach WiFi transmit metadata for the Wi-Fi packet represented by this cluster.
+        Attach WiFi transmit metadata for the WiFi packet represented by this cluster.
         """
         assert binascii.hexlify(bytearray(tx_report.source_mac)).decode("utf-8") == self.source_mac
         assert binascii.hexlify(bytearray(tx_report.destination_mac)).decode("utf-8") == self.destination_mac

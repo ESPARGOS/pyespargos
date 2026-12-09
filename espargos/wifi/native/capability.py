@@ -95,8 +95,8 @@ class WiFiRxCapability(BoardCapability):
         resets sensor channel overrides to the board's primary/secondary
         channel. Use :meth:`set_reference_config` to leave sensors tuned.
 
-        This changes live settings on API 5 and later. Earlier controllers
-        that only expose saved WiFi settings also write them to flash.
+        This changes live settings. Controllers with older firmware that only
+        expose saved WiFi settings also write them to flash.
         """
 
         self._board._resources.command("wifi/tune", config)

@@ -1,14 +1,14 @@
 #!/usr/bin/env python
 
-"""Assemble IQ chunks with the same synchronized index into one array snapshot.
+"""Assemble IQ chunks with the same synchronized index into one pool-wide snapshot.
 
-After broadband reference sync (:meth:`espargos.IQReceiver.calibrate`), ordinary
+After ``pool.calibrate()`` has synchronized the sample grids, ordinary
 raw-IQ chunks use their common ``source_chunk_index`` as the association key.
 Signal chunks use ``(config_generation, capture_id, capture_chunk_offset)``
-because that tuple identifies an event within one array. Separate arrays
-trigger independently, so these event IDs cannot be used to match captures
-across arrays. An :class:`IQCluster`
-collects one such association key across the configured sensors.
+because that tuple identifies an event within one board. Boards trigger
+independently, so these event IDs cannot be used to match captures across
+boards. An :class:`IQCluster` collects one such association key across the
+configured sensors.
 """
 
 from copy import copy

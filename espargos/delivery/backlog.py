@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 
-"""Store completed array-wide sensor measurements in a ring buffer.
+"""Store completed pool-wide sensor measurements in a ring buffer.
 
 Backlogs for different sensor message types need the same storage mechanics:
 a bounded and thread-safe history, selectable fields, sensor-array dimensions,

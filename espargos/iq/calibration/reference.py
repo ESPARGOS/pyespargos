@@ -263,7 +263,7 @@ def acquire_grid(pool, center, timeout=3.0, scope=None):
 
 
 def _acquire_grid(pool, center, timeout=3.0, scope=None, *, threshold=REFERENCE_THRESHOLD):
-    """Capture one common RF onset without prior synchronization or Wi-Fi."""
+    """Capture one common RF onset without prior synchronization or WiFi."""
     from .scope import CalibrationScope
 
     scope = scope or CalibrationScope(pool)

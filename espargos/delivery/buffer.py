@@ -34,6 +34,8 @@ class BufferPolicy:
 
 @dataclass(frozen=True)
 class BufferStats:
+    """Counters of one receiver's pending-report buffer."""
+
     pending: int
     received: int
     dropped: int

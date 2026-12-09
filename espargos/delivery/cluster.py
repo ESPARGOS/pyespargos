@@ -1,15 +1,15 @@
 #!/usr/bin/env python
 
-"""Represent measurements that belong together across an ESPARGOS array.
+"""Represent measurements that belong together across the sensors of a pool.
 
 Sensors send their measurements independently, even when they measured the
-same event. For example, a Wi-Fi packet received by eight sensors produces
+same event. For example, a WiFi packet received by eight sensors produces
 eight CSI sensor messages. A :class:`.CSICluster` collects those messages so
-applications can work with the packet as one array-wide measurement. Other
+applications can work with the packet as one pool-wide measurement. Other
 sensor-message formats can define their own cluster subclasses and association
-keys without changing the common array handling.
+keys without changing the common handling.
 
-All such clusters need to map firmware antenna IDs to ``(board, row, column)``
+All such clusters need to map sensor indices to ``(board, row, column)``
 positions, remember which sensors have contributed data, and report their age
 so a pool can discard stale incomplete data. :class:`SensorCluster` provides
 these common parts. Subclasses decide what a message contains and whether it is
@@ -39,7 +39,7 @@ class ClusterID:
 
 
 class SensorCluster(ABC):
-    """Related sensor messages assembled into one array-wide measurement."""
+    """Related sensor messages assembled into one pool-wide measurement."""
 
     def __init__(self, board_revisions: Sequence[revisions.BoardRevision]):
         self.id = ClusterID()
@@ -110,13 +110,13 @@ class SensorCluster(ABC):
 
     @property
     def expected_sensors_present(self):
-        """Whether every expected antenna in this snapshot has contributed."""
+        """Whether every expected sensor in this snapshot has contributed."""
         if not hasattr(self, "expected"):
             return self.complete
         return bool(self.expected.any() and self.completion[self.expected].all())
 
     def get_sensor_position(self, board_index: int, sensor_index: int) -> tuple[int, int, int]:
-        """Map a firmware antenna ID to ``(board, row, column)``."""
+        """Map a board index and sensor index to ``(board, row, column)``."""
 
         row, column = self.board_revisions[board_index].sensor_index_to_row_col(sensor_index)
         return board_index, row, column
