@@ -8,12 +8,11 @@ import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "demos" / "iq" / "transmit-beamforming"))
 from waveform import load_iq, waveform
-from espargos.steering import Beamspace
+from espargos.algorithms.beamforming import steering_vector
 
 
 def steering(positions, u, v, frequency):
-    direction = Beamspace.from_coordinates(u, v)
-    values = [direction.weight_at(p, frequency) for p in positions.reshape(-1, 2)]
+    values = steering_vector(positions.reshape(-1, 2), frequency, u, v)
     shape = positions.shape[:-1]
     return np.rad2deg(np.angle(values)).reshape(shape)
 

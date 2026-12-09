@@ -7,7 +7,7 @@ from types import MappingProxyType
 import numpy as np
 
 from espargos.calibration import Sensor, CalibrationState
-from espargos.steering import Beamspace, Weights, antenna_weight
+from espargos.steering import Beamformer, SensorArray, check_steering, sensor_weights
 
 from .sources import Stream
 from .waveforms import CW, IQSamples, Waveform, SAMPLE_RATE, _finite
@@ -193,6 +193,50 @@ class TXSignals:
             finally:
                 self._editing = False
 
+    def _weights(self, signal, steering=None, overrides=None):
+        """Weights of all sensors of one signal, ``{Sensor: complex}``, without its amplitude.
+
+        ``steering`` replaces the signal's own setting. ``overrides`` maps
+        other signals to the steering they are about to get.
+        """
+        tx = self.transmitter
+        steering = signal.steering if steering is None else steering
+        sensors = list(signal.sensors)
+        if not isinstance(steering, Beamformer):
+            return sensor_weights(steering, sensors, None, None)
+        index = {b.host: i for i, b in enumerate(tx.boards)}
+        frequencies = np.array([tx.states[index[a.host]]["sensors"][a.index]["frequency_hz"] for a in sensors], dtype=float)
+        return sensor_weights(steering, sensors, self._array(sensors), frequencies, self._other_targets(signal, sensors, overrides))
+
+    def _array(self, sensors):
+        """Where these sensors are, in their aperture and in world coordinates."""
+        tx = self.transmitter
+        if tx.positions is None:
+            return SensorArray()
+        index = {b.host: i for i, b in enumerate(tx.boards)}
+        where = [(index[a.host], a.index) for a in sensors]
+        positions = np.array([tx.positions[w] for w in where])
+        ids = getattr(tx, "aperture_ids", None)
+        apertures = 1 if ids is None else len({int(ids[w]) for w in where})
+        if apertures > 1 or not np.isfinite(positions).all():
+            positions = None
+        world = getattr(tx, "world_positions", None)
+        if world is not None:
+            world = np.array([world[w] for w in where])
+            world = world if np.isfinite(world).all() else None
+        return SensorArray(positions, world, apertures=apertures)
+
+    def _other_targets(self, signal, sensors, overrides=None):
+        """Targets of the other beams that share sensors with this signal."""
+        others = []
+        for other in self._sources():
+            if other is signal or not set(other.sensors).intersection(sensors):
+                continue
+            current = (overrides or {}).get(other, other.steering)
+            if isinstance(current, Beamformer):
+                others.append(current.target)
+        return others
+
     def _check_beam_calibration(self, sensors=None, preparing=False):
         """Geometric beams need a common TX reference, raw weights do not."""
         tx = self.transmitter
@@ -200,7 +244,7 @@ class TXSignals:
         sensor_states = {Sensor(b.host, a): tx.states[bi]["sensors"][a] for bi, b in enumerate(tx.boards) for a in range(8)}
         known = {c.state.sensor for g in calibration.groups for c in g.corrections if c.state.direction == "tx"}
         for signal in self._sources():
-            if not isinstance(signal.steering, Beamspace):
+            if not isinstance(signal.steering, Beamformer):
                 continue
             members = set(signal.sensors)
             if sensors is not None and not members.intersection(sensors):
@@ -224,10 +268,10 @@ class TXSignals:
             amplitude = _finite(s.amplitude, "amplitude")
             if not 0 <= amplitude <= 1:
                 raise ValueError("amplitude must lie between 0 and 1")
-            if s.steering is not None and not isinstance(s.steering, (Beamspace, Weights)):
-                raise TypeError("steering must be Beamspace, Weights, or None")
+            check_steering(s.steering)
             targets.update(s.sensors)
         plans = []
+        resolved = {}
         for i, board in enumerate(tx.boards):
             rate = tx.states[i].get("sample_rate_hz", SAMPLE_RATE)
             groups = {}
@@ -251,15 +295,10 @@ class TXSignals:
                 for signal in assigned:
                     s = signal._settings
                     weights = np.zeros(8, complex)
+                    if signal not in resolved:
+                        resolved[signal] = self._weights(signal)
                     for a in sensors:
-                        antenna = Sensor(board.host, a)
-                        position = None if not isinstance(s.steering, Beamspace) or tx.positions is None else tx.positions[i, a]
-                        weights[a] = antenna_weight(
-                            s.steering,
-                            antenna,
-                            position,
-                            tx.states[i]["sensors"][a]["frequency_hz"],
-                        )
+                        weights[a] = resolved[signal][Sensor(board.host, a)]
                     weights *= s.amplitude
                     total += np.abs(weights)
                     if isinstance(s.waveform, Stream):

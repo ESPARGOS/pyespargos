@@ -12,7 +12,7 @@ from espargos.calibration import Sensor, SensorCorrection, Calibration, Calibrat
 from espargos.iq.tx.protocol import Command, HEADER, MAGIC, VERSION, Uplink
 from espargos.iq.tx.transmitter import IQTransmitter
 from espargos.iq.tx.control import _wait
-from espargos.steering import Beamspace, Weights
+from espargos.steering import Bartlett, Beamspace, Weights
 from espargos.iq.tx.sources import Stream
 from espargos.iq.tx.signals import TXSignal, TXSignals, _SignalSettings
 from espargos.iq.tx.waveforms import CW
@@ -328,7 +328,7 @@ def test_geometric_steering_requires_one_reference_per_signal(scene):
         state = CalibrationState.from_tx_status(board.host, board.state["sensors"][antenna.index])
         groups.append(CalibrationGroup((SensorCorrection(state, 0, 0),)))
     tx.owner._phase_delay_calibration = Calibration(tuple(groups))
-    direction = Beamspace.from_angles(azimuth_deg=20)
+    direction = Bartlett(Beamspace.from_angles(azimuth_deg=20))
     with pytest.raises(ValueError, match="independent calibration references"):
         tx.prepare_steering([(32, {combined: direction})])
     tx.prepare_steering([(32, {left: direction, right: direction})]).start().wait()

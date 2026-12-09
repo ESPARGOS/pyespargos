@@ -19,6 +19,31 @@ from .waveforms import IQSamples
 from .signals import TXSignals
 
 
+def _sensor_layout(owner, boards):
+    """Sensor positions by board and antenna ID, from every aperture of the pool.
+
+    Returns positions in each sensor's own aperture (boards, 8, 2), the index
+    of that aperture (boards, 8, -1 for none) and world positions
+    (boards, 8, 3). Unknown entries are NaN. Positions are None when the
+    pool has no layout at all.
+    """
+    geometries = [a.geometry for a in owner.apertures.values()] or [owner.geometry]
+    geometries = [g for g in geometries if g is not None and g.indices is not None]
+    if not geometries:
+        return None, None, None
+    positions = np.full((len(boards), 8, 2), np.nan)
+    world = np.full((len(boards), 8, 3), np.nan)
+    ids = np.full((len(boards), 8), -1)
+    for index, geometry in enumerate(geometries):
+        local = geometry.positions(boards)
+        present = np.isfinite(local).all(axis=-1)
+        positions[present] = local[present]
+        ids[present] = index
+        if geometry.pose is not None:
+            world[present] = geometry.sensor_world_positions(boards)[present]
+    return positions, ids, world
+
+
 class IQTransmitter:
     """Serialized TX operations on each board. Independent boards run in parallel.
 
@@ -29,7 +54,7 @@ class IQTransmitter:
     def __init__(self, owner):
         self.closed = False
         self.owner = owner
-        self.geometry = geometry = owner.geometry if len(owner.apertures) <= 1 else None
+        self.geometry = owner.geometry if len(owner.apertures) <= 1 else None
         self.boards = []
         self.receiver = self.capture = None
         self.uploaded = {}
@@ -41,7 +66,7 @@ class IQTransmitter:
         self.workers = concurrent.futures.ThreadPoolExecutor(max_workers=len(owner.hosts))
         try:
             self.boards = list(owner.boards)
-            self.positions = geometry.positions(self.boards) if geometry is not None and geometry.indices is not None else None
+            self.positions, self.aperture_ids, self.world_positions = _sensor_layout(owner, self.boards)
             self.capture = TXStatus(self.boards)
             self.uplink = Uplink(self.boards)
             self.receiver = owner.iq_rx
@@ -75,7 +100,7 @@ class IQTransmitter:
     def steer(self, changes, *, at_sample=None):
         """Stream new directions for selected beams, optionally at a shared DAC sample.
 
-        changes maps TXSignal objects to Beamspace or Weights. Without a timestamp
+        changes maps TXSignal objects to a beamformer or Weights. Without a timestamp
         each sensor applies the update at its earliest available bank boundary.
         Call wait() on the returned receipt when confirmation is needed.
         """

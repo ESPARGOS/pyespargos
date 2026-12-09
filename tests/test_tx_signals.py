@@ -7,7 +7,7 @@ import numpy as np
 
 from espargos.hardware.control_legacy import LegacyControllerResources
 from espargos import Sensor
-from espargos.steering import Beamspace, Weights
+from espargos.steering import Bartlett, Beamspace, Weights
 from espargos.iq.tx.sources import Stream
 from espargos.iq.tx.waveforms import CW, LFM, Noise, IQSamples
 from espargos.iq.tx.transmitter import IQTransmitter
@@ -83,7 +83,7 @@ class SignalTests(unittest.TestCase):
         tx.states[0]["sample_rate_hz"] = 16_000_000
         selected = (Sensor("board0", 2),)
         source = Stream(sample_rate_hz=8000)
-        direction = Beamspace.from_angles(azimuth_deg=30)
+        direction = Bartlett(Beamspace.from_angles(azimuth_deg=30))
         beam = tx.configure_stream(source, steering=direction, sensors=selected, amplitude=0.25)
         antennas, records = tx._apply_signals.call_args.args[0][0][0]
         self.assertEqual(antennas, [2])
@@ -123,8 +123,8 @@ class SignalTests(unittest.TestCase):
     def test_steering_changes_preserve_source(self):
         tx = transmitter()
         source = IQSamples(np.ones(1024, complex) * 0.5)
-        signal = tx.signals.add(waveform=source, steering=Beamspace.from_coordinates(0, 0))
-        signal.steering = Beamspace.from_angles(azimuth_deg=30)
+        signal = tx.signals.add(waveform=source, steering=Bartlett(Beamspace.from_coordinates(0, 0)))
+        signal.steering = Bartlett(Beamspace.from_angles(azimuth_deg=30))
         self.assertIs(signal.waveform, source)
         record = tx.signals._compile()[0][0][0][1][0][1]
         self.assertNotEqual(record["imag"][1], 0)
@@ -144,8 +144,8 @@ class SignalTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "IQ TX"):
             tx.signals.add(waveform=CW(), sensors=[Sensor("board0", 2)])
         tx.positions = None
-        with self.assertRaisesRegex(ValueError, "geometry"):
-            tx.signals.add(waveform=CW(), steering=Beamspace.from_coordinates(0, 0))
+        with self.assertRaisesRegex(ValueError, "sensor positions"):
+            tx.signals.add(waveform=CW(), steering=Bartlett(Beamspace.from_coordinates(0, 0)))
 
     def test_scheduled_update_passes_boundary(self):
         tx = transmitter()
@@ -166,7 +166,7 @@ class SignalTests(unittest.TestCase):
         tx.mute = Mock()
         with patch("espargos.iq.tx.transmitter._waveform") as send:
             s = tx.signals.add(waveform=CW())
-            s.steering = Beamspace.from_angles(azimuth_deg=20)
+            s.steering = Bartlett(Beamspace.from_angles(azimuth_deg=20))
         self.assertFalse(tx._edit_replay.call_args.args[-1])
         self.assertEqual(send.call_count, 2)
 

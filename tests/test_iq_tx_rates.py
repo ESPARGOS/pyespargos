@@ -7,6 +7,7 @@ import pytest
 from espargos.hardware.control_legacy import LegacyControllerResources
 from espargos.calibration import Sensor, SensorCorrection, Calibration, CalibrationGroup, CalibrationState
 from espargos.iq.tx.waveforms import CW, LFM
+from espargos.algorithms.beamforming import steering_vector
 from espargos.steering import Beamspace, Weights
 from espargos.iq.calibration.pilots import pilots
 from espargos.iq.calibration.monitor_fit import _coherent_period, estimate
@@ -23,7 +24,8 @@ def test_waveform_frequency_and_time_units(rate):
     assert recipe["offset_samples"] == rate // 2_000_000
     with pytest.raises(ValueError):
         CW(rate / 2 + 1).synthesize(sample_rate_hz=rate)
-    phase = Beamspace.from_angles(30).weight_at(np.array([0.06, 0]), 2.437e9)
+    direction = Beamspace.from_angles(30)
+    phase = steering_vector(np.array([[0.06, 0]]), 2.437e9, direction.u, direction.v)[0]
     assert abs(phase - np.exp(-2j * np.pi * 2.437e9 * 0.03 / 299792458)) < 1e-12
 
 
@@ -226,8 +228,8 @@ def test_beamspace_coordinates_and_angles_steer_to_the_same_direction():
     for azimuth, elevation in [(0, 0), (50, -20), (-90, 0), (0, 90)]:
         az, el = np.deg2rad([azimuth, elevation])
         direction = Beamspace.from_coordinates(np.sin(az) * np.cos(el), np.sin(el))
-        position = np.array([0.06, 0.12])
-        np.testing.assert_allclose(direction.weight_at(position, 2.4e9), Beamspace.from_angles(azimuth, elevation).weight_at(position, 2.4e9))
+        angles = Beamspace.from_angles(azimuth, elevation)
+        np.testing.assert_allclose((direction.u, direction.v), (angles.u, angles.v), atol=1e-12)
     with pytest.raises(ValueError):
         Beamspace.from_coordinates(0.8, 0.8)
 

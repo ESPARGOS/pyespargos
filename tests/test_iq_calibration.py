@@ -80,7 +80,7 @@ class CalibrationTests(unittest.TestCase):
         self.assertIs(owner.calibrations.snapshot, self.result)
 
     def test_geometric_beam_requires_common_tx_reference(self):
-        from espargos.steering import Beamspace
+        from espargos.steering import Bartlett, Beamspace
         from espargos.iq.tx.signals import TXSignals, TXSignal, _SignalSettings
         from espargos.iq.tx.waveforms import CW
 
@@ -91,7 +91,7 @@ class CalibrationTests(unittest.TestCase):
         tx.owner = connected_pool(tx.boards)
         tx.owner._phase_delay_calibration = separate
         signals = TXSignals(tx)
-        signals._items = [TXSignal(signals, _SignalSettings(CW(), 0.1, tuple(s.sensor for s in states), Beamspace.from_coordinates(0, 0)))]
+        signals._items = [TXSignal(signals, _SignalSettings(CW(), 0.1, tuple(s.sensor for s in states), Bartlett(Beamspace.from_coordinates(0, 0))))]
         with self.assertRaisesRegex(ValueError, "independent calibration references"):
             signals._check_beam_calibration()
         tx.owner._phase_delay_calibration = Calibration((CalibrationGroup(tuple(g.corrections[0] for g in separate.groups)),))

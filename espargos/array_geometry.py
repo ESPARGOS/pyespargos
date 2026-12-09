@@ -152,12 +152,20 @@ class ArrayGeometry:
         if self.indices is None:
             raise ValueError("Beam steering across boards requires antenna positions; use Pool.from_config()")
         rows, cols = self.indices.shape
-        grid_rows, grid_cols = np.nonzero(self.occupancy_mask)
-        xy = np.full((len(self.hosts) * ANTENNAS_PER_BOARD, 2), np.nan)
-        xy[self.indices[grid_rows, grid_cols]] = np.column_stack(((cols - 1) / 2 - grid_cols, (rows - 1) / 2 - grid_rows))
-        board_xy = xy.reshape(len(self.hosts), ROWS_PER_BOARD, ANTENNAS_PER_ROW, 2)
-        result = np.array([[board_xy[i][board.revision.sensor_index_to_row_col(a)] for a in range(ANTENNAS_PER_BOARD)] for i, board in enumerate(boards)])
-        return result * ANTENNA_SEPARATION
+        grid_rows, grid_cols = np.indices(self.indices.shape)
+        return self._by_sensor(boards, np.stack(((cols - 1) / 2 - grid_cols, (rows - 1) / 2 - grid_rows), axis=-1) * ANTENNA_SEPARATION)
+
+    def sensor_world_positions(self, boards):
+        """World coordinates in metres, indexed by board and antenna ID. NaN for boards outside this aperture."""
+        return self._by_sensor(boards, self.world_positions())
+
+    def _by_sensor(self, boards, cells):
+        """Reorder one value per grid cell to (board, antenna ID), with NaN where this aperture has no antenna."""
+        occupied = self.occupancy_mask
+        flat = np.full((len(self.hosts) * ANTENNAS_PER_BOARD, cells.shape[-1]), np.nan)
+        flat[self.indices[occupied]] = cells[occupied]
+        by_board = flat.reshape(len(self.hosts), ROWS_PER_BOARD, ANTENNAS_PER_ROW, cells.shape[-1])
+        return np.array([[by_board[i][board.revision.sensor_index_to_row_col(a)] for a in range(ANTENNAS_PER_BOARD)] for i, board in enumerate(boards)])
 
 
 def _to_grid(indices, antennas, *, fill=None):

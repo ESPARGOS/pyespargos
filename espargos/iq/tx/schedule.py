@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from itertools import chain
 from numbers import Integral
 import math
+
+import numpy as np
 import secrets
 import struct
 import time
@@ -15,7 +17,7 @@ from espargos.calibration import Sensor, CalibrationState
 from espargos.board import EspargosHTTPStatusError
 from .protocol import Command, HEADER, MAGIC, VERSION
 from .control import _rpc, _wait, estimated_playback_sample
-from espargos.steering import Beamspace, Weights, antenna_weight
+from espargos.steering import Beamformer, check_steering, sensor_weights
 from .sources import Stream
 
 _ASAP = 2**64 - 1
@@ -58,7 +60,6 @@ def _mask(ids):
 class _Beam:
     signal: object
     slot: int
-    position: object
     frequency: int
 
 
@@ -91,7 +92,6 @@ class _Scene:
         cache.update(zip(missing, tx._parallel(lambda _, b: _rpc(b, "iq/tx"), boards=missing)))
         for board in boards:
             self.states[board] = state = cache[board]
-            bi = tx.boards.index(board)
             by_sensor = defaultdict(list)
             for signal in signals:
                 for antenna in signal.sensors:
@@ -102,8 +102,7 @@ class _Scene:
                     if not sensor.get("enabled") or not sensor.get("applied_generation"):
                         raise ValueError(f"{antenna}: prepare a waveform in IQ TX mode first")
                     slot = tx.signals._assigned_to(antenna).index(signal)
-                    position = tx.positions[bi, a] if tx.positions is not None else None
-                    member = _Beam(signal, slot, position, sensor["frequency_hz"])
+                    member = _Beam(signal, slot, sensor["frequency_hz"])
                     by_sensor[a].append(member)
                     self.signal_states[signal].append((board, antenna, sensor, member))
                     self.generations[board, a] = sensor["boot_id"], sensor["applied_generation"]
@@ -111,19 +110,28 @@ class _Scene:
 
     def validate(self, changes):
         for signal, value in changes.items():
-            if signal not in self.signal_states or not isinstance(value, (Beamspace, Weights)):
-                raise ValueError("Map configured beams to Beamspace or Weights")
-            if isinstance(value, Beamspace) and signal not in self.calibrated:
+            if signal not in self.signal_states:
+                raise ValueError("Map configured beams to a beamformer or Weights")
+            check_steering(value, optional=False)
+            if isinstance(value, Beamformer) and signal not in self.calibrated:
                 states = [CalibrationState.from_tx_status(b.host, s) for b, _, s, _ in self.signal_states[signal]]
                 self.tx.owner.calibrations.require_coherent(states)
                 self.calibrated.add(signal)
         if not changes:
             raise ValueError("Select at least one steering change")
 
+    def weights(self, signal, steering, changes):
+        """Weights of all sensors of one signal for a new steering, ``{Sensor: complex}``."""
+        members = self.signal_states[signal]
+        sensors = [antenna for _, antenna, _, _ in members]
+        if not isinstance(steering, Beamformer):
+            return sensor_weights(steering, sensors, None, None)
+        frequencies = np.array([m.frequency for *_, m in members], dtype=float)
+        return sensor_weights(steering, sensors, self.tx.signals._array(sensors), frequencies, self.tx.signals._other_targets(signal, sensors, changes))
+
     @staticmethod
-    def pack_weight(member, antenna, direction):
-        signal = member.signal
-        weight = signal.amplitude * antenna_weight(direction, antenna, member.position, member.frequency)
+    def pack_weight(member, antenna, weight):
+        weight = member.signal.amplitude * weight
         if not math.isfinite(abs(weight)) or abs(weight) > 1.000001:
             raise ValueError(f"{antenna}: steering exceeds the complex weight range")
         return _PAIR.pack(int(weight.real * 32767), int(weight.imag * 32767))
@@ -172,6 +180,7 @@ class SteeringProgram:
         # Compile each changed beam just once per participating antenna. Carry forward
         # omitted values so every row, including row zero on a wrap, is self-contained.
         packed = {key: {} for key in tables}
+        current = {}
         for dwell, changes in chain(((dwell, first),), rows):
             dwell = _integer(dwell, "dwell_samples")
             if self.rows >= _MAX_ROWS or not 1 <= dwell < 2**32:
@@ -184,10 +193,12 @@ class SteeringProgram:
             self.period_samples += dwell
             self.rows += 1
             prefix = struct.pack("<I", dwell)
+            current.update(changes)
             for signal, direction in changes.items():
+                weights = scene.weights(signal, direction, current)
                 for board, antenna, _, member in scene.signal_states[signal]:
                     a = antenna.index
-                    packed[board, a][member.slot] = scene.pack_weight(member, antenna, direction)
+                    packed[board, a][member.slot] = scene.pack_weight(member, antenna, weights[antenna])
             for (board, a), data in tables.items():
                 data.extend(prefix)
                 for member in scene.beams[board][a]:
@@ -469,6 +480,7 @@ class SteeringUplink:
         self.identities.update(identities)
         receipts = {}
         packets = {}
+        weights = {signal: scene.weights(signal, value, changes) for signal, value in changes.items()}
         for board, sensors in scene.beams.items():
             groups = defaultdict(dict)
             for a, members in sensors.items():
@@ -476,7 +488,7 @@ class SteeringUplink:
                 owner, ordinal = self.receipts.get((board, a), (self.owner, 0))
                 data = bytearray(_TARGET.pack(*targets[board, a]))
                 for m in members:
-                    data.extend(scene.pack_weight(m, antenna, changes[m.signal]))
+                    data.extend(scene.pack_weight(m, antenna, weights[m.signal][antenna]))
                 groups[grids[board, a][0], owner, ordinal, _mask(m.slot for m in members)][a] = data
                 receipts[board, a] = owner, ordinal
             packets[board] = groups

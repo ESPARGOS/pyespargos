@@ -7,6 +7,7 @@ from unittest import TestCase
 from unittest.mock import patch
 import numpy as np
 from espargos.calibration import Sensor
+from espargos.iq.tx.signals import TXSignals
 from espargos.iq.tx.stream import IQTxStream
 from espargos.iq.tx.control import TXStatus
 from espargos.iq.tx.protocol import Uplink
@@ -690,9 +691,9 @@ class MultiArrayStreamTests(TestCase):
             boards=[d.board for d in self.devices],
             states=[d.tx_state for d in self.devices],
             read=lambda: None,
-            signals=SimpleNamespace(_sensors=lambda _: self.sensors, _check_beam_calibration=lambda: None),
+            signals=SimpleNamespace(_sensors=lambda _: self.sensors, _check_beam_calibration=lambda: None, _other_targets=lambda *_: [], _array=lambda sensors: TXSignals._array(SimpleNamespace(transmitter=self.tx), sensors)),
             owner=SimpleNamespace(calibrations=Calibration((CalibrationGroup(tuple(corrections)),))),
-            positions=np.array([[[bi + a * 0.06, 0, 0] for a in range(8)] for bi in range(2)]),
+            positions=np.array([[[bi + a * 0.06, 0] for a in range(8)] for bi in range(2)]),
             workers=concurrent.futures.ThreadPoolExecutor(max_workers=2),
         )
         self.tx.capture = TXStatus(self.tx.boards)
@@ -728,13 +729,13 @@ class MultiArrayStreamTests(TestCase):
         return [struct.unpack_from("<QI8II", f, 20) for f in device.wire_frames if f[5] == 3]
 
     def test_all_formats_share_origin_epochs_and_geometry_across_arrays(self):
-        from espargos.steering import Beamspace
+        from espargos.steering import Bartlett, Beamspace
         from espargos.iq.tx.sources import SingleCarrier
 
         modes = [dict(mode="cs8"), dict(mode="single_carrier", modulation=SingleCarrier.psk31()), dict(mode="gfsk", modulation=GFSK.le1m())]
         for settings in modes:
             with self.subTest(mode=settings["mode"]):
-                steering = Beamspace.from_angles(azimuth_deg=17)
+                steering = Bartlett(Beamspace.from_angles(azimuth_deg=17))
                 with IQTxStream(self.tx, steering=steering, **settings) as stream:
                     if stream.mode == "gfsk":
                         stream.write_packet(b"abcd", gap_us=20000)
@@ -805,12 +806,12 @@ class MultiArrayStreamTests(TestCase):
 
     def test_independently_calibrated_arrays_cannot_form_a_geometric_beam(self):
         from espargos.calibration import Calibration, CalibrationGroup
-        from espargos.steering import Beamspace
+        from espargos.steering import Bartlett, Beamspace
 
         corrections = self.tx.owner.calibrations.groups[0].corrections
         self.tx.owner.calibrations = Calibration(tuple(CalibrationGroup(tuple(c for c in corrections if c.state.sensor.host == d.board.host)) for d in self.devices))
         with self.assertRaisesRegex(ValueError, "independent calibration references"):
-            IQTxStream(self.tx, steering=Beamspace.from_coordinates(0, 0))
+            IQTxStream(self.tx, steering=Bartlett(Beamspace.from_coordinates(0, 0)))
         self.assertFalse(any(d.wire_frames for d in self.devices))
 
     def test_failed_arm_joins_other_arrays_before_closing_them(self):

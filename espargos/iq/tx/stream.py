@@ -12,7 +12,7 @@ from espargos.calibration import Sensor, CalibrationState
 from .control import _rpc, estimated_playback_sample
 from .protocol import Command
 from .sources import Stream
-from espargos.steering import Beamspace, Weights, antenna_weight
+from espargos.steering import Beamformer, Weights, check_steering, sensor_weights
 
 _PAYLOAD_BYTES = 1024
 _BEST_EFFORT = 1
@@ -63,8 +63,7 @@ class IQTxStream:
         self.modulation = modulation
         if not math.isfinite(amplitude) or not 0 <= amplitude <= 1:
             raise ValueError("amplitude must lie between 0 and 1")
-        if steering is not None and not isinstance(steering, (Beamspace, Weights)):
-            raise TypeError("steering must be Beamspace, Weights, or None")
+        check_steering(steering)
         self.mode = mode
         self.steering = steering
         self.sample_rate_hz = int(sample_rate_hz) if mode == "cs8" else modulation.symbol_rate_hz
@@ -93,7 +92,7 @@ class IQTxStream:
         transmitter.read()
         transmitter.signals._check_beam_calibration()
         self.sensors = transmitter.signals._sensors(sensors)
-        if isinstance(steering, Beamspace):
+        if isinstance(steering, Beamformer):
             states = [CalibrationState.from_tx_status(a.host, transmitter.states[bi]["sensors"][a.index]) for bi, b in enumerate(transmitter.boards) for a in self.sensors if a.host == b.host]
             transmitter.owner.calibrations.require_coherent(states)
         try:
@@ -249,19 +248,27 @@ class IQTxStream:
         return data
 
     def _block_steering(self, direction):
-        if self.mode != "cs8" or not isinstance(direction, (Beamspace, Weights)):
-            raise ValueError("Block steering takes Beamspace or Weights on a raw I/Q stream")
+        if self.mode != "cs8":
+            raise ValueError("Block steering needs a raw I/Q stream")
+        check_steering(direction, optional=False)
         tx = self.transmitter
-        if isinstance(direction, Beamspace):
+        if isinstance(direction, Beamformer):
             states = [CalibrationState.from_tx_status(b.host, tx.states[tx.boards.index(b)]["sensors"][a]) for b, ids, _ in self.targets for a in ids]
             tx.owner.calibrations.require_coherent(states)
         headers = {}
+        members = [(board, a) for board, ids, _ in self.targets for a in sorted(ids)]
+        sensors = [Sensor(board.host, a) for board, a in members]
+        array = frequencies = None
+        others = []
+        if isinstance(direction, Beamformer):
+            array = tx.signals._array(sensors)
+            frequencies = np.array([tx.states[tx.boards.index(board)]["sensors"][a]["frequency_hz"] for board, a in members], dtype=float)
+            others = tx.signals._other_targets(getattr(self, "signal", None), sensors)
+        weights = sensor_weights(direction, sensors, array, frequencies, others)
         for board, ids, _ in self.targets:
-            bi = tx.boards.index(board)
             data = bytearray(struct.pack("<I", round(self._amplitude * 32767)))
             for a in sorted(ids):
-                position = tx.positions[bi, a] if isinstance(direction, Beamspace) and tx.positions is not None else None
-                weight = antenna_weight(direction, Sensor(board.host, a), position, tx.states[bi]["sensors"][a]["frequency_hz"])
+                weight = weights[Sensor(board.host, a)]
                 if not math.isfinite(abs(weight)) or abs(weight) > 1.000000000001:
                     raise ValueError("Block steering coefficients must have magnitude at most one")
                 data.extend(struct.pack("<hh", int(weight.real * 32767), int(weight.imag * 32767)))
@@ -457,7 +464,7 @@ class IQTxStream:
                     positions.append((estimated_playback_sample(sensor_states[a]), read_started))
                 plans.append((target, [s["epoch"] for s in sensor_states]))
             self.transmitter.signals._check_beam_calibration()
-            if isinstance(self.steering, Beamspace):
+            if isinstance(self.steering, Beamformer):
                 states = [CalibrationState.from_tx_status(a.host, self.transmitter.states[bi]["sensors"][a.index]) for bi, b in enumerate(self.transmitter.boards) for a in self.sensors if a.host == b.host]
                 self.transmitter.owner.calibrations.require_coherent(states)
             if len(sequences) != 1:
