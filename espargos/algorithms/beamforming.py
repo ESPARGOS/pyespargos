@@ -15,7 +15,13 @@ __all__ = [
     "estimate_signal_count",
     "music_spectrum",
     "mvdr_spectrum",
+    "mvdr_weights",
+    "steering_vector",
+    "focus_vector",
     "steering_vectors_2d",
+    "taper_window",
+    "chebyshev_window",
+    "array_pattern",
     "grid_beamspace_coordinates",
     "beamspace_axis",
     "plane_wave_power_bound",
@@ -32,13 +38,127 @@ def beamspace_axis(count):
     return (2 * np.arange(count) + 1) / count - 1
 
 
-def steering_vectors_2d(n_rows, n_columns, resolution_azimuth, resolution_elevation, *, frequency_hz=None, pixel_centers=False):
-    """Return a rectangular-array steering grid.
+def steering_vector(positions, frequency_hz, u, v):
+    """Unit-magnitude weights that add up in phase in direction (u, v).
+
+    ``positions`` holds the horizontal and vertical antenna positions in
+    metres, shape (antennas, 2). ``frequency_hz`` is one frequency or one
+    per antenna. ``u`` and ``v`` may be arrays that broadcast against each
+    other. The result then has shape ``(antennas, *broadcast shape)``.
+    """
+    positions = np.asarray(positions, dtype=float)
+    if positions.ndim != 2 or positions.shape[1] < 2 or not np.isfinite(positions[:, :2]).all():
+        raise ValueError("Expected finite horizontal and vertical antenna positions in metres")
+    u, v = np.asarray(u, dtype=float), np.asarray(v, dtype=float)
+    shape = (len(positions),) + (1,) * np.broadcast(u, v).ndim
+    delay = (positions[:, 0].reshape(shape) * u + positions[:, 1].reshape(shape) * v) / constants.SPEED_OF_LIGHT
+    frequency = np.broadcast_to(np.asarray(frequency_hz, dtype=float), (len(positions),)).reshape(shape)
+    return np.exp(-2j * np.pi * frequency * delay)
+
+
+def focus_vector(positions, frequency_hz, points):
+    """Unit-magnitude weights that add up in phase at a point in the near field.
+
+    ``positions`` holds the antenna positions in metres, shape (antennas, 2)
+    in the array plane or (antennas, 3). ``points`` has shape ``(..., 3)`` in
+    the same coordinate system. The result has shape ``(antennas, ...)``.
+    Phases are relative to an antenna at the coordinate origin, so a distant
+    point gives the same weights as :func:`steering_vector` for its direction.
+    """
+    positions = np.asarray(positions, dtype=float)
+    if positions.ndim != 2 or positions.shape[1] not in (2, 3) or not np.isfinite(positions).all():
+        raise ValueError("Expected finite antenna positions in metres")
+    if positions.shape[1] == 2:
+        positions = np.column_stack((positions, np.zeros(len(positions))))
+    points = np.asarray(points, dtype=float)
+    if points.shape[-1:] != (3,) or not np.isfinite(points).all():
+        raise ValueError("Expected points with three finite coordinates")
+    shape = (len(positions),) + (1,) * (points.ndim - 1)
+    distance = np.linalg.norm(points[None] - positions.reshape(*shape, 3), axis=-1)
+    if np.any(distance <= 0):
+        raise ValueError("A focus point must not coincide with an antenna")
+    frequency = np.broadcast_to(np.asarray(frequency_hz, dtype=float), (len(positions),)).reshape(shape)
+    return np.exp(2j * np.pi * frequency * (distance - np.linalg.norm(points, axis=-1)[None]) / constants.SPEED_OF_LIGHT)
+
+
+TAPERS = ("chebyshev", "hamming")
+
+
+def chebyshev_window(count, sidelobe_db):
+    """Dolph-Chebyshev window with all sidelobes ``sidelobe_db`` below the main lobe, peak one."""
+    count = int(count)
+    if count < 2:
+        return np.ones(max(count, 0))
+    order = count - 1
+    beta = np.cosh(np.arccosh(10 ** (abs(sidelobe_db) / 20)) / order)
+    x = beta * np.cos(np.pi * np.arange(count) / count)
+    p = np.zeros(count)
+    p[x > 1] = np.cosh(order * np.arccosh(x[x > 1]))
+    p[x < -1] = (2 * (count % 2) - 1) * np.cosh(order * np.arccosh(-x[x < -1]))
+    inside = np.abs(x) <= 1
+    p[inside] = np.cos(order * np.arccos(x[inside]))
+    if count % 2:
+        w = np.real(np.fft.fft(p))
+        n = (count + 1) // 2
+        w = np.concatenate((w[n - 1 : 0 : -1], w[:n]))
+    else:
+        w = np.real(np.fft.fft(p * np.exp(1j * np.pi / count * np.arange(count))))
+        n = count // 2 + 1
+        w = np.concatenate((w[n - 1 : 0 : -1], w[1:n]))
+    return w / np.max(w)
+
+
+def _axis_taper(coordinates, taper, sidelobe_db):
+    offsets = coordinates - coordinates.min()
+    steps = np.diff(np.unique(np.round(offsets, 6)))
+    if not len(steps):
+        return np.ones(len(coordinates))
+    index = offsets / steps.min()
+    if not np.allclose(index, np.rint(index), atol=1e-3):
+        raise ValueError("A taper needs antennas on a regular grid")
+    index = np.rint(index).astype(int)
+    count = index.max() + 1
+    return (chebyshev_window(count, sidelobe_db) if taper == "chebyshev" else np.hamming(count))[index]
+
+
+def taper_window(positions, taper, sidelobe_db=30.0):
+    """Amplitude per antenna that lowers the sidelobes of a conventional beam, peak one.
+
+    ``positions`` are the horizontal and vertical antenna positions on a
+    regular grid, in any unit. The window is the product of one window per
+    axis. ``"chebyshev"`` holds all sidelobes ``sidelobe_db`` below the main
+    lobe, ``"hamming"`` is a Hamming window. ``None`` returns ones.
+    """
+    positions = np.asarray(positions, dtype=float)
+    if taper is None:
+        return np.ones(len(positions))
+    if taper not in TAPERS:
+        raise ValueError("taper must be None, chebyshev or hamming")
+    if not np.isfinite(sidelobe_db) or sidelobe_db <= 0:
+        raise ValueError("sidelobe_db must be positive")
+    window = _axis_taper(positions[:, 0], taper, sidelobe_db) * _axis_taper(positions[:, 1], taper, sidelobe_db)
+    return window / window.max()
+
+
+def array_pattern(weights, positions, frequency_hz, u, v):
+    """Relative power of a beam formed with these weights in direction (u, v), ignoring the element pattern.
+
+    One means that all antennas at full amplitude add up in phase.
+    """
+    weights = np.asarray(weights, dtype=complex)
+    field = np.tensordot(weights, steering_vector(positions, frequency_hz, u, v).conj(), axes=(0, 0))
+    return np.abs(field / len(weights)) ** 2
+
+
+def steering_vectors_2d(n_rows, n_columns, resolution_azimuth, resolution_elevation, *, frequency_hz=None, pixel_centers=False, taper=None, sidelobe_db=30.0):
+    """Return a rectangular-array steering grid in (rows, columns, azimuths, elevations) order.
 
     The legacy default spans phase increments -pi..pi. With frequency_hz,
     use the physical element spacing and normalized beamspace coordinates -1..1. Camera
     textures should use pixel_centers=True so sampled directions coincide
     with their texel centers, rather than the outer texture boundaries.
+    ``taper`` scales the antennas with :func:`taper_window`, normalized to a
+    mean of one, for a Bartlett spectrum with lower sidelobes.
     """
     scale = np.pi if frequency_hz is None else 2 * np.pi * constants.ANTENNA_SEPARATION * frequency_hz / constants.SPEED_OF_LIGHT
 
@@ -47,7 +167,12 @@ def steering_vectors_2d(n_rows, n_columns, resolution_azimuth, resolution_elevat
 
     phase_columns = np.outer(np.arange(n_columns), scale * axis(resolution_azimuth))
     phase_rows = np.outer(np.arange(n_rows), scale * axis(resolution_elevation))
-    return np.exp(1.0j * (phase_columns[np.newaxis, :, :, np.newaxis] + phase_rows[:, np.newaxis, np.newaxis, :]))
+    grid = np.exp(1.0j * (phase_columns[np.newaxis, :, :, np.newaxis] + phase_rows[:, np.newaxis, np.newaxis, :]))
+    if taper is not None:
+        rows, columns = np.indices((n_rows, n_columns))
+        window = taper_window(np.column_stack((columns.ravel(), rows.ravel())), taper, sidelobe_db)
+        grid = grid * (window / window.mean()).reshape(n_rows, n_columns, 1, 1)
+    return grid
 
 
 def grid_beamspace_coordinates(steering, frequency_hz):
@@ -113,15 +238,31 @@ def music_spectrum(covariance, steering_vectors, source_count=1):
     return spectrum - np.min(spectrum) + 1e-6
 
 
+def _loaded_inverse(covariance, diagonal_loading):
+    """Inverse of a covariance after adding ``diagonal_loading`` times its mean antenna power to the diagonal."""
+    covariance = (covariance + np.conj(covariance.T)) / 2
+    n = covariance.shape[0]
+    power = np.real(np.trace(covariance)) / n
+    return np.linalg.pinv(covariance + float(diagonal_loading) * (power if power > 0 else 1.0) * np.eye(n))
+
+
 def mvdr_spectrum(covariance, steering_vectors, diagonal_loading=0.1):
     """Compute an MVDR spectrum for a caller-provided covariance matrix."""
 
-    covariance = (covariance + np.conj(covariance.T)) / 2
-    loading = float(diagonal_loading) * np.trace(covariance) / covariance.shape[0]
-    covariance_inv = np.linalg.pinv(covariance + loading * np.eye(covariance.shape[0]))
-    (denominator,) = _steering_forms(steering_vectors, (covariance_inv,))
+    (denominator,) = _steering_forms(steering_vectors, (_loaded_inverse(covariance, diagonal_loading),))
     spectrum = 1.0 / np.maximum(np.real(denominator), 1e-12)
     return spectrum - np.min(spectrum) + 1e-6
+
+
+def mvdr_weights(covariance, steering_vector, diagonal_loading=0.1):
+    """Weights with unit response to ``steering_vector`` and minimum output power for this covariance.
+
+    The response of weights ``w`` to a vector ``a`` is ``a.conj() @ w``.
+    The loading is the same as in :func:`mvdr_spectrum`. A zero covariance
+    gives the conventional weights ``a / len(a)``.
+    """
+    solved = _loaded_inverse(covariance, diagonal_loading) @ steering_vector
+    return solved / (np.conj(steering_vector) @ solved)
 
 
 @lru_cache(maxsize=32)
@@ -383,17 +524,22 @@ def root_music_2d(covariance, rows, columns, *, frequency_hz, snapshots=1024, so
     return directions[order], powers[order], purity
 
 
-def bartlett_fft_2d(covariance, rows, columns, resolution_azimuth, resolution_elevation, *, frequency_hz, cells=None):
+def bartlett_fft_2d(covariance, rows, columns, resolution_azimuth, resolution_elevation, *, frequency_hz, cells=None, taper=None, sidelobe_db=30.0):
     """Bartlett power via one 2-D FFT of the summed spatial covariance lags.
 
     Equivalent to averaging squared 2-D FFTs of the antenna snapshots, without
     FFTing every snapshot separately. Interpolate FFT phase bins onto physical
     normalized beamspace coordinates using the actual element spacing in wavelengths.
+    ``taper`` scales the antennas with :func:`taper_window`, normalized to a mean of one.
     """
     r, c = np.indices((rows, columns))
     r, c = r.ravel(), c.ravel()
     if cells is not None:
         r, c = r[list(cells)], c[list(cells)]
+    if taper is not None:
+        window = taper_window(np.column_stack((c, r)), taper, sidelobe_db)
+        window = window / window.mean()
+        covariance = np.asarray(covariance) * np.outer(window, window)
     # Twice the display grid reduces interpolation error, not angular resolution.
     na, ne = 2 * resolution_azimuth, 2 * resolution_elevation
     # Only antenna row differences carry covariance. For a two-row array

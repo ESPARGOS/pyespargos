@@ -50,7 +50,10 @@ The SDK offers four methods:
   point the beam, it shifts the phase of every antenna signal so that a
   wave from that direction adds up in phase, and then sums the signals. In
   the figure, the beam is so wide that the two arrivals merge into one
-  peak.
+  peak. A strong arrival also shows up in the sidelobes of the beam.
+  ``DirectionEstimator(..., method="Bartlett", taper="chebyshev", sidelobe_db=30)``
+  lowers them at the cost of a wider main lobe. ``taper="hamming"`` is the
+  second choice.
 * **MUSIC** looks for directions whose steering vector lies close to the
   estimated subspace. The dotted segment becomes short at both bearings,
   which gives two sharp peaks.
@@ -270,6 +273,12 @@ order as returned by ``geometry.in_grid_order()``:
    covariance = samples @ samples.conj().T / samples.shape[1]
    music = music_spectrum(covariance, steering, source_count=1)   # (64, 32)
    mvdr = mvdr_spectrum(covariance, steering)
+
+The same module holds the functions that transmit beam steering uses, see
+:ref:`Steer one or more beams <iq-transmission-beam-direction>`: ``steering_vector()`` for
+arbitrary sensor positions, ``taper_window()``, ``mvdr_weights()`` and
+``array_pattern()``. ``steering_vectors_2d()`` and ``bartlett_fft_2d()``
+accept the same ``taper`` arguments as the estimator.
 
 With ``frequency_hz``, the grid spans the visible directions in
 :class:`~espargos.steering.Beamspace` coordinates from −1 to 1, azimuth

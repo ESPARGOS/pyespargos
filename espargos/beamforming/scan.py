@@ -5,7 +5,7 @@ from operator import index
 import numpy as np
 
 from espargos.hardware.espargos_one.antenna import supports_frequency
-from espargos.algorithms.beamforming import beamspace_axis, steering_vectors_2d
+from espargos.algorithms.beamforming import beamspace_axis, steering_vectors_2d, taper_window
 from espargos.array_geometry import AntennaOrientation, ArrayGeometry
 from espargos.constants import ANTENNA_SEPARATION
 from espargos.polarization import jones_response
@@ -25,13 +25,17 @@ class DirectionEstimator:
 
     Supply calibrated samples in occupied grid order from one clock group.
     For a rectangular shape, orientations can specify the mounting orientation
-    of each antenna. Resolution is (horizontal pixels, vertical pixels). Reuse one instance
+    of each antenna. Resolution is (horizontal pixels, vertical pixels). With the
+    Bartlett method, ``taper`` lowers the sidelobes at the cost of a wider main
+    lobe, see :func:`~espargos.algorithms.beamforming.taper_window`. Reuse one instance
     per processing worker to reuse the steering grid and packet calculations.
     """
 
-    def __init__(self, geometry, *, method="MUSIC", resolution=(64, 32), source_count=None, spatial_smoothing=True, orientations=None):
+    def __init__(self, geometry, *, method="MUSIC", resolution=(64, 32), source_count=None, spatial_smoothing=True, orientations=None, taper=None, sidelobe_db=30.0):
         if method not in ("Bartlett", "MUSIC", "MVDR", "Root-MUSIC"):
             raise ValueError("Unknown beamforming method")
+        if taper is not None and method != "Bartlett":
+            raise ValueError("A taper applies to the Bartlett method only")
         if isinstance(geometry, ArrayGeometry):
             if orientations is not None:
                 raise ValueError("Pool geometry already specifies antenna orientations")
@@ -54,6 +58,10 @@ class DirectionEstimator:
         self._resolution = _shape(resolution)
         self._source_count = _validate_source_count(source_count)
         self._spatial_smoothing = spatial_smoothing
+        rows, columns = np.nonzero(self._occupied)
+        window = taper_window(np.column_stack((columns, rows)), taper, sidelobe_db)
+        # A mean of one keeps the power of the main lobe.
+        self._window = None if taper is None else window / window.mean()
         self._grid_frequency = self._packet_frequencies = None
 
     @staticmethod
@@ -73,6 +81,8 @@ class DirectionEstimator:
     def _steering(self, frequency):
         if self._grid_frequency != frequency:
             grid = steering_vectors_2d(*self._occupied.shape, *self._resolution, frequency_hz=frequency, pixel_centers=True)
+            if self._window is not None:
+                grid[self._occupied] *= self._window[:, None, None]
             self._grid = grid if self._occupied.all() else grid[self._occupied]
             self._grid_frequency = frequency
         return self._grid
