@@ -24,8 +24,10 @@ ways to steer the beam while its waveform plays.
   ``tx.prepare_steering()``. The sensors can repeat the scan on their own,
   for example while you measure received power at each angle.
 
-A direction can be a :class:`~espargos.steering.Beamspace` direction or explicit
-per-sensor :class:`~espargos.steering.Weights`. The live stream has its own
+A steering value is a beamformer such as :class:`~espargos.steering.Bartlett`
+or :class:`~espargos.steering.MVDR`, or explicit per-sensor
+:class:`~espargos.steering.Weights`. The SDK calculates the weights of
+every table row on the computer, so all of them work in prepared scans. The live stream has its own
 beam. See :ref:`steering the streamed beam <iq-stream-beam-direction>`.
 
 .. _iq-loop-steering-clock:
@@ -53,13 +55,13 @@ appears in the steering table, so the first beam holds its direction throughout.
 
 With an open pool configured for 80 MSa/s IQ transmission::
 
-   from espargos.steering import Beamspace
+   from espargos.steering import Bartlett, Beamspace
    from espargos.iq.tx.waveforms import LFM
 
    tx = pool.iq_tx
    with tx.update(samples=256):
        tx.signals.add(waveform=LFM(-35e6, 35e6, duration_s=0.2e-6), amplitude=0.05,
-                      steering=Beamspace.from_angles(20, 10))
+                      steering=Bartlett(Beamspace.from_angles(20, 10)))
        scanning = tx.signals.add(waveform=LFM(-35e6, 35e6, duration_s=0.2e-6, delay_s=1.6e-6),
                                  amplitude=0.05)
    pool.calibrate(iq_tx={"method": "reciprocity", "path": "reference"})
@@ -68,7 +70,7 @@ With an open pool configured for 80 MSa/s IQ transmission::
    sweep = []
    for row, el in enumerate(range(-30, 31, 5)):
        angles = azimuths if row % 2 == 0 else reversed(azimuths)
-       sweep.extend(Beamspace.from_angles(az, el) for az in angles)
+       sweep.extend(Bartlett(Beamspace.from_angles(az, el)) for az in angles)
 
    # The outward sweep ends at the far corner. The next pass starts at the first corner.
    # On the way back, visit only the points between them, in reverse order.
@@ -167,10 +169,10 @@ Signals assigned to disjoint sensors can use independent programs. For
 example, after configuring ``left`` and ``right`` on separate boards::
 
    left_scan = tx.prepare_steering([
-       (800_000, {left: Beamspace.from_angles(azimuth_deg=a)}) for a in (-30, 0, 30)
+       (800_000, {left: Bartlett(Beamspace.from_angles(azimuth_deg=a))}) for a in (-30, 0, 30)
    ])
    right_scan = tx.prepare_steering([
-       (1_600_000, {right: Beamspace.from_angles(azimuth_deg=a)}) for a in (20, 0, -20)
+       (1_600_000, {right: Bartlett(Beamspace.from_angles(azimuth_deg=a))}) for a in (20, 0, -20)
    ])
    left_run = left_scan.start(passes=4)
    right_run = right_scan.start(passes=2)

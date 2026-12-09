@@ -173,7 +173,7 @@ Use a pool configured for 16 MSa/s IQ transmission and a NumPy array
 ``iq`` containing at least 900 complex samples::
 
    from espargos.iq.tx.sources import Stream
-   from espargos.steering import Beamspace
+   from espargos.steering import Bartlett, Beamspace
 
    tx = pool.iq_tx
    beam = tx.configure_stream(Stream(sample_rate_hz=8_000), amplitude=0.05)
@@ -182,8 +182,8 @@ Use a pool configured for 16 MSa/s IQ transmission and a NumPy array
    pool.start_transmission()
    try:
        with beam.open_stream() as stream:
-           stream.write(iq[:500], steering=Beamspace.from_angles(azimuth_deg=-20))
-           stream.write(iq[500:900], steering=Beamspace.from_angles(azimuth_deg=30))
+           stream.write(iq[:500], steering=Bartlett(Beamspace.from_angles(azimuth_deg=-20)))
+           stream.write(iq[500:900], steering=Bartlett(Beamspace.from_angles(azimuth_deg=30)))
            stream.play()
    finally:
        pool.stop_transmission()
@@ -192,7 +192,7 @@ A writer starts in the beam's configured direction. You can supply a
 direction on any write. Samples already queued keep their original direction.
 For interleaved CS8 bytes, each sample occupies two bytes. The same slices
 are ``data[:1000]`` and ``data[1000:1800]``.
-Subsequent writes retain the last direction when you omit ``steering``.
+Subsequent writes retain the last steering when you omit ``steering``.
 Use ``Weights({sensor: complex_gain, ...})`` for individual sensor
 coefficients of magnitude at most one. The signal amplitude and sensor
 calibration still apply. Each datagram carries its own sensor coefficients

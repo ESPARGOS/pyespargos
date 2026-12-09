@@ -150,6 +150,8 @@ its sensors and their antenna feed axes together. Here is the full 6 × 4 kit la
 .. literalinclude:: ../config/aperture-kit-6x4.yml
    :language: yaml
 
+.. _array-layout-pose:
+
 Locating apertures in 3D
 ------------------------
 

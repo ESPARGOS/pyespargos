@@ -131,7 +131,7 @@ WiFi packet transmission also uses :attr:`pool.wifi <espargos.pool.Pool.wifi>`, 
 :attr:`pool.iq_tx <espargos.pool.Pool.iq_tx>` provides waveform and beam controls, described in
 :doc:`iq-transmission`. For live sources, see :doc:`iq-transmit-streaming`.
 Both use the pool's connections and IQ receiver.
-Beamspace steering across boards requires geometry from :meth:`from_config() <espargos.pool.Pool.from_config>`.
+Beamformers across boards require geometry from :meth:`from_config() <espargos.pool.Pool.from_config>`.
 A :class:`Pool <espargos.pool.Pool>` built from addresses alone supports explicit per-sensor
 complex weights.
 Creating these TX controls mutes transmission. Preparing a waveform or a

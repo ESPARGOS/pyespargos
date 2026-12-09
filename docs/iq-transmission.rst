@@ -192,24 +192,78 @@ the sensor. :meth:`IQSamples.synthesize() <espargos.iq.tx.waveforms.Waveform.syn
 Steer one or more beams
 -----------------------
 
-A signal that all sensors transmit forms a beam. Its ``steering=`` setting chooses where the beam points.
-For example, to transmit a tone toward a receiver at 20°, set the direction
-when you add the tone. You can later change that setting with ``beam.steering``.
-The sensors reuse the waveform when you change its direction or amplitude.
+A signal that all sensors transmit forms a beam. Its ``steering=`` setting
+is a beamformer. The beamformer takes a target and calculates one complex
+weight per sensor. For a distant receiver the target is a
+:class:`Beamspace <espargos.steering.Beamspace>` direction. For example, to
+transmit a tone toward a receiver at 20°, set the beamformer when you add
+the tone. You can later change that setting with ``beam.steering``.
+The sensors reuse the waveform when you change its steering or amplitude.
 
 .. code-block:: python
 
-   from espargos.steering import Beamspace
+   from espargos.steering import Bartlett, Beamspace
    from espargos.iq.tx.waveforms import CW
 
    beam = tx.signals.add(
        waveform=CW(offset_hz=1e6),
        amplitude=0.05,
-       steering=Beamspace.from_angles(azimuth_deg=20, elevation_deg=0),
+       steering=Bartlett(Beamspace.from_angles(azimuth_deg=20, elevation_deg=0)),
    )
-   beam.steering = Beamspace.from_angles(azimuth_deg=-15, elevation_deg=5)
+   beam.steering = Bartlett(Beamspace.from_angles(azimuth_deg=-15, elevation_deg=5))
 
 Azimuth and elevation are both 0° at boresight.
+
+Two beamformers are available:
+
+* :class:`Bartlett <espargos.steering.Bartlett>` is the conventional
+  beamformer. Every sensor transmits at full amplitude, with phases that
+  add up in the chosen direction. ``taper="chebyshev"`` with
+  ``sidelobe_db=30`` or ``taper="hamming"`` lowers the sidelobes. The beam
+  then becomes wider and the array radiates less power.
+* :class:`MVDR <espargos.steering.MVDR>` keeps full gain toward the chosen
+  direction and radiates as little as possible in directions you name.
+  ``nulls=[...]`` lists those directions. ``nulls="other_beams"`` uses the
+  directions of the other beams on the same sensors, which keeps two
+  beams from leaking into each other. ``covariance=R`` takes a receive
+  covariance matrix of the same sensors and suppresses the directions that
+  were strong on reception. Without any of these, MVDR gives the same
+  weights as Bartlett.
+
+::
+
+   from espargos.steering import MVDR
+
+   target = Beamspace.from_angles(azimuth_deg=20)
+   beam.steering = Bartlett(target, taper="chebyshev", sidelobe_db=30)
+   beam.steering = MVDR(target, nulls=[Beamspace.from_angles(azimuth_deg=-35)])
+
+A receiver close to the array sees a curved wavefront, and a direction
+alone no longer describes it. This matters within roughly ``2 D² / λ`` of
+an aperture of width ``D``, which is about 0.6 m for one board and 4 m for
+an aperture kit. For such a receiver the target is a
+:class:`Point <espargos.steering.Point>`, and the beam focuses on that
+location. Both beamformers accept points as targets and as nulls::
+
+   from espargos.steering import Point
+
+   beam.steering = Bartlett(Point.in_aperture(0.2, 0.0, 0.8))
+   beam.steering = MVDR(Point.in_world(1.5, 2.0, 1.2), nulls=[Point.in_world(0.5, 2.5, 1.2)])
+
+``Point.in_aperture(x, y, z)`` is in metres from the centre of the
+aperture: x horizontal and y vertical with the same signs as beamspace u
+and v, z in front of the array. ``Point.in_world(x, y, z)`` uses the
+coordinates of the :ref:`aperture poses <array-layout-pose>` in the layout
+file, so the aperture needs a pose.
+
+Both scale their weights so that the strongest sensor transmits at the
+signal's ``amplitude``. A null costs some gain toward the target when it
+lies close to the main beam. ``loading`` sets that trade-off, and a larger
+value gives up less gain for a shallower null. One board can place at most
+seven nulls. Reflections in a room reach the receiver from other
+directions, so the power measured at a nulled position indoors usually
+drops by 10 to 15 dB, not to zero. The ``covariance`` form accounts for
+reflections because it uses the measured channel.
 
 The array calculates steering phases at the radio's center frequency. Away from
 boresight, a tone offset from that frequency points at a slightly different
@@ -228,13 +282,20 @@ can mix four cyclic beams and one optional live stream.
 The sum of the amplitude-weight magnitudes must not exceed one. The library
 raises an error if either limit is exceeded.
 
-Beamspace steering across boards requires their sensor positions, one calibrated
+Beamformers across boards require the sensor positions, one calibrated
 :doc:`clock group <clock-groups>` and reference distribution. For a combined aperture, load its layout::
 
    with Pool.from_config("config/aperture-kit-8x4.yml") as pool:
        pool.configure(mode="iq_tx", frequency_hz=2380e6)
        tx = pool.iq_tx
        # Add signals, calibrate and start as above.
+
+A layout with several apertures gives each aperture its own beams. A
+direction, an aperture point and a taper are relative to one aperture, so
+the sensors of such a signal must all lie in that aperture, for example
+``sensors=pool.apertures["left"]``. A signal that spans several apertures
+can focus on a ``Point.in_world()`` target, because the poses place all
+its sensors in one coordinate system.
 
 Independent sensor signals and custom weights
 ---------------------------------------------
@@ -260,7 +321,7 @@ assign a different waveform to every sensor in an aperture kit:
 in IQ TX mode. We can change a signal's selection with
 :meth:`signal.update(sensors=selection) <espargos.iq.tx.signals.TXSignal.update>`.
 
-For custom spatial weights, we use :class:`Weights <espargos.steering.Weights>` instead of :class:`Beamspace <espargos.steering.Beamspace>`::
+For custom spatial weights, we use :class:`Weights <espargos.steering.Weights>` instead of a beamformer::
 
    from espargos.steering import Weights
 
@@ -274,18 +335,21 @@ waveform 1.5 samples later, wrapping at the end of the loop. The delay is
 relative to the calibrated timing and uses the selected playback rate.
 Other sensors use zero delay. Scheduled steering preserves these delays.
 
-Unspecified sensors use unit weight. Each sensor applies its weight after calibration. Starting a geometric beam requires valid TX
+Unspecified sensors use unit weight. Each sensor applies its weight after calibration. Starting a beam with a beamformer requires valid TX
 corrections with a common reference for its sensors. Independently calibrated
 groups must be calibrated together before using them in the same beam.
 Waveforms can still be prepared before calibration. Explicit
 :class:`Weights <espargos.steering.Weights>` leave phase alignment to the caller.
 
-:class:`Beamspace <espargos.steering.Beamspace>` uses the sensor positions
-from :meth:`Pool.from_config() <espargos.pool.Pool.from_config>`. To inspect
-the steering weight for one sensor, call ``direction.weight_at((x, y), frequency_hz)``
-with its horizontal and vertical positions in metres. The result has unit
-magnitude. Its phase is relative to a sensor at the aperture origin.
-For a custom geometry, calculate one complex weight per sensor and pass the mapping to
+The beamformers use the sensor positions from
+:meth:`Pool.from_config() <espargos.pool.Pool.from_config>`. To inspect
+their result, call ``beamformer.weights(positions, frequency_hz)`` with the
+horizontal and vertical sensor positions in metres, shape ``(sensors, 2)``.
+World targets need a :class:`SensorArray <espargos.steering.SensorArray>`
+with the world positions in place of that array.
+:func:`array_pattern() <espargos.algorithms.beamforming.array_pattern>`
+then predicts the relative power that these weights radiate in any
+direction. For a custom geometry, calculate one complex weight per sensor and pass the mapping to
 :class:`Weights <espargos.steering.Weights>`.
 
 Updating and removing signals
@@ -304,7 +368,7 @@ remains on a sensor, it replays silence.
 We can batch several edits into one update::
 
    with tx.update():
-       first.steering = Beamspace.from_angles(azimuth_deg=15)
+       first.steering = Bartlett(Beamspace.from_angles(azimuth_deg=15))
        second.amplitude = 0.03
 
 The library validates the whole configuration before sending waveform commands.
@@ -355,7 +419,11 @@ For the aperture kit::
 
 The demo selects IQ TX on all sensors, calibrates at startup, then starts
 transmitting on the right antenna feed. Each beam tab controls one signal.
-We can choose its waveform and drag its handle in the beamspace plot. The demo
+We can choose its waveform and drag its handle in the beamspace plot. Below
+the plot, each beam selects its beamformer, a taper for Bartlett, and for
+MVDR whether to place nulls on the other beams. **Focus on a point** turns
+the direction into a point at the entered distance. The plot shows the
+predicted pattern of the selected beam behind the handles. The demo
 shares the amplitude budget between beams by dividing the selected amplitude
 by the beam count. The reference monitor has a separate start/stop control.
 Closing the demo mutes the transmitters.
