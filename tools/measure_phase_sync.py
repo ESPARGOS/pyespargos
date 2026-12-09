@@ -83,6 +83,7 @@ def main():
         # configure() has no setting that ends per-sensor channel overrides.
         r.set_channel_overrides({"override_active": False})
         pool.configure(
+            mode="wifi",
             feed="antenna_r",
             mac_filter=False,
             cfo_correction_hz=0.0,
@@ -192,7 +193,8 @@ def main():
             lambda: r.set_rf_switch(espargos.hardware.sensor.RFSwitchState(saved["rf"])),
             lambda: r.set_mac_filter(saved["mac"]),
             lambda: r.set_channel_overrides(saved["overrides"]),
-            lambda: b.wifi_tx.set_config(saved["tx"]),
+            # The callsign is reported with the schedule and set separately.
+            lambda: b.wifi_tx.set_config({key: value for key, value in saved["tx"].items() if key != "callsign"}),
         ]
         failures = []
         for op in operations:
