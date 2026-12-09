@@ -45,7 +45,7 @@ def test_leakage_alignment_brings_a_nearby_target_into_view():
     from test_iq_timing import calibration
 
     cal = calibration()
-    transmitter = cal.select(direction="tx").groups[0].corrections[0].state.antenna
+    transmitter = cal.select(direction="tx").groups[0].corrections[0].state.sensor
     timing = TxRxDelayCalibration.from_reference(cal, measured_delay_s=2 * 150 / radar.C)
     correction = timing.correction(transmitter, p.offsets)
     for i in range(3 * p.history):

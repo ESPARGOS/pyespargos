@@ -82,6 +82,7 @@ class WiFiTransceiver(ClusterAssembler):
         self._measured_times = {}
         self._capture_states = {}
         self._packet_calibrations = None
+        self._derived_for = (None, None)
         self._association_serial = 0
         self._association_stats = {
             "observations": 0,
@@ -108,26 +109,41 @@ class WiFiTransceiver(ClusterAssembler):
             )
 
         self._calibration: csi_calibration.CSICalibration | None = None
+        self._sensor_identities = [[Sensor(b.host, a) for a in range(8)] for b in self.boards]
+        self._hosts = tuple(b.host for b in self.boards)
         # Native CSI has no hardware phase epoch. Distinguish references even
         # when two pool instances observe the same board at the same settings.
         epoch = uuid4().int
         self._wifi_calibration_epochs = {Sensor(b.host, a): epoch for b in self.boards for a in range(8)}
 
-    def get_calibration_states(self):
-        """Read WiFi calibration states keyed by hardware :class:`Sensor`.
+    def _tracked_states(self):
+        """States of the sensors this receiver last calibrated or observed, without hardware I/O."""
+        return dict(self._capture_states)
 
-        Checks current channels, modes and boot IDs. WiFi has no hardware
-        calibration epoch. Call :meth:`invalidate_calibration` after external
-        retunes/restarts, even if restoring the same settings.
-        """
-        from .native.scoped_calibration import states
+    def _alignment(self):
+        """Per-sensor clock alignment, rebuilt when the store or the tracked states change."""
+        store = self._owner.calibrations
+        version, states = store.version, self._capture_states
+        if self._derived_for[0] != version or self._derived_for[1] is not states:
+            from .native.scoped_calibration import alignments
+            from espargos.sensor_calibration import compute_reference_path_delays
 
-        return states(self)
+            self._measured_times, self._calibration = {}, None
+            if states:
+                cables = self._owner.reference_cables
+                paths = compute_reference_path_delays(self.boards, cables["cable_lengths"], cables["cable_velocity_factors"])
+                self._measured_times = alignments(self.boards, store.snapshot, states, paths)
+                self._refresh_dense_calibration(cables["cable_lengths"], cables["cable_velocity_factors"])
+            self._derived_for = (version, states)
+        return self._measured_times
 
     def modes_changed(self, board_index, before, after):
         changed = [Sensor(self.boards[board_index].host, a) for a, (old, new) in enumerate(zip(before, after)) if old != new and "wifi" in (old, new)]
         if changed:
             self.invalidate_calibration(sensors=changed)
+
+    def _invalidate(self, sensors=None):
+        self.invalidate_calibration(sensors=sensors)
 
     def invalidate_calibration(self, *, sensors=None):
         """Invalidate all WiFi corrections, or only the specified sensors."""
@@ -145,278 +161,23 @@ class WiFiTransceiver(ClusterAssembler):
             return WiFiPacketCalibrations(self.boards, calibration, cluster._capture_states).for_cluster(cluster)
         return cluster._packet_calibrations.for_cluster(cluster) if cluster._packet_calibrations else None
 
+    def reference_id(self, cluster, *, calibration=None):
+        """The phase reference of this packet's correction, or None without a matching calibration.
+
+        Packets with equal IDs can be combined coherently.
+        """
+        correction = self._calibration_for(cluster, calibration=getattr(calibration, "snapshot", calibration))
+        return correction.group.reference_id if correction is not None else None
+
     def apply_calibration(self, cluster, csi_format="lltf", *, calibration=None):
         """Correct this packet on its subcarrier grid. Unmeasured sensors contain NaN."""
         formats = {"lltf": "lltf", "ht20": "ht20ltf", "ht40": "ht40ltf", "he20": "he20ltf"}
         if csi_format not in formats or not getattr(cluster, "has_" + formats[csi_format]):
             raise ValueError(f"Packet does not contain {csi_format} CSI")
-        correction = self._calibration_for(cluster, calibration=calibration)
+        correction = self._calibration_for(cluster, calibration=getattr(calibration, "snapshot", calibration))
         if correction is None:
             raise CalibrationError("No common WiFi calibration for the reporting sensors on this channel")
         return correction.apply(csi_format, getattr(cluster, "deserialize_csi_" + formats[csi_format])())
-
-    def set_rf_switch(self, state: sensor.RFSwitchState | dict[int, sensor.RFSwitchState]):
-        """
-        Set RF switch state for all boards in the pool.
-
-        :param state: A common RF switch state or a mapping of antenna IDs to states on each board.
-        """
-        for board in self.boards:
-            board.wifi_rx.set_rf_switch(state)
-
-    @staticmethod
-    def _common_setting(values, what, ignore_keys=()):
-        """Read a common value without changing any board's configuration."""
-        if not values:
-            raise ValueError(f"{what}: no boards in pool")
-
-        def comparable(value):
-            return {k: v for k, v in value.items() if k not in ignore_keys} if isinstance(value, dict) else value
-
-        first = comparable(values[0])
-        for index, value in enumerate(values[1:], 1):
-            if comparable(value) != first:
-                raise ValueError(f"{what}: boards 0 and {index} differ; read or configure each Board explicitly")
-        return values[0]
-
-    def get_rf_switch(self) -> sensor.RFSwitchState | dict[int, sensor.RFSwitchState]:
-        """
-        Get the common RF switch state, raising if boards disagree.
-
-        :return: The common RF switch state or per-antenna mapping shared by the boards.
-        """
-        if not self.boards:
-            raise ValueError("No boards in pool to get RF switch state from")
-
-        states = [b.wifi_rx.get_rf_switch() for b in self.boards]
-        return self._common_setting(
-            states,
-            "RF switch state",
-        )
-
-    def set_mac_filter(self, mac_filter: dict):
-        """
-        Set the MAC address filter for all boards in the pool. Will only accept packets from the specified MAC address.
-
-        This is forwarded to :meth:`pyespargos.board_wifi_rx.WiFiRxCapability.set_mac_filter` for each board.
-        """
-        for board in self.boards:
-            board.wifi_rx.set_mac_filter(mac_filter)
-
-    def clear_mac_filter(self):
-        """
-        Clear the MAC address filter for all boards in the pool.
-        """
-        for board in self.boards:
-            board.wifi_rx.clear_mac_filter()
-
-    def get_mac_filter(self) -> dict:
-        """
-        Return MAC filter configuration, raising if boards disagree.
-
-        This is forwarded to :meth:`pyespargos.board_wifi_rx.WiFiRxCapability.get_mac_filter` for each board.
-        """
-        filters = [b.wifi_rx.get_mac_filter() for b in self.boards]
-        return self._common_setting(
-            filters,
-            "MAC filter",
-        )
-
-    def get_csi_acquisition_config(self) -> dict:
-        """
-        Return CSI acquire config, raising if boards disagree.
-        """
-        cfgs = [b.wifi_rx.get_csi_acquisition_config() for b in self.boards]
-        return self._common_setting(
-            cfgs,
-            "CSI acquire config",
-        )
-
-    def set_csi_acquisition_config(self, config: dict):
-        """
-        Set CSI acquisition configuration on all boards in this pool and sanity-check that all boards
-        end up with the same config.
-
-        This is forwarded to :meth:`pyespargos.board_wifi_rx.WiFiRxCapability.set_csi_acquisition_config` for each board.
-        For the expected JSON/dict format, refer to that method's documentation.
-
-        :param config: CSI acquisition configuration dict to apply to all boards.
-        :raises EspargosUnexpectedResponseError: If any board returns an unexpected response.
-        """
-        for b in self.boards:
-            b.wifi_rx.set_csi_acquisition_config(config)
-        _ = self.get_csi_acquisition_config()
-
-    def get_cfo_correction(self) -> dict:
-        """
-        Return CFO correction config, raising if boards disagree.
-        """
-        configs = [b.wifi_rx.get_cfo_correction() for b in self.boards]
-        return self._common_setting(
-            configs,
-            "CFO correction",
-        )
-
-    def set_cfo_correction(self, auto: bool, value: int = 0):
-        """
-        Configure CFO correction on all boards in this pool.
-        """
-        for b in self.boards:
-            b.wifi_rx.set_cfo_correction(auto, value)
-        _ = self.get_cfo_correction()
-
-    def set_cfo_correction_hz(self, auto: bool, value_hz: float = 0):
-        """Configure automatic or fixed CFO in Hz on every board.
-
-        See :meth:`espargos.wifi.native.capability.WiFiRxCapability.set_cfo_correction_hz`.
-        """
-        self.set_cfo_correction(auto, cfo.correction_hz_to_raw(value_hz))
-
-    def get_cfo_correction_hz(self) -> dict:
-        """Return common ``auto`` and quantized ``value_hz`` settings."""
-        config = self.get_cfo_correction()
-        return {"auto": config["auto"], "value_hz": cfo.correction_raw_to_hz(config["value"])}
-
-    def get_gain_settings(self) -> dict:
-        """
-        Return gain settings, raising if boards disagree.
-        """
-        settings = [b.wifi_rx.get_gain_settings() for b in self.boards]
-        return self._common_setting(
-            settings,
-            "Gain settings",
-        )
-
-    def set_gain_settings(self, settings: dict):
-        """
-        Set gain settings on all boards in this pool.
-
-        This is forwarded to :meth:`pyespargos.board_wifi_rx.WiFiRxCapability.set_gain_settings` for each board.
-        Values may be scalars, board-local ``(row, column)`` arrays applied to every
-        board, or pool-wide ``(board, row, column)`` arrays.
-
-        :param settings: Gain settings dict to apply to all boards.
-        :raises EspargosUnexpectedResponseError: If any board returns an unexpected response.
-        """
-        per_board_settings = [dict() for _ in self.boards]
-        for key, value in settings.items():
-            array = np.asarray(value)
-            if array.shape == self.shape:
-                for board_index in range(len(self.boards)):
-                    per_board_settings[board_index][key] = array[board_index]
-            else:
-                for board_settings in per_board_settings:
-                    board_settings[key] = value
-
-        for board_obj, board_settings in zip(self.boards, per_board_settings):
-            board_obj.wifi_rx.set_gain_settings(board_settings)
-
-    def get_wifi_channel_overrides(self) -> dict:
-        """
-        Return per-sensor WiFi channel overrides, raising if boards disagree.
-        """
-        settings = [b.wifi_rx.get_channel_overrides() for b in self.boards]
-        return self._common_setting(
-            settings,
-            "WiFi channel overrides",
-        )
-
-    def set_wifi_channel_overrides(self, settings: dict, *, board_index=None, sensors=None):
-        """
-        Set per-sensor WiFi channel overrides on all boards in this pool and sanity-check that all boards end up with the same settings.
-
-        This is forwarded to :meth:`pyespargos.board_wifi_rx.WiFiRxCapability.set_channel_overrides` for each board.
-        For the expected JSON/dict format, refer to that method's documentation.
-
-        ``board_index`` optionally scopes the write to one board. ``sensors``
-        identifies the hardware IDs changed by a prepared per-sensor update.
-        Other entries in settings must retain their previous channel values.
-        Calibration is invalidated even when a write loses its reply.
-
-        :param settings: Per-sensor WiFi channel override settings dict to apply to all boards.
-        :raises EspargosUnexpectedResponseError: If any board returns an unexpected response.
-        """
-        indices = range(len(self.boards)) if board_index is None else [board_index]
-        ids = tuple(range(8) if sensors is None else sensors)
-        if any(type(a) is not int or not 0 <= a < 8 for a in ids):
-            raise ValueError("Use hardware antenna IDs 0–7")
-        for bi in indices:
-            try:
-                self.boards[bi].wifi_rx.set_channel_overrides(settings)
-            finally:
-                self.invalidate_calibration(sensors=[Sensor(self.boards[bi].host, a) for a in ids])
-        if board_index is None:
-            _ = self.get_wifi_channel_overrides()
-
-    def get_tx_configs(self) -> list[dict]:
-        """
-        Return scheduled WiFi TX configuration for all boards in the pool.
-        """
-        return [b.wifi_tx.get_config() for b in self.boards]
-
-    def get_tx_config(self) -> dict:
-        """
-        Return scheduled WiFi TX configuration. Sanity-check all boards report the same value.
-        """
-        configs = self.get_tx_configs()
-        self._common_setting(configs, "WiFi TX config")
-        return configs[0]
-
-    def set_tx_config(self, config: dict | wifi_tx.WiFiTxConfig):
-        """
-        Set scheduled WiFi TX configuration on the boards in this pool.
-
-        ``config`` may either be a single controller config dict applied to every board,
-        or a :class:`espargos.wifi.tx.schedule.WiFiTxConfig` containing one config per board.
-        """
-        if isinstance(config, wifi_tx.WiFiTxConfig):
-            if len(config.board_configs) != len(self.boards):
-                raise ValueError(f"WiFiTxConfig contains {len(config.board_configs)} board configs, expected {len(self.boards)}")
-            for board_obj, board_config in zip(self.boards, config.board_configs):
-                self._owner._wifi_tx_boards.add(board_obj)
-                board_obj.wifi_tx.set_config(board_config)
-            return
-
-        for b in self.boards:
-            self._owner._wifi_tx_boards.add(b)
-            b.wifi_tx.set_config(config)
-
-    def stop_transmission(self):
-        """Disable scheduled WiFi TX on all sensors, leaving reception running."""
-        self.set_tx_config({"active_by_antid": [False] * 8})
-
-    def get_wifi_config(self) -> dict:
-        """
-        Return WiFi config, raising if pool-wide settings disagree.
-
-        Board-local calibration fields are excluded from both comparison, so each board retains its own values.
-        """
-        wifi_configs = [b.wifi_rx.get_config() for b in self.boards]
-        return self._common_setting(
-            wifi_configs,
-            "WiFi config",
-            ignore_keys=WIFI_CONFIG_PER_BOARD_KEYS,
-        )
-
-    def set_wifi_config(self, wifi_config: dict):
-        """
-        Set WiFi config on all boards and sanity-check resulting configs match across boards.
-
-        This is forwarded to :meth:`pyespargos.board_wifi_rx.WiFiRxCapability.set_config` for each board.
-        For the expected JSON/dict format, refer to that method's documentation.
-
-        Fields listed in :data:`WIFI_CONFIG_PER_BOARD_KEYS` are ignored and not
-        propagated because they may legitimately differ between boards. Set
-        those directly through :meth:`pyespargos.board_wifi_rx.WiFiRxCapability.set_config`.
-
-        :param wifi_config: WiFi configuration dict to apply to all boards.
-        :raises EspargosUnexpectedResponseError: If any board returns an unexpected response.
-        """
-        wifi_config = {key: value for key, value in wifi_config.items() if key not in WIFI_CONFIG_PER_BOARD_KEYS}
-        for b in self.boards:
-            b.wifi_rx.set_config(wifi_config)
-        _ = self.get_wifi_config()
-        self._invalidate_association_timebase("Wi-Fi configuration changed")
 
     def _expected_for(self, cluster):
         if cluster.tx_index < 0:
@@ -463,26 +224,6 @@ class WiFiTransceiver(ClusterAssembler):
         self._clear_cluster_cache(_CACHE_OTA)
         self._clear_cluster_cache(_CACHE_CALIBRATION)
 
-    def calibrate(self, *, duration=2):
-        """Measure the pool's WiFi receivers on their current channels."""
-        sensors = list(self.get_calibration_states())
-        return self._owner.select(sensors=sensors).calibrate(duration=duration)
-
-    def measure_reference(self, first: Sensor, second: Sensor, *, duration=2):
-        """Measure the relative WiFi phase and delay of two anchors without replacing their groups."""
-        from .native.scoped_calibration import calibrate
-
-        owner = self._owner
-        sensors = (first, second)
-        with owner._lock:
-            if first == second or any(a not in owner.sensors for a in sensors):
-                raise ValueError("Supply two distinct anchor sensors belonging to the pool")
-            owner.open()
-            owner._read_clocks()
-            clock = owner._selected_clock(sensors)
-            with owner._using_clock(clock):
-                return calibrate(self, sensors=sensors, duration=duration, run_in_thread=not self.processing, reference_only=True, **owner.reference_cables)
-
     @property
     def calibration(self) -> csi_calibration.CSICalibration | None:
         """
@@ -490,6 +231,7 @@ class WiFiTransceiver(ClusterAssembler):
 
         :return: The stored calibration values as a :class:`.csi_calibration.CSICalibration` object
         """
+        self._alignment()
         return self._calibration
 
     def _refresh_dense_calibration(self, cables, velocities):
@@ -517,6 +259,7 @@ class WiFiTransceiver(ClusterAssembler):
     def timestamp_association_available(self) -> bool:
         """Whether calibration provides one clock domain for this pool."""
 
+        self._alignment()
         calibration = self._calibration
         return calibration is not None and calibration.clock_scope == ClockReferenceScope.POOL
 
@@ -524,14 +267,15 @@ class WiFiTransceiver(ClusterAssembler):
         """Invalidate calibration and discard timestamp-associated clusters."""
 
         with self._cluster_lock:
-            affected = self._wifi_calibration_epochs.keys() if sensors is None else sensors
+            affected = set(self._wifi_calibration_epochs if sensors is None else sensors)
+            times = self._alignment()
+            retired = {v.reference_id for a in affected if (v := times.get(a)) is not None}
+            had_calibration = self._calibration is not None
             self._capture_states = {a: state for a, state in self._capture_states.items() if a not in affected}
             self._packet_calibrations = None
-            retired = {v.reference_id for a in affected if (v := self._measured_times.pop(a, None)) is not None}
-            had_calibration = self._calibration is not None
+            self._measured_times = {a: v for a, v in times.items() if a not in affected}
             self._calibration = None
             if invalidate_scoped:
-                self._owner._forget_calibration(affected, mode="wifi")
                 epoch = uuid4().int
                 for a in affected:
                     self._wifi_calibration_epochs[a] = epoch
@@ -539,6 +283,8 @@ class WiFiTransceiver(ClusterAssembler):
                 self._association_last_timestamp_us.pop((self._owner.hosts.index(a.host), a.index), None)
             cache = self._cluster_caches.get(_CACHE_OTA, {})
             timestamp_clusters = [(key, cluster) for key, cluster in cache.items() if not retired.isdisjoint(cluster._clock_anchors)]
+        if invalidate_scoped:
+            self._owner._forget_calibration(affected, mode="wifi")
         # Removing directly from the cache would leave stale keys in the candidate index.
         for key, cluster in timestamp_clusters:
             self._remove_cluster_if_current(_CACHE_OTA, key, cluster)
@@ -575,7 +321,7 @@ class WiFiTransceiver(ClusterAssembler):
         self._association_stats["observations"] += 1
         stream_packet = sensor_message.payload
         signature = csi_association.FrameSignature.from_packet(stream_packet)
-        measured = self._measured_times.get(Sensor(self.boards[board_index].host, sensor_message.sensor_index))
+        measured = self._alignment().get(self._sensor_identities[board_index][sensor_message.sensor_index])
         if measured is None or (signature.channel, signature.secondary_channel_relative) != measured.channel:
             if csi_association.is_control_frame(stream_packet):
                 self._association_stats["dropped_without_calibration"] += 1
@@ -723,8 +469,9 @@ class WiFiTransceiver(ClusterAssembler):
         cluster._clock_calibration = self._calibration if self.timestamp_association_available else None
         cluster._capture_states = self._capture_states
         cluster._packet_calibrations = None
+        cluster._hosts = self._hosts
+        active = cluster.calibration = self._owner.calibrations.snapshot
         if self._capture_states:
-            active = self._owner._phase_delay_calibration
             cached = self._packet_calibrations
             if cached is None or cached[0] is not active or cached[1] is not self._capture_states:
                 cached = active, self._capture_states, WiFiPacketCalibrations(self.boards, active, self._capture_states)

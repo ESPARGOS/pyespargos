@@ -17,7 +17,7 @@ from .board import (
 from .pool import Pool, Aperture, SensorSelection
 from .clock_group import ClockGroup
 from .array_geometry import AperturePose, ArrayGeometry, AntennaOrientation
-from .calibration import Sensor, CalibrationState, SensorCorrection, CalibrationGroup, Calibration, CalibrationError, PacketReference
+from .calibration import Sensor, CalibrationState, SensorCorrection, CalibrationGroup, Calibration, CalibrationError, CalibrationStore
 from .sensor_calibration import ClockReferenceScope, SensorCalibration
 from .configuration import ConfigurationContext, ConfigurationUpdate
 from .revisions import BoardRevision, BoardRevisionDensiflorus, EspargosOne
@@ -53,7 +53,6 @@ from .wifi.tx.capability import WiFiTxCapability
 from .wifi.tx.packet import WiFiTxReportPacket
 from .wifi.tx.schedule import WiFiTxConfig
 from .ble.backlog import BLEBacklog
-from .ble.calibration import BLECalibration
 from .ble.capability import BLECapability
 from .ble.cluster import BLECluster
 from .ble.iq import BLEPacketIQ, BLEChannelResponse

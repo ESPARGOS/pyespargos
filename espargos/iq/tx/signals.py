@@ -198,7 +198,7 @@ class TXSignals:
         tx = self.transmitter
         calibration = tx.owner.calibrations
         sensor_states = {Sensor(b.host, a): tx.states[bi]["sensors"][a] for bi, b in enumerate(tx.boards) for a in range(8)}
-        known = {c.state.antenna for g in calibration.phase_delay_groups for c in g.corrections if c.state.direction == "tx"}
+        known = {c.state.sensor for g in calibration.groups for c in g.corrections if c.state.direction == "tx"}
         for signal in self._sources():
             if not isinstance(signal.steering, Beamspace):
                 continue

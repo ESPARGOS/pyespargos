@@ -41,12 +41,6 @@ class CFOCorrectionTest(unittest.TestCase):
             rx.set_cfo_correction_hz(False, float("nan"))
         rx._board.control.command.assert_not_called()
 
-    def test_pool_uses_existing_reconciliation(self):
-        pool = SimpleNamespace(set_cfo_correction=Mock(), get_cfo_correction=Mock(return_value={"auto": True, "value": 131}))
-        WiFiTransceiver.set_cfo_correction_hz(pool, False, -10000)
-        pool.set_cfo_correction.assert_called_once_with(False, 131)
-        self.assertEqual(WiFiTransceiver.get_cfo_correction_hz(pool), {"auto": True, "value_hz": -9994.5068359375})
-
 
 if __name__ == "__main__":
     unittest.main()

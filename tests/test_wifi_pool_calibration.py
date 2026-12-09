@@ -24,7 +24,7 @@ class WiFiPoolCalibrationTests(unittest.TestCase):
             self.boards.append(board)
         shape = (2, 2, 4)
         self.model = CSICalibration(self.boards, 5, 0, np.arange(16).reshape(shape) * 1e-8, np.arange(16).reshape(shape) * 0.2, board_cable_lengths=[0, 1.5], board_cable_vfs=[0.76, 0.76])
-        self.before = {Sensor(b.host, a): CalibrationState(Sensor(b.host, a), "rx", 2432e6, 20e6, 10, 1, (("mode", "wifi"), ("primary", 5), ("secondary", 0), ("gain_phase", True))) for b in self.boards for a in range(8)}
+        self.before = {Sensor(b.host, a): CalibrationState(Sensor(b.host, a), "wifi", 2432e6, 20e6, 10, 1, (("primary", 5), ("secondary", 0), ("gain_phase", True))) for b in self.boards for a in range(8)}
         from clock_group_helpers import connected_pool
         from espargos.wifi.transceiver import WiFiTransceiver
 
@@ -37,7 +37,10 @@ class WiFiPoolCalibrationTests(unittest.TestCase):
             b.wifi_rx.get_config.return_value["calib-mode"] = 1
 
     def measure(self):
-        return calibrate(self.receiver, sensors=self.before.keys(), duration=0.001, **self.cables)
+        self.owner.reference_cables = self.cables
+        result = calibrate(self.receiver, sensors=self.before.keys(), duration=0.001, **self.cables)
+        self.owner.calibrations.publish(result)  # The pool publishes what a mode measured.
+        return result
 
     def test_one_measurement_preserves_array_model_and_scoped_response(self):
         def offsets(clusters, positions, primary, secondary):

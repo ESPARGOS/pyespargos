@@ -51,9 +51,9 @@ def states(pool):
             relative = -1 if secondary == 2 else secondary
             center = csi_processing.get_center_frequency(primary, primary + 4 * relative)
             state = CalibrationState(
-                Sensor(b.host, a), "rx", center, 40e6 if relative else 20e6, s["boot_id"], pool._wifi_calibration_epochs[Sensor(b.host, a)], (("mode", "wifi"), ("primary", primary), ("secondary", relative), ("gain_phase", pool._gain_phase_enabled))
+                Sensor(b.host, a), "wifi", center, 40e6 if relative else 20e6, s["boot_id"], pool._wifi_calibration_epochs[Sensor(b.host, a)], (("primary", primary), ("secondary", relative), ("gain_phase", pool._gain_phase_enabled))
             )
-            result[state.antenna] = state
+            result[state.sensor] = state
     fingerprint = {a: (s.frequency_hz, s.boot_id, s.settings) for a, s in result.items()}
     previous = getattr(pool, "_wifi_calibration_fingerprint", None)
     pool._wifi_calibration_fingerprint = fingerprint
@@ -66,7 +66,7 @@ def states(pool):
 
 def frequencies(state, csi_format):
     settings = dict(state.settings)
-    if state.direction != "rx" or settings.get("mode") != "wifi":
+    if state.mode != "wifi":
         raise ValueError("A WiFi RX calibration state is required")
     primary, secondary = settings["primary"], settings["secondary"]
     if csi_format == "ht40":
@@ -98,13 +98,14 @@ def apply_csi(calibration, state, values, csi_format="lltf"):
 class _WiFiGroupResponse:
     """Cache per-format correction vectors for one coherent group."""
 
-    def __init__(self, boards, corrections):
+    def __init__(self, boards, corrections, group=None):
         positions = {board.host: (i, board.revision) for i, board in enumerate(boards)}
+        self.group = group
         self.mask = np.zeros((len(boards), 2, 4), bool)
         self.members = []
         self.weights = {}
         for correction in corrections:
-            antenna = correction.state.antenna
+            antenna = correction.state.sensor
             bi, revision = positions[antenna.host]
             pos = bi, *revision.sensor_index_to_row_col(antenna.index)
             self.members.append((pos, correction))
@@ -137,17 +138,33 @@ class WiFiPacketCalibrations:
 
     def __init__(self, boards, calibration, states):
         self.by_channel = {}
-        for group in calibration.phase_delay_groups:
-            members = [c for c in group.corrections if states.get(c.state.antenna) == c.state]
-            if members:
-                settings = dict(members[0].state.settings)
-                channel = settings["primary"], settings["secondary"]
-                self.by_channel.setdefault(channel, []).append(_WiFiGroupResponse(boards, members))
+        for group in calibration.partition(s for s in states.values() if s.mode == "wifi"):
+            settings = dict(group.corrections[0].state.settings)
+            channel = settings["primary"], settings["secondary"]
+            self.by_channel.setdefault(channel, []).append(_WiFiGroupResponse(boards, group.corrections, group))
 
     def for_cluster(self, cluster):
         groups = self.by_channel.get((cluster.primary_channel, cluster.secondary_channel_relative), ())
         matches = [group for group in groups if np.any(group.mask & cluster.completion)]
         return matches[0] if len(matches) == 1 else None
+
+
+def alignments(boards, calibration, states, paths):
+    """Per-sensor clock and phase alignment derived from the stored groups.
+
+    Sensors of one resolved group share a timebase (its reference ID), so
+    groups joined through a shared sensor also associate frames by timestamp.
+    """
+    positions = {board.host: (i, board.revision) for i, board in enumerate(boards)}
+    result = {}
+    for group in calibration.partition(s for s in states.values() if s.mode == "wifi"):
+        for correction in group.corrections:
+            state = correction.state
+            settings = dict(state.settings)
+            bi, revision = positions[state.sensor.host]
+            path = paths[(bi, *revision.sensor_index_to_row_col(state.sensor.index))]
+            result[state.sensor] = CSIAlignment(group.reference_id, (settings["primary"], settings["secondary"]), float(path - correction.delay_s), float(-correction.phase_rad - 2 * np.pi * state.frequency_hz * path))
+    return result
 
 
 def estimate(clusters, positions, primary, secondary, minimum=5):
@@ -173,7 +190,7 @@ def estimate(clusters, positions, primary, secondary, minimum=5):
     raise CalibrationError(f"Channel {primary}/{secondary}: need {minimum} complete reference packets for the selected {len(positions)} sensors; received {len(matching)} matching packets")
 
 
-def calibrate(pool, *, sensors, duration=2, cable_lengths=None, cable_velocity_factors=None, run_in_thread=True, reference_only=False):
+def calibrate(pool, *, sensors, duration=2, cable_lengths=None, cable_velocity_factors=None, run_in_thread=True):
     """Measure the selected WiFi sensors on their existing channels.
 
     One reference capture per channel, without retuning receivers. ``duration``
@@ -190,13 +207,8 @@ def calibrate(pool, *, sensors, duration=2, cable_lengths=None, cable_velocity_f
     positions = {a: (indices[a.host], *pool.boards[indices[a.host]].revision.sensor_index_to_row_col(a.index)) for a in selected}
     # Keep the array-shaped model’s original time origin at its first measured position.
     selected.sort(key=positions.__getitem__)
-    if reference_only:
-        if len(selected) != 2 or len({(current[a].frequency_hz, current[a].settings) for a in selected}) != 1:
-            raise ValueError("Select two distinct WiFi anchors on the same channel")
-    else:
-        pool._owner.calibrations._check_replacement((a, "rx", current[a].frequency_hz) for a in selected)
-        pool._invalidate_association_timebase("new WiFi calibration started", warn=False, invalidate_scoped=False, sensors=selected)
-        current = states(pool)
+    pool._invalidate_association_timebase("new WiFi calibration started", warn=False, invalidate_scoped=False, sensors=selected)
+    current = states(pool)
     groups = {}
     for a in selected:
         cfg = dict(current[a].settings)
@@ -207,7 +219,6 @@ def calibrate(pool, *, sensors, duration=2, cable_lengths=None, cable_velocity_f
     boards = [b for b in pool.boards if any(a.host == b.host for a in selected)]
     clock = pool._owner._selected_clock(selected)
     controller = pool._owner.master_for(clock)
-    measured_times = {}
     with ExitStack() as restore:
         for b in boards:
             config = b.wifi_rx.get_config()
@@ -242,11 +253,8 @@ def calibrate(pool, *, sensors, duration=2, cable_lengths=None, cable_velocity_f
                 path = paths[positions[a]]
                 state = current[a]
                 corrections.append(SensorCorrection(state, -phi - 2 * np.pi * state.frequency_hz * path, path - d))
-            measured.append(CalibrationGroup(tuple(corrections), clock_group=clock))
-            for a, d, phi in zip(members, delay, phase):
-                measured_times[a] = CSIAlignment(measured[-1].reference_id, (primary, secondary), float(d), float(phi))
-    if not reference_only:
-        pool._clear_cluster_cache("ota")
+            measured.append(CalibrationGroup(tuple(corrections), clock_group=clock, method="wifi-reference", reference_path_s={a: float(paths[positions[a]]) for a in members}))
+    pool._clear_cluster_cache("ota")
     after = states(pool)
     if any(after.get(a) != current[a] for a in selected):
         from espargos.wifi.transceiver import CalibrationError
@@ -258,9 +266,7 @@ def calibrate(pool, *, sensors, duration=2, cable_lengths=None, cable_velocity_f
             from espargos.wifi.transceiver import CalibrationError
 
             raise CalibrationError("WiFi clock changed while publishing the calibration")
-        if not reference_only:
-            pool._capture_states = {**getattr(pool, "_capture_states", {}), **{a: current[a] for a in selected}}
-            pool._measured_times.update(measured_times)
-            pool._refresh_dense_calibration(cable_lengths, cable_velocity_factors)
+        # The alignment and dense views are derived from the store once the pool publishes this result.
+        pool._capture_states = {**getattr(pool, "_capture_states", {}), **{a: current[a] for a in selected}}
     result = Calibration(tuple(measured), {"method": "wifi-reference"})
     return result

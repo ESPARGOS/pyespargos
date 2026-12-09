@@ -56,6 +56,13 @@ class FakeBoard(api.board_module.Board):
         self.wifi_rx.get_config.return_value = {"channel-primary": 6, "channel-secondary": 0, "calib-source": 2 if host == "b" else 1}
 
 
+def iq_tx_pool(hosts):
+    pool = Pool(hosts).open()
+    for board in pool.boards:
+        board.iq.config["modes"] = ["iq_tx"] * 8
+    return pool
+
+
 class PoolTests(unittest.TestCase):
     def setUp(self):
         self.boards = patch.object(api, "Board", side_effect=FakeBoard).start()
@@ -89,7 +96,7 @@ class PoolTests(unittest.TestCase):
                     pool.configure(**options)
             self.assertTrue(all(not b.iq.writes for b in pool.boards))
             self.assertTrue(all(len(c.args) == 2 for c in self.rpc.call_args_list))
-            pool.select(boards=stable).configure(mode="iq_tx", sample_rate_hz=80e6, output="reference")
+            pool.select(boards=stable).configure(mode="iq_tx", sample_rate_hz=80e6, feed="reference")
             payload = next(c.args[2] for c in self.rpc.call_args_list if len(c.args) == 3)
             self.assertNotIn("sample_rate_hz", payload)
             self.assertEqual([row["output"] for row in payload["transmitters"]], ["reference"] * 8)
@@ -269,7 +276,7 @@ class PoolTests(unittest.TestCase):
     def test_shutdown_mutes_only_boards_started_by_selection(self):
         state = {"muted": True, "sensors": [{"applied_mode": "iq_tx", "samples": 1024} for _ in range(8)]}
         self.rpc.side_effect = lambda b, command, *args: ({"authorized": True} if command == "config/transmit-authorization" else state)
-        owner = Pool(["a", "b"])
+        owner = iq_tx_pool(["a", "b"])
         owner.select(boards="b").start_transmission()
         self.rpc.reset_mock()
         owner.close()
@@ -282,27 +289,44 @@ class PoolTests(unittest.TestCase):
         tx.close.assert_called_once()
 
     def test_shutdown_stops_only_explicitly_started_reference(self):
-        from espargos.iq.rx.receiver import IQReceiver
-
         owner = Pool(["a", "b"]).open()
-        receiver = Mock(_owner=owner, master_board=owner.boards[1])
-        IQReceiver.set_reference_tone(receiver, 2437000000)
-        owner.boards[1].iq.set_reference.reset_mock()
+        owner._read_clocks()
+        master = owner.reference.board
+        other = next(b for b in owner.boards if b is not master)
+        owner.reference.configure("tone", frequency_hz=2437000000)
+        master.iq.set_reference.assert_called_once_with("cw", 2437000000, 30)
+        master.iq.set_reference.reset_mock()
         owner.close()
-        owner.boards[0].iq.set_reference.assert_not_called()
-        owner.boards[1].iq.set_reference.assert_called_once_with()
+        other.iq.set_reference.assert_not_called()
+        master.iq.set_reference.assert_called_once_with()
 
     def test_shutdown_stops_configured_wifi_transmitters(self):
         owner = Pool(["a", "b"]).open()
-        from espargos.wifi.transceiver import WiFiTransceiver
-
-        wifi = Mock(_owner=owner, boards=owner.boards)
-        WiFiTransceiver.set_tx_config(wifi, {"active_by_antid": [True] * 8})
+        self.rpc.side_effect = lambda b, command, *args: {"authorized": True}
+        for board in owner.boards:
+            board.wifi_tx.get_config.return_value = {"active_by_antid": [False] * 8, "period_by_antid": [80000] * 8}
+        owner.select(boards="b", sensors=[2, 3]).start_transmission()
+        owner.boards[0].wifi_tx.set_config.assert_not_called()
+        owner.boards[1].wifi_tx.set_config.assert_called_once_with({"active_by_antid": [a in (2, 3) for a in range(8)]})
+        owner.boards[1].wifi_tx.get_config.return_value["active_by_antid"] = [a in (2, 3) for a in range(8)]
+        owner.select(boards="b", sensors=[2]).stop_transmission()
+        self.assertEqual(owner.boards[1].wifi_tx.set_config.call_args.args[0], {"active_by_antid": [a == 3 for a in range(8)]})
         for board in owner.boards:
             board.wifi_tx.set_config.reset_mock()
         owner.close()
-        for board in owner.boards:
-            board.wifi_tx.set_config.assert_called_once_with({"active_by_antid": [False] * 8})
+        owner.boards[0].wifi_tx.set_config.assert_not_called()
+        owner.boards[1].wifi_tx.set_config.assert_called_once_with({"active_by_antid": [False] * 8})
+
+    def test_wifi_start_needs_a_schedule_and_other_modes_do_not_transmit(self):
+        owner = Pool("a").open()
+        self.rpc.side_effect = lambda b, command, *args: {"authorized": True}
+        owner.boards[0].wifi_tx.get_config.return_value = {"active_by_antid": [False] * 8, "period_by_antid": [0] * 8}
+        with self.assertRaisesRegex(ValueError, "schedule"):
+            owner.start_transmission()
+        owner.boards[0].iq.config["modes"] = ["ble"] * 8
+        with self.assertRaisesRegex(ValueError, "does not transmit"):
+            owner.start_transmission()
+        owner.boards[0].wifi_tx.set_config.assert_not_called()
 
     def test_failed_shutdown_still_closes_every_connection(self):
         a = Pool(["a", "b"])
@@ -333,14 +357,14 @@ class PoolTests(unittest.TestCase):
                 self.rpc.return_value = {"sensors": [{key: 1}] * 8}
                 self.rpc.side_effect = None
                 with self.assertRaisesRegex(RuntimeError, "before calibrating"):
-                    pool.calibrate(tx_method="monitor")
+                    pool.calibrate(iq_tx={"method": "monitor"})
                 self.assertFalse(board.iq.writes)
                 self.assertFalse(any(len(c.args) > 2 for c in self.rpc.call_args_list))
 
     def test_subset_start_keeps_other_transmitters_silent(self):
         state = {"muted": True, "sensors": [{"applied_mode": "iq_tx", "samples": 1024} for _ in range(8)]}
         self.rpc.side_effect = lambda b, command, *args: ({"authorized": True} if command == "config/transmit-authorization" else state)
-        a = Pool("a")
+        a = iq_tx_pool("a")
         a.select(sensors=[1, 5]).start_transmission(amplitude=0.2)
         writes = [c.args[2] for c in self.rpc.call_args_list if c.args[1] == "iq/tx" and len(c.args) > 2]
         self.assertEqual(writes, [{"muted": False, "transmitters": [{"antid": i, "amplitude": 0.2 if i in (1, 5) else 0} for i in range(8)]}])
@@ -353,11 +377,11 @@ class PoolTests(unittest.TestCase):
 
         self.rpc.side_effect = rpc
         with self.assertRaises(PermissionError):
-            Pool(["a", "b"]).start_transmission()
+            iq_tx_pool(["a", "b"]).start_transmission()
         self.assertFalse(any(c.args[1] == "iq/tx" and len(c.args) > 2 for c in self.rpc.call_args_list))
 
     def test_subset_stop_does_not_mute_other_antennas(self):
-        Pool("a").select(sensors=[3]).stop_transmission()
+        iq_tx_pool("a").select(sensors=[3]).stop_transmission()
         self.assertEqual(self.rpc.call_args.args[2], {"transmitters": [{"antid": 3, "amplitude": 0}]})
 
 
@@ -380,36 +404,6 @@ class OwnershipTests(unittest.TestCase):
             iq._close()
             csi._close()
 
-    def test_mixed_csi_getters_never_write(self):
-        from espargos import WiFiTransceiver
-
-        csi = WiFiTransceiver(Mock(boards=[]))
-        boards = [Mock(), Mock()]
-        csi.boards = boards
-        getters = [
-            ("get_rf_switch", "get_rf_switch"),
-            ("get_mac_filter", "get_mac_filter"),
-            ("get_gain_settings", "get_gain_settings"),
-            ("get_cfo_correction", "get_cfo_correction"),
-            ("get_csi_acquisition_config", "get_csi_acquisition_config"),
-            ("get_wifi_channel_overrides", "get_channel_overrides"),
-            ("get_wifi_config", "get_config"),
-        ]
-        for public, local in getters:
-            for i, board in enumerate(boards):
-                board.reset_mock()
-                getattr(board.wifi_rx, local).return_value = {"value": i}
-            with self.subTest(getter=public), self.assertRaisesRegex(ValueError, "differ"):
-                getattr(csi, public)()
-            for board in boards:
-                self.assertEqual(board.wifi_rx.method_calls, [getattr(call, local)()])
-        csi._close()
-
-    def test_board_local_settings_do_not_require_equality(self):
-        from espargos import WiFiTransceiver
-
-        self.assertEqual(WiFiTransceiver._common_setting([{"channel": 6, "local": 1}, {"channel": 6, "local": 2}], "wifi", {"local"}), {"channel": 6, "local": 1})
-
 
 class ProcessingTests(unittest.TestCase):
     setUp = PoolTests.setUp
@@ -418,7 +412,7 @@ class ProcessingTests(unittest.TestCase):
         owner = Pool("a")
         for duration in (0, -1, float("nan")):
             with self.assertRaisesRegex(ValueError, "duration"):
-                owner.calibrate(duration=duration)
+                owner.calibrate(wifi={"duration": duration})
         self.boards.assert_not_called()
 
     def test_one_worker_processes_receivers_created_later(self):
@@ -483,7 +477,7 @@ class ProcessingTests(unittest.TestCase):
             owner.boards[1].iq.config["modes"][1] = "iq_tx"
             owner._receivers["iq_rx"] = Mock(boards=owner.boards)
             with patch("espargos.iq.calibration.orchestration.calibrate", return_value=Calibration()) as iq, patch("espargos.wifi.native.scoped_calibration.calibrate", return_value=Calibration()) as wifi:
-                owner.select(sensors=[Sensor("a", 0), Sensor("b", 1)]).calibrate(tx_method="monitor")
+                owner.select(sensors=[Sensor("a", 0), Sensor("b", 1)]).calibrate(iq_tx={"method": "monitor"})
                 self.assertEqual(iq.call_args.kwargs["scope"].sensors, {Sensor("b", 1)})
                 self.assertEqual(wifi.call_args.kwargs["sensors"], {Sensor("a", 0)})
 

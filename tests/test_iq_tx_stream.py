@@ -808,7 +808,7 @@ class MultiArrayStreamTests(TestCase):
         from espargos.steering import Beamspace
 
         corrections = self.tx.owner.calibrations.groups[0].corrections
-        self.tx.owner.calibrations = Calibration(tuple(CalibrationGroup(tuple(c for c in corrections if c.state.antenna.host == d.board.host)) for d in self.devices))
+        self.tx.owner.calibrations = Calibration(tuple(CalibrationGroup(tuple(c for c in corrections if c.state.sensor.host == d.board.host)) for d in self.devices))
         with self.assertRaisesRegex(ValueError, "independent calibration references"):
             IQTxStream(self.tx, steering=Beamspace.from_coordinates(0, 0))
         self.assertFalse(any(d.wire_frames for d in self.devices))

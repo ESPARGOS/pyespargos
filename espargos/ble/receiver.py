@@ -6,7 +6,7 @@ import numpy as np
 
 from espargos.delivery.subscriptions import ClusterSource
 from espargos.delivery.assembler import ClusterAssembler
-from espargos.calibration import Sensor, CalibrationError, PacketReference
+from espargos.calibration import Sensor, CalibrationError, Calibration
 from .cluster import BLECluster
 from .association import packet_candidates
 
@@ -23,8 +23,8 @@ class BLEReceiver(ClusterAssembler):
     Construction subscribes without changing modes, tuning, gain or reference TX.
     All qualified packet types are assembled, including non-advertising PDUs.
     CRC validity remains separate from packet detection.
-    Events are board-local. Multiple boards can be observed independently, but
-    this receiver does not claim inter-board event or phase synchronization.
+    Events are currently assembled per board. A capture is pool-shaped and
+    lists the sensors that reported, so nothing in the API depends on that.
 
     Consumers receive raw BLECluster objects. Phase estimation and calibration
     are explicit operations. Partial clusters and early discovery use ordinary
@@ -42,7 +42,10 @@ class BLEReceiver(ClusterAssembler):
         self._epochs = {}
         self._board_clocks = {}
         self._generations = {}
-        self._calibrations = {}
+        self._calibrated_epochs = {}
+        self._last_states = {}
+        self._models = {}
+        self._hosts = tuple(b.host for b in self.boards)
         self._state_lock = threading.RLock()
         self._control_lock = threading.Lock()
         self.dropped = 0
@@ -80,7 +83,8 @@ class BLEReceiver(ClusterAssembler):
 
     def _create_cluster(self, cache_name, cluster_key, board_index, first_message):
         cluster = BLECluster(cluster_key, board_index, first_message.payload, self.board_revisions)
-        cluster._reference = self._calibrations.get(board_index)
+        cluster._hosts = self._hosts
+        cluster.calibration = self._owner.calibrations.snapshot
         return cluster
 
     def _expire_cluster_caches(self):
@@ -126,11 +130,13 @@ class BLEReceiver(ClusterAssembler):
                     self._invalidate_board(board_index)
                 elif not 0 < (p.sequence - previous[1]) & 0xFFFFFFFF < 0x80000000:
                     return None
-            calibration = self._calibrations.get(board_index)
-            if calibration is not None and message.sensor_index in calibration.epochs and calibration.epochs[message.sensor_index] != (p.clock_epoch, p.receiver_epoch):
+            calibrated = self._calibrated_epochs.get(board_index)
+            if calibrated is not None and message.sensor_index in calibrated and calibrated[message.sensor_index] != (p.clock_epoch, p.receiver_epoch):
                 # apply_config clears packet sequencing, but a preserved
                 # calibration still has to witness the same hardware epoch.
                 self._invalidate_board(board_index)
+            if previous is None or previous[0] != current:
+                self._last_states[key] = p
             self._epochs[key] = current, p.sequence
             if p.qualified:
                 return super()._add_sensor_message(board_index, message)
@@ -150,9 +156,13 @@ class BLEReceiver(ClusterAssembler):
         self._try_callbacks(cluster, final=True, expired=True)
         return False
 
+    def _board_sensors(self, board_index):
+        return tuple(Sensor(self.boards[board_index].host, a) for a in range(8))
+
     def _invalidate_board(self, board_index):
         """Caller holds state lock. Do not mix receiver epochs or retain calibration."""
-        self._calibrations.pop(board_index, None)
+        if self._calibrated_epochs.pop(board_index, None) is not None:
+            self._owner.calibrations.forget(self._board_sensors(board_index), mode="ble")
         with self._cluster_lock:
             cache = self._cluster_caches.get("packets", {})
             for key in [k for k, c in cache.items() if c.board_index == board_index]:
@@ -160,55 +170,64 @@ class BLEReceiver(ClusterAssembler):
 
     def modes_changed(self, board_index, before, after):
         if any(old != new and "ble" in (old, new) for old, new in zip(before, after)):
-            self.invalidate_calibration(board_index)
+            self._invalidate(self._board_sensors(board_index))
 
-    def invalidate_calibration(self, board_index=None):
+    def _invalidate(self, sensors=None):
         """Discard corrections after external mode, tuning or gain changes."""
+        hosts = None if sensors is None else {s.host for s in sensors}
         with self._state_lock:
-            indices = range(len(self.boards)) if board_index is None else [board_index]
-            for b in indices:
-                self._invalidate_board(b)
+            for b, board in enumerate(self.boards):
+                if hosts is None or board.host in hosts:
+                    self._invalidate_board(b)
 
-    def _packet_reference(self, board_index):
+    def _tracked_states(self):
+        """Current state of each BLE sensor from its latest packet, without hardware I/O."""
+        from .calibration import state_of
+
         with self._state_lock:
-            model = self._calibrations.get(board_index)
-            if model is None:
-                return None
-            host = self.boards[board_index].host
-            sensors = tuple(Sensor(host, a) for a in sorted(model.epochs))
-            return PacketReference("ble", self._owner._clock_by_host[host], sensors, model.model.phase_reference_frequency, model.reference_id, model)
+            packets = dict(self._last_states)
+        return {state.sensor: state for (b, a), p in packets.items() for state in [state_of(self._hosts[b], a, p)] if p.rf_switch_mode != 1}
 
-    def is_calibrated(self, board_index=0):
+    def _published(self, board_index, group):
         with self._state_lock:
-            return board_index in self._calibrations
+            self._calibrated_epochs[board_index] = {c.state.sensor.index: c.state.session for c in group.corrections}
 
-    def apply_config(self, config, *, board_index=None):
-        """Apply board-wide live BLE settings without selecting sensor modes.
+    def _apply_settings(self, config, board_indices):
+        """Write board-wide live BLE settings, keeping the reference where the change allows it.
 
         RF input, board-wide gain and capture length/rate preserve the
         reference correction. They do not retune the held oscillator. Capture
         timing is estimated per packet, with rate-aware IF correction. Other
-        configuration changes and
-        unexpected receiver epochs invalidate it. Direct board calls remain
-        available for applications managing their own calibration.
+        configuration changes and unexpected receiver epochs invalidate it.
         """
-        indices = range(len(self.boards)) if board_index is None else [board_index]
+        from dataclasses import replace as _replace
+
         with self._control_lock:
-            for b in indices:
+            for b in board_indices:
                 with self._state_lock:
                     board = self.boards[b]
                     previous = board.ble.get_config()
-                    calibration = self._calibrations.get(b)
+                    store = self._owner.calibrations
+                    retained = store.snapshot.select(sensors=self._board_sensors(b), mode="ble")
                     self._invalidate_board(b)
                     state = board.ble.set_config(config)
                     preserved = all(previous.get(k) == state.get(k) for k in board.ble.CONFIG_KEYS if k not in ("rf_switch", "rx_gain", "gain_mode", "decimation"))
                     if previous.get("gain_mode") != state.get("gain_mode") and "expert" in (previous.get("gain_mode"), state.get("gain_mode")):
                         preserved = False
-                    if calibration is not None and preserved:
+                    if retained.groups and preserved:
                         settings = board.ble.packet_settings(state)
-                        self._calibrations[b] = replace(calibration, generation=state["generation"], settings=settings)
+                        groups = []
+                        for group in retained.groups:
+                            corrections = []
+                            for c in group.corrections:
+                                word = settings[c.state.sensor.index] if isinstance(settings, tuple) else settings
+                                corrections.append(_replace(c, state=_replace(c.state, settings=(("generation", state["generation"]), ("settings", word)))))
+                            groups.append(_replace(group, corrections=tuple(corrections)))
+                            self._published(b, groups[-1])
+                        store.publish(Calibration(tuple(groups)))
                     self._generations[b] = state["generation"]
                     self._epochs = {k: v for k, v in self._epochs.items() if k[0] != b}
+                    self._last_states = {k: v for k, v in self._last_states.items() if k[0] != b}
 
     def packet_iq(self, cluster):
         """Time-align this packet across receivers and return its uncalibrated IQ."""
@@ -216,36 +235,70 @@ class BLEReceiver(ClusterAssembler):
 
         return align_packet_iq(cluster)
 
-    def apply_calibration(self, cluster, *, calibration=None):
-        """Time-align the packet and apply its measured reference to the full IQ waveform."""
-        if calibration is not None:
-            cluster = calibration._select_packet(self, "ble", cluster)
-        if (cluster.packet.settings >> 24) & 0xFF == 1:
-            if any(not p.gain_reported for a in range(8) if (p := cluster.get_packet(cluster.board_index, a)) is not None):
-                raise BLECalibrationError("BLE AGC phase requires packet gain metadata. Update sensor firmware")
-        calibration = getattr(cluster, "_reference", None)
-        if calibration is None or not calibration.matches(cluster):
-            raise BLECalibrationError("No matching BLE reference for this packet’s settings and receiver epochs")
-        return self.packet_iq(cluster).corrected(calibration.model)
+    def _model(self, cluster, calibration):
+        from .calibration import DenseResponse
 
-    def calibrate(self, *, board_index=0, samples=8, timeout=8.0, reference_address=None, sensors=None):
+        calibration = cluster.calibration if calibration is None else getattr(calibration, "snapshot", calibration)
+        try:
+            group = calibration.resolve(cluster.states.values())
+        except (KeyError, ValueError) as error:
+            raise BLECalibrationError("No matching BLE reference for this packet’s settings and receiver epochs") from error
+        cached = self._models.get(id(group))
+        if cached is None or cached[0] is not group:
+            if len(self._models) > 64:
+                self._models.clear()
+            cached = self._models[id(group)] = group, DenseResponse.of(group, self._hosts, self.board_revisions)
+        return cached
+
+    def apply_calibration(self, cluster, *, calibration=None):
+        """Time-align the packet and apply its measured reference to the full IQ waveform.
+
+        Uses the calibration that was active when the packet was received, or
+        the one supplied. Sensors without a correction contain NaN.
+        """
+        if (cluster.packet.settings >> 24) & 0xFF == 1:
+            if any(not p.gain_reported for p in cluster._packets[cluster.completion]):
+                raise BLECalibrationError("BLE AGC phase requires packet gain metadata. Update sensor firmware")
+        return self.packet_iq(cluster).corrected(self._model(cluster, calibration)[1])
+
+    def reference_id(self, cluster, *, calibration=None):
+        """The phase reference of this packet's correction, or None without a matching calibration.
+
+        Packets with equal IDs can be combined coherently.
+        """
+        try:
+            return self._model(cluster, calibration)[0].reference_id
+        except BLECalibrationError:
+            return None
+
+    def _calibrate(self, sensors, *, samples=8, timeout=8.0, reference_address=None):
         """Measure narrowband phase on REF and restore the previous antenna input.
 
-        Each antenna needs ``samples`` measurements with the same reference antenna.
+        Each sensor needs ``samples`` measurements with the same reference sensor.
         Only advertisements from the reference transmitter are accepted. Its address
         comes from the dedicated reference controller or the local board. Supply
         ``reference_address`` when using an external reference generator.
 
-        Requires active BLE receivers on this board, LE1M or LE2M,
-        and a reference signal on the selected channel. Acquisition also processes packets when called
+        Requires active BLE receivers, LE1M or LE2M, and a reference signal on
+        the selected channel. Acquisition also processes packets when called
         without a background worker. Acquisition temporarily selects manual gain using the
         configured rx_gain index. The previous gain mode and RF input are restored
         on success and failure. PCB reference propagation delays are
         removed using the board revision. No persistent settings or TX policy change.
+        Returns one group per board until events are associated across boards.
         """
         from .calibration import calibrate
 
+        groups = []
         with self._owner._lock:
             if reference_address is None:
                 self._owner._read_clocks()
-            return calibrate(self, board_index, samples, timeout, reference_address, sensors)
+            for b, board in enumerate(self.boards):
+                indices = [s.index for s in sensors if s.host == board.host]
+                if not indices:
+                    continue
+                group = calibrate(self, b, samples, timeout, reference_address, indices)
+                self._published(b, group)
+                self._owner.calibrations.publish(group)
+                groups.append(group)
+        return Calibration(tuple(groups), {"method": "ble-reference"})

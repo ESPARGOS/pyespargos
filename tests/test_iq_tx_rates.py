@@ -97,7 +97,7 @@ def test_coherent_pilot_average_preserves_relative_antenna_phase_and_delay():
 
 
 def test_half_rate_calibration_requires_measurement_after_restart():
-    state = CalibrationState(Sensor("board", 0), "tx", 2.437e9, 40e6, 1, 1000, (("samples", 1024),))
+    state = CalibrationState(Sensor("board", 0), "iq_tx", 2.437e9, 40e6, 1, 1000, (("samples", 1024),))
     cal = Calibration((CalibrationGroup((SensorCorrection(state, 0.4, 0),)),))
     # Even a whole-period restart cannot resolve the half-rate start ambiguity.
     moved = replace(state, epoch=26600)

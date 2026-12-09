@@ -105,6 +105,11 @@ class CSICluster(SensorCluster):
 
     _missing_values = {"_rf_switch_state": 255}
 
+    @property
+    def states(self):
+        reported = set(self.sensors)
+        return {sensor: state for sensor, state in self._capture_states.items() if sensor in reported}
+
     def _compensate_gain_phase(self, values):
         if not self._gain_phase_enabled:
             return values

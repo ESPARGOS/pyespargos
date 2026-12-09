@@ -36,6 +36,17 @@ class IQCluster(SensorCluster):
     NaN. :attr:`completion` reports which positions supplied data.
     """
 
+    _references = ()
+
+    @property
+    def states(self):
+        """States of the reporting sensors, taken from the stored reference these samples match (empty without one)."""
+        reported = set(self.sensors)
+        for reference in self._references:
+            if reference.matches(self, slice(None)):
+                return {c.state.sensor: c.state for c in reference.group.corrections if c.state.sensor in reported}
+        return {}
+
     def __init__(
         self,
         chunk_index: int,

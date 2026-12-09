@@ -1,8 +1,6 @@
 """Reference acquisition and validity for narrowband BLE phase measurements."""
 
 from contextlib import ExitStack
-from dataclasses import dataclass, field
-from uuid import uuid4
 from time import monotonic
 import threading
 import re
@@ -10,38 +8,52 @@ import numpy as np
 
 from .packet import channel_frequency
 from .iq import align_packet_iq, channel_response
-from espargos.sensor_calibration import SensorCalibration, ClockReferenceScope, compute_reference_path_delays
+from espargos.calibration import CalibrationGroup, CalibrationState, Sensor, SensorCorrection
+from espargos.sensor_calibration import compute_reference_path_delays
+
+_STATES = {}
 
 
-@dataclass(frozen=True)
-class BLECalibration:
-    """A single-board reference result bound to its receiver context.
+def state_of(host, sensor_index, packet):
+    """The calibration state of one sensor's BLE capture.
 
-    The common SensorCalibration supplies phase correction including PCB reference
-    trace delays. Residual phase and delay are fitted only over the occupied BLE
-    band after per-packet capture timing and IF-origin correction.
+    Binds the channel, PHY, both hardware epochs and the receiver settings
+    reported in the packet header, so a retune, relock or reboot never matches
+    an earlier reference.
     """
+    key = host, sensor_index, packet.channel, getattr(packet, "capture_phy", packet.phy), packet.clock_epoch, packet.receiver_epoch, packet.generation, packet.settings
+    state = _STATES.get(key)
+    if state is None:
+        if len(_STATES) > 4096:
+            _STATES.clear()
+        state = _STATES[key] = CalibrationState(Sensor(host, sensor_index), "ble", channel_frequency(packet.channel), 2e6 if key[3] == 1 else 1e6, packet.clock_epoch, packet.receiver_epoch, (("generation", packet.generation), ("settings", packet.settings)))
+    return state
 
-    model: SensorCalibration
-    board_index: int
-    generation: int
-    settings: int | tuple[int, ...]
-    phy: int
-    epochs: dict
-    reference_id: str = field(default_factory=lambda: uuid4().hex)
 
-    def matches(self, cluster):
-        if cluster.board_index != self.board_index or cluster.is_calibration:
-            return False
-        for a in range(8):
-            p = cluster.get_packet(self.board_index, a)
-            settings = self.settings[a] if isinstance(self.settings, tuple) else self.settings
-            if p is not None and (p.generation != self.generation or p.settings != settings or getattr(p, "capture_phy", p.phy) != self.phy or (p.clock_epoch, p.receiver_epoch) != self.epochs.get(a)):
-                return False
-        return True
+class DenseResponse:
+    """Array-shaped view of one calibration group for sample-domain correction."""
 
-    def correction(self, cluster):
-        return self.model.phase_time_correction(np.array([channel_frequency(cluster.packet.channel)]))[..., 0]
+    def __init__(self, shape, positions):
+        self.sensor_shape = tuple(shape)
+        self._positions = tuple(positions)
+
+    @classmethod
+    def of(cls, group, hosts, revisions):
+        index = {host: i for i, host in enumerate(hosts)}
+        positions = []
+        for correction in group.corrections:
+            sensor = correction.state.sensor
+            b = index[sensor.host]
+            positions.append(((b, *revisions[b].sensor_index_to_row_col(sensor.index)), correction))
+        return cls((len(hosts), 2, 4), positions)
+
+    def phase_time_correction(self, frequencies):
+        """Correction of shape ``sensor_shape + (frequencies,)``; NaN where the group has no sensor."""
+        frequencies = np.asarray(frequencies, dtype=np.float64)
+        result = np.full((*self.sensor_shape, len(frequencies)), np.nan + 1j * np.nan, np.complex64)
+        for position, correction in self._positions:
+            result[position] = correction.response(frequencies)
+        return result
 
 
 def calibrate(receiver, board_index, samples, timeout, reference_address, sensors):
@@ -156,19 +168,22 @@ def calibrate(receiver, board_index, samples, timeout, reference_address, sensor
         if (restored["channel"], restored["phy"]) != (state["channel"], state["phy"]):
             raise BLECalibrationError("BLE receiver tuning changed during calibration")
         restore.close()
-        model = SensorCalibration(
-            sensor_shape=receiver.shape,
-            timing_offsets=timing,
-            phase_offsets=phases,
-            phase_reference_frequency=channel_frequency(config["channel"]),
-            clock_scope=ClockReferenceScope.PER_BOARD,
-            reference_path_delays=compute_reference_path_delays(receiver.boards),
-        )
         settings = board.ble.packet_settings(restored)
-        result = BLECalibration(model, board_index, restored["generation"], settings, 0 if config["phy"] == "LE1M" else 1, epochs)
-        with receiver._state_lock:
-            receiver._calibrations[board_index] = result
-        return result
+        frequency = channel_frequency(config["channel"])
+        paths = compute_reference_path_delays(receiver.boards)
+        clock = receiver._owner._clock_by_host[board.host]
+        corrections, removed = [], {}
+        for a in sorted(epochs):
+            position = (board_index, *board.revision.sensor_index_to_row_col(a))
+            if not expected[position[1:]]:
+                continue
+            word = settings[a] if isinstance(settings, tuple) else settings
+            state = CalibrationState(Sensor(board.host, a), "ble", frequency, 1e6 if config["phy"] == "LE1M" else 2e6, epochs[a][0], epochs[a][1], (("generation", restored["generation"]), ("settings", word)))
+            path = float(paths[position])
+            # The dense model removes exp(j*(phase - 2π(f - f0)τ + 2π·f·path)); express it as phase and delay at f0.
+            corrections.append(SensorCorrection(state, float(-phases[position] - 2 * np.pi * frequency * path), float(path - timing[position])))
+            removed[state.sensor] = path
+        return CalibrationGroup(tuple(corrections), clock_group=clock, method="ble-reference", reference_path_s=removed)
 
 
 def fit_reference_response(responses, board_index, expected=None):

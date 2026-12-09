@@ -83,7 +83,7 @@ def test_clock_change_invalidates_only_affected_measurements(caplog):
     pool = connected_pool(boards, [pair, lone])
 
     def result(group):
-        return CalibrationGroup(tuple(SensorCorrection(CalibrationState(Sensor(h, 0), "rx", 2.4e9, 20e6, 1, 1), 0, 0) for h in group.hosts), clock_group=group)
+        return CalibrationGroup(tuple(SensorCorrection(CalibrationState(Sensor(h, 0), "iq_rx", 2.4e9, 20e6, 1, 1), 0, 0) for h in group.hosts), clock_group=group)
 
     pool._phase_delay_calibration = Calibration((result(pair), result(lone)))
     pool._read_clocks()

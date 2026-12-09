@@ -20,7 +20,7 @@ def refresh(owner, timeout):
     configs = [b.iq.get_config() for b in boards]
     before = [_rpc(b, "iq/tx") for b in boards]
     calibration = owner._phase_delay_calibration
-    known = {(c.state.antenna, c.state.direction) for g in calibration.phase_delay_groups for c in g.corrections}
+    known = {(c.state.sensor, c.state.direction) for g in calibration.groups for c in g.corrections}
     receivers = [(bi, a) for bi, (b, config) in enumerate(zip(boards, configs)) for a, mode in enumerate(config["modes"]) if mode == "iq_rx" and (Sensor(b.host, a), "rx") in known]
     states = []
     capture = _Captures(boards)
@@ -36,11 +36,11 @@ def refresh(owner, timeout):
         after = [_rpc(b, "iq/tx") for b in boards]
         rebooted = {Sensor(b.host, a) for bi, b in enumerate(boards) for a in range(8) if before[bi]["sensors"][a]["boot_id"] != after[bi]["sensors"][a]["boot_id"]}
         # A reboot invalidates both RX and TX calibration, even if one is inactive.
-        for g in calibration.phase_delay_groups:
+        for g in calibration.groups:
             for c in g.corrections:
-                bi = owner.hosts.index(c.state.antenna.host)
-                if c.state.boot_id != after[bi]["sensors"][c.state.antenna.index]["boot_id"]:
-                    rebooted.add(c.state.antenna)
+                bi = owner.hosts.index(c.state.sensor.host)
+                if c.state.boot_id != after[bi]["sensors"][c.state.sensor.index]["boot_id"]:
+                    rebooted.add(c.state.sensor)
         calibration = calibration.without(rebooted)
         for bi, a in receivers:
             packet = packets[8 * bi + a][0][0]
@@ -57,10 +57,10 @@ def refresh(owner, timeout):
             correction = {k: list(v) for k, v in after[bi]["calibration"].items()}
             touched = []
             for state in states:
-                if state.direction != "tx" or state.antenna.host != b.host or not updated.covers([state]):
+                if state.direction != "tx" or state.sensor.host != b.host or not updated.covers([state]):
                     continue
                 c = updated.correction(state)
-                a = state.antenna.index
+                a = state.sensor.index
                 phase, delay = float(np.rad2deg(c.phase_rad)), c.delay_s * c.state.sample_rate_hz
                 if abs(correction["phase_deg"][a] - phase) > 1e-5 or abs(correction["delay_samples"][a] - delay) > 1e-5:
                     correction["phase_deg"][a], correction["delay_samples"][a] = phase, delay
@@ -79,10 +79,12 @@ def refresh(owner, timeout):
         final = [_rpc(b, "iq/tx") for b in boards]
         if any((x["boot_id"], x["origin_ns"]) != (y["boot_id"], y["origin_ns"]) for old, new in zip(after, final) for x, y in zip(old["sensors"], new["sensors"])):
             raise RuntimeError("Sensor restarted while transferring calibration")
-        with owner._calibration_lock:
-            if owner._phase_delay_calibration is not calibration:
+        def swap(current):
+            if current is not calibration:
                 raise RuntimeError("A calibration was invalidated while transferring sample origins")
-            owner._phase_delay_calibration = updated
+            return updated
+
+        owner.calibrations.update(swap)
         receiver = owner._receivers.get("iq_rx")
         for group, fit in (receiver._fits.items() if receiver is not None else ()):
             if fit.model is None:
@@ -91,10 +93,10 @@ def refresh(owner, timeout):
             grid = np.zeros_like(epochs, dtype=np.int64)
             model = fit.model
             for state in states:
-                if state.antenna.host not in group.hosts or state.direction != "rx" or not updated.covers([state]) or state.frequency_hz != fit.center_frequency or state.sample_rate_hz != fit.sample_rate:
+                if state.sensor.host not in group.hosts or state.direction != "rx" or not updated.covers([state]) or state.frequency_hz != fit.center_frequency or state.sample_rate_hz != fit.sample_rate:
                     continue
-                bi = owner.hosts.index(state.antenna.host)
-                pos = (bi, *boards[bi].revision.sensor_index_to_row_col(state.antenna.index))
+                bi = owner.hosts.index(state.sensor.host)
+                pos = (bi, *boards[bi].revision.sensor_index_to_row_col(state.sensor.index))
                 c = updated.correction(state)
                 model.timing_offsets[pos] = model.reference_path_delays[pos] - c.delay_s
                 model.phase_offsets[pos] = -c.phase_rad - 2 * np.pi * state.frequency_hz * model.reference_path_delays[pos]

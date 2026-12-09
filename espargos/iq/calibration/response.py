@@ -18,8 +18,8 @@ class IQGroupResponse:
         self.generations = None
         for correction in group.corrections:
             state = correction.state
-            bi, revision = by_host[state.antenna.host]
-            pos = bi, *revision.sensor_index_to_row_col(state.antenna.index)
+            bi, revision = by_host[state.sensor.host]
+            pos = bi, *revision.sensor_index_to_row_col(state.sensor.index)
             self.epochs[pos] = state.epoch
             self.phase[pos] = correction.phase_rad
             self.delay[pos] = correction.delay_s
@@ -57,7 +57,7 @@ def group_responses(calibration, boards, *, states=None):
     from dataclasses import replace
 
     by_clock = {}
-    for group in calibration.phase_delay_groups:
+    for group in calibration.groups:
         state = group.corrections[0].state
         if state.direction == "rx" and state.sample_origin_ns is not None:
             if states is not None:

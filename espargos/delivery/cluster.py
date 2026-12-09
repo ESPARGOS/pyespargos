@@ -59,6 +59,31 @@ class SensorCluster(ABC):
 
         return self._shape
 
+    #: The pool's :class:`Calibration <espargos.calibration.Calibration>` when this capture was received.
+    calibration = None
+    _hosts = ()
+
+    @property
+    def sensors(self):
+        """The :class:`Sensor <espargos.calibration.Sensor>` identities that reported, in board and sensor-index order."""
+        from espargos.calibration import Sensor
+
+        result = []
+        for b, revision in enumerate(self.board_revisions):
+            for a in range(constants.ANTENNAS_PER_BOARD):
+                if self._completion[(b, *revision.sensor_index_to_row_col(a))]:
+                    result.append(Sensor(self._hosts[b], a))
+        return tuple(result)
+
+    @property
+    def states(self):
+        """Calibration state of each reporting sensor, ``{Sensor: CalibrationState}``.
+
+        Pass it to :meth:`Calibration.resolve <espargos.calibration.Calibration.resolve>`
+        to find the corrections for this capture, live or from a saved calibration.
+        """
+        return {}
+
     _missing_values = {}
 
     def snapshot(self, mask, expected):

@@ -102,7 +102,7 @@ def bind_reference(receiver, source, fire, rate, center, ids=range(8), valid_fro
     corrections = []
     for a in ids:
         epoch = int(fire.flat[a])
-        state = CalibrationState(Sensor("board0", a), "rx", center, rate, 7, epoch, sample_origin_ns=epoch, valid_from_generation=valid_from)
+        state = CalibrationState(Sensor("board0", a), "iq_rx", center, rate, 7, epoch, sample_origin_ns=epoch, valid_from_generation=valid_from)
         corrections.append(SensorCorrection(state, a * 0.1, a * 1e-9))
     group = CalibrationGroup(tuple(corrections), clock_group=receiver._board_clocks[0])
     source._references = (IQGroupResponse(group, receiver.boards),)
@@ -115,16 +115,16 @@ def test_calibration_follows_each_present_antenna_on_a_partial_grid():
     epochs = np.full(block.shape, packet.fire_time_ns, dtype=np.uint64)
     receiver = iq_receiver()
     bind_reference(receiver, block, epochs, 16000, 2437000000)
-    assert not IQReceiver.calibration_applies_to(receiver, block)
+    assert not (IQReceiver.reference_id(receiver, block) is not None)
     block.add_message(0, SimpleNamespace(sensor_index=2, payload=packet))
-    assert IQReceiver.calibration_applies_to(receiver, block)
+    assert (IQReceiver.reference_id(receiver, block) is not None)
     state = CalibrationState.from_iq_packet("array", 2, packet, boot_id=4)
     assert (state.epoch, state.sample_origin_ns) == (packet.fire_time_ns, packet.grid_origin_ns)
     bind_reference(receiver, block, epochs, 16000, 2437000000, [0, 1])
-    assert not IQReceiver.calibration_applies_to(receiver, block)
+    assert not (IQReceiver.reference_id(receiver, block) is not None)
     bind_reference(receiver, block, epochs, 16000, 2437000000)
     block.fire_time_ns[0, 0, 2] += 1
-    assert not IQReceiver.calibration_applies_to(receiver, block)
+    assert not (IQReceiver.reference_id(receiver, block) is not None)
     with pytest.raises(ValueError, match="synchronized"):
         CalibrationState.from_iq_packet("array", 2, IQStreamPacket(record()), boot_id=4)
 
@@ -137,7 +137,7 @@ def test_buffered_samples_preceding_reference_switch_are_rejected_across_counter
     bind_reference(receiver, block, block.fire_time_ns, packet.sample_rate_hz, packet.center_freq_hz, valid_from=0xFFFFFFFF)
     for generation, expected in [(0xFFFFFFFE, False), (0xFFFFFFFF, True), (0, True)]:
         block.config_generation[block.completion] = generation
-        assert receiver.calibration_applies_to(block) == expected
+        assert (receiver.reference_id(block) is not None) == expected
 
 
 def test_narrowband_noise_phase_fit():
@@ -215,16 +215,16 @@ def test_raw_calibration_tracks_filter_and_frequency_of_present_antennas(per_sen
     if per_sensor_rate:
         source.sample_rate_hz = np.full(shape, source.sample_rate_hz)
         source.center_freq_hz = np.full(shape, source.center_freq_hz)
-    assert IQReceiver.calibration_applies_to(receiver, source)
+    assert (IQReceiver.reference_id(receiver, source) is not None)
     bind_reference(receiver, source, fire, 3_200_000, 2_440_000_000, [0, 1, 2, 3, 4, 6, 7])
-    assert not IQReceiver.calibration_applies_to(receiver, source)
+    assert not (IQReceiver.reference_id(receiver, source) is not None)
     source.completion[0, 1, 1] = False
-    assert IQReceiver.calibration_applies_to(receiver, source)
+    assert (IQReceiver.reference_id(receiver, source) is not None)
     source.center_freq_hz += 1_000_000
-    assert not IQReceiver.calibration_applies_to(receiver, source)
+    assert not (IQReceiver.reference_id(receiver, source) is not None)
     source.center_freq_hz -= 1_000_000
     source.sample_rate_hz *= 2
-    assert not IQReceiver.calibration_applies_to(receiver, source)
+    assert not (IQReceiver.reference_id(receiver, source) is not None)
 
 
 def test_iq_phase_uses_one_measured_reference_even_on_a_shared_clock():
@@ -295,34 +295,6 @@ def test_pilot_rejects_clipping_before_frequency_estimation(monkeypatch):
     frequency, phase, _, _ = stream._tone(receiver, scope, 2440e6, offset, fs, 80, 3)
     assert abs(frequency - offset) < fs / n * 0.03
     np.testing.assert_allclose(phase, 0, atol=1e-7)
-
-
-@pytest.mark.parametrize("rejection", [400, 409, 500, None])
-def test_partial_path_change_preserves_only_definitively_rejected_boards(rejection, request):
-    from unittest.mock import Mock
-    from espargos.board import EspargosHTTPStatusError
-    from espargos.calibration import Sensor
-
-    boards = [Mock(host=h, api_version=(5, 1)) for h in ["first", "second"]]
-    for board in boards:
-        board.iq.get_config.return_value = dict(modes=["iq_rx"] * 8, capture_path="bluetooth", bluetooth_filter_khz=1580)
-        board.revision.sensor_index_to_row_col.side_effect = lambda a: divmod(a, 4)
-    boards[1].iq.set_config.side_effect = EspargosHTTPStatusError(rejection) if rejection else TimeoutError("response lost")
-    models = Mock()
-    receiver = IQReceiver(connected_pool(boards))
-    receiver._owner._phase_delay_calibration = models
-    request.addfinalizer(receiver._close)
-    receiver._fit().model = SimpleNamespace(phase_offsets=np.zeros((2, 2, 4)))
-    with pytest.raises(RuntimeError, match="second"):
-        receiver.apply_config({"bluetooth_filter_khz": 8300})
-    models.without.assert_not_called()
-    assert np.isfinite(receiver._fit().model.phase_offsets).all()
-    with pytest.raises(RuntimeError, match="second"):
-        receiver.apply_config({"capture_path": "wifi"})
-    changed_hosts = ["first"] if rejection in (400, 409) else ["first", "second"]
-    models.without.assert_called_once_with({Sensor(host, a) for host in changed_hosts for a in range(8)}, mode=None)
-    assert np.isnan(receiver._fit().model.phase_offsets[0]).all()
-    assert np.isnan(receiver._fit().model.phase_offsets[1]).all() == ("second" in changed_hosts)
 
 
 @pytest.mark.parametrize("attempt,backoff,spacing", [(0, 80, 3125000), (1, 80, 4000000), (2, 40, 3125000)])

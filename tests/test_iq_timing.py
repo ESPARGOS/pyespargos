@@ -6,7 +6,7 @@ from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
 
 
 def calibration():
-    return Calibration(tuple(CalibrationGroup((SensorCorrection(CalibrationState(Sensor("board", i), role, 2380e6, 80e6, 1, 1, sample_origin_ns=0), 0, 0),)) for i, role in enumerate(("rx", "tx"))))
+    return Calibration(tuple(CalibrationGroup((SensorCorrection(CalibrationState(Sensor("board", i), "iq_" + role, 2380e6, 80e6, 1, 1, sample_origin_ns=0), 0, 0),)) for i, role in enumerate(("rx", "tx"))))
 
 
 def response(delay):
@@ -45,7 +45,7 @@ def test_internal_probe_delay_fit():
 
 def test_per_transmitter_delay_correction():
     cal = calibration()
-    tx = cal.select(direction="tx").groups[0].corrections[0].state.antenna
+    tx = cal.select(direction="tx").groups[0].corrections[0].state.sensor
     result = TxRxDelayCalibration(cal, {tx: 23e-9})
     f = np.array([-20e6, 0, 20e6])
     np.testing.assert_allclose(result.correction(tx, f) * np.exp(-2j * np.pi * f * 23e-9), 1)
@@ -63,7 +63,7 @@ def test_timing_survives_split_groups_from_the_same_measurement():
 
     cal = calibration()
     rx, tx = cal.groups
-    extra = replace(rx.corrections[0], state=replace(rx.corrections[0].state, antenna=Sensor("board", 2)))
+    extra = replace(rx.corrections[0], state=replace(rx.corrections[0].state, sensor=Sensor("board", 2)))
     rx = replace(rx, corrections=(*rx.corrections, extra))
     original = Calibration((rx, tx))
     timing = TxRxDelayCalibration.from_reference(original, measured_delay_s=10e-9)

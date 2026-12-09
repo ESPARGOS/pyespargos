@@ -52,7 +52,7 @@ def test_held_out_broadband_reference(phase_change):
         if phase_change:
             with pytest.raises(IQCalibrationError, match="validation residual"):
                 receiver._sync(scope=scope, attempts=1)
-            assert receiver.calibration is None
+            assert receiver._fit().model is None
         else:
             model = receiver._sync(scope=scope, attempts=1)
             tones = center + np.array([-16e6, 0, 16e6])

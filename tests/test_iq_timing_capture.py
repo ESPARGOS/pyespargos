@@ -15,8 +15,8 @@ class TimingCaptureTests(TestCase):
         self.config = dict(modes=["iq_tx", "iq_rx"] + ["off"] * 6, adc_decimation=6, rf_switch=3, receivers=[], trigger={"mode": "accumulate"}, config_generation=1)
         self.board = SimpleNamespace(host="array", iq=SimpleNamespace(get_config=Mock(return_value=self.config), set_config=Mock()))
         self.states = dict(muted=True, steering={}, sensors=[dict(antid=a, boot_id=1, origin_ns=1000, samples=2048, output="antenna_l", amplitude=0.4, rf_gain={}) for a in range(8)])
-        tx = CalibrationState(self.tx, "tx", 2.4e9, 80e6, 1, 1000)
-        rx = CalibrationState(self.rx, "rx", 2.4e9, 10e6, 1, 1000, sample_origin_ns=1000)
+        tx = CalibrationState(self.tx, "iq_tx", 2.4e9, 80e6, 1, 1000)
+        rx = CalibrationState(self.rx, "iq_rx", 2.4e9, 10e6, 1, 1000, sample_origin_ns=1000)
         calibration = Calibration(tuple(CalibrationGroup((SensorCorrection(s, 0, 0),)) for s in (tx, rx)))
         self.owner = SimpleNamespace(boards=[self.board], refresh_calibration=Mock(return_value=calibration))
 
@@ -72,7 +72,7 @@ class TimingCaptureTests(TestCase):
         groups = []
         for group, antennas in zip(self.owner.refresh_calibration.return_value.groups, (tx, rx)):
             template = group.corrections[0]
-            groups.append(CalibrationGroup(tuple(replace(template, state=replace(template.state, antenna=a)) for a in antennas)))
+            groups.append(CalibrationGroup(tuple(replace(template, state=replace(template.state, sensor=a)) for a in antennas)))
         self.owner.refresh_calibration.return_value = Calibration(tuple(groups))
         _, spectrum, _ = pilots(1024, peak=128, mask=255)[0]
         frequencies = np.fft.fftfreq(1024, 1 / 80e6)

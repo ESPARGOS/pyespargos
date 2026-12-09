@@ -41,7 +41,7 @@ class ScopedCSITests(unittest.TestCase):
             estimate(clusters[:4], positions, 6, 0)
 
     def test_apply_and_scope(self):
-        state = CalibrationState(Sensor("a", 2), "rx", 2437e6, 20e6, 3, 4, (("mode", "wifi"), ("primary", 6), ("secondary", 0)))
+        state = CalibrationState(Sensor("a", 2), "wifi", 2437e6, 20e6, 3, 4, (("primary", 6), ("secondary", 0)))
         correction = SensorCorrection(state, 0.7, 12e-9)
         result = Calibration((CalibrationGroup((correction,)),))
         for fmt in ["lltf", "ht20", "he20"]:
@@ -149,7 +149,7 @@ class ScopedCSITests(unittest.TestCase):
         b.wifi_rx.set_reference_config.assert_called_with({"channel-primary": 6, "channel-secondary": 0})
         b.wifi_rx.set_channel_overrides.assert_not_called()
 
-    def test_reference_capture_keeps_active_groups_and_timing(self):
+    def test_bridging_measurement_joins_two_groups(self):
         p, board = self.fake_pool()
         antennas = [Sensor("a", i) for i in range(4)]
         with patch("espargos.wifi.native.scoped_calibration.compute_reference_path_delays", return_value=np.zeros((1, 2, 4))), patch(
@@ -157,18 +157,15 @@ class ScopedCSITests(unittest.TestCase):
         ):
             left = calibrate(p, sensors=antennas[:2], duration=0.001)
             right = calibrate(p, sensors=antennas[2:], duration=0.001)
-            active = p._owner.calibrations = left.merge(right)
-            times = dict(p._measured_times)
-            p._refresh_dense_calibration.reset_mock()
-            reference = calibrate(p, sensors=antennas[1:3], duration=0.001, reference_only=True)
-            result = left.align(right, using=reference)
-        result.require_coherent([states(p)[a] for a in antennas])
-        self.assertIs(p._owner.calibrations, active)
-        self.assertEqual(p._measured_times, times)
-        p._refresh_dense_calibration.assert_not_called()
+            separate = left.merge(right)
+            current = [states(p)[a] for a in antennas]
+            with self.assertRaises(ValueError):
+                separate.resolve(current)
+            bridge = calibrate(p, sensors=antennas[1:3], duration=0.001)
+        joined = separate.merge(bridge)
+        self.assertEqual(joined.resolve(current).reference_id, left.groups[0].reference_id)
+        self.assertEqual(len(joined.groups), 3)
         board.wifi_rx.set_rf_switch.assert_called_with(2)
-        with self.assertRaisesRegex(ValueError, "same channel"):
-            calibrate(p, sensors=[antennas[0], Sensor("a", 7)], reference_only=True)
 
     def test_failure_restores_without_publishing(self):
         p, b = self.fake_pool()
@@ -185,20 +182,20 @@ class ClusterApplicationTests(unittest.TestCase):
     def test_mask_and_channel_checks(self):
         from espargos.wifi.native.scoped_calibration import WiFiPacketCalibrations
 
-        state = CalibrationState(Sensor("a", 2), "rx", 2437e6, 20e6, 3, 4, (("mode", "wifi"), ("primary", 6), ("secondary", 0)))
+        state = CalibrationState(Sensor("a", 2), "wifi", 2437e6, 20e6, 3, 4, (("primary", 6), ("secondary", 0)))
         correction = SensorCorrection(state, 0.4, 1e-9)
         result = Calibration((CalibrationGroup((correction,)),))
         board = SimpleNamespace(host="a", revision=SimpleNamespace(sensor_index_to_row_col=lambda a: divmod(a, 4)))
         pool = SimpleNamespace(boards=[board])
         raw = np.ones((1, 2, 4, len(csi_processing.get_frequencies_lltf(6))), complex)
         cluster = SimpleNamespace(primary_channel=6, secondary_channel_relative=0, completion=np.ones((1, 2, 4), bool), has_lltf=True, deserialize_csi_lltf=lambda: raw)
-        views = WiFiPacketCalibrations(pool.boards, result, {state.antenna: state})
+        views = WiFiPacketCalibrations(pool.boards, result, {state.sensor: state})
         output = views.for_cluster(cluster).apply_lltf(raw)
         self.assertEqual(np.isfinite(output).all(axis=-1).sum(), 1)
         np.testing.assert_allclose(output[0, 0, 2], apply_csi(result, state, raw[0, 0, 2]))
         from dataclasses import replace
 
-        self.assertIsNone(WiFiPacketCalibrations(pool.boards, result, {state.antenna: replace(state, epoch=5)}).for_cluster(cluster))
+        self.assertIsNone(WiFiPacketCalibrations(pool.boards, result, {state.sensor: replace(state, epoch=5)}).for_cluster(cluster))
         cluster.primary_channel = 11
         self.assertIsNone(views.for_cluster(cluster))
 

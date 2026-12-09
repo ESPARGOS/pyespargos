@@ -6,7 +6,7 @@ from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
 
 
 def model(direction="rx"):
-    s = CalibrationState(Sensor("board", 0), direction, 2385e6, 80e6, 99, 1000, (("samples", 256),) if direction == "tx" else (), sample_origin_ns=100)
+    s = CalibrationState(Sensor("board", 0), "iq_" + direction, 2385e6, 80e6, 99, 1000, (("samples", 256),) if direction == "tx" else (), sample_origin_ns=100)
     return Calibration((CalibrationGroup((SensorCorrection(s, 0.3, 2e-9),)),))
 
 
@@ -36,10 +36,10 @@ def test_incompatible_state_is_not_reused(field, value):
 def test_inactive_direction_kept_and_unknown_direction_not_invented():
     cal = model("rx")
     s = cal.groups[0].corrections[0].state
-    tx = replace(s, direction="tx", epoch=2000)
+    tx = replace(s, mode="iq_tx", epoch=2000)
     assert cal.retime([tx]) == cal
     assert not cal.retime([tx]).covers([tx])
-    assert not cal.without([s.antenna]).groups
+    assert not cal.without([s.sensor]).groups
 
 
 def test_rx_grid_wrap_does_not_add_fifty_seconds_of_delay():
@@ -67,7 +67,7 @@ def test_timing_preserved_only_for_same_measured_groups():
     with pytest.raises(ValueError):
         timing.for_calibration(model().merge(model("tx")))
     with pytest.raises(ValueError):
-        timing.for_calibration(updated.without([states[0].antenna]))
+        timing.for_calibration(updated.without([states[0].sensor]))
 
 
 def test_pool_retune_discards_both_directions_before_restoring_frequency():

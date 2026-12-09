@@ -542,6 +542,8 @@ class IQReceiver(ClusterAssembler):
             block = IQStreamBlock(first_message.payload, self.board_revisions)
             block.settled = not block.synchronized or self._board_clocks[board_index] in self._owner._clock_errors
             block._references = references
+            block._hosts = self._owner.hosts
+            block.calibration = active
             block.clock_group = clock
             return block
         if cache_name == _CACHE_ACCUMULATIONS:
@@ -551,6 +553,8 @@ class IQReceiver(ClusterAssembler):
                 gain_phase_compensation=self._gain_phase_enabled,
             )
             cluster._references = references
+            cluster._hosts = self._owner.hosts
+            cluster.calibration = active
             cluster.clock_group = clock
             cluster.settled = not (first_message.payload.sync_info & IQ_SYNC_INFO_GRID_SYNCED) or cluster.clock_group in self._owner._clock_errors
             return cluster
@@ -561,6 +565,8 @@ class IQReceiver(ClusterAssembler):
         )
 
         cluster._references = references
+        cluster._hosts = self._owner.hosts
+        cluster.calibration = active
         cluster.clock_group = clock
         if cache_name == _CACHE_CHUNKS:
             cluster.settled = not (first_message.payload.sync_info & IQ_SYNC_INFO_GRID_SYNCED) or cluster.clock_group in self._owner._clock_errors
@@ -600,6 +606,10 @@ class IQReceiver(ClusterAssembler):
 
     # ---- configuration ----
 
+    def _invalidate(self, sensors=None):
+        self._invalidate_rx_phases(self._owner.sensors if sensors is None else sensors)
+        self.clear_chunks()
+
     def _invalidate_rx_phases(self, sensors):
         for antenna in sensors:
             model = self._fit(self._owner._clock_by_host[antenna.host]).model
@@ -608,111 +618,6 @@ class IQReceiver(ClusterAssembler):
             bi = self._owner.hosts.index(antenna.host)
             row, col = self.boards[bi].revision.sensor_index_to_row_col(antenna.index)
             model.phase_offsets[bi, row, col] = np.nan
-
-    def apply_config(self, config: dict):
-        """Push (a partial) IQ control config to every board. Each controller
-        merges it onto its stored config and re-pushes to its sensors.
-
-        Demo controls expose a compact array-wide receiver editor. Translate
-        those convenience fields into the canonical eight-receiver API here.
-        Callers that need independent receivers can pass ``receivers``
-        directly or use :meth:`espargos.iq.capability.IQCapability.set_receiver`.
-        """
-        config = dict(config)
-        for board in self.boards:
-            check_iq_rx_settings(board.api_version[0], config)
-        receiver_keys = ("rf_freq_hz", "gain_mode", "rx_gain", "expert_gain_words", "expert_gain_word")
-        receiver_update = {}
-        for key in receiver_keys:
-            if key in config:
-                value = config.pop(key)
-                canonical_key = "expert_gain_words" if key == "expert_gain_word" else key
-                if canonical_key == "gain_mode" and isinstance(value, int):
-                    if not 0 <= value <= 2:
-                        raise ValueError("gain_mode must be auto, manual, or expert")
-                    value = ("auto", "manual", "expert")[value]
-                receiver_update[canonical_key] = value
-        if receiver_update:
-            if "receivers" in config:
-                raise ValueError("cannot combine array-wide receiver fields with receivers")
-            config["receivers"] = [{"antid": sensor_index, **receiver_update} for sensor_index in range(SENSOR_COUNT)]
-
-        invalid = set()
-        # Gain and antenna routing preserve the sample epoch.
-        if any(f.model is not None for f in self._fits.values()) or self._owner.calibrations.groups:
-            from espargos.calibration import Sensor
-
-            shared = {
-                "capture_path",
-                "bluetooth_sample_rate_hz",
-                "bluetooth_filter_mode",
-                "adc_decimation",
-                "adc_source_sel",
-                "bw_mhz",
-                "second_chan",
-                "loopback",
-                "tx_tone_enable",
-                "tx_tone0_step",
-                "loopback_tx_gain",
-                "loopback_rx_gain",
-                "loopback_bb_gain",
-            }
-            tuning = [r for r in config.get("receivers", []) if "rf_freq_hz" in r]
-            if shared.intersection(config) or {"trigger", "mode", "modes"}.intersection(config) or tuning:
-                for board in self.boards:
-                    old = board.iq.get_config()
-                    updated = old | config
-                    if updated.get("capture_path") == "bluetooth":
-                        active_fields = {"capture_path", "bluetooth_sample_rate_hz", "bluetooth_filter_mode"}
-                    else:
-                        active_fields = shared - {"bluetooth_sample_rate_hz", "bluetooth_filter_mode"}
-                    if "trigger" in config and receive_sample_rate(old) != receive_sample_rate(updated) or any(updated[k] != old.get(k) for k in active_fields.intersection(config)):
-                        invalid.update(Sensor(board.host, a) for a, mode in enumerate(old["modes"]) if mode == "iq_rx")
-                    modes = old["modes"]
-                    if "mode" in config:
-                        modes = ["iq_rx" if config["mode"] in ("iq", True) else "wifi"] * SENSOR_COUNT
-                    for a, mode in enumerate(config.get("modes", modes)):
-                        if mode != old["modes"][a]:
-                            invalid.add(Sensor(board.host, a))
-                    for r in tuning:
-                        previous = iq_receiver_config(old, r["antid"])
-                        if r["rf_freq_hz"] != previous["rf_freq_hz"]:
-                            invalid.add(Sensor(board.host, r["antid"]))
-
-        errors = self._fanout(lambda board_obj: board_obj.iq.set_config(dict(config)))
-        if invalid:
-            # Firmware validates before applying a 400/409 response. Keep that
-            # board's measured phases. A timeout or 5xx can follow a physical
-            # change, so those boards must be invalidated along with successes.
-            rejected = {b.host for b, error in zip(self.boards, errors) if isinstance(error, EspargosHTTPStatusError) and error.status in (400, 409)}
-            changed = {antenna for antenna in invalid if antenna.host not in rejected}
-            if changed:
-                self._owner._forget_calibration(changed)
-                self._invalidate_rx_phases(changed)
-        failed = [f"{self.boards[i].host}: {e}" for i, e in enumerate(errors) if e is not None]
-        if failed:
-            raise RuntimeError("set_iq_control failed on " + "; ".join(failed))
-
-    def get_config(self) -> dict:
-        """Return the first board's canonical IQ configuration (the config
-        fan-out keeps all boards equal)."""
-        return self.boards[0].iq.get_config()
-
-    def restore_wifi(self):
-        """Best-effort return of every board to WiFi/CSI mode (teardown path).
-
-        The firmware force-disables the reference tone when a controller
-        enters WiFi mode, so no tone handling is needed here.
-        """
-        try:
-            self.apply_config({"mode": "wifi"})
-        except Exception as e:
-            self._logger.warning(f"could not restore WiFi mode: {e}")
-
-    def enter_iq_mode(self, timeout=3.0):
-        """Enter and synchronize IQ sampling. An already running grid is kept."""
-        if any(board.iq.get_config()["mode"] != "iq" for board in self.boards):
-            self.calibrate(timeout=timeout)
 
     def _fanout(self, fn, only=None):
         """Run fn(board) on all (or selected) boards concurrently and return the
@@ -744,52 +649,10 @@ class IQReceiver(ClusterAssembler):
         group = self._owner._operation_clock()
         return self._owner.master_for(group)
 
-    def set_reference_tone(self, freq_hz=None, enable=True, backoff_qdb=30):
-        """Reference CW tone on the cabled distribution network (master
-        controller ESP32). While active, reference packet TX is suppressed.
-        Disabling restores the packet-TX WiFi state."""
-        board = self.master_board
-        if enable:
-            self._owner._reference_boards.add(board)
-        board.iq.set_reference("cw" if enable else "off", freq_hz, backoff_qdb)
-        if not enable:
-            self._owner._reference_boards.discard(board)
-
-    def place_highband_tone(self, freq_hz, backoff_qdb=30):
-        """Place the forced-cap high-band tone at freq_hz using the
-        hardcoded cap<->frequency tables (no measurement). Returns
-        ``(cap, expected_freq_mhz, approximate)``. In the approximate zone the
-        tone wanders thermally (read the exact frequency off a spectrum)."""
-        cap, f_expected, approximate = iq_tone.highband_cap_for_freq(freq_hz)
-        self._owner._reference_boards.add(self.master_board)
-        self.master_board.iq.set_reference("cw", iq_tone.HIGHBAND_TONE_CODE_HZ, backoff_qdb, {"cbw": iq_tone.HIGHBAND_TONE_CBW, "cap": cap})
-        return cap, f_expected, approximate
-
-    def get_reference_tone(self) -> dict:
-        """Return the master controller's reference tone generator state."""
-        return self.master_board.iq.get_reference()
-
-    @property
-    def calibration(self) -> SensorCalibration | None:
-        """Return the stored fine calibration, or None."""
-        return self._fit().model
-
     @property
     def calibrating(self) -> bool:
-        """Whether synchronization or calibration is using the broadband REF path."""
+        """Whether synchronization or calibration is using the broadband REF path. See also :attr:`Pool.calibrating <espargos.pool.Pool.calibrating>`."""
         return self._calibrating
-
-    @property
-    def calibration_sample_rate(self) -> float | None:
-        """Sample rate at which the stored calibration was measured."""
-
-        return self._fit().sample_rate
-
-    @property
-    def calibration_center_frequency(self) -> float | None:
-        """Center frequency at which the stored calibration was measured."""
-
-        return self._fit().center_frequency
 
     def _reference_for(self, capture, calibration=None):
         if isinstance(capture, IQStreamBlock) and not capture.synchronized:
@@ -809,13 +672,12 @@ class IQReceiver(ClusterAssembler):
                 return group, rows
         return None
 
-    def calibration_applies_to(self, capture):
-        """Whether every reporting antenna shares a reference valid for this capture."""
-        return self._reference_for(capture) is not None
+    def reference_id(self, capture, *, calibration=None):
+        """The phase reference shared by this capture's sensors, or None without a matching calibration.
 
-    def phase_reference_id(self, capture):
-        """Identify the measured phase reference shared by these receivers, or None."""
-        match = self._reference_for(capture)
+        Captures with equal IDs can be combined coherently.
+        """
+        match = self._reference_for(capture, calibration)
         return match[0].reference_id if match is not None else None
 
     def correction_for(self, capture, fft_size, *, calibration=None):
@@ -847,42 +709,6 @@ class IQReceiver(ClusterAssembler):
             values = np.fft.fftshift(np.fft.fft(values, axis=-1), axes=-1)
         corrected = values * weights.reshape((*weights.shape[:3], *((1,) * (values.ndim - 4)), weights.shape[-1]))
         return np.fft.ifft(np.fft.ifftshift(corrected, axes=-1), axis=-1) if time_domain else corrected
-
-    def cal_correction(self, fft_size=CHUNK_SAMPLES, *, clock_group=None):
-        """Per-bin correction vectors synthesized from the stored calibration
-        on the fftshifted baseband grid of the calibration-time capture
-        settings: shape ``(boards, rows, columns, fft_size)``, or None if not
-        calibrated. Multiplying a sensor's spectrum with its vector removes
-        the per-sensor phase/time offset (valid within the calibration's sync
-        epoch and until a retune). In a multi-clock pool, pass the capture’s
-        ``clock_group`` to select its correction."""
-        fit = self._fit(clock_group)
-        if fit.model is None:
-            return None
-        bin_frequencies = fit.center_frequency + (np.arange(fft_size) - fft_size // 2) / fft_size * fit.sample_rate
-        return fit.model.phase_time_correction(bin_frequencies)
-
-    def calibrate(self, center_hz=None, rx_gain=None, attempts=5, cable_lengths=None, cable_velocity_factors=None, timeout=3.0, iq_ready_timeout=3.0):
-        """Calibrate IQ receivers and return the dense receive model.
-
-        Prefer ``pool.calibrate()`` for antenna selections and mixed RX/TX roles.
-        This low-level entry point retains the receive-only API used by older
-        applications. It shares the pool's calibration lock.
-        """
-        from espargos.calibration import Sensor
-        from espargos.iq.calibration.scope import CalibrationScope
-
-        with self._owner._lock:
-            self._owner.master_for(self._owner._operation_clock())
-            sensors = [Sensor(b.host, a) for b in self.boards for a, mode in enumerate(b.iq.get_config()["modes"]) if mode == "iq_rx"]
-            scope = CalibrationScope(self, sensors)
-            configs = [b.iq.get_config() for b in self.boards]
-            self._owner.calibrations._check_replacement((Sensor(self.boards[bi].host, a), "rx", center_hz or configs[bi]["receivers"][a]["rf_freq_hz"]) for bi, a in scope.pairs)
-            try:
-                return self._sync(center_hz, rx_gain, attempts, cable_lengths, cable_velocity_factors, timeout, iq_ready_timeout, scope=scope, publish=True)
-            except Exception:
-                self._owner._forget_calibration(sensors)
-                raise
 
     def _sync(self, center_hz=None, rx_gain=None, attempts=5, cable_lengths=None, cable_velocity_factors=None, timeout=3.0, iq_ready_timeout=3.0, *, scope=None, publish=False):
         """Synchronize and calibrate from one broadband REF session.

@@ -15,7 +15,7 @@ from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
 
 class CalibrationTests(unittest.TestCase):
     def setUp(self):
-        self.states = [CalibrationState(Sensor("array", a), "rx", 2.4e9, 80e6, 1, 10) for a in range(2)]
+        self.states = [CalibrationState(Sensor("array", a), "iq_rx", 2.4e9, 80e6, 1, 10) for a in range(2)]
         self.result = Calibration((CalibrationGroup(tuple(SensorCorrection(s, a * np.pi / 2, a * 25e-9) for a, s in enumerate(self.states))),))
 
     def test_response_orders_rows_and_uses_rf_frequencies(self):
@@ -28,21 +28,24 @@ class CalibrationTests(unittest.TestCase):
             self.result.response(self.states, [[2.4e9]])
 
     def test_delay_response_leaves_carrier_phase_unchanged(self):
-        tx = replace(self.states[0], direction="tx")
+        tx = replace(self.states[0], mode="iq_tx")
         calibration = self.result.merge(Calibration((CalibrationGroup((SensorCorrection(tx, 0, 0),)),)))
-        delay = TxRxDelayCalibration(calibration, {tx.antenna: 25e-9})
-        np.testing.assert_allclose(delay.response(tx.antenna, [2.4e9, 2.41e9]), [1, 1j], atol=1e-14)
+        delay = TxRxDelayCalibration(calibration, {tx.sensor: 25e-9})
+        np.testing.assert_allclose(delay.response(tx.sensor, [2.4e9, 2.41e9]), [1, 1j], atol=1e-14)
 
-    def test_partial_replacement_is_rejected(self):
+    def test_partial_remeasurement_joins_and_iq_preflight_rejects_it(self):
         updated = Calibration((CalibrationGroup((SensorCorrection(self.states[0], 0.2, 1e-9),)),))
-        with self.assertRaisesRegex(ValueError, "complete calibration group"):
-            self.result.merge(updated)
+        merged = self.result.merge(updated)
+        # A measurement of some sensors in unchanged states is kept beside the group it overlaps.
+        self.assertEqual(len(merged.groups), 2)
+        self.assertEqual(merged.resolve(self.states).reference_id, self.result.groups[0].reference_id)
+        # IQ measurements re-lock their sensors, so the pool refuses a partial one up front.
         with self.assertRaisesRegex(ValueError, "array/1"):
-            self.result._check_replacement([(self.states[0].antenna, "rx", 2.4e9)])
-        self.assertEqual(len(self.result.select(sensors=[self.states[0].antenna]).groups[0].corrections), 1)
+            self.result._check_replacement([(self.states[0].sensor, "rx", 2.4e9)])
+        self.assertEqual(len(self.result.select(sensors=[self.states[0].sensor]).groups[0].corrections), 1)
 
     def test_complete_replacement_and_extension(self):
-        extra = replace(self.states[0], antenna=Sensor("array", 2))
+        extra = replace(self.states[0], sensor=Sensor("array", 2))
         updated = Calibration((CalibrationGroup(tuple(SensorCorrection(s, 0, 0) for s in [*self.states, extra])),))
         self.assertEqual(self.result.merge(updated).groups, updated.groups)
 
@@ -55,9 +58,9 @@ class CalibrationTests(unittest.TestCase):
         self.assertEqual(separate.merge(self.result).groups, self.result.groups)
 
     def test_remeasurement_invalidates_dependent_timing(self):
-        tx = replace(self.states[0], direction="tx")
+        tx = replace(self.states[0], mode="iq_tx")
         calibrated = self.result.merge(Calibration((CalibrationGroup((SensorCorrection(tx, 0, 0),)),)))
-        timing = TxRxDelayCalibration(calibrated, {tx.antenna: 1e-9})
+        timing = TxRxDelayCalibration(calibrated, {tx.sensor: 1e-9})
         newer = Calibration((CalibrationGroup(self.result.groups[0].corrections),))
         with self.assertRaisesRegex(ValueError, "original calibration groups"):
             timing.for_calibration(calibrated.merge(newer))
@@ -72,9 +75,9 @@ class CalibrationTests(unittest.TestCase):
         owner._phase_delay_calibration = self.result
         with patch("espargos.pool._rpc", return_value={}) as rpc:
             with self.assertRaisesRegex(ValueError, "complete calibration group"):
-                SensorSelection(owner, [self.states[0].antenna]).calibrate()
+                SensorSelection(owner, [self.states[0].sensor]).calibrate()
             self.assertEqual([call.args[1] for call in rpc.call_args_list], ["iq/tx"])
-        self.assertIs(owner.calibrations, self.result)
+        self.assertIs(owner.calibrations.snapshot, self.result)
 
     def test_geometric_beam_requires_common_tx_reference(self):
         from espargos.steering import Beamspace
@@ -88,7 +91,7 @@ class CalibrationTests(unittest.TestCase):
         tx.owner = connected_pool(tx.boards)
         tx.owner._phase_delay_calibration = separate
         signals = TXSignals(tx)
-        signals._items = [TXSignal(signals, _SignalSettings(CW(), 0.1, tuple(s.antenna for s in states), Beamspace.from_coordinates(0, 0)))]
+        signals._items = [TXSignal(signals, _SignalSettings(CW(), 0.1, tuple(s.sensor for s in states), Beamspace.from_coordinates(0, 0)))]
         with self.assertRaisesRegex(ValueError, "independent calibration references"):
             signals._check_beam_calibration()
         tx.owner._phase_delay_calibration = Calibration((CalibrationGroup(tuple(g.corrections[0] for g in separate.groups)),))

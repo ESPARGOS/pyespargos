@@ -63,6 +63,30 @@ class BLECluster(SensorCluster):
     def is_calibration(self):
         return self.packet.rf_switch == 1
 
+    calibration = None
+    _hosts = ()
+
+    @property
+    def sensors(self):
+        """The :class:`Sensor <espargos.calibration.Sensor>` identities that reported, in sensor-index order per board."""
+        from espargos.calibration import Sensor
+
+        return tuple(Sensor(self._hosts[b], a) for b in range(self.shape[0]) for a in range(8) if self._packets[self.get_sensor_position(b, a)] is not None)
+
+    @property
+    def states(self):
+        """Calibration state of each reporting sensor: ``{Sensor: CalibrationState}``."""
+        from .calibration import state_of
+
+        result = {}
+        for b in range(self.shape[0]):
+            for a in range(8):
+                packet = self._packets[self.get_sensor_position(b, a)]
+                if packet is not None:
+                    state = state_of(self._hosts[b], a, packet)
+                    result[state.sensor] = state
+        return result
+
     def get_packet(self, board_index, sensor_index):
         """Return one sensor capture, preserving its variable-length native IQ."""
         return self._packets[self.get_sensor_position(board_index, sensor_index)]

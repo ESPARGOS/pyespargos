@@ -1,21 +1,39 @@
-"""Phase/delay corrections and the hardware states for which they are valid.
+"""Phase/delay corrections, the hardware states they are valid for, and the pool's store.
 
-Groups have a common phase reference. Combining groups stores independent
-measurements. It does not establish coherence between their references.
+A :class:`CalibrationGroup` is one measurement: sensors that share one phase
+and delay reference. A :class:`Calibration` is an immutable set of groups.
+Groups that contain the same sensor in the same hardware state are joined
+through that sensor when a consumer asks for sensors from both. The pool keeps
+its active groups in one :class:`CalibrationStore`.
 """
 
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from collections.abc import Mapping
+import json
 import math
 from numbers import Integral
+import threading
+import time
 from .clock_group import ClockGroup
 import uuid
 import numpy as np
 
+__all__ = ["Sensor", "CalibrationState", "SensorCorrection", "CalibrationGroup", "Calibration", "CalibrationStore", "CalibrationError"]
+
 
 class CalibrationError(RuntimeError):
-    """A reference measurement failed or does not cover the supplied capture."""
+    """A reference measurement failed or does not cover the supplied capture.
+
+    When ``calibrate()`` fails after some clock groups were already measured,
+    ``partial`` holds the :class:`Calibration` that was published and
+    ``failed`` the sensors that were not calibrated.
+    """
+
+    def __init__(self, *args, partial=None, failed=()):
+        super().__init__(*args)
+        self.partial = partial
+        self.failed = tuple(failed)
 
 
 def selected_receivers(receiver, board_index, sensor_indices):
@@ -48,18 +66,24 @@ class Sensor:
 
 @dataclass(frozen=True)
 class CalibrationState:
-    """Phase-sensitive state. Gain and waveform amplitude are deliberately absent.
+    """What a correction is valid for. Gain and waveform amplitude are deliberately absent.
 
-    For IQ, ``epoch`` is the RX fire time or TX sample origin in nanoseconds.
-    Native WiFi uses a pool-local clock epoch. Reboot IDs distinguish a
-    restarted device even when its local timestamp happens to repeat.
-    ``settings`` can bind additional application-specific configuration.
-    ``sample_origin_ns`` records RX grid sample zero for timing transfer.
+    Three parts decide how two states relate:
+
+    * the *path* (``mode``, frequency, sample rate and mode-specific ``settings``),
+    * the *session* (``boot_id`` and ``epoch``: one lock of the radio),
+    * the *timing* (``sample_origin_ns``, IQ only).
+
+    The same path and session mean a correction applies. The same path and
+    boot with a new epoch and known origins can be retimed. Anything else is
+    stale. For IQ, ``epoch`` is the RX fire time or TX sample origin in
+    nanoseconds. Modes without a hardware epoch (native WiFi) use one that the
+    pool advances when it invalidates a sensor.
     ``valid_from_generation`` excludes IQ queued before returning from REF.
     """
 
-    antenna: Sensor
-    direction: str
+    sensor: Sensor
+    mode: str
     frequency_hz: float
     sample_rate_hz: float
     boot_id: int
@@ -69,8 +93,8 @@ class CalibrationState:
     valid_from_generation: int | None = field(default=None, compare=False)
 
     def __post_init__(self):
-        if self.direction not in ("rx", "tx"):
-            raise ValueError("direction must be rx or tx")
+        if not isinstance(self.mode, str) or not self.mode.isidentifier() or self.mode in ("rx", "tx"):
+            raise ValueError("mode must be a sensor mode name such as wifi, ble, iq_rx or iq_tx")
         if not all(math.isfinite(v) and v > 0 for v in (self.frequency_hz, self.sample_rate_hz)):
             raise ValueError("frequency and sample rate must be positive and finite")
         if not isinstance(self.boot_id, Integral) or not isinstance(self.epoch, Integral) or self.boot_id < 0 or self.epoch < 0:
@@ -81,6 +105,21 @@ class CalibrationState:
         if self.sample_origin_ns is not None and not isinstance(self.sample_origin_ns, Integral):
             raise ValueError("Sample origin must be an integer timestamp")
 
+    @property
+    def direction(self):
+        """``"tx"`` for transmit modes, otherwise ``"rx"``."""
+        return "tx" if self.mode.endswith("_tx") else "rx"
+
+    @property
+    def path(self):
+        """The signal path: mode, frequency, sample rate and mode-specific settings."""
+        return self.mode, self.frequency_hz, self.sample_rate_hz, self.settings
+
+    @property
+    def session(self):
+        """One lock of the radio: boot ID and epoch."""
+        return self.boot_id, self.epoch
+
     @classmethod
     def from_tx_status(cls, host, sensor):
         if sensor.get("applied_mode") != "iq_tx" or not sensor.get("enabled") or not sensor.get("origin_ns"):
@@ -88,10 +127,10 @@ class CalibrationState:
         rate = sensor.get("sample_rate_hz", 80e6)
         if sensor.get("applied_sample_rate_hz", rate) != rate:
             raise ValueError("Transmit sample rate is still changing")
-        return cls(Sensor(host, sensor["antid"]), "tx", sensor["frequency_hz"], rate, sensor["boot_id"], sensor["origin_ns"], (("samples", sensor["samples"]),))
+        return cls(Sensor(host, sensor["antid"]), "iq_tx", sensor["frequency_hz"], rate, sensor["boot_id"], sensor["origin_ns"], (("samples", sensor["samples"]),))
 
     @classmethod
-    def from_iq_packet(cls, host, antid, packet, boot_id):
+    def from_iq_packet(cls, host, sensor_index, packet, boot_id):
         """Validate RX against an actual packet and the device's current boot ID."""
         from .iq.rx.stream import IQStreamPacket
 
@@ -102,12 +141,16 @@ class CalibrationState:
         else:
             base = (packet.source_chunk_index - packet.chunk_counter) & 0xFFFFFF
             origin = packet.fire_time_ns - round(base * 256e9 / packet.sample_rate_hz)
-        return cls(Sensor(host, antid), "rx", packet.center_freq_hz, packet.sample_rate_hz, boot_id, packet.fire_time_ns, sample_origin_ns=origin, valid_from_generation=getattr(packet, "config_generation", None))
+        return cls(Sensor(host, sensor_index), "iq_rx", packet.center_freq_hz, packet.sample_rate_hz, boot_id, packet.fire_time_ns, sample_origin_ns=origin, valid_from_generation=getattr(packet, "config_generation", None))
 
 
 @dataclass(frozen=True)
 class SensorCorrection:
-    """Multiply by exp(j*phase_rad - j*2π*(f-center)*delay_s)."""
+    """Multiply by exp(j*phase_rad - j*2π*(f-center)*delay_s).
+
+    Use :meth:`response` instead of the two fields: a later release can add a
+    per-sensor amplitude, and then the response is no longer of unit magnitude.
+    """
 
     state: CalibrationState
     phase_rad: float
@@ -123,24 +166,44 @@ class SensorCorrection:
 
 @dataclass(frozen=True)
 class CalibrationGroup:
-    """One coherent group, for one direction, frequency and sample rate.
+    """One measurement: sensors sharing one reference, in one mode at one frequency and sample rate.
 
     ``reference_id`` identifies the measurement's phase reference. A subset
-    retains this ID, even when it no longer contains the reference antenna.
+    retains this ID, even when it no longer contains the reference sensor.
+    ``method`` names how the group was measured and ``measured_at`` is the
+    wall-clock time. ``details`` holds what the mode recorded about the
+    measurement (quality figures, the reference gain). ``reference_path_s`` records the reference-path delay
+    (traces and cables) that was removed for each sensor, so corrections can be
+    re-referred if those values are corrected later. A group returned by
+    :meth:`Calibration.resolve` that combines several measurements lists them
+    in ``sources`` and reports their disagreement in ``residual``.
     """
 
     corrections: tuple[SensorCorrection, ...]
     reference_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     clock_group: ClockGroup | None = None
+    method: str | None = field(default=None, compare=False)
+    measured_at: float | None = field(default_factory=time.time, compare=False)
+    details: Mapping = field(default_factory=dict, compare=False, repr=False)
+    reference_path_s: Mapping = field(default_factory=dict, compare=False, repr=False)
+    sources: tuple = field(default=(), compare=False)
+    residual: Mapping = field(default_factory=dict, compare=False)
 
     @property
     def sensors(self):
-        return tuple(c.state.antenna for c in self.corrections)
+        return tuple(c.state.sensor for c in self.corrections)
+
+    @property
+    def states(self):
+        return tuple(c.state for c in self.corrections)
 
     @property
     def mode(self):
-        state = self.corrections[0].state
-        return dict(state.settings).get("mode", "iq_" + state.direction)
+        return self.corrections[0].state.mode
+
+    @property
+    def direction(self):
+        return self.corrections[0].state.direction
 
     @property
     def frequency_hz(self):
@@ -148,72 +211,201 @@ class CalibrationGroup:
 
     def __post_init__(self):
         object.__setattr__(self, "corrections", tuple(self.corrections))
+        for name in ("details", "reference_path_s", "residual"):
+            object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
+        object.__setattr__(self, "sources", tuple(self.sources))
         states = [c.state for c in self.corrections]
-        if not states or len({s.antenna for s in states}) != len(states):
-            raise ValueError("A group needs distinct antennas")
-        if self.clock_group is not None and any(s.antenna.host not in self.clock_group.hosts for s in states):
+        if not states or len({s.sensor for s in states}) != len(states):
+            raise ValueError("A group needs distinct sensors")
+        if self.clock_group is not None and any(s.sensor.host not in self.clock_group.hosts for s in states):
             raise ValueError("A calibration group can only contain sensors from its clock group")
-        if len({(s.direction, s.frequency_hz, s.sample_rate_hz) for s in states}) != 1:
-            raise ValueError("A group must share direction, frequency and sample rate")
+        if len({(s.mode, s.frequency_hz, s.sample_rate_hz) for s in states}) != 1:
+            raise ValueError("A group must share mode, frequency and sample rate")
+
+    def correction(self, sensor):
+        """The correction of one :class:`Sensor` (or of the sensor of a state)."""
+        sensor = getattr(sensor, "sensor", sensor)
+        for correction in self.corrections:
+            if correction.state.sensor == sensor:
+                return correction
+        raise KeyError(f"No calibration for {sensor}")
+
+    def response(self, frequencies_hz, sensors=None):
+        """Correction matrix of shape (sensors, frequencies) at absolute RF frequencies.
+
+        Rows follow ``sensors`` (:class:`Sensor` identities or a selection),
+        or the group's own order when omitted.
+        """
+        frequencies = np.asarray(frequencies_hz, dtype=float)
+        if frequencies.ndim != 1 or not np.all(np.isfinite(frequencies)):
+            raise ValueError("frequencies_hz must be a finite one-dimensional RF frequency grid")
+        if sensors is None:
+            members = self.corrections
+        else:
+            members = [self.correction(sensor) for sensor in getattr(sensors, "sensors", sensors)]
+        return np.stack([c.response(frequencies) for c in members]) if members else np.empty((0, len(frequencies)), complex)
 
 
-@dataclass(frozen=True)
-class PacketReference:
-    """One board's BLE or WiFi IQ reference, including its packet-specific model."""
+def _key(state):
+    return state.sensor, state.mode, state.frequency_hz
 
-    mode: str
-    clock_group: ClockGroup
-    sensors: tuple[Sensor, ...]
-    frequency_hz: float
-    reference_id: str
-    model: object = field(repr=False, compare=False)
+
+def _wrap(phase):
+    return (phase + math.pi) % (2 * math.pi) - math.pi
 
 
 @dataclass(frozen=True)
 class Calibration:
-    """An immutable collection of scoped RX and/or TX calibration groups.
+    """An immutable collection of calibration groups, oldest first.
 
     Looking up an unmeasured or stale state raises KeyError, never silently
-    substitutes zero correction. Different frequencies and subsets can coexist.
+    substitutes zero correction. Different frequencies, modes and subsets can
+    coexist, and a sensor can be in several groups. Two groups that contain a
+    sensor in the same state are connected through it: :meth:`resolve` then
+    returns one coherent group for sensors of both, in the reference of the
+    oldest group. ``links`` holds relations between groups, such as TX–RX
+    delay records.
     """
 
-    groups: tuple[CalibrationGroup | PacketReference, ...] = ()
+    groups: tuple[CalibrationGroup, ...] = ()
     diagnostics: Mapping = field(default_factory=dict)
-
-    @property
-    def phase_delay_groups(self):
-        return tuple(group for group in self.groups if isinstance(group, CalibrationGroup))
-
-    @property
-    def packet_references(self):
-        return tuple(group for group in self.groups if isinstance(group, PacketReference))
-
-    def _select_packet(self, receiver, mode, cluster):
-        board = receiver.boards[cluster.board_index]
-        measured = getattr(cluster, "_reference", None)
-        if measured is not None:
-            for ref in self.packet_references:
-                if ref.mode == mode and ref.reference_id == measured.reference_id and ref.sensors[0].host == board.host:
-                    mask = np.zeros(cluster.shape, bool)
-                    for antenna in ref.sensors:
-                        mask[cluster.get_sensor_position(cluster.board_index, antenna.index)] = True
-                    if (mask & cluster.completion).any():
-                        return cluster if not (~mask & cluster.completion).any() else cluster.snapshot(mask, cluster.completion)
-        raise CalibrationError("The supplied calibration does not cover this packet's reference and antennas")
+    links: tuple = ()
 
     def __post_init__(self):
         object.__setattr__(self, "groups", tuple(self.groups))
+        object.__setattr__(self, "links", tuple(self.links))
         object.__setattr__(self, "diagnostics", MappingProxyType(dict(self.diagnostics)))
-        states = [c.state for g in self.phase_delay_groups for c in g.corrections]
-        if len(set(states)) != len(states):
-            raise ValueError("Ambiguous calibration: duplicate antenna states")
+        if not all(isinstance(g, CalibrationGroup) for g in self.groups):
+            raise TypeError("A calibration contains CalibrationGroup objects")
+        object.__setattr__(self, "_cache", {})
+
+    # -- lookup -----------------------------------------------------------------
+
+    def _lookup(self):
+        """state -> [(group index, correction)], oldest group first."""
+        lookup = self._cache.get("lookup")
+        if lookup is None:
+            lookup = {}
+            for index, group in enumerate(self.groups):
+                for correction in group.corrections:
+                    lookup.setdefault(correction.state, []).append((index, correction))
+            self._cache["lookup"] = lookup
+        return lookup
+
+    def _frames(self):
+        """Per group: (component frame index, phase and delay transform into it, residuals).
+
+        Groups are connected when they contain a sensor in the same state and
+        share the clock group. The frame of a component is its oldest group.
+        """
+        frames = self._cache.get("frames")
+        if frames is not None:
+            return frames
+        neighbours = {i: {} for i in range(len(self.groups))}
+        for state, members in self._lookup().items():
+            for a, first in members:
+                for b, second in members:
+                    if a == b or self.groups[a].clock_group != self.groups[b].clock_group:
+                        continue
+                    if first.state.sample_origin_ns != second.state.sample_origin_ns:
+                        continue
+                    neighbours[a].setdefault(b, []).append((first, second))
+        frames = {}
+        for root in range(len(self.groups)):
+            if root in frames:
+                continue
+            frames[root] = (root, 0.0, 0.0, 0.0, 0.0)
+            pending = [root]
+            while pending:
+                # Expand the oldest reachable group first so each group joins through the oldest path.
+                pending.sort()
+                current = pending.pop(0)
+                _, phase, delay, _, _ = frames[current]
+                for other, shared in sorted(neighbours[current].items()):
+                    if other in frames:
+                        continue
+                    phases = np.array([first.phase_rad + phase - second.phase_rad for first, second in shared])
+                    delays = np.array([first.delay_s + delay - second.delay_s for first, second in shared])
+                    mean_phase = float(np.angle(np.mean(np.exp(1j * phases))))
+                    mean_delay = float(np.mean(delays))
+                    frames[other] = (root, mean_phase, mean_delay, float(np.max(np.abs(_wrap(phases - mean_phase)))), float(np.max(np.abs(delays - mean_delay))))
+                    pending.append(other)
+        self._cache["frames"] = frames
+        return frames
 
     def correction(self, state):
-        for group in self.phase_delay_groups:
-            for correction in group.corrections:
-                if correction.state == state:
-                    return correction
-        raise KeyError(f"No calibration for {state}")
+        """The stored correction for this exact state, from the oldest group that has it."""
+        members = self._lookup().get(state)
+        if not members:
+            raise KeyError(f"No calibration for {state}")
+        return members[0][1]
+
+    def group_of(self, state):
+        """The oldest measured group containing this exact state."""
+        members = self._lookup().get(state)
+        if not members:
+            raise KeyError(f"No calibration for {state}")
+        return self.groups[members[0][0]]
+
+    def resolve(self, states):
+        """One coherent group covering these states, joined across measurements if needed.
+
+        ``states`` describe the sensors used for a capture (``capture.states``)
+        and must share one direction. Missing or stale states raise KeyError.
+        Sensors without a common reference raise ValueError. The result is in
+        the reference of the oldest connected group and keeps its
+        ``reference_id``. When several measurements were combined, ``sources``
+        lists their reference IDs and ``residual`` the largest disagreement of
+        shared sensors (``phase_rad``, ``delay_s``).
+        """
+        states = tuple(states)
+        if not states:
+            raise ValueError("Supply at least one state")
+        cached = self._cache.get(states)
+        if cached is not None:
+            return cached
+        lookup, frames = self._lookup(), self._frames()
+        members = []
+        for state in states:
+            entry = lookup.get(state)
+            if not entry:
+                raise KeyError(f"No calibration for {state}")
+            members.append(entry[0])
+        roots = {frames[index][0] for index, _ in members}
+        if len(roots) > 1:
+            clocks = {self.groups[r].clock_group for r in roots}
+            if len(clocks) > 1 and None not in clocks:
+                first, second = sorted(clocks, key=lambda c: c.hosts)[:2]
+                raise ValueError(f"Sensors are in independent clock groups {first.hosts} and {second.hosts}")
+            raise ValueError("Sensors have independent calibration references. Calibrate them together, measure a sensor of each group together, or process each group separately.")
+        root = roots.pop()
+        used = sorted({index for index, _ in members})
+        frame = self.groups[root]
+        if used == [root]:
+            result = replace(frame, corrections=tuple(c for _, c in members)) if len(members) != len(frame.corrections) or tuple(c for _, c in members) != frame.corrections else frame
+        else:
+            corrections = []
+            for index, correction in members:
+                _, phase, delay, _, _ = frames[index]
+                corrections.append(replace(correction, phase_rad=correction.phase_rad + phase, delay_s=correction.delay_s + delay))
+            residual = {"phase_rad": max(frames[i][3] for i in used), "delay_s": max(frames[i][4] for i in used)}
+            result = CalibrationGroup(tuple(corrections), frame.reference_id, frame.clock_group, method="joined", measured_at=frame.measured_at, sources=tuple(self.groups[i].reference_id for i in sorted({root, *used})), residual=residual)
+        if len(self._cache) < 256:
+            self._cache[states] = result
+        return result
+
+    def partition(self, states):
+        """Coherent groups for these states: one resolved group per independent reference.
+
+        States without a current correction are left out.
+        """
+        lookup, frames = self._lookup(), self._frames()
+        by_root = {}
+        for state in states:
+            entry = lookup.get(state)
+            if entry:
+                by_root.setdefault(frames[entry[0][0]][0], []).append(state)
+        return tuple(self.resolve(tuple(members)) for _, members in sorted(by_root.items()))
 
     def response(self, states, frequencies_hz):
         """Correction matrix in the requested sensor order, at absolute RF frequencies.
@@ -227,60 +419,84 @@ class Calibration:
         if frequencies.ndim != 1 or not np.all(np.isfinite(frequencies)):
             raise ValueError("frequencies_hz must be a finite one-dimensional RF frequency grid")
         states = tuple(states)
-        self.require_coherent(states)
-        corrections = [self.correction(state).response(frequencies) for state in states]
-        return np.stack(corrections) if corrections else np.empty((0, len(frequencies)), complex)
+        if not states:
+            return np.empty((0, len(frequencies)), complex)
+        resolved = self._resolve_directions(states)
+        return np.stack([resolved[state].response(frequencies) for state in states])
 
-    def require_coherent(self, states):
-        """Require current corrections with one reference per RX/TX direction."""
-        references = {}
-        clock = None
-        for state in states:
-            self.correction(state)
-            group = next(g for g in self.phase_delay_groups if any(c.state == state for c in g.corrections))
+    def _resolve_directions(self, states):
+        result, clock = {}, None
+        for direction in ("rx", "tx"):
+            selected = tuple(s for s in states if s.direction == direction)
+            if not selected:
+                continue
+            group = self.resolve(selected)
             if group.clock_group is not None:
                 if clock is not None and clock != group.clock_group:
                     raise ValueError(f"Sensors are in independent clock groups {clock.hosts} and {group.clock_group.hosts}")
                 clock = group.clock_group
-            previous = references.setdefault(state.direction, group.reference_id)
-            if previous != group.reference_id:
-                raise ValueError("Sensors have independent calibration references. Calibrate them together or process each group separately.")
+            result.update(zip(selected, group.corrections))
+        return result
+
+    def require_coherent(self, states):
+        """Require current corrections with one reference per RX/TX direction."""
+        self._resolve_directions(tuple(states))
 
     def _check_replacement(self, keys):
-        """Reject partial replacement before a measurement changes hardware."""
+        """Reject a measurement that would re-lock only part of a group.
+
+        Used by modes whose measurement changes the hardware state of the
+        measured sensors (IQ): the rest of the group would lose its reference.
+        """
         keys = set(keys)
-        for group in self.phase_delay_groups:
-            members = {(c.state.antenna, c.state.direction, c.state.frequency_hz) for c in group.corrections}
+        for group in self.groups:
+            members = {(c.state.sensor, c.state.direction, c.state.frequency_hz) for c in group.corrections}
             if members & keys and not members <= keys:
                 missing = ", ".join(f"{a.host}/{a.index} ({direction}, {frequency:g} Hz)" for a, direction, frequency in sorted(members - keys))
                 raise ValueError(f"Recalibrate the complete calibration group. Also select: {missing}")
 
     def covers(self, states):
-        try:
-            for state in states:
-                self.correction(state)
-            return True
-        except KeyError:
-            return False
+        """Whether every state has a current correction (not whether they share a reference)."""
+        lookup = self._lookup()
+        return all(state in lookup for state in states)
+
+    # -- derived calibrations -----------------------------------------------------
+
+    def _with_groups(self, groups):
+        kept = {g.reference_id for g in groups}
+        links = tuple(link for link in self.links if all(r in kept for r in getattr(link, "reference_ids", ())))
+        return Calibration(tuple(groups), self.diagnostics, links)
 
     def without(self, sensors, *, mode=None):
-        """Forget the selected sensors while keeping unrelated groups and roles."""
-        removed = set(sensors)
+        """Forget the selected sensors while keeping unrelated groups and modes."""
+        removed = set(getattr(sensors, "sensors", sensors))
         if not removed or not any((mode is None or group.mode == mode) and removed.intersection(group.sensors) for group in self.groups):
             return self
         groups = []
         for group in self.groups:
             if mode is not None and group.mode != mode:
                 groups.append(group)
-            elif isinstance(group, PacketReference):
-                members = tuple(a for a in group.sensors if a not in removed)
-                if members:
-                    groups.append(replace(group, sensors=members))
             else:
-                remaining = tuple(c for c in group.corrections if c.state.antenna not in removed)
+                remaining = tuple(c for c in group.corrections if c.state.sensor not in removed)
                 if remaining:
-                    groups.append(replace(group, corrections=remaining))
-        return Calibration(tuple(groups), self.diagnostics)
+                    groups.append(group if len(remaining) == len(group.corrections) else replace(group, corrections=remaining))
+        return self._with_groups(groups)
+
+    def rebind(self, states):
+        """Move corrections to new states without remeasuring: ``{old_state: new_state}``.
+
+        For changes that are known not to alter the measured phase and delay,
+        for example a gain edit that only advances a configuration counter.
+        """
+        states = dict(states)
+        if not states:
+            return self
+        groups = []
+        for group in self.groups:
+            if any(c.state in states for c in group.corrections):
+                group = replace(group, corrections=tuple(replace(c, state=states.get(c.state, c.state)) for c in group.corrections))
+            groups.append(group)
+        return self._with_groups(groups)
 
     def retime(self, states):
         """Transfer IQ corrections to new sample origins without remeasuring RF.
@@ -289,14 +505,18 @@ class Calibration:
         Pool.refresh_calibration checks changes made through the pool. This
         operation alone cannot detect a retune away and back by another client.
         Unmeasured directions are never inferred from the other direction.
+        Groups of modes without sample origins are kept unchanged.
         """
-        states = {(s.antenna, s.direction): s for s in states}
+        states = {(s.sensor, s.direction): s for s in states}
         groups = []
-        for group in self.phase_delay_groups:
+        for group in self.groups:
+            if group.mode not in ("iq_rx", "iq_tx"):
+                groups.append(group)
+                continue
             corrections = []
             for c in group.corrections:
                 old = c.state
-                new = states.get((old.antenna, old.direction))
+                new = states.get((old.sensor, old.direction))
                 if new is None or new == old:
                     corrections.append(c)
                     continue
@@ -326,76 +546,235 @@ class Calibration:
                 corrections.append(replace(c, state=new, delay_s=c.delay_s + ticks / 80e6))
             if corrections:
                 groups.append(replace(group, corrections=tuple(corrections)))
-        return Calibration(tuple(groups) + self.packet_references, self.diagnostics)
+        return self._with_groups(groups)
 
-    def select(self, sensors=None, direction=None, frequency_hz=None):
-        sensors = None if sensors is None else set(sensors)
+    def select(self, sensors=None, direction=None, frequency_hz=None, mode=None):
+        """The groups restricted to these sensors, direction, frequency and mode."""
+        sensors = None if sensors is None else set(getattr(sensors, "sensors", sensors))
         groups = []
-        for group in self.phase_delay_groups:
-            selected = tuple(c for c in group.corrections if (sensors is None or c.state.antenna in sensors) and (direction is None or c.state.direction == direction) and (frequency_hz is None or c.state.frequency_hz == frequency_hz))
-            if selected:
-                groups.append(replace(group, corrections=selected))
-        packets = []
-        for ref in self.packet_references:
-            if direction == "tx" or frequency_hz is not None and frequency_hz != ref.frequency_hz:
+        for group in self.groups:
+            if mode is not None and group.mode != mode:
                 continue
-            members = tuple(a for a in ref.sensors if sensors is None or a in sensors)
-            if members:
-                packets.append(replace(ref, sensors=members))
-        return Calibration((*groups, *packets), self.diagnostics)
-
-    def align(self, other, *, using):
-        """Combine two disjoint phase-and-delay groups in the reference of two jointly measured anchors.
-
-        Each anchor must have the same hardware state in its original group
-        and in the reference measurement. The returned calibration is independent
-        of the pool. Aligning stored results neither measures nor changes hardware.
-        """
-        if any(len(result.groups) != 1 or result.packet_references for result in (self, other, using)):
-            raise ValueError("Select exactly one calibration group for each input")
-        left, right, reference = self.groups[0], other.groups[0], using.groups[0]
-        if reference.clock_group is None or any(g.clock_group != reference.clock_group for g in (left, right)):
-            raise ValueError("Reference alignment requires one known, shared clock group")
-        if len(reference.corrections) != 2:
-            raise ValueError("The reference must contain two jointly measured anchors")
-        if {c.state.antenna for c in left.corrections}.intersection(c.state.antenna for c in right.corrections):
-            raise ValueError("The two calibration groups must have disjoint antennas")
-        paths = {(c.state.direction, c.state.frequency_hz, c.state.sample_rate_hz, dict(c.state.settings).get("mode")) for group in (left, right, reference) for c in group.corrections}
-        if len(paths) != 1:
-            raise ValueError("The groups must share an RF path, direction, frequency and sample rate")
-
-        anchors = {c.state.antenna: c for c in reference.corrections}
-        corrections = []
-        for group in (left, right):
-            matches = [c for c in group.corrections if c.state.antenna in anchors]
-            if len(matches) != 1:
-                raise ValueError("Measure one reference anchor from each calibration group")
-            original = matches[0]
-            measured = anchors[original.state.antenna]
-            if original.state != measured.state or original.state.sample_origin_ns != measured.state.sample_origin_ns:
-                raise ValueError(f"{original.state.antenna}: anchor state changed between measurements")
-            # The anchor's correction in the new reference divided by its
-            # original correction is the transform for every group member.
-            phase = measured.phase_rad - original.phase_rad
-            delay = measured.delay_s - original.delay_s
-            corrections.extend(replace(c, phase_rad=c.phase_rad + phase, delay_s=c.delay_s + delay) for c in group.corrections)
-        aligned = replace(reference, corrections=tuple(corrections))
-        return Calibration((aligned,), {"method": "reference-alignment", "sources": (self, other), "reference": using})
+            selected = tuple(c for c in group.corrections if (sensors is None or c.state.sensor in sensors) and (direction is None or c.state.direction == direction) and (frequency_hz is None or c.state.frequency_hz == frequency_hz))
+            if selected:
+                groups.append(group if len(selected) == len(group.corrections) else replace(group, corrections=selected))
+        return self._with_groups(groups)
 
     def merge(self, newer):
-        """Replace complete groups, rejecting partial overlap.
+        """Add newer measurements. Groups are kept oldest first.
 
-        Other frequency groups remain stored, but only match their original
-        hardware epochs. Retuning back does not make an old calibration valid.
+        An older correction is dropped when a newer group measured the same
+        sensor, mode and frequency in a different state: the old state cannot
+        occur again. An older group is dropped when one newer group measured
+        all of its sensors again in unchanged states. Otherwise both stay, and
+        sensors they share in the same state connect them (see :meth:`resolve`).
+        Other frequencies remain stored but only match their original states.
+        """
+        if not newer.groups:
+            return Calibration(self.groups, newer.diagnostics or self.diagnostics, (*self.links, *newer.links)) if newer.links or newer.diagnostics else self
+        measured = [{_key(c.state): c.state for c in group.corrections} for group in newer.groups]
+        latest = {}
+        for states in measured:
+            latest.update(states)
+        groups = []
+        for group in self.groups:
+            keys = [_key(c.state) for c in group.corrections]
+            if any(all(states.get(k) == c.state for k, c in zip(keys, group.corrections)) for states in measured):
+                continue
+            remaining = tuple(c for k, c in zip(keys, group.corrections) if latest.get(k, c.state) == c.state)
+            if remaining:
+                groups.append(group if len(remaining) == len(group.corrections) else replace(group, corrections=remaining))
+        kept = {g.reference_id for g in (*groups, *newer.groups)}
+        links = tuple(link for link in (*self.links, *newer.links) if all(r in kept for r in getattr(link, "reference_ids", ())))
+        return Calibration((*groups, *newer.groups), newer.diagnostics, links)
+
+    # -- persistence ----------------------------------------------------------------
+
+    def save(self, path):
+        """Write the groups to a JSON file. Links and diagnostics are not stored.
+
+        A loaded calibration corrects recorded captures, which carry their
+        states. It is not valid for a new session of the same hardware: the RF
+        phase is not restored after a relock.
         """
 
-        def key(c):
-            s = c.state
-            return s.antenna, s.direction, s.frequency_hz
+        def state(s):
+            return dict(host=s.sensor.host, index=s.sensor.index, mode=s.mode, frequency_hz=s.frequency_hz, sample_rate_hz=s.sample_rate_hz, boot_id=int(s.boot_id), epoch=int(s.epoch), settings=_plain(s.settings), sample_origin_ns=None if s.sample_origin_ns is None else int(s.sample_origin_ns), valid_from_generation=s.valid_from_generation)
 
-        replaced = {key(c) for g in newer.phase_delay_groups for c in g.corrections}
-        self._check_replacement(replaced)
-        groups = [group for group in self.phase_delay_groups if not any(key(c) in replaced for c in group.corrections)]
-        replaced_packets = {(ref.mode, ref.sensors[0].host) for ref in newer.packet_references}
-        packets = tuple(ref for ref in self.packet_references if (ref.mode, ref.sensors[0].host) not in replaced_packets)
-        return Calibration((*groups, *packets, *newer.groups), newer.diagnostics)
+        document = dict(
+            format="espargos-calibration",
+            version=1,
+            groups=[
+                dict(
+                    reference_id=g.reference_id,
+                    clock_group=None if g.clock_group is None else dict(hosts=list(g.clock_group.hosts), master=g.clock_group.master_host),
+                    method=g.method,
+                    measured_at=g.measured_at,
+                    reference_path_s=[[s.host, s.index, float(v)] for s, v in g.reference_path_s.items()],
+                    corrections=[dict(state=state(c.state), phase_rad=c.phase_rad, delay_s=c.delay_s) for c in g.corrections],
+                )
+                for g in self.groups
+            ],
+        )
+        with open(path, "w") as file:
+            json.dump(document, file)
+
+    @classmethod
+    def load(cls, path):
+        """Read a calibration written by :meth:`save`."""
+        with open(path) as file:
+            document = json.load(file)
+        if document.get("format") != "espargos-calibration" or document.get("version") != 1:
+            raise ValueError("Not an ESPARGOS calibration file of a supported version")
+        groups = []
+        for g in document["groups"]:
+            corrections = []
+            for c in g["corrections"]:
+                s = c["state"]
+                state = CalibrationState(Sensor(s["host"], s["index"]), s["mode"], s["frequency_hz"], s["sample_rate_hz"], s["boot_id"], s["epoch"], _frozen(s["settings"]), sample_origin_ns=s["sample_origin_ns"], valid_from_generation=s["valid_from_generation"])
+                corrections.append(SensorCorrection(state, c["phase_rad"], c["delay_s"]))
+            clock = g["clock_group"]
+            groups.append(
+                CalibrationGroup(
+                    tuple(corrections),
+                    g["reference_id"],
+                    None if clock is None else ClockGroup(clock["hosts"], master=clock["master"]),
+                    method=g["method"],
+                    measured_at=g["measured_at"],
+                    reference_path_s={Sensor(host, index): value for host, index, value in g["reference_path_s"]},
+                )
+            )
+        return cls(tuple(groups))
+
+
+def _plain(value):
+    if isinstance(value, tuple):
+        return [_plain(v) for v in value]
+    if isinstance(value, np.generic):
+        return value.item()
+    return value
+
+
+def _frozen(value):
+    return tuple(_frozen(v) for v in value) if isinstance(value, list) else value
+
+
+class CalibrationStore:
+    """The pool's active calibration groups: ``pool.calibrations``.
+
+    The store is the single place where calibrations live. It holds an
+    immutable :class:`Calibration` and replaces it when sensors are measured,
+    retimed or invalidated. Reading methods of :class:`Calibration` (``groups``,
+    ``resolve``, ``response``, ``select``, ...) are available directly on the
+    store and act on the current snapshot.
+    """
+
+    def __init__(self, pool=None):
+        self._pool = pool
+        self._lock = threading.RLock()
+        self._current = Calibration()
+        self._version = 0
+        self._callbacks = []
+        self._installed = {}
+
+    @property
+    def snapshot(self):
+        """The current immutable :class:`Calibration`."""
+        return self._current
+
+    @property
+    def version(self):
+        """Increases on every change. Use it to key derived data."""
+        return self._version
+
+    def on_change(self, callback):
+        """Call ``callback(store)`` after every change. Returns a handle with ``close()``.
+
+        The callback runs on the thread that changed the store, which can be
+        the processing thread. Return promptly and do not calibrate from it.
+        """
+        if not callable(callback):
+            raise TypeError("callback must be callable")
+        with self._lock:
+            self._callbacks.append(callback)
+        return _ChangeSubscription(self, callback)
+
+    def _replace(self, calibration):
+        with self._lock:
+            if calibration is self._current:
+                return calibration
+            self._current = calibration
+            self._version += 1
+            callbacks = tuple(self._callbacks)
+        for callback in callbacks:
+            callback(self)
+        return calibration
+
+    def publish(self, measured):
+        """Add measured groups (a :class:`Calibration` or one group)."""
+        if isinstance(measured, CalibrationGroup):
+            measured = Calibration((measured,))
+        with self._lock:
+            return self._replace(self._current.merge(measured))
+
+    def forget(self, sensors=None, *, mode=None):
+        """Drop the corrections of these sensors (all sensors when omitted), optionally for one mode."""
+        with self._lock:
+            if sensors is None:
+                sensors = {s for g in self._current.groups for s in g.sensors}
+            return self._replace(self._current.without(sensors, mode=mode))
+
+    def update(self, function):
+        """Replace the snapshot by ``function(snapshot)`` atomically."""
+        with self._lock:
+            return self._replace(function(self._current))
+
+    def add_link(self, link):
+        """Store a relation between groups, such as a TX–RX delay record."""
+        with self._lock:
+            current = self._current
+            kept = tuple(existing for existing in current.links if getattr(existing, "reference_ids", None) != getattr(link, "reference_ids", ()))
+            return self._replace(Calibration(current.groups, current.diagnostics, (*kept, link)))
+
+    def covers(self, selection):
+        """Whether these sensors can be corrected right now, without hardware I/O.
+
+        ``selection`` is a sensor selection or an iterable of
+        :class:`CalibrationState`. For a selection, the answer uses the states
+        that the pool's receivers last observed for each sensor, so it turns
+        false as soon as a retune, relock or invalidation is seen.
+        """
+        sensors = getattr(selection, "sensors", None)
+        if sensors is None:
+            return self._current.covers(selection)
+        if self._pool is None:
+            raise ValueError("A store without a pool needs explicit states")
+        states = self._pool._tracked_states()
+        return bool(sensors) and all(s in states and self._current.covers([states[s]]) for s in sensors)
+
+    def save(self, path):
+        self._current.save(path)
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return getattr(self._current, name)
+
+    def __repr__(self):
+        return f"CalibrationStore(version={self._version}, groups={len(self._current.groups)})"
+
+
+class _ChangeSubscription:
+    def __init__(self, store, callback):
+        self._store, self._callback = store, callback
+
+    def close(self):
+        with self._store._lock:
+            if self._callback in self._store._callbacks:
+                self._store._callbacks.remove(self._callback)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()

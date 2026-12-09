@@ -1,5 +1,14 @@
 """Plan mode-specific settings before applying any writes across a selection.
 
+``selection.configure(mode=None, **settings)`` is the one place hardware
+settings are written, and ``selection.configuration()`` reads them back under
+the same names. Each mode owns its settings: its planner rejects names it does
+not know, its reader returns plain values the planner accepts again.
+
+Settings shared by several modes keep one name: ``frequency_hz``, ``channel``,
+``sample_rate_hz``, ``rx_gain``, ``gain_mode``, ``bandwidth_hz`` and ``feed``
+(the RF path of a sensor, for receiving and transmitting alike).
+
 Planners may read hardware but must not write it. They return a prepared update.
 The common coordinator applies updates and mode changes, handles failure cleanup,
 and notifies receivers. Measurement association and calibration validity remain
@@ -20,6 +29,8 @@ from .iq.tx.control import _rpc, _wait
 
 _ROUTES = {"isolated": 0, "reference": 1, "antenna_r": 2, "antenna_l": 3, "random": 4}
 _PLANNERS = {}
+_READERS = {}
+_FEEDS = {v: k for k, v in {"isolated": 0, "reference": 1, "antenna_r": 2, "antenna_l": 3, "random": 4}.items()}
 _LOCK = RLock()
 
 
@@ -50,19 +61,29 @@ class ConfigurationUpdate:
     invalidated: set = field(default_factory=set)
 
 
-def register_configuration(mode, planner):
+def register_configuration(mode, planner, reader=None):
+    """Register a mode's settings: ``planner(context, settings)`` and ``reader(context)``.
+
+    The reader returns ``{sensor_index: settings}`` for ``context.sensors``.
+    """
     if not isinstance(mode, str) or not mode.isidentifier() or mode.startswith("_") or not callable(planner):
         raise ValueError("A public mode name and callable configuration planner are required")
     with _LOCK:
         if mode in _PLANNERS and _PLANNERS[mode] is not planner:
             raise ValueError(f"Configuration planner for {mode!r} already registered")
         _PLANNERS[mode] = planner
+        if reader is not None:
+            _READERS[mode] = reader
 
 
-def _validate(options, allowed):
+def _validate(options, allowed, mode=None):
     unsupported = options.keys() - set(allowed)
     if unsupported:
-        raise ValueError(f"Unsupported settings for this sensor mode: {', '.join(sorted(unsupported))}")
+        raise ValueError(f"Unsupported {mode or 'sensor mode'} settings: {', '.join(sorted(unsupported))}. Accepted: {', '.join(sorted(allowed))}")
+
+
+def _feed_of(paths, sensor_index):
+    return _FEEDS[int(paths[sensor_index] if isinstance(paths, (list, tuple, dict)) else paths)]
 
 
 def _identities(ctx):
@@ -83,15 +104,18 @@ def _selected_paths(ctx, output):
     return {a: path for a in ctx.sensors}
 
 
+_BLE_NATIVE = ("phy", "decimation", "expert_gain_words")
+
+
 def _ble(ctx, options):
     from .ble.packet import channel_frequency
 
-    _validate(options, ("channel", "frequency_hz", "rx_gain", "gain_mode", "output"))
-    settings = {k: v for k, v in options.items() if k in ("channel", "rx_gain", "gain_mode")}
+    _validate(options, ("channel", "frequency_hz", "rx_gain", "gain_mode", "feed", *_BLE_NATIVE), "ble")
+    settings = {k: v for k, v in options.items() if k in ("channel", "rx_gain", "gain_mode", *_BLE_NATIVE)}
     if "rx_gain" in options:
         settings["gain_mode"] = options.get("gain_mode", "manual")
-    if "output" in options:
-        settings["rf_switch"] = _selected_paths(ctx, options["output"])
+    if "feed" in options:
+        settings["rf_switch"] = _selected_paths(ctx, options["feed"])
     if "frequency_hz" in options:
         channel = next((c for c in range(40) if channel_frequency(c) == options["frequency_hz"]), None)
         if channel is None or "channel" in settings and settings["channel"] != channel:
@@ -105,11 +129,20 @@ def _ble(ctx, options):
     def apply():
         receiver = ctx.pool._receivers.get("ble")
         if receiver is not None:
-            receiver.apply_config(settings, board_index=ctx.board_index)
+            receiver._apply_settings(settings, [ctx.board_index])
         else:
             ctx.board.ble.set_config(settings)
 
     return ConfigurationUpdate(before_modes=apply if settings else None)
+
+
+def _read_ble(ctx):
+    from .ble.packet import channel_frequency
+
+    config = ctx.board.ble.get_config()
+    common = {k: config[k] for k in ("channel", "rx_gain", "gain_mode", *_BLE_NATIVE) if k in config}
+    common["frequency_hz"] = channel_frequency(config["channel"])
+    return {a: {**common, "feed": _feed_of(config["rf_switch"], a)} for a in ctx.sensors}
 
 
 def _wifi_channel(options):
@@ -124,8 +157,11 @@ def _wifi_channel(options):
     return primary
 
 
+_WIFI_IQ_NATIVE = ("deadline_us", "ofdm_words", "dsss_words", "max_pps", "shared_max_pps", "local_max_pps", "capture_words", "filter_bw_mhz", "boot_trigger_mask", "expert_gain_words")
+
+
 def _wifi_iq(ctx, options):
-    _validate(options, ("channel", "frequency_hz", "sample_rate_hz", "rx_gain", "gain_mode", "output", "boot_sync"))
+    _validate(options, ("channel", "frequency_hz", "sample_rate_hz", "rx_gain", "gain_mode", "feed", "boot_sync", *_WIFI_IQ_NATIVE), "wifi_iq")
     primary = _wifi_channel(options)
     settings = dict(options)
     settings.pop("frequency_hz", None)
@@ -141,8 +177,8 @@ def _wifi_iq(ctx, options):
         raise ValueError("Unknown WiFi IQ gain mode")
     if "boot_sync" in settings and type(settings["boot_sync"]) is not bool:
         raise ValueError("boot_sync must be a boolean")
-    if "output" in settings:
-        settings["rf_switch"] = _selected_paths(ctx, settings.pop("output"))
+    if "feed" in settings:
+        settings["rf_switch"] = _selected_paths(ctx, settings.pop("feed"))
     subset = any(mode == "wifi_iq" and a not in ctx.sensors for a, mode in enumerate(ctx.modes))
     if subset:
         shared = settings.keys() - {"rf_switch", "gain_mode", "rx_gain"}
@@ -160,13 +196,96 @@ def _wifi_iq(ctx, options):
         if receiver is None:
             ctx.board.wifi_iq.set_config(settings)
         else:
-            receiver.configure(settings, board_index=ctx.board_index)
+            receiver._apply_settings(settings, ctx.board_index)
 
     return ConfigurationUpdate(before_modes=apply if settings else None)
 
 
+def _per_sensor(value, sensor_index):
+    if isinstance(value, dict):
+        return value[sensor_index]
+    if isinstance(value, (list, tuple)) and len(value) == 8:
+        return value[sensor_index]
+    return value
+
+
+def _read_wifi_iq(ctx):
+    config = ctx.board.wifi_iq.get_config()
+    common = {k: config[k] for k in ("channel", "boot_sync", *_WIFI_IQ_NATIVE) if k in config and k != "expert_gain_words"}
+    common["frequency_hz"] = get_center_frequency(config["channel"])
+    common["sample_rate_hz"] = 20e6
+    result = {}
+    for a in ctx.sensors:
+        row = dict(common, feed=_feed_of(config["rf_switch"], a))
+        for key in ("gain_mode", "rx_gain"):
+            row[key] = _per_sensor(config[key], a)
+        if "expert_gain_words" in config:
+            words = config["expert_gain_words"]
+            row["expert_gain_words"] = list(words[a] if words and isinstance(words[0], (list, tuple)) else words)
+        result[a] = row
+    return result
+
+
+_WIFI_SCHEDULE = ("period_s", "offset_s", "mac", "power", "phy", "rate", "feed")
+
+
+def _wifi_schedule(ctx, schedule):
+    """Prepare the scheduled WiFi transmissions of the selected sensors. start_transmission() activates them."""
+    if not isinstance(schedule, dict):
+        raise ValueError("schedule must be a mapping")
+    _validate(schedule, _WIFI_SCHEDULE, "wifi schedule")
+    current = ctx.board.wifi_tx.get_config()
+    config = {}
+
+    def per_sensor(key, default):
+        return list(current.get(key) or [default] * 8)
+
+    if "period_s" in schedule:
+        period = schedule["period_s"]
+        if not math.isfinite(period) or period <= 0:
+            raise ValueError("schedule period_s must be positive and finite")
+        values = per_sensor("period_by_antid", 0)
+        for a in ctx.sensors:
+            values[a] = round(period * 1e6)
+        config["period_by_antid"] = values
+    if "offset_s" in schedule:
+        # Offsets are in the calibration's reference time; each sensor's own clock differs from it by its measured delay.
+        receiver = ctx.pool.wifi
+        alignment = receiver._alignment()
+        offsets = schedule["offset_s"]
+        values = per_sensor("start_by_antid", 0)
+        for i, a in enumerate(ctx.sensors):
+            sensor = Sensor(ctx.board.host, a)
+            if sensor not in alignment:
+                raise ValueError(f"{ctx.board.host} sensor {a}: a schedule offset needs a WiFi calibration. Call calibrate() first")
+            offset = offsets[sensor] if isinstance(offsets, dict) else offsets
+            if not math.isfinite(offset):
+                raise ValueError("schedule offset_s must be finite")
+            values[a] = round((offset + alignment[sensor].delay) * 1e6)
+        config["start_by_antid"] = values
+    if "mac" in schedule:
+        macs = schedule["mac"]
+        values = per_sensor("mac_by_antid", "00:00:00:00:00:00")
+        for a in ctx.sensors:
+            values[a] = str(macs[Sensor(ctx.board.host, a)] if isinstance(macs, dict) else macs)
+        config["mac_by_antid"] = values
+    for key, wire in (("power", "tx_power"), ("phy", "tx_phymode"), ("rate", "tx_rate")):
+        if key in schedule:
+            config[wire] = int(schedule[key])
+    if "feed" in schedule:
+        feed = schedule["feed"]
+        if feed not in _ROUTES or feed == "random":
+            raise ValueError("schedule feed must be isolated, reference, antenna_r or antenna_l")
+        paths = current.get("rfswitch_state", 0)
+        paths = list(paths) if isinstance(paths, (list, tuple)) else [paths] * 8
+        for a in ctx.sensors:
+            paths[a] = _ROUTES[feed]
+        config["rfswitch_state"] = paths[0] if len(set(paths)) == 1 else paths
+    return config
+
+
 def _wifi(ctx, options):
-    _validate(options, ("frequency_hz", "channel", "secondary_channel", "output"))
+    _validate(options, ("frequency_hz", "channel", "secondary_channel", "feed", "mac_filter", "csi_acquisition", "cfo_correction_hz", "gain", "schedule"), "wifi")
     primary = _wifi_channel(options) if "frequency_hz" in options or "channel" in options else None
     secondary = options.get("secondary_channel")
     if secondary not in (None, -1, 0, 1):
@@ -176,24 +295,91 @@ def _wifi(ctx, options):
         channel["primary"] = primary
     if secondary is not None:
         channel["secondary"] = 2 if secondary == -1 else secondary
-    paths = _selected_paths(ctx, options["output"]) if "output" in options else None
+    paths = _selected_paths(ctx, options["feed"]) if "feed" in options else None
     sensors = _identities(ctx) if channel else set()
+    board_wide = options.keys() & {"mac_filter", "csi_acquisition", "cfo_correction_hz", "gain"}
+    if board_wide:
+        _require_all_receivers(ctx, "wifi")
+    writes = []
+    rx = ctx.board.wifi_rx
+    if "mac_filter" in options:
+        value = options["mac_filter"]
+        if value is False:
+            value = {"enable": False}
+        elif isinstance(value, str):
+            value = {"enable": True, "mac": value}
+        elif not isinstance(value, dict):
+            raise ValueError("mac_filter must be a MAC address, a filter mapping or False")
+        writes.append(lambda: rx.set_mac_filter(value))
+    if "csi_acquisition" in options:
+        if not isinstance(options["csi_acquisition"], dict):
+            raise ValueError("csi_acquisition must be a mapping")
+        writes.append(lambda: rx.set_csi_acquisition_config(dict(options["csi_acquisition"])))
+    if "cfo_correction_hz" in options:
+        from .wifi import cfo
+
+        value = options["cfo_correction_hz"]
+        raw = 0 if value == "auto" else cfo.correction_hz_to_raw(value)
+        writes.append(lambda: rx.set_cfo_correction(value == "auto", raw))
+    if "gain" in options:
+        if not isinstance(options["gain"], dict):
+            raise ValueError("gain must be a mapping")
+        writes.append(lambda: rx.set_gain_settings(dict(options["gain"])))
+    schedule = _wifi_schedule(ctx, options["schedule"]) if "schedule" in options else None
 
     def apply():
         try:
-            ctx.board._resources.write_wifi_selection(ctx.sensors, channel, paths)
+            if channel or paths is not None:
+                ctx.board._resources.write_wifi_selection(ctx.sensors, channel, paths)
         finally:
             receiver = ctx.pool._receivers.get("wifi")
             if receiver is not None and sensors:
                 receiver.invalidate_calibration(sensors=sensors)
+        for write in writes:
+            write()
+        if schedule:
+            ctx.board.wifi_tx.set_config(schedule)
 
-    return ConfigurationUpdate(after_modes=apply if channel or paths is not None else None, invalidated=sensors)
+    return ConfigurationUpdate(after_modes=apply if channel or paths is not None or writes or schedule else None, invalidated=sensors)
+
+
+def _read_wifi(ctx):
+    from .wifi import cfo
+
+    rx = ctx.board.wifi_rx
+    overrides = rx.get_channel_overrides()
+    paths = rx.get_rf_switch()
+    correction = rx.get_cfo_correction()
+    gain = rx.get_gain_settings()
+    common = dict(
+        mac_filter=rx.get_mac_filter(),
+        csi_acquisition=rx.get_csi_acquisition_config(),
+        cfo_correction_hz="auto" if correction["auto"] else cfo.correction_raw_to_hz(correction["value"]),
+    )
+    tx = ctx.board.wifi_tx.get_config()
+    result = {}
+    for a in ctx.sensors:
+        primary, secondary = overrides["channel-primary"][a], overrides["channel-secondary"][a]
+        row = dict(common, channel=primary, secondary_channel=-1 if secondary == 2 else secondary, frequency_hz=get_center_frequency(primary), feed=_feed_of(paths, a))
+        row["gain"] = {key: _per_sensor(value, a) for key, value in gain.items()}
+        row["schedule"] = dict(period_s=tx["period_by_antid"][a] / 1e6, mac=tx["mac_by_antid"][a], power=tx["tx_power"], phy=tx["tx_phymode"], rate=tx["tx_rate"], feed=_feed_of(tx["rfswitch_state"], a))
+        result[a] = row
+    return result
+
+
+_IQ_RX_SAMPLING = ("adc_source_sel", "bw_mhz", "second_chan", "loopback", "tx_tone_enable", "tx_tone0_step", "loopback_tx_gain", "loopback_rx_gain", "loopback_bb_gain")
+_IQ_RX_NATIVE = ("dc_tracking", *_IQ_RX_SAMPLING)
 
 
 def _iq_rx(ctx, options):
-    _validate(options, ("frequency_hz", "sample_rate_hz", "rx_gain", "gain_mode", "output", "capture_path", "bandwidth_mhz", "bluetooth_filter_mode"))
+    _validate(options, ("frequency_hz", "sample_rate_hz", "rx_gain", "gain_mode", "feed", "capture_path", "bandwidth_hz", "bluetooth_filter_mode", "trigger", "expert_gain_words", *_IQ_RX_NATIVE), "iq_rx")
+    options = dict(options)
+    if "bandwidth_hz" in options:
+        options["bandwidth_mhz"] = options.pop("bandwidth_hz") / 1e6
+    native = {k: options.pop(k) for k in _IQ_RX_NATIVE if k in options}
+    trigger = options.pop("trigger", None)
     shared = {"sample_rate_hz", "capture_path", "bandwidth_mhz", "bluetooth_filter_mode"}
-    if options.keys() & shared:
+    if options.keys() & shared or native or trigger is not None:
         _require_all_receivers(ctx, "iq_rx")
     settings, receivers, invalidated = {}, {}, set()
     receiver = {}
@@ -203,6 +389,8 @@ def _iq_rx(ctx, options):
         receiver.update(rx_gain=options["rx_gain"], gain_mode=options.get("gain_mode", "manual"))
     elif "gain_mode" in options:
         receiver["gain_mode"] = options["gain_mode"]
+    if "expert_gain_words" in options:
+        receiver["expert_gain_words"] = list(options["expert_gain_words"])
     if receiver:
         receivers = {a: dict(antid=a, **receiver) for a in ctx.sensors}
     tx = _rpc(ctx.board, "iq/tx") if any(ctx.before[a] == "iq_tx" for a in ctx.sensors) else None
@@ -272,18 +460,55 @@ def _iq_rx(ctx, options):
             raise ValueError(f"Unsupported {path} IQ receive sample rate {rate}")
         if rate != receive_sample_rate(ctx.snapshot):
             invalidated.update(_identities(ctx))
-    if "output" in options:
-        if options["output"] == "random":
+    if "feed" in options:
+        if options["feed"] == "random":
             raise ValueError("Random switching is available for packet receivers")
-        settings["rf_switch"] = _selected_paths(ctx, options["output"])
+        settings["rf_switch"] = _selected_paths(ctx, options["feed"])
+    if trigger is not None:
+        if not isinstance(trigger, dict):
+            raise ValueError("trigger must be a mapping")
+        if "trigger" in settings and settings["trigger"] != trigger:
+            raise ValueError("This sample rate or filter selects the trigger itself. Set them in separate calls")
+        settings["trigger"] = dict(trigger)
+        if receive_sample_rate(ctx.snapshot | settings) != receive_sample_rate(ctx.snapshot):
+            invalidated.update(_identities(ctx))
+    # Changing how samples are taken moves the sample epoch. Gain and feed do not.
+    if any(ctx.snapshot.get(k) != v for k, v in native.items() if k in _IQ_RX_SAMPLING):
+        invalidated.update(_identities(ctx))
+    settings.update(native)
     check_iq_rx_settings(ctx.board.api_version[0], settings)
     return ConfigurationUpdate(iq_settings=settings, invalidated=invalidated)
 
 
+def _read_iq_rx(ctx):
+    config = ctx.snapshot
+    path = config.get("capture_path", "wifi")
+    common = dict(sample_rate_hz=receive_sample_rate(config), capture_path=path)
+    if "bluetooth_filter_mode" in config:
+        common["bluetooth_filter_mode"] = config["bluetooth_filter_mode"]
+    width = config.get("bluetooth_filter_khz", 1200) * 1e3 if path == "bluetooth" else config.get("filter_bw_mhz", 0) * 1e6
+    common["bandwidth_hz"] = float(width)
+    if "trigger" in config:
+        common["trigger"] = dict(config["trigger"])
+    common.update({k: config[k] for k in _IQ_RX_NATIVE if k in config})
+    result = {}
+    for a in ctx.sensors:
+        row = next(r for r in config["receivers"] if r["antid"] == a)
+        result[a] = dict(common, frequency_hz=row["rf_freq_hz"], rx_gain=row["rx_gain"], gain_mode=row["gain_mode"], feed=_feed_of(config["rf_switch"], a))
+        if "expert_gain_words" in row:
+            result[a]["expert_gain_words"] = list(row["expert_gain_words"])
+    return result
+
+
 def _iq_tx(ctx, options):
-    _validate(options, ("frequency_hz", "sample_rate_hz", "rf_gain", "bandwidth_mhz", "output"))
-    if options.get("output") == "random":
+    _validate(options, ("frequency_hz", "sample_rate_hz", "rf_gain", "bandwidth_hz", "feed"), "iq_tx")
+    if options.get("feed") == "random":
         raise ValueError("Random RF input is a receiver setting")
+    options = dict(options)
+    if "bandwidth_hz" in options:
+        options["bandwidth_mhz"] = round(options.pop("bandwidth_hz") / 1e6)
+    if "feed" in options:
+        options["output"] = options.pop("feed")
     transmitters, invalidated = [], set()
     common = {}
     tx = _rpc(ctx.board, "iq/tx") if options.keys() & {"frequency_hz", "sample_rate_hz"} else None
@@ -316,24 +541,61 @@ def _iq_tx(ctx, options):
     )
 
 
-for _mode, _planner in {"ble": _ble, "wifi": _wifi, "wifi_iq": _wifi_iq, "iq_rx": _iq_rx, "iq_tx": _iq_tx}.items():
-    register_configuration(_mode, _planner)
+def _read_iq_tx(ctx):
+    state = _rpc(ctx.board, "iq/tx")
+    result = {}
+    for a in ctx.sensors:
+        row = state["sensors"][a]
+        result[a] = dict(frequency_hz=row["frequency_hz"], sample_rate_hz=row.get("sample_rate_hz", 80000000), rf_gain=row["rf_gain"], bandwidth_hz=row["bandwidth_mhz"] * 1e6, feed=row["output"])
+    return result
 
 
-def configure(selection, *, mode=None, **options):
+for _mode, _planner, _reader in (("ble", _ble, _read_ble), ("wifi", _wifi, _read_wifi), ("wifi_iq", _wifi_iq, _read_wifi_iq), ("iq_rx", _iq_rx, _read_iq_rx), ("iq_tx", _iq_tx, _read_iq_tx)):
+    register_configuration(_mode, _planner, _reader)
+
+
+def configuration(selection, *, per_sensor=False):
+    """Read the settings of the selected sensors under the names configure() accepts."""
+    with _LOCK:
+        readers = dict(_READERS)
+    owner = selection._pool
+    rows = {}
+    with owner._lock:
+        owner.open()
+        for bi, board in enumerate(owner.boards):
+            ids = tuple(a.index for a in selection.sensors if a.host == board.host)
+            if not ids:
+                continue
+            snapshot = board.iq.get_config() if board.api_version[0] >= 4 else {"modes": ["wifi"] * 8}
+            modes = tuple(snapshot["modes"])
+            for role in dict.fromkeys(modes[a] for a in ids):
+                if role not in readers:
+                    raise ValueError(f"No configuration reader registered for {role!r}")
+                ctx = ConfigurationContext(owner, board, bi, tuple(a for a in ids if modes[a] == role), modes, modes, snapshot)
+                for a, row in readers[role](ctx).items():
+                    rows[Sensor(board.host, a)] = {"mode": role, **row}
+    rows = {sensor: rows[sensor] for sensor in selection.sensors}
+    if per_sensor:
+        return rows
+    values = list(rows.values())
+    modes = sorted({v["mode"] for v in values})
+    if len(modes) > 1:
+        raise ValueError(f"Selected sensors are in different modes ({', '.join(modes)}). Select sensors in one mode or pass per_sensor=True")
+    differing = sorted(k for k in set().union(*values) if any(k not in v or v[k] != values[0].get(k) for v in values))
+    if differing:
+        raise ValueError(f"Selected sensors differ in {', '.join(differing)}. Select sensors with common settings or pass per_sensor=True")
+    return dict(values[0])
+
+
+def configure(selection, mode=None, **options):
     options = {k: v for k, v in options.items() if v is not None}
     if "frequency_hz" in options and (not math.isfinite(options["frequency_hz"]) or options["frequency_hz"] <= 0):
         raise ValueError("frequency_hz must be positive and finite")
-    receiving = "input" in options
-    if receiving:
-        if "output" in options:
-            raise ValueError("Choose either input or output for a selection")
-        options["output"] = options.pop("input")
-    if "output" in options:
-        aliases = {"isolation": "isolated", "right": "antenna_r", "left": "antenna_l"}
-        options["output"] = aliases.get(options["output"], options["output"])
-    if "output" in options and options["output"] not in _ROUTES:
-        raise ValueError(f"output must be one of {tuple(_ROUTES)}")
+    for old in ("input", "output"):
+        if old in options:
+            raise ValueError(f"Use feed= instead of {old}= to select the RF path")
+    if "feed" in options and options["feed"] not in _ROUTES:
+        raise ValueError(f"feed must be one of {tuple(_ROUTES)}")
     with _LOCK:
         planners = dict(_PLANNERS)
     if mode is not None and mode not in planners:
@@ -352,8 +614,6 @@ def configure(selection, *, mode=None, **options):
             updates = []
             iq = {}
             for role in dict.fromkeys(modes[a] for a in ids):
-                if receiving and role == "iq_tx":
-                    raise ValueError("Use output for an IQ transmitter")
                 if role not in planners:
                     raise ValueError(f"No configuration planner registered for {role!r}")
                 ctx = ConfigurationContext(owner, board, bi, tuple(a for a in ids if modes[a] == role), before, modes, snapshot)

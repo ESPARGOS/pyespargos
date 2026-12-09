@@ -34,6 +34,39 @@ def reference_response(phase):
     return BLEChannelResponse(offsets, response, np.ones(response.shape), np.ones(phase.relative_phasors.shape))
 
 
+def seed(receiver, board_index=0):
+    """Publish a BLE reference for one board as calibrate() would."""
+    from espargos.calibration import CalibrationGroup, CalibrationState, Sensor, SensorCorrection
+    from espargos.ble.packet import channel_frequency
+
+    board = receiver.boards[board_index]
+    words = board.ble.packet_settings(board.config)
+    corrections = []
+    for a in range(8):
+        word = words[a] if isinstance(words, tuple) else words
+        state = CalibrationState(Sensor(board.host, a), "ble", channel_frequency(board.config["channel"]), 1e6, 1, 2, (("generation", board.config["generation"]), ("settings", word)))
+        corrections.append(SensorCorrection(state, 0.0, 0.0))
+    group = CalibrationGroup(tuple(corrections), clock_group=receiver._owner._clock_by_host[board.host])
+    receiver._published(board_index, group)
+    receiver._owner.calibrations.publish(group)
+    return group
+
+
+def stored(receiver, board_index=0):
+    from espargos.calibration import Sensor
+
+    board = receiver.boards[board_index]
+    return receiver._owner.calibrations.select(sensors=[Sensor(board.host, a) for a in range(8)], mode="ble").groups
+
+
+def calibrated(receiver, board_index=0):
+    return bool(stored(receiver, board_index))
+
+
+def stored_settings(receiver, board_index=0):
+    return dict(stored(receiver, board_index)[0].corrections[0].state.settings)
+
+
 class FakeBoard(Board):
     def __init__(self, host="test"):
         self.host = host
@@ -237,10 +270,10 @@ class ReceiverTests(unittest.TestCase):
     def test_changed_context_invalidates_calibration_and_pending_events(self):
         self.board.emit(0)
         self.pool.run(0)
-        self.receiver._calibrations[0] = object()
+        seed(self.receiver)
         self.board.emit(0, sequence=2, settings=38 | 2 << 8 | 40 << 16)
         self.pool.run(0)
-        self.assertFalse(self.receiver.is_calibrated())
+        self.assertFalse(calibrated(self.receiver))
         clusters = self.receiver._get_cluster_cache_snapshot("packets")
         self.assertEqual(len(clusters), 1)
         self.assertEqual(clusters[0].packet.channel, 38)
@@ -252,10 +285,10 @@ class ReceiverTests(unittest.TestCase):
         self.receiver.measurements.subscribe(on_first=seen.append)
         self.board.emit(0)
         self.pool.run(0)
-        self.receiver._calibrations[0] = object()
+        seed(self.receiver)
         self.board.emit(0, sequence=2, generation=4)
         self.pool.run(0)
-        self.assertFalse(self.receiver.is_calibrated())
+        self.assertFalse(calibrated(self.receiver))
         self.board.emit(1, sequence=2, generation=3)
         self.pool.run(0)
         self.assertEqual(len(seen), 2)
@@ -398,16 +431,16 @@ class CalibrationTests(unittest.TestCase):
             phase = BLEPhase(np.exp(1j * ref_phase), np.ones(receiver.shape), np.ones(receiver.shape, bool))
             with patch("espargos.ble.calibration.align_packet_iq", return_value=SimpleNamespace(phase=lambda: phase)) as estimate, patch("espargos.ble.calibration.channel_response", return_value=reference_response(phase)):
                 producer.start()
-                calibration = receiver.calibrate(samples=3, timeout=2)
+                calibration = pool.calibrate(ble=dict(samples=3, timeout=2))
                 producer.join()
             self.assertEqual(estimate.call_count, 3)
-            self.assertTrue(receiver.is_calibrated())
+            self.assertTrue(calibrated(receiver))
             self.assertEqual(board.config["rf_switch"], 2)
             first = message(generation=board.config["generation"])
             cluster = receiver._create_cluster("packets", "event", 0, first)
             for a in range(8):
                 cluster.add_message(0, message(a, generation=board.config["generation"]))
-            self.assertTrue(calibration.matches(cluster))
+            self.assertEqual(receiver.reference_id(cluster), calibration.groups[0].reference_id)
             arrival_phase = np.arange(8).reshape(receiver.shape) * -0.23
             measured = BLEPhase(np.exp(1j * (receiver_phase + arrival_phase)), np.ones(receiver.shape), np.ones(receiver.shape, bool))
             from espargos.ble.iq import BLEPacketIQ
@@ -419,8 +452,8 @@ class CalibrationTests(unittest.TestCase):
                 # Recover the incident phase after removing receiver and REF-only propagation.
                 np.testing.assert_allclose(corrected.relative_phasors / corrected.relative_phasors.flat[0], np.exp(1j * arrival_phase), atol=1e-6)
                 for route, gain in ((3, 40), (4, 25), (2, 60)):
-                    receiver.apply_config({"rf_switch": route, "rx_gain": gain})
-                    self.assertTrue(receiver.is_calibrated())
+                    pool.configure(feed={2: "antenna_r", 3: "antenna_l", 4: "random"}[route], rx_gain=gain)
+                    self.assertTrue(calibrated(receiver))
                     settings = 37 | route << 8 | gain << 16
                     changed = receiver._create_cluster("packets", "changed", 0, message(settings=settings, generation=board.config["generation"], actual_rf=2))
                     for a in range(8):
@@ -433,32 +466,27 @@ class CalibrationTests(unittest.TestCase):
                     receiver.apply_calibration(cluster).phase()
 
     def test_capture_changes_preserve_calibration_but_tuning_does_not(self):
-        from espargos.ble.calibration import BLECalibration
-
         for change, preserved in (({"decimation": 8}, True), ({"channel": 38}, False), ({"phy": "LE2M"}, False), ({"expert_gain_words": [1, 2, 3]}, False), ({"gain_mode": "expert"}, False)):
             with self.subTest(change=change), Pool([FakeBoard()]) as pool:
                 receiver = pool.ble
                 board = pool.boards[0]
-                calibration = BLECalibration(None, 0, 3, board.ble.packet_settings(board.config), 0, {a: (1, 2) for a in range(8)})
-                receiver._calibrations[0] = calibration
-                receiver.apply_config(change)
-                self.assertEqual(receiver.is_calibrated(), preserved)
+                group = seed(receiver)
+                pool.configure(**change)
+                self.assertEqual(calibrated(receiver), preserved)
                 if preserved:
-                    self.assertIs(receiver._calibrations[0].model, calibration.model)
-                    self.assertEqual(receiver._calibrations[0].generation, board.config["generation"])
+                    self.assertEqual(stored(receiver)[0].reference_id, group.reference_id)
+                    self.assertEqual(stored_settings(receiver)["generation"], board.config["generation"])
 
     def test_preserved_calibration_checks_first_packet_epoch(self):
-        from espargos.ble.calibration import BLECalibration
-
         board = FakeBoard()
         with Pool([board]) as pool:
             receiver = pool.ble
-            receiver._calibrations[0] = BLECalibration(None, 0, 3, board.ble.packet_settings(board.config), 0, {a: (1, 2) for a in range(8)})
-            receiver.apply_config({"rx_gain": 55})
-            self.assertTrue(receiver.is_calibrated())
+            seed(receiver)
+            pool.configure(rx_gain=55)
+            self.assertTrue(calibrated(receiver))
             board.emit(0, generation=board.config["generation"], settings=board.ble.packet_settings(board.config), receiver_epoch=3)
             pool.run(0)
-            self.assertFalse(receiver.is_calibrated())
+            self.assertFalse(calibrated(receiver))
 
     def test_packet_settings_preserves_gain_mode(self):
         config = FakeBoard().config
@@ -473,12 +501,12 @@ class CalibrationTests(unittest.TestCase):
             receiver = pool.ble
             pool.start_processing()
             with self.assertRaisesRegex(ValueError, "exactly one clock source"):
-                receiver.calibrate(timeout=0.01)
+                pool.calibrate(ble=dict(timeout=0.01))
             self.assertEqual(board.writes, [])
             with self.assertRaisesRegex(BLECalibrationError, "Insufficient BLE reference measurements"):
-                receiver.calibrate(reference_address="AA:BB:CC:DD:EE:FF", timeout=0.01)
+                pool.calibrate(ble=dict(reference_address="AA:BB:CC:DD:EE:FF", timeout=0.01))
             self.assertEqual(board.config["rf_switch"], 2)
-            self.assertFalse(receiver.is_calibrated())
+            self.assertFalse(calibrated(receiver))
 
     def test_gain_modes_during_and_after_failed_reference_acquisition(self):
         for user_gain, reference_gain in (("auto", "manual"), ("expert", "expert")):
@@ -488,11 +516,11 @@ class CalibrationTests(unittest.TestCase):
                 receiver = pool.ble
                 pool.start_processing()
                 with self.assertRaisesRegex(BLECalibrationError, "Insufficient BLE reference measurements"):
-                    receiver.calibrate(timeout=0.01)
+                    pool.calibrate(ble=dict(timeout=0.01))
                 self.assertEqual(board.writes[0][1], {"rf_switch": 1, "gain_mode": reference_gain})
                 self.assertEqual(board.config["gain_mode"], user_gain)
                 self.assertEqual(board.config["rf_switch"], 2)
-                self.assertFalse(receiver.is_calibrated())
+                self.assertFalse(calibrated(receiver))
 
     def test_cabled_reference_uses_probe_gain_and_restores_antenna_gain(self):
         board = FakeBoard()
@@ -501,7 +529,7 @@ class CalibrationTests(unittest.TestCase):
             receiver = pool.ble
             pool.start_processing()
             with self.assertRaisesRegex(BLECalibrationError, board.host):
-                receiver.calibrate(reference_address=board.config["reference_address"], timeout=0.01)
+                pool.calibrate(ble=dict(reference_address=board.config["reference_address"], timeout=0.01))
             self.assertEqual(board.writes[0][1], {"rf_switch": 1, "gain_mode": "manual", "rx_gain": 24})
             self.assertEqual((board.config["rx_gain"], board.config["gain_mode"], board.config["rf_switch"]), (53, "auto", 2))
 
@@ -531,13 +559,13 @@ class CalibrationTests(unittest.TestCase):
             producer = threading.Thread(target=reference)
             with patch("espargos.ble.calibration.align_packet_iq", side_effect=align), patch("espargos.ble.calibration.channel_response", side_effect=lambda iq: reference_response(iq.phase())):
                 producer.start()
-                result = receiver.calibrate(samples=2, timeout=2)
+                result = pool.calibrate(ble=dict(samples=2, timeout=2))
                 producer.join()
             self.assertEqual(board.config["gain_mode"], "auto")
-            self.assertEqual(result.settings >> 24, 1)
-            receiver.apply_config({"gain_mode": "manual"})
-            self.assertTrue(receiver.is_calibrated())
-            self.assertEqual(receiver._calibrations[0].settings >> 24, 0)
+            self.assertEqual(dict(result.groups[0].corrections[0].state.settings)["settings"] >> 24, 1)
+            pool.configure(gain_mode="manual")
+            self.assertTrue(calibrated(receiver))
+            self.assertEqual(stored_settings(receiver)["settings"] >> 24, 0)
 
     def test_failed_reference_acquisition_restores_route(self):
         board = FakeBoard()
@@ -547,10 +575,10 @@ class CalibrationTests(unittest.TestCase):
             receiver = pool.ble
             pool.start_processing()
             with self.assertRaises(BLECalibrationError):
-                receiver.calibrate(timeout=0.01)
+                pool.calibrate(ble=dict(timeout=0.01))
             self.assertEqual(board.config["rf_switch"], 2)
             self.assertEqual(board.controller_mode, "wifi_iq")
-            self.assertFalse(receiver.is_calibrated())
+            self.assertFalse(calibrated(receiver))
             self.assertEqual(receiver._cluster_callbacks, [])
 
     def test_restore_failure_cannot_publish_calibration(self):
@@ -567,8 +595,8 @@ class CalibrationTests(unittest.TestCase):
 
             board.control.post_json = post
             with self.assertRaisesRegex(RuntimeError, "restore failed"):
-                receiver.calibrate(timeout=0.01)
-            self.assertFalse(receiver.is_calibrated())
+                pool.calibrate(ble=dict(timeout=0.01))
+            self.assertFalse(calibrated(receiver))
             self.assertEqual(receiver._cluster_callbacks, [])
 
 
@@ -616,7 +644,7 @@ class HostDecodingTests(unittest.TestCase):
             pool.start_processing()
             try:
                 with self.assertRaisesRegex(BLECalibrationError, "Insufficient BLE reference measurements"):
-                    receiver.calibrate(timeout=0.01)
+                    pool.calibrate(ble=dict(timeout=0.01))
                 self.assertTrue(any(value.get("rf_switch") == 1 for _, value in board.writes))
             finally:
                 pool.stop_processing()

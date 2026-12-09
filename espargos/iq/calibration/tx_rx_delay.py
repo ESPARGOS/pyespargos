@@ -29,32 +29,32 @@ class TxRxDelayCalibration:
         The original RX/TX measurements must still cover these sensors.
         """
         groups = {}
-        for g in calibration.phase_delay_groups:
+        for g in calibration.groups:
             groups.setdefault(g.reference_id, []).extend(g.corrections)
         retained = []
-        for group in self.calibration.phase_delay_groups:
+        for group in self.calibration.groups:
             current = groups.get(group.reference_id)
             if current is None:
                 raise ValueError("TX–RX timing requires the original calibration groups")
-            states = {c.state.antenna: c.state for c in current}
+            states = {c.state.sensor: c.state for c in current}
             for c in group.corrections:
                 old = c.state
-                new = states.get(old.antenna)
+                new = states.get(old.sensor)
                 if new is None or (old.direction, old.frequency_hz, old.sample_rate_hz, old.boot_id, old.settings) != (new.direction, new.frequency_hz, new.sample_rate_hz, new.boot_id, new.settings):
                     raise ValueError("TX–RX timing no longer covers these sensors")
-            selected = {c.state.antenna for c in group.corrections}
-            retained.append(replace(group, corrections=tuple(c for c in current if c.state.antenna in selected)))
+            selected = {c.state.sensor for c in group.corrections}
+            retained.append(replace(group, corrections=tuple(c for c in current if c.state.sensor in selected)))
         return replace(self, calibration=Calibration(tuple(retained), calibration.diagnostics))
 
     def __post_init__(self):
         delays = dict(self.delays_s)
         if not all(math.isfinite(v) for v in delays.values()):
             raise ValueError("TX–RX delays must be finite")
-        transmitters = {c.state.antenna for g in self.calibration.select(direction="tx").groups for c in g.corrections}
+        transmitters = {c.state.sensor for g in self.calibration.select(direction="tx").groups for c in g.corrections}
         if set(delays) != transmitters:
             raise ValueError("Provide a delay for each calibrated transmitter")
         object.__setattr__(self, "delays_s", MappingProxyType(delays))
-        groups = self.calibration.phase_delay_groups
+        groups = self.calibration.groups
         if sorted(g.corrections[0].state.direction for g in groups) != ["rx", "tx"]:
             raise ValueError("Select one coherent RX group and one coherent TX group")
         if len({c.state.frequency_hz for g in groups for c in g.corrections}) != 1:
@@ -70,12 +70,12 @@ class TxRxDelayCalibration:
         """
         if not math.isfinite(measured_delay_s) or not math.isfinite(reference_delay_s) or reference_delay_s < 0:
             raise ValueError("Reference delays must be finite, with nonnegative propagation time")
-        transmitters = {c.state.antenna for g in calibration.select(direction="tx").groups for c in g.corrections}
+        transmitters = {c.state.sensor for g in calibration.select(direction="tx").groups for c in g.corrections}
         return cls(calibration, {a: float(measured_delay_s - reference_delay_s) for a in transmitters})
 
     def response(self, transmitter, frequencies_hz):
         """Remove hardware delay at absolute RF frequencies, without shifting carrier phase."""
-        center = self.calibration.phase_delay_groups[0].corrections[0].state.frequency_hz
+        center = self.calibration.groups[0].corrections[0].state.frequency_hz
         return self.correction(transmitter, np.asarray(frequencies_hz) - center)
 
     def correction(self, transmitter, baseband_frequencies_hz):

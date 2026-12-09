@@ -1,5 +1,6 @@
 """Exercise the packet-IQ wire adapter and CSI backlog with a recorded WiFi waveform."""
 
+from clock_group_helpers import connected_pool
 import struct
 from pathlib import Path
 from types import SimpleNamespace
@@ -51,8 +52,8 @@ def record(kind, time_us=10000, *, missing=0):
 
 @pytest.mark.parametrize("split", ["native", "metadata first", "waveform first"])
 def test_csi_backlog_from_two_receivers(split):
-    board = SimpleNamespace(revision=EspargosOne(), wifi_iq=Mock())
-    receiver = WiFiIQReceiver(SimpleNamespace(boards=[board]))
+    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock())
+    receiver = WiFiIQReceiver(connected_pool([board]))
     expected = receiver._expected[0]
     expected[:] = False
     for antenna in (0, 7):
@@ -80,8 +81,8 @@ def test_csi_backlog_from_two_receivers(split):
 
 
 def test_delayed_datagram_after_reboot_and_generation_wrap():
-    board = SimpleNamespace(revision=EspargosOne(), wifi_iq=Mock())
-    receiver = WiFiIQReceiver(SimpleNamespace(boards=[board]))
+    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock())
+    receiver = WiFiIQReceiver(connected_pool([board]))
 
     def deliver(clock, generation, time_us):
         p = WiFiIQPacket(record(b"WFN2", time_us))
@@ -98,31 +99,38 @@ def test_delayed_datagram_after_reboot_and_generation_wrap():
     assert deliver(812, 1, 50000)
 
 
+def _publish_reference(receiver, cluster, gain=30.0):
+    from espargos.calibration import CalibrationGroup, SensorCorrection
+
+    states = cluster.states
+    group = CalibrationGroup(tuple(SensorCorrection(state, 0.0, 0.0) for state in states.values()), details={"rx_gain": {sensor: gain for sensor in states}})
+    receiver._owner.calibrations.publish(group)
+    return group
+
+
 @pytest.mark.parametrize("changed", ["generation", "clock_epoch", "receiver_epoch"])
 def test_stream_reports_invalidate_calibration(changed):
-    from espargos.wifi.iq.receiver import _PhaseCorrection
-
-    board = SimpleNamespace(revision=EspargosOne(), wifi_iq=Mock())
-    receiver = WiFiIQReceiver(SimpleNamespace(boards=[board]))
+    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock())
+    receiver = WiFiIQReceiver(connected_pool([board]))
     first = WiFiIQPacket(record(b"WFN2"))
     _, _, cluster = receiver._add_sensor_message(0, SensorMessage(1, 0, first))
-    calibration = _PhaseCorrection(cluster, np.where(cluster.completion[..., None], 1 + 0j, np.nan))
-    calibration.generation = first.generation
-    receiver._corrections[0] = calibration
-    assert receiver.has_calibration()
+    group = _publish_reference(receiver, cluster)
+    _, _, same = receiver._add_sensor_message(0, SensorMessage(1, 0, WiFiIQPacket(record(b"WFN2", 20000))))
+    assert receiver.reference_id(same) == group.reference_id
+    assert receiver._owner.calibrations.covers(same.states.values())
     second = WiFiIQPacket(record(b"WFN2", 30000))
     setattr(second, changed, getattr(first, changed) + 1)
-    update = receiver._add_sensor_message(0, SensorMessage(1, 0, second))
-    receiver._on_cluster_updated(*update)
-    assert not receiver.has_calibration()
+    _, _, changed_cluster = receiver._add_sensor_message(0, SensorMessage(1, 0, second))
+    assert receiver.reference_id(changed_cluster) is None
+    assert not receiver._owner.calibrations.covers(changed_cluster.states.values())
 
 
 def test_reference_sequence_groups_reports_despite_uart_clock_offset():
     from dataclasses import replace
     from espargos.wifi.iq.receiver import _Frame
 
-    board = SimpleNamespace(revision=EspargosOne(), wifi_iq=Mock())
-    receiver = WiFiIQReceiver(SimpleNamespace(boards=[board]))
+    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock())
+    receiver = WiFiIQReceiver(connected_pool([board]))
     frame = _Frame(0, 1, 2432000000, 4, 1, MAC.hex(), 32, 36, bytes(24))
     first = frame, 10000, None, 0
     later = frame, 10750, None, 7
@@ -141,21 +149,28 @@ def test_training_crossing_missing_chunk_is_excluded():
 
 
 def test_calibrated_channel_tracks_gain_changes_and_excludes_unknown_gains():
+    from espargos.calibration import CalibrationGroup, CalibrationState, Sensor, SensorCorrection
     from espargos.hardware.gain_phase_calibration import GAIN_PHASE_SHIFT_BY_GAIN_RAD
     from espargos.wifi.iq.receiver import _PhaseCorrection
 
-    frame = SimpleNamespace(clock_epoch=1, frequency=2432000000, generation=4, rf_switch=2)
-    cluster = SimpleNamespace(frame=frame, timing=None, epochs=np.ones(3), rx_gain=np.full(3, 30.0), completion=np.ones(3, bool))
+    revision = EspargosOne()
     shifts = np.array(GAIN_PHASE_SHIFT_BY_GAIN_RAD)
-    correction = _PhaseCorrection(cluster, np.full((3, 1), np.exp(-1j * shifts[30])))
-    correction.generation = frame.generation
-    cluster.rx_gain = np.array([24, 44, np.nan])
-    channel = np.exp(1j * shifts[[24, 44, 30]])[:, None]
+    sensors = [Sensor("board", a) for a in range(3)]
+    positions = [(0, *revision.sensor_index_to_row_col(a)) for a in range(3)]
+    states = [CalibrationState(sensor, "wifi_iq", 2432e6, 20e6, 1, 1, (("generation", 4),)) for sensor in sensors]
+    group = CalibrationGroup(tuple(SensorCorrection(state, float(-shifts[30]), 0.0) for state in states), details={"rx_gain": {sensor: 30.0 for sensor in sensors}})
+    correction = _PhaseCorrection(group, ("board",), (revision,))
+    completion = np.zeros((1, 2, 4), bool)
+    rx_gain = np.full((1, 2, 4), np.nan)
+    channel = np.full((1, 2, 4, 53), np.nan + 0j)
+    for position, gain, shift in zip(positions, (24, 44, np.nan), shifts[[24, 44, 30]]):
+        completion[position], rx_gain[position], channel[position] = True, gain, np.exp(1j * shift)
+    cluster = SimpleNamespace(completion=completion, rx_gain=rx_gain)
     measured = correction.for_cluster(cluster).apply_lltf(channel)
-    np.testing.assert_allclose(measured[:2], 1, atol=1e-6)
-    assert np.isnan(measured[2]).all()
-    frame.frequency += 5000000
-    assert correction.for_cluster(cluster) is None
+    np.testing.assert_allclose([measured[p] for p in positions[:2]], 1, atol=1e-6)
+    assert np.isnan(measured[positions[2]]).all()
+    cluster.rx_gain = np.where(completion, 30.0, np.nan)
+    assert correction.for_cluster(cluster) is correction
 
 
 def test_fft_window_timing_preserves_channel_delay_and_missing_antennas():
@@ -229,8 +244,8 @@ def test_barker_channel_and_symbols_from_recorded_cck_packet():
     with np.load(FIXTURE.with_name("wifi_cck_iq.npz")) as fixture:
         raw = fixture["native_rate7"]
     decoded = wifi(raw)
-    board = SimpleNamespace(revision=EspargosOne(), wifi_iq=Mock())
-    rx = WiFiIQReceiver(SimpleNamespace(boards=[board]))
+    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock())
+    rx = WiFiIQReceiver(connected_pool([board]))
     backlog = CSIBacklog(rx.measurements, delivery="first", fields=["lltf", "dsss", "iq_packets"], apply_calibration=False, accept_when=lambda c: c.completion.sum() == 2)
     # Remove one SYNC symbol from the second antenna's training window and
     # rotate its entire waveform by 180 degrees. Both shifts must survive
