@@ -1,5 +1,5 @@
-WiFi Transmission
-===================
+WiFi transmission
+=================
 
 .. warning::
 
@@ -21,11 +21,11 @@ and control it with
 A sensor cannot receive while actively transmitting a packet. Between
 transmissions it resumes reception, even while its TX schedule remains
 enabled. Other sensors can receive those packets and measure their CSI.
-A transmitting sensor does not receive its own packet, so that packet’s CSI
-cluster will be missing that sensor’s measurement.
+A transmitting sensor does not receive its own packet, so that packet's CSI
+cluster will be missing that sensor's measurement.
 
 Send periodic packets
------------------------
+---------------------
 
 This example sends a packet from sensor 0 every 100 ms on channel 6. The
 remaining sensors receive only:
@@ -101,7 +101,7 @@ sensors in ``wifi`` and ``iq_tx`` mode. See :doc:`iq-transmission` for custom
 IQ waveforms.
 
 Receive while scheduling transmissions
----------------------------------------
+--------------------------------------
 
 We register CSI callbacks on the same :attr:`pool.wifi <espargos.pool.Pool.wifi>` object and process them
 with :meth:`pool.run() <espargos.pool.Pool.run>` or :meth:`pool.start_processing() <espargos.pool.Pool.start_processing>`. See :doc:`wifi-reception`
@@ -117,7 +117,7 @@ Once the transmit report identifies the transmitting sensor, the completion
 check excludes it. The CSI array retains an empty position for that sensor.
 
 Schedules across boards
--------------------------
+-----------------------
 
 Each sensor counts schedule time on its own clock. Without ``offset_s``, the
 transmissions of different sensors are not aligned. To place them on a common
@@ -157,6 +157,7 @@ transmitting sensor. ``has_tx_report`` indicates whether a report is available.
 if the transmit report has not arrived.
 
 CSI backlogs expose ``tx_timestamp``, ``tx_index``, ``tx_power`` and
-``tx_rf_switch_state``. For phase processing that needs the transmit time,
-:func:`espargos.wifi.tx.schedule.correct_csi_tx_timestamps() <espargos.wifi.tx.schedule.correct_csi_tx_timestamps>` applies the timestamp correction
-using the calibrated sensor clock offsets.
+``tx_rf_switch_state``. To measure the travel time between a transmitting and
+a receiving sensor, for example for radar, remove the transmit time and the
+hardware delay with ``pool.wifi.apply_tx_timing()``. See
+:ref:`calibration-range-zero`.

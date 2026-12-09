@@ -1,7 +1,13 @@
 Sensor and controller modes
 ===========================
 
-Each ESPARGOS board has eight sensor radios and a separate radio on the
+The radios on an ESPARGOS board can do several different jobs. They can
+report WiFi channel measurements, record Bluetooth LE packets, capture raw
+samples or transmit. A radio does one of these at a time, and the job it
+currently does is its mode. This page lists the modes, their settings and
+the rules for using different modes side by side.
+
+Each board has eight sensor radios and a separate radio on the
 controller. Choose a sensor mode based on what you want to measure or
 transmit. Choose a controller mode based on the reference signal you need.
 The controller continues to forward sensor data in every mode.
@@ -67,64 +73,16 @@ selection with ``board.get_controller_mode()`` and change it with
 The other values are ``wifi``, ``ble`` and ``iq``.
 
 A controller can supply the reference even if none of its sensors participate.
-See :ref:`choosing-the-clock-master` for the pool configuration.
-
-.. _reference-radio:
-
-The reference radio
-~~~~~~~~~~~~~~~~~~~
-
-:attr:`pool.reference <espargos.pool.SensorSelection.reference>` is the
-:class:`Reference <espargos.reference.Reference>` radio of the pool's clock
-group: the controller that distributes the clock and generates the cabled
-reference signal. In a pool with several clock groups, use
-``selection.reference`` on a selection within one group.
-``calibrate()`` prepares and restores the reference on its own. Use this
-object to drive it explicitly, for example to look at a tone::
-
-   pool.reference.configure("tone", frequency_hz=2437e6, backoff_db=10)
-   print(pool.reference.configuration())
-   pool.reference.configure("off")
-
-``configure(signal=None, **settings)`` selects what the controller sends on
-the reference path. Sensor settings are not touched, and ``None`` leaves a
-setting unchanged.
-
-.. list-table::
-   :header-rows: 1
-   :widths: 16 30 54
-
-   * - ``signal``
-     - Settings
-     - Effect
-   * - ``"tone"``
-     - ``frequency_hz``, ``backoff_db``
-     - A continuous tone, attenuated by ``backoff_db``. Above 2515 MHz the
-       controller uses its high-band oscillator range, where the frequency
-       is approximate.
-   * - ``"noise"``
-     - ``frequency_hz``, ``backoff_db``
-     - Broadband noise around ``frequency_hz``.
-   * - ``"packets"``
-     - ``mode``, ``channel``, and for WiFi ``secondary_channel``, ``power``,
-       ``interval_s``
-     - Reference packets of packet mode ``"wifi"``, ``"ble"`` or
-       ``"wifi_iq"``. Ends a tone or noise.
-   * - ``"off"``
-     - none
-     - Ends a tone or noise and lets reference packets resume.
-
-``configuration()`` returns the state under the same names: ``signal``,
-``mode``, and the settings that apply. For a high-band tone it reports the
-actual ``frequency_hz`` and ``approximate``. ``details`` holds the
-controller's own report. ``pool.reference.board`` is the controller board.
-Closing the pool ends a tone or noise that it started.
+See :ref:`choosing-the-clock-master` for the pool configuration and
+:doc:`reference-radio` for generating a tone, noise or reference packets
+from Python.
 
 Sensor settings
 ---------------
 
-Use :meth:`pool.configure() <espargos.pool.SensorSelection.configure>` to assign a mode to all sensors, or
-``selection.configure()`` to change only a subset. The signature is
+Modes and their settings are written with one method.
+:meth:`pool.configure() <espargos.pool.SensorSelection.configure>` assigns a mode to all sensors, and
+``selection.configure()`` changes only a subset. The signature is
 ``configure(mode=None, **settings)``. Sensor modes are
 ``wifi``, ``wifi_iq``, ``ble``, ``iq_rx`` and ``iq_tx``. Settings belong to
 the mode the sensors are in or switch to. A mode rejects names it does not
@@ -218,6 +176,44 @@ Sensors in other modes keep their settings.
 it, such as a retune, a sample-rate change or a switch between WiFi and IQ.
 Gain and feed changes keep it. See :doc:`calibration`.
 
+Antenna feeds
+-------------
+
+Each antenna of the board has two feeds with different polarizations,
+slanted at +45° and −45°. A sensor uses one of them at a time. The ``feed``
+setting selects the path, for reception and for IQ transmission alike:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 24 76
+
+   * - Value
+     - Path
+   * - ``"antenna_r"``, ``"antenna_l"``
+     - One of the two antenna feeds.
+   * - ``"reference"``
+     - The reference network of the board. The sensor receives the
+       controller's reference signal and nothing from the antenna.
+   * - ``"isolated"``
+     - No connection.
+   * - ``"random"``
+     - Packet receivers only (``wifi``, ``wifi_iq``, ``ble``). The sensor
+       picks one of the two antenna feeds for each packet, which lets you
+       measure both polarizations over time.
+
+Each sensor has its own feed, and you can change it while collecting
+data. A change keeps the calibration::
+
+   from espargos import Pool
+
+   with Pool("192.168.1.2") as pool:
+       pool.configure(mode="wifi_iq", channel=11, feed="antenna_r")
+       pool.select(sensors=[1, 3, 5, 7]).configure(feed="antenna_l")
+
+A WiFi sensor can transmit its scheduled packets on one feed, the ``feed``
+of its ``schedule``, and receive on another between packets. See
+:doc:`wifi-transmission`.
+
 Mixing roles
 ------------
 
@@ -245,143 +241,3 @@ Each sensor has one role at a time. If two selections overlap, the later
 mode change takes effect on the shared sensors. With mixed roles,
 ``pool.configuration()`` raises ``ValueError``. Read each role's selection or
 pass ``per_sensor=True``.
-
-Antenna feeds
--------------
-
-Each sensor connects to one of two antenna feeds, to the reference network
-or to neither. The ``feed`` setting selects that path for reception and
-for IQ transmission. A WiFi sensor can use one feed to transmit a scheduled
-packet (the ``feed`` of its ``schedule``) and another to receive between
-packets. On API 6 controllers you can change individual feeds while
-collecting data::
-
-   from espargos import Pool
-
-   with Pool(["192.168.1.2"]) as pool:
-       pool.configure(mode="wifi_iq", channel=11, feed="antenna_r")
-       pool.select(sensors=[1, 3, 5, 7]).configure(feed="antenna_l")
-
-The same selection works for WiFi CSI, BLE, raw IQ reception and IQ
-transmission. On an older controller the feed is board-wide: select all
-eight sensors of the board to change it.
-See :doc:`control-api` for the wire format and WiFi packet transmission settings.
-
-Adding a mode
--------------
-
-The pool itself names no mode. Each mode is one registration,
-:func:`espargos.register_mode() <espargos.register_mode>` with a
-:class:`Mode <espargos.modes.Mode>`. The mode's name is the value passed to
-``configure(mode=...)``, the name of its receiver on the pool
-(``pool.<name>``) and the key of its options in ``calibrate(...)``. The five
-built-in modes are registered the same way when ``espargos`` is imported.
-
-An add-on registers its mode on import. Registration never changes
-hardware. Registering the same ``Mode`` again is allowed. A different one
-under an existing name raises ``ValueError``:
-
-.. code-block:: python
-
-   from espargos import ConfigurationUpdate, Mode, register_mode
-
-   def plan_settings(context, settings):
-       unknown = settings.keys() - {"channel", "feed"}
-       if unknown:
-           raise ValueError(f"Unsupported zigbee settings: {sorted(unknown)}")
-
-       def apply():
-           context.board.zigbee.set_config(settings)
-
-       return ConfigurationUpdate(before_modes=apply if settings else None)
-
-   def read_settings(context):
-       config = context.board.zigbee.get_config()
-       return {index: {"channel": config["channel"], "feed": config["feed"]}
-               for index in context.sensors}
-
-   def plan_calibration(context, sensors):
-       timeout = context.options["zigbee"]["timeout"]
-
-       def measure():
-           measured = measure_zigbee_reference(context.pool, sensors, timeout)
-           context.pool.calibrations.publish(measured)
-           return measured
-
-       return measure
-
-   register_mode(Mode(
-       "zigbee",
-       receiver=ZigbeeReceiver,
-       configure=plan_settings,
-       configuration=read_settings,
-       plan_calibration=plan_calibration,
-       calibration_options={"zigbee": {"timeout": 5.0}},
-       capabilities={"zigbee": ZigbeeCapability},
-   ))
-
-``ZigbeeReceiver``, ``ZigbeeCapability`` and ``measure_zigbee_reference`` stand for
-the add-on's own code. The controller firmware must support the mode name.
-The fields of ``Mode`` are:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 28 72
-
-   * - Field
-     - Purpose
-   * - ``name``
-     - The mode name, a public Python identifier.
-   * - ``receiver``
-     - ``factory(pool)`` returning the mode's receiver, a
-       ``espargos.delivery.assembler.ClusterAssembler``.
-       It becomes ``pool.<name>``. Omit it for modes without received data,
-       such as ``iq_tx``.
-   * - ``sensor_mode``
-     - The mode whose sensors feed the receiver. It defaults to this mode.
-       Set it for an additional receiver of another mode's data.
-   * - ``configure``
-     - ``planner(context, settings)`` returning a
-       :class:`ConfigurationUpdate <espargos.configuration.ConfigurationUpdate>`.
-       It owns the mode's settings and must reject unknown names. It may
-       read hardware but must not write it. The writes go into the update's
-       ``before_modes`` and ``after_modes`` actions, which run before and
-       after the board's mode change. List the sensors whose calibration
-       the change invalidates in ``invalidated``.
-   * - ``configuration``
-     - ``reader(context)`` returning ``{sensor_index: settings}`` for
-       ``context.sensors`` as plain values that ``configure`` accepts back.
-   * - ``plan_calibration``
-     - ``planner(context, sensors)``. It validates without changing
-       hardware and returns a function that measures, publishes to
-       ``pool.calibrations`` and returns a
-       :class:`Calibration <espargos.calibration.Calibration>`.
-   * - ``calibrates``
-     - The modes measured together by ``plan_calibration``. It defaults to
-       this mode. ``iq_rx`` calibrates ``iq_rx`` and ``iq_tx`` in one
-       measurement.
-   * - ``calibration_options``
-     - Default options per calibrated mode, such as
-       ``{"wifi": {"duration": 2}}``. They define which options
-       ``calibrate()`` accepts.
-   * - ``check_calibration_options``
-     - ``check(options)`` raising ``ValueError`` for bad values before the
-       pool touches any hardware.
-   * - ``capabilities``
-     - Board capabilities the mode needs, as ``{name: BoardCapability subclass}``.
-       Each becomes ``board.<name>``.
-
-The settings planner and reader receive a
-:class:`ConfigurationContext <espargos.configuration.ConfigurationContext>`
-for one board: ``pool``, ``board``, ``board_index``, ``sensors`` (the
-indices of the selected sensors in this mode), the sensor modes ``before``
-and after the call (``modes``), and ``snapshot``, the board's IQ
-configuration read at the start. The calibration planner receives a
-:class:`CalibrationContext <espargos.modes.CalibrationContext>`: ``pool``,
-the boards' ``configs``, ``roles`` (the mode of every sensor in the pool),
-the ``clock_group`` being calibrated and ``options``, completed with each
-mode's defaults.
-
-:func:`espargos.registered_modes() <espargos.registered_modes>` lists
-the modes in registration order, which is also the order of calibration.
-:func:`espargos.get_mode(name) <espargos.get_mode>` returns one.

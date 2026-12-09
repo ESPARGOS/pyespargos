@@ -1,6 +1,13 @@
 Wiring a shared clock
 =====================
 
+A single ESPARGOS board has eight antennas. To build a larger array, you
+can combine several boards. Their sensors can only be compared in phase if
+all boards run from the same clock and receive the same calibration
+reference. One board, the master, generates both signals. A splitter and
+coaxial cables distribute them to all boards. This page describes that
+wiring.
+
 Use this setup to operate several ESPARGOS boards as one coherent array.
 The boards can form a single aperture or be distributed across a room.
 Each receives the same reference signal, including the board that generates it.
@@ -16,7 +23,7 @@ If your boards use independent clocks, go directly to :doc:`clock-groups`.
 Hardware setup
 --------------
 
-Choose one board as the master. Its SYNC OUT carries both the 40 MHz clock
+One board acts as the master. Its SYNC OUT carries both the 40 MHz clock
 and the 2.4 GHz phase reference. Connect the splitter outputs to the SYNC IN
 ports on all boards. The slaves and the master then receive the same reference.
 
@@ -30,7 +37,7 @@ ports on all boards. The slaves and the master then receive the same reference.
 Wire the devices in a **star topology** (see schematic above):
 
 * The **master** generates the shared reference (40 MHz clock + 2.4 GHz phase, with DC bias) and outputs it on its **SYNC OUT** port.
-  Crucially, the master must also receive the reference back on its own **SYNC IN** port, so that it locks onto the same distributed signal as its slaves.
+  The master must also receive the reference back on its own **SYNC IN** port, so that it locks onto the same distributed signal as its slaves.
 * Each **slave** receives the reference on its **SYNC IN** port only.
 * Because the master must also receive the reference back, the SYNC OUT signal is **always** routed through an RF power splitter, with one output port per node, *including the master itself*.
 * Use matched cables from the splitter outputs to the boards so the reference
@@ -40,30 +47,29 @@ Wire the devices in a **star topology** (see schematic above):
 
 Choosing a splitter and amplifier
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-The RF power splitter must be sufficiently wideband to pass both the 40 MHz clock signal and the 2.4 GHz phase reference signal cleanly, without significant attenuation, distortion, or phase imbalance between its output ports.
+The RF power splitter must pass both the 40 MHz clock signal and the 2.4 GHz phase reference signal.
 
-* **For two arrays (one master and one slave):** a simple, low-cost resistive RF splitter is sufficient.
-  No power amplifier is needed. The master's SYNC OUT provides enough signal amplitude for the calibration signal.
-* **For more than two arrays:** insert a **wide-band RF power amplifier** between the master's SYNC OUT and the splitter to offset the splitter's insertion loss.
-  Both the amplifier and the splitter must operate across the full required range, i.e., they must amplify and split both the 40 MHz clock signal and the 2.4 GHz phase reference signal.
-  A **resistive splitter** is recommended, as resistive splitters are inherently wideband.
+* **For two arrays (one master and one slave),** a low-cost resistive RF splitter is sufficient.
+  No power amplifier is needed.
+* **For more than two arrays,** insert a **wideband RF power amplifier** between the master's SYNC OUT and the splitter to make up for the splitter's loss.
+  The amplifier and the splitter must both work at 40 MHz and at 2.4 GHz.
+  We recommend a **resistive splitter**, because resistive splitters are wideband by design.
 
-In any case, make sure that the signal power at the SYNC IN of each ESPARGOS device is sufficient for stable operation.
-The power of the clock signal is the most critical. The phase reference signal is less critical.
+The signal at the SYNC IN of each ESPARGOS device must be strong enough for stable operation.
+The level of the clock signal matters most. The phase reference signal is less critical.
 
 .. note::
    For up to four devices (one master and up to three slaves), an *ESPARGOS Splitter* (a single unit combining the power amplifier and the RF power splitter) is available from the manufacturer upon request.
 
 .. note::
-   If your phase measurements appear noisy or unstable, this may be caused by the amplitude of the clock signal being too low.
-   Make sure to choose a suitable power amplifier to boost the clock signal to the desired level.
-   A voltage level of 1 Vpp at the SYNC IN of each ESPARGOS is definitely sufficient.
-   Make sure not to exceed 3.3 Vpp.
+   Noisy or unstable phase measurements often mean that the clock signal is too weak.
+   Choose an amplifier that brings it to about 1 Vpp at the SYNC IN of each ESPARGOS.
+   Do not exceed 3.3 Vpp.
 
 .. warning::
    A device configured as master actively drives **SYNC OUT** with strong 40 MHz and 2.4 GHz signals.
    An open, unterminated, or poorly shielded SYNC OUT can radiate the 2.4 GHz signal like an antenna, which may interfere with other equipment or violate local regulations.
-   Never run a master with SYNC OUT left open: always route it through shielded SMA cabling into a splitter, or terminate the port.
+   Never run a master with SYNC OUT left open. Route it through shielded SMA cabling into a splitter, or terminate the port.
 
 Set the reference source
 ------------------------

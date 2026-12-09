@@ -1,4 +1,4 @@
-pyespargos Documentation
+pyespargos documentation
 ========================
 
 `pyespargos <https://github.com/ESPARGOS/pyespargos>`_ is a Python software
@@ -9,35 +9,31 @@ The library runs on your computer and communicates with the array's
 controller over the network. The controller then talks to the
 eight sensor radios on the array.
 A :class:`Pool <espargos.pool.Pool>` is the main interface for configuring
-the sensors and collecting measurements, whether you have one board or
-several.
+the sensors and collecting measurements, for one board or for several.
 
-Start with :doc:`get-started` to connect to your array. Read :doc:`pool`
-to learn how to configure individual sensors. See :doc:`calibration` for
-how to correct for the phase shifts and delays introduced by each sensor.
+Start with :doc:`get-started` to connect to your array and print a first
+measurement. :doc:`concepts` introduces the terms that the other pages use.
+See :doc:`calibration-methods` for why the sensors need calibration before
+their phases can be compared.
 
 .. toctree::
    :caption: Getting started
    :maxdepth: 1
 
    get-started
+   concepts
    pool
    modes
-
-.. toctree::
-   :caption: Working with multiple arrays
-   :maxdepth: 1
-
-   clock-groups
-   array-layouts
-   combined-arrays
+   receiving-measurements
 
 .. toctree::
    :caption: Calibration
    :maxdepth: 1
 
-   calibration
    calibration-methods
+   calibration
+   calibration-objects
+   reference-radio
    iq-timing
 
 .. toctree::
@@ -67,12 +63,26 @@ how to correct for the phase shifts and delays introduced by each sensor.
    iq-radar
 
 .. toctree::
-   :caption: Developer reference
+   :caption: Signal processing
    :maxdepth: 1
 
    beamforming
-   application-framework
    packet-decoders
+
+.. toctree::
+   :caption: Working with multiple arrays
+   :maxdepth: 1
+
+   clock-groups
+   array-layouts
+   combined-arrays
+
+.. toctree::
+   :caption: Developer reference
+   :maxdepth: 1
+
+   application-framework
+   connections-and-processing
    control-api
    source/modules
 

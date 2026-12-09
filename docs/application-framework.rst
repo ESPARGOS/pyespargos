@@ -1,5 +1,11 @@
-The Common Demo Application Framework
+The common demo application framework
 =====================================
+
+The demo applications in ``demos/`` are Qt programs with a QML user
+interface. They share one framework for the things every demo needs:
+command-line options, the connection to the boards, a settings drawer,
+calibration and error display. This page describes that framework for
+readers who want to write a demo of their own or change an existing one.
 
 The WiFi and WiFi IQ cameras show the same scene from two different
 measurements. The WiFi camera reads CSI from the modem. The WiFi IQ camera
@@ -70,9 +76,9 @@ loads the layout and cable lengths. Pass ``-c FILE`` for an assembled array or
 
 Instantaneous CSI accepts boards from several apertures or clock groups.
 The WiFi CSI and raw IQ cameras use one aperture on a shared clock.
-The WiFi IQ camera accepts several boards. Each board measures a packet
-against its own phase reference, so the boards add to the image without a
-common phase. The BLE camera estimates
+The WiFi IQ camera also accepts boards without a shared clock. Each board
+measures a packet against its own phase reference, so the boards add to the
+image without a common phase. The BLE camera estimates
 a direction on each board and combines the resulting power maps, so its
 boards can have independent clocks. See
 :doc:`array-layouts` for layouts and :doc:`combined-arrays` for wiring.
@@ -134,11 +140,11 @@ assigns a different receiver drawer in its own ``Main.qml``.
 Configuration
 -------------
 
-Use ``DEFAULT_CONFIG`` for a demo's ``app`` settings. The framework merges
-defaults with the YAML file passed via ``-c``, then applies each dotted
+A demo declares its ``app`` settings and their defaults in ``DEFAULT_CONFIG``. The framework merges
+these defaults with the YAML file passed via ``-c``, then applies each dotted
 ``-o KEY=VALUE`` override. Values use YAML types. Run a demo with ``--help`` to see its settings and defaults.
 
-For instance, to keep a longer history in a native CSI demo, use
+For instance, to keep a longer history in a CSI demo, use
 ``-o backlog.size=64``. To turn off video, pass
 ``-o app.camera.enable=false`` or use the equivalent YAML::
 

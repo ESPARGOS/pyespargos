@@ -1,4 +1,4 @@
-IQ Transmit Streaming
+IQ transmit streaming
 =====================
 
 .. warning::
@@ -32,8 +32,9 @@ Each sensor can mix one live stream with up to four cyclic beams. Use
 with ``tx.signals.add()``. To remove the live input and keep the cyclic beams,
 close the writer and call ``tx.configure_stream(None)``.
 Choose an initial direction with the ``steering`` argument to
-``configure_stream()``, or change ``beam.steering`` before opening the writer.
-Single Carrier and GFSK keep that direction for the whole session. Raw I/Q
+``configure_stream()``, or set ``steering`` on the beam it returns before
+opening the writer.
+Single Carrier and GFSK keep that direction for the whole session. Raw IQ
 also lets you change direction at a particular sample.
 
 Input formats
@@ -94,17 +95,17 @@ This example writes a two-second tone for a stream configured at 8 kSa/s:
 The file contains 16,000 samples. Each row is written as an I byte followed
 by a Q byte.
 
-For single-sideband audio, use ``SSBEncoder`` to convert your audio to
-complex samples at the Raw IQ input rate. Send the ``flush()`` output at
-the end so the last part of the audio can play.
+For single-sideband audio, use ``SSBEncoder`` from ``espargos.iq.tx.sources``
+to convert your audio to complex samples at the Raw IQ input rate. Send the
+``flush()`` output at the end so the last part of the audio can play.
 
 Stream a file from the command line
 -----------------------------------
 
-On **IQ Transmission**, turn on **TX Streaming**. This adds a separate beam
-and selects 16 MSa/s playback automatically. Set its amplitude and initial
-direction there. For beamforming, calibrate the transmitting sensors if
-they are not already aligned.
+On the **IQ Transmission** page of the controller's web interface, turn on
+**TX Streaming**. This adds a separate beam and selects 16 MSa/s playback
+automatically. Set its amplitude and initial direction there. For beamforming,
+calibrate the transmitting sensors if they are not already aligned.
 On **TX Streaming**, select **Raw IQ** and **8 kSa/s** for the test file above.
 Run the client on the host computer::
 
@@ -187,7 +188,7 @@ Use a pool configured for 16 MSa/s IQ transmission and a NumPy array
    finally:
        pool.stop_transmission()
 
-A writer starts in the beam’s configured direction. You can supply a
+A writer starts in the beam's configured direction. You can supply a
 direction on any write. Samples already queued keep their original direction.
 For interleaved CS8 bytes, each sample occupies two bytes. The same slices
 are ``data[:1000]`` and ``data[1000:1800]``.
@@ -214,7 +215,8 @@ for timed cyclic updates, scan start times and dwell times.
 Single Carrier
 --------------
 
-Give the array a constellation table and a pulse shape. For each symbol,
+In single carrier mode, the array holds a constellation table and a pulse
+shape that you supply. For each symbol, you
 send the index of the point you want to transmit. The sensor scales a copy
 of the pulse by that point and adds it to any pulses still playing.
 
@@ -245,7 +247,7 @@ symbols, keep any stored waveforms silent on the streaming sensors.
 For text at 31.25 baud, use the PSK31 preset. It sets the two constellation
 points, pulse shape and symbol rate. On the computer, ``psk31_symbols()``
 turns your text into the point indices to send. Run the example while
-the Raw IQ example’s calibrated pool is open and its writer is closed.
+the Raw IQ example's calibrated pool is open and its writer is closed.
 Assign the Single Carrier source to the same beam.
 
 .. code-block:: python

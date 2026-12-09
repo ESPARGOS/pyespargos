@@ -77,7 +77,7 @@ Logging
 ~~~~~~~
 
 .. automodule:: espargos
-   :members:
+   :members: Logger, ColorFormatter
    :undoc-members:
    :show-inheritance:
 
@@ -88,6 +88,12 @@ espargos.calibration
    :members:
    :undoc-members:
    :show-inheritance:
+
+espargos.reference
+~~~~~~~~~~~~~~~~~~
+
+.. automodule:: espargos.reference
+   :members:
 
 espargos.steering
 ~~~~~~~~~~~~~~~~~
@@ -379,6 +385,12 @@ espargos.iq.rx.accum_cluster
    :members:
    :undoc-members:
    :show-inheritance:
+
+espargos.iq.rx.stream
+~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: espargos.iq.rx.stream
+   :members: IQStreamCluster
 
 espargos.iq.rx.signal_capture
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

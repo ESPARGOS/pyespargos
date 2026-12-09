@@ -1,10 +1,14 @@
-IQ Receive Streaming
+IQ receive streaming
 ====================
 
 .. warning::
 
    Continuous IQ receive streaming is experimental and under development.
    The associated demos are unstable, and the API will change without notice.
+
+The triggered captures of :doc:`iq-reception` record short pieces of a
+signal with gaps in between. Streaming delivers the samples without gaps,
+at a lower sample rate.
 
 For a narrowband signal that may last seconds or minutes, ESPARGOS can
 deliver consecutive complex samples from every receiving sensor. For
@@ -125,11 +129,11 @@ Missing samples are NaNs. Partial blocks may arrive after more recent
 complete blocks, so use the sample index when assembling a recording.
 
 For independently tuned sensors, or to inspect one sensor before array
-synchronization, use
-``board.iq.subscribe_stream(callback)``. Each message carries a
-``sensor_index`` and a ``payload`` with the first sample index, sample rate
-and a ``decode_iq()`` method. Free-running sensors have independent sample
-indices. The pool groups synchronized sensors tuned to the same frequency.
+synchronization, use ``board.iq.subscribe_stream(callback)`` on a board from
+``pool.boards``. Each message carries a ``sensor_index`` and a ``payload``
+with the first sample index, sample rate and a ``decode_iq()`` method.
+Free-running sensors have independent sample indices. The pool groups
+synchronized sensors tuned to the same frequency.
 
 Signal analyzer
 ---------------

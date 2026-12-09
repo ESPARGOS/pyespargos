@@ -1,5 +1,9 @@
-IQ Transmission
+IQ transmission
 ===============
+
+In ``iq_tx`` mode a sensor transmits samples that you supply. With
+several sensors transmitting the same waveform, the array forms a beam
+that you can point in a direction.
 
 This page explains how to transmit arbitrary cyclic IQ waveforms. You choose
 the samples for one period, and the sensors play them in a loop. To stream
@@ -188,7 +192,7 @@ the sensor. :meth:`IQSamples.synthesize() <espargos.iq.tx.waveforms.Waveform.syn
 Steer one or more beams
 -----------------------
 
-Use ``steering=`` to choose where a beam points when you configure its signal.
+A signal that all sensors transmit forms a beam. Its ``steering=`` setting chooses where the beam points.
 For example, to transmit a tone toward a receiver at 20°, set the direction
 when you add the tone. You can later change that setting with ``beam.steering``.
 The sensors reuse the waveform when you change its direction or amplitude.
@@ -207,7 +211,7 @@ The sensors reuse the waveform when you change its direction or amplitude.
 
 Azimuth and elevation are both 0° at boresight.
 
-The array calculates steering phases at the radio’s center frequency. Away from
+The array calculates steering phases at the radio's center frequency. Away from
 boresight, a tone offset from that frequency points at a slightly different
 angle. This shift is called beam squint. In the web interface, enable **Beam
 squint compensation** to apply a delay to the waveform at each sensor.
@@ -285,7 +289,7 @@ For a custom geometry, calculate one complex weight per sensor and pass the mapp
 :class:`Weights <espargos.steering.Weights>`.
 
 Updating and removing signals
-------------------------------
+-----------------------------
 
 Signal edits normally apply immediately. A handle remains valid until we
 remove it::
@@ -314,6 +318,11 @@ lag the requested boundary slightly. :meth:`tx.read() <espargos.iq.tx.transmitte
 ``applied_sample``. Scheduling does not provide a rollback of commands already
 sent if a later device fails.
 
+``tx.authorized()`` asks each board whether transmission is authorized and
+returns one boolean per board. After a connection
+failure, ``tx.reconnect()`` recovers the streams and the device state. It
+leaves the transmitters muted, so call ``start_transmission()`` again.
+
 Calls are blocking. Use one control thread for configuration, signal edits and
 calibration. In a GUI, that should be a worker thread. Capture callbacks should
 queue data for processing rather than reconfigure hardware.
@@ -333,7 +342,7 @@ We configure it through the pool::
 monitor and releases the subscription. In a multi-clock pool, pass
 ``clock_group=group`` when enabling or disabling a monitor to select its master.
 
-IQ Transmit Beamforming Demo
+IQ transmit beamforming demo
 ----------------------------
 
 From the pyespargos checkout, with the demo dependencies installed::

@@ -1,15 +1,22 @@
 Array layout files
 ==================
 
-Which boards are connected? Which share a clock? Where are their sensors?
-A layout file answers these questions separately. Its board list sets the order
-of incoming measurements. Clock groups describe the reference wiring. Apertures
-describe the physical arrangement, with a separate sensor grid for each panel.
+With one board, the SDK knows where the eight sensors are. With several
+boards it does not. It cannot tell which boards share a clock, how long
+the reference cables are, or where each board is mounted. A layout file
+supplies this information. You write it once for your installation, in
+YAML, and load it with
+:meth:`Pool.from_config() <espargos.pool.Pool.from_config>`.
+
+The file has three parts. Its board list names the boards and sets the
+order of incoming measurements. Clock groups describe the reference
+wiring. Apertures describe the physical arrangement. An aperture is one
+flat panel of boards with a common sensor grid.
 
 Layout editor
 -------------
 
-Start with a kit preset or add boards to the placement grid. Drag a board to
+The editor below builds a layout file in your browser. Start with a kit preset or add boards to the placement grid. Drag a board to
 move it, or select it and use the arrow keys. Select a board in the clock group
 tree to edit its address, wiring or aperture. Choose **Unplaced** if its
 position is unknown. Removing an aperture keeps its boards in the pool.
@@ -123,7 +130,7 @@ the array, place a transmitter far away in front of it and pass an output file:
 On exit, the demo writes an ``installation_residual`` section to
 ``residual.yml``. It holds the phase and delay per sensor that make the
 averaged over-the-air response flat across the array. Copy it into the layout
-file. The values are relative: the mean delay is zero. A residual that the
+file. The values are relative, with a mean delay of zero. A residual that the
 layout already contained is included in the written values.
 
 Placing and rotating boards
@@ -132,8 +139,8 @@ Placing and rotating boards
 Viewed from the antenna face, grid rows increase downwards and columns to the
 right. Adjacent cells are 6 cm apart. Set ``top_left: [row, column]`` to the
 upper-left cell of a board's footprint after rotation, counting from zero.
-``rotation_deg`` is a clockwise quarter turn in degrees, with zero as the
-default. A board covers two rows and four columns at 0 or 180 degrees, and
+``rotation_deg`` is the clockwise rotation in degrees, a multiple of 90 with
+zero as the default. A board covers two rows and four columns at 0 or 180 degrees, and
 four rows and two columns at 90 or 270 degrees.
 
 Leave gaps by skipping grid cells. Board footprints must fit without overlap
@@ -146,9 +153,12 @@ its sensors and their antenna feed axes together. Here is the full 6 × 4 kit la
 Locating apertures in 3D
 ------------------------
 
-Choose a common right-handed coordinate system for the room. In that system,
-``position`` is the centre of grid cell ``[0, 0]`` in metres, even if the
-cell is empty. The two direction vectors point along increasing columns and
+An aperture can have a pose that places it in the room. The pose is given
+in a right-handed coordinate system of your choice that all apertures
+share. In that system,
+``position`` is the centre of the antenna in grid cell ``[0, 0]`` in metres.
+That is the top-left cell of the aperture, row 0 and column 0, as seen
+from the front. The position refers to this cell even if it is empty. The two direction vectors point along increasing columns and
 increasing rows. Supply any two nonzero perpendicular vectors. The editor and Python
 normalize each direction, so ``[0, 0, -3]`` points the same way as ``[0, 0, -1]``.
 Boresight points along the cross product of the row and column directions.
@@ -158,6 +168,16 @@ Use ``front.geometry.world_positions()`` for the 3D antenna centres and
 ``front.geometry.world_axes()`` for each antenna's board-local column axis,
 row axis and boresight in world coordinates. Both results are indexed by
 aperture row and column, with NaN at empty cells.
+
+Each aperture's ``geometry`` is an
+:class:`ArrayGeometry <espargos.array_geometry.ArrayGeometry>`. Its
+``pose`` is the :class:`AperturePose <espargos.array_geometry.AperturePose>`
+from the file, with ``position``, ``column_direction``, ``row_direction``
+and ``boresight``::
+
+   front = pool.apertures["front_wall"]
+   print(front.geometry.pose.boresight)
+   print(front.geometry.world_positions().shape)   # (rows, columns, 3)
 
 Mapping measurements to an aperture
 -----------------------------------
@@ -174,6 +194,16 @@ With a single aperture, ``pool.geometry`` accesses that grid directly.
 spacing in a spatial FFT. For per-sensor statistics,
 ``geometry.in_grid_order(csi)`` returns the occupied cells in row-major order.
 
+``geometry.indices`` holds, for each grid cell, the position of its sensor
+in the flattened ``(board, row, column)`` data, or −1 for an empty cell.
+``geometry.orientations`` gives the rotation of the board in each cell as
+an :class:`AntennaOrientation <espargos.array_geometry.AntennaOrientation>`
+(``N``, ``E``, ``S`` or ``W``), which you need when a rotated board swaps
+the roles of its two antenna feeds. For a pool with one aperture,
+``pool.indexing_matrix``, ``pool.antenna_orientations`` and
+``pool.occupancy_mask`` return the same values.
+
 Instantaneous CSI displays all boards in pool order. Camera demos use one
-aperture on a shared clock. The IQ camera supports gaps with Bartlett
-beamforming. Its 2D root-MUSIC estimator needs a filled rectangle.
+aperture. Except in the BLE camera, its boards must share a clock. The IQ
+camera supports gaps with Bartlett, MVDR and MUSIC. Its 2D Root-MUSIC estimator
+needs a filled rectangle.

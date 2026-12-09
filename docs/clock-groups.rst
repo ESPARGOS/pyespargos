@@ -15,8 +15,8 @@ the radios in step. Calibration measures the phase and delay offsets that
 remain, so you can compare the signal phase at one sensor with the phase at
 another. See :doc:`combined-arrays` for the wiring.
 
-Which measurements can you combine?
------------------------------------
+Measurements you can combine
+----------------------------
 
 In pyespargos, the boards that share a clock form a **clock group**.
 A board using its own internal clock forms a group of one. You can work with
@@ -51,7 +51,8 @@ board running on its own clock::
 
    python demos/wifi/instantaneous-csi/main.py -g 192.168.1.3,192.168.1.4 -g 192.168.1.5
 
-A positional list of addresses puts all listed boards in one clock group.
+A positional comma-separated list of addresses puts all listed boards in one
+clock group.
 For demos that need antenna positions, use an :doc:`array layout file
 <array-layouts>` with ``-c``.
 
@@ -91,10 +92,11 @@ boards side by side in the same layout. In a layout file, the top-level
 
 .. _choosing-the-clock-master:
 
-Which board supplies the clock?
--------------------------------
+The board that supplies the clock
+---------------------------------
 
-When the pool opens, it reads each controller's reference-source setting.
+Each controller has a reference-source setting, which you choose in the
+Settings of its web interface. When the pool opens, it reads that setting.
 A standalone board can use **Internal** or **Master**. In a group with
 several controllers, one must be set to **Master** and the others to
 **Slave**. A slave can report its setting, but it cannot tell which
@@ -105,6 +107,9 @@ If you know which board supplies the clock and want to check the controller
 configuration, pass its address as ``master=``::
 
    pair = ClockGroup(["192.168.1.3", "192.168.1.4"], master="192.168.1.3")
+
+The group keeps the address as ``pair.master_host`` and its boards as
+``pair.hosts``.
 
 When a third board supplies the clock for two receiving boards, include all
 three in the group. Select the receivers when calibrating their sensors::
@@ -124,6 +129,6 @@ available, but measurements that require a shared clock need the conflict
 resolved first. The ``master=`` argument checks the setting without changing it.
 
 To see which controller the pool identified, call ``pool.master_for(group)``
-on an open pool. It returns the master board or raises an error identifying
+on an open pool, where ``group`` is one of ``pool.clock_groups``. It returns the master board or raises an error identifying
 the group whose clock source could not be resolved. The pool checks the
 settings again when it reconnects and before calibration.

@@ -6,9 +6,14 @@ BLE reception
    Bluetooth reception is experimental and under development.
    The associated demos are unstable, and the API will change without notice.
 
-BLE mode captures raw IQ from each sensor's radio. Use it to discover
-nearby advertisers, record Bluetooth LE packet waveforms, or estimate
-where a packet came from.
+Bluetooth LE devices such as beacons, trackers and phones announce
+themselves with short advertising packets on three fixed channels. In
+``ble`` mode, the sensors listen on one channel and record the waveform of
+each packet as raw IQ samples. The SDK decodes the packets on your
+computer and aligns the recordings of the sensors in time.
+
+Use this mode to discover nearby advertisers, record Bluetooth LE packet
+waveforms, or estimate where a packet came from.
 
 .. figure:: _static/ble-capture-alignment.svg
    :target: _static/ble-capture-alignment.svg
@@ -32,8 +37,8 @@ What the array can receive
   channel. The array stays there until you retune it. It does not follow
   connection hopping or the secondary-channel pointers in extended
   advertisements.
-* **LE 1M, LE 2M and LE Coded.** Use **LE 1M / Coded** for LE 1M and
-  LE Coded S=2 or S=8, and **LE 2M** for the faster PHY. A packet must
+* **LE 1M, LE 2M and LE Coded.** Use the PHY setting **LE 1M / Coded** for LE 1M
+  and LE Coded S=2 or S=8, and **LE 2M** for the faster PHY. A packet must
   fit in the capture window for full CRC verification.
 * **Direction from ordinary packets.** A transmitter does not need a
   Constant Tone Extension (CTE) or a special tag. ESPARGOS compares the
@@ -44,7 +49,7 @@ What the array can receive
 How raw IQ capture works
 ------------------------
 
-Select BLE mode on the sensors. The radio stays tuned while each sensor
+In BLE mode, the radio stays tuned to one channel while each sensor
 keeps a rolling history of raw I/Q samples at a 2 MHz intermediate
 frequency, before packet demodulation. A burst detector saves a window
 around a candidate packet. The sensor uses the BLE modem for automatic gain
@@ -62,9 +67,10 @@ transmission across sensors.
 Find nearby advertisers
 -----------------------
 
-In the browser, select array mode **BLE** and open **Bluetooth LE**.
-Select **LE 1M / Coded** and one of the primary advertising channels
-(37, 38 or 39). Use an antenna feed for over-the-air packets.
+In the controller's web interface, select array mode **BLE** and open
+**Bluetooth LE**. Select **LE 1M / Coded** and one of the primary
+advertising channels (37, 38 or 39). Use an antenna feed for over-the-air
+packets.
 
 Leave the sample rate on Auto to start. It uses 4 MSa/s for
 **LE 1M / Coded** and 8 MSa/s for **LE 2M**. This Python example listens
@@ -185,9 +191,9 @@ Packets with equal IDs can be combined coherently.
 
 Use ``selection.configure()`` for live changes. The BLE settings are
 ``channel``, ``frequency_hz``, ``rx_gain``, ``gain_mode``, ``feed``, ``phy``,
-``decimation`` and ``expert_gain_words``. All except ``feed`` apply to every
-BLE sensor of a board. Ordinary gain changes, feed changes and changes to
-sample rate preserve a compatible correction.
+``decimation``, ``sensor_filter`` and ``expert_gain_words``. All except
+``feed`` apply to every BLE sensor of a board. Ordinary gain changes, feed
+changes and changes to sample rate preserve a compatible correction.
 Channel, PHY, expert gain settings and receiver or clock restarts require a
 fresh calibration. Direct board changes bypass this check. After one, call
 ``pool.calibrations.forget(selection.sensors, mode="ble")`` and calibrate
@@ -196,12 +202,12 @@ again before using corrected phase.
 Alignment and beamforming
 -------------------------
 
-The offsets in the figure describe where the packet lands in each capture
-window. The direction estimate uses RF phase after compensating for those
-offsets. Call ``receiver.packet_iq(cluster)`` for aligned
-samples, or ``receiver.apply_calibration(cluster)`` to apply the measured
-phase and delay as well. Missing or poorly aligned captures stay out
-of the phase estimate.
+The offsets in the figure at the top of this page describe where the packet
+lands in each capture window. The direction estimate uses RF phase after
+compensating for those offsets. Call ``receiver.packet_iq(cluster)`` for
+aligned samples, or ``receiver.apply_calibration(cluster)`` to apply the
+measured phase and delay as well. Missing or poorly aligned captures stay
+out of the phase estimate.
 
 ``iq.covariance()`` uses the overlap for each sensor pair. This preserves
 samples from longer captures even if a third sensor captured less of the

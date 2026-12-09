@@ -1,10 +1,15 @@
-Rapid IQ Beam Steering
+Rapid IQ beam steering
 ======================
 
 .. warning::
 
    Rapid IQ beam steering is experimental and under development.
    Its API may change without notice.
+
+When several sensors transmit the same waveform with suitable phases, the
+signals add up in one direction and form a beam. Changing the phases moves
+the beam without moving the array. This page is about moving it quickly
+and at exact times, for example to scan a room.
 
 Use :ref:`beam.steering <iq-transmission-beam-direction>` to set the initial
 direction of a :doc:`cyclic beam <iq-transmission>` or move it occasionally.
@@ -123,7 +128,7 @@ the sweep before steering a beam in its table. For timed interactive updates,
 wait for the receipt before sending another update to the same sensors.
 
 Rapid changes apply during playback. Preparing the waveforms again restores
-the signal’s configured direction and per-sensor delays.
+the signal's configured direction and per-sensor delays.
 Prepare another table after replacing a waveform or changing beam assignments.
 Sequence uploads, starts, stops and completion checks use HTTP. Interactive
 receipts use sensor status from the open connection and recover missing

@@ -1,14 +1,22 @@
-IQ Reception
+IQ reception
 ============
 
-ESPARGOS can capture raw complex (I/Q) samples, synchronized across sensors in the same clock group. This uses an undocumented debug path in the ESP32 modem
+A WiFi or Bluetooth receiver only reports packets that it can decode. In
+``iq_rx`` mode the sensors skip the decoder and record the signal itself.
+Each sensor delivers complex baseband samples (I/Q) of whatever is on the
+air at the chosen frequency. That makes the array usable for signals with
+any modulation, such as an LTE downlink, a video link or interference.
+
+The samples are synchronized across the sensors of a
+:doc:`clock group <clock-groups>`, so their phases can be compared like
+CSI. The capture uses an undocumented debug path in the ESP32 modem
 that bypasses WiFi packet processing. Read about our discovery in the `ESP32
 SDR write-up <https://espargos.net/espsdr/>`_.
 
 Receive your first samples
 --------------------------
 
-Open a :class:`Pool <espargos.pool.Pool>`, configure reception and calibrate it. :attr:`pool.iq_rx <espargos.pool.Pool.iq_rx>` provides
+A capture takes three steps. Open a :class:`Pool <espargos.pool.Pool>`, configure reception and calibrate it. :attr:`pool.iq_rx <espargos.pool.Pool.iq_rx>` provides
 the sample callbacks. Frequency, sample rate, gain and trigger are settings of
 ``pool.configure()``. See :doc:`calibration` for what
 calibration measures and how to apply the corrections:
@@ -81,9 +89,18 @@ an error identifying the groups involved.
 Capture paths
 -------------
 
-Both modem paths can capture an arbitrary RF waveform. The WiFi path is useful
-for wider signals. The Bluetooth path offers smaller analog bandwidths and can
-sample down to 1.6 MSa/s. Selecting it does not require a Bluetooth transmitter.
+The ESP32 chip of each sensor contains two receivers, a WiFi modem and a
+Bluetooth modem. Each of them filters and digitizes the antenna signal
+before it decodes packets. In ``iq_rx`` mode, the sensor taps the samples
+at this intermediate stage of one of the two modems and skips the
+decoding. The ``capture_path`` setting chooses which modem supplies the
+samples, ``"wifi"`` or ``"bluetooth"``.
+
+In both cases you get raw IQ samples of whatever is on the air. The signal
+does not have to be WiFi or Bluetooth. The two paths differ in their
+filters and sample rates. The WiFi path is the default and suits wider
+signals. The Bluetooth path offers narrower analog filters and sample rates
+down to 1.6 MSa/s.
 
 .. list-table::
    :header-rows: 1
@@ -129,10 +146,12 @@ independently tuned broadband references or four pilot tones.
 A gain edit retains calibration. The physical phase response can still change
 with gain, so calibrate at the intended operating gains for phase measurements.
 
-The Trigger Modes
+The trigger modes
 -----------------
 
-Set the ``trigger`` setting to a dictionary with a mode name and its settings,
+A sensor does not send every sample it receives, because the uplink to the
+controller is too slow for that. The trigger decides which samples are
+recorded and sent. Set the ``trigger`` setting to a dictionary with a mode name and its settings,
 as in ``pool.configure(trigger={"mode": "interval", "burst_chunks": 4})``.
 This replaces all trigger settings, using defaults for fields you leave out.
 Omit ``trigger`` to keep the current settings. Continuous downsampling
@@ -145,7 +164,7 @@ defaults.
 
 ``configure()`` returns when the controllers accept the write. To wait until
 every IQ receiver of a board has applied a change, use the board-level
-``board.iq.set_config_and_wait(settings)``.
+``board.iq.set_config_and_wait(settings)`` on a board from ``pool.boards``.
 It returns the acknowledged generation, including for quiet triggers. A timeout
 identifies the unconfirmed sensors. For diagnostics,
 ``board.iq.get_rx_status()`` reports the generation and age in milliseconds
@@ -223,9 +242,9 @@ Unknown fields and settings for a different mode are rejected.
 .. _iq-accumulate:
 
 Accumulate mode
-----------------
+---------------
 
-Accumulation requires coherent repetition: the signal must return with the
+Accumulation requires coherent repetition. The signal must return with the
 same sample alignment and stable phase on each repetition. There must be no
 significant carrier-frequency offset (CFO) or sampling-frequency offset (SFO)
 between TX and RX over the averaging window. CFO rotates the signal's phase.
@@ -270,8 +289,9 @@ to observe. Use Interval mode when you need individual, unaveraged captures.
 Batched accumulation
 --------------------
 
-Use short profiles to observe changes between repetitions, with a gap between
-batches for readout. For example::
+Batched accumulation records several short accumulations in a row, with a
+gap between batches for readout. It shows how the signal changes from one
+repetition to the next. For example::
 
    pool.configure(trigger={
        "mode": "batched_accumulate",
@@ -292,7 +312,39 @@ represented for each sensor is available as ``profile.input_coverage``. It is
 the sum of its section counts divided by the profile period, counting missing
 sections as zero. This excludes inter-batch gaps.
 
-Signal Analyzer Demo
+Receiver options
+----------------
+
+:attr:`pool.iq_rx <espargos.pool.Pool.iq_rx>` has a few members besides its
+measurement sources:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 66
+
+   * - Member
+     - Purpose
+   * - ``gain_phase_compensation``
+     - A change of receiver gain shifts the phase of the samples. With this
+       option on, new clusters are corrected for the shift.
+   * - ``reference_id(capture)``
+     - Identifies the phase reference of a capture. It changes when you
+       retune or recalibrate, so start a fresh average when it does.
+   * - ``calibrating``
+     - ``True`` while a calibration measurement is running.
+   * - ``clear_chunks()``
+     - Drops captures that are still waiting for sensors to report.
+   * - ``buffer_stats``
+     - Counters for received, dropped and expired messages. See
+       :doc:`receiving-measurements`.
+
+.. code-block:: python
+
+   rx = pool.iq_rx
+   rx.gain_phase_compensation = True
+   print(rx.calibrating, rx.buffer_stats.dropped)
+
+Signal analyzer demo
 --------------------
 
 From a checkout with the demo dependencies installed, run:

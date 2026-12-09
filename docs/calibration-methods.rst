@@ -1,9 +1,44 @@
-How calibration works
-=====================
+What calibration is
+===================
 
-A shared clock keeps ESPARGOS sensors in step, but their radio chains still
-add different phases and delays. Calibration measures these differences.
-We distinguish four kinds of offset:
+An antenna array finds the direction of a signal by comparing its phase
+at the individual antennas. A wave from the side reaches one antenna a
+little earlier than its neighbour, and that small time difference shows up
+as a phase difference between the two received signals. Steering a
+transmit beam works the same way in reverse.
+
+The comparison only works if the phase differences come from the wave and
+not from the receivers. Each ESPARGOS sensor is a separate radio with its
+own frequency synthesizer, filters and signal paths, so two sensors report
+different phases even for exactly the same input. Calibration measures these
+differences so that they can be removed from the measurements.
+
+Two things have to be in place for that.
+
+**A shared clock.** Radios with independent clocks drift against each
+other all the time, and no single measurement can remove a drift. The
+eight sensors of a board share one clock. Several boards share one when
+you connect their SYNC ports. Sensors on the same clock form a
+:doc:`clock group <clock-groups>`. Phase can only be calibrated and
+compared within a clock group. Boards in different clock groups can be
+used side by side, but each group has its own calibration, and the phase
+between the groups stays unknown.
+
+**A common reference signal.** The clock stops the drift, but each sensor
+still has a fixed phase and delay of its own. To measure them, the
+controller sends a known signal to all sensors over the reference network
+(REF), a set of traces and cables of known length. What each sensor
+receives, minus the known path delay, is its own offset.
+:meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>` performs
+this measurement, see :doc:`calibration`.
+
+The rest of this page describes the offsets, the model the SDK fits to
+them, and the ways of measuring them for reception and transmission.
+
+The four offsets
+----------------
+
+Two radios can disagree in four ways:
 
 .. list-table::
    :header-rows: 1
@@ -77,7 +112,7 @@ We correct both terms by multiplying by
    C(f) = e^{-j\phi} e^{+j2\pi f\tau},
    \qquad C(f)Y(f) = gX(f).
 
-The gain :math:`g` remains: ESPARGOS corrects relative phase and delay, but
+The gain :math:`g` remains. ESPARGOS corrects relative phase and delay. It
 does not equalize receiver gains, transmit power or antenna patterns.
 
 The calibration types
@@ -121,7 +156,7 @@ How to measure calibration
 Receive calibration
 ~~~~~~~~~~~~~~~~~~~
 
-The controller sends a reference through the REF distribution network.
+The controller sends a reference through the REF network.
 We measure it at the sensors and subtract the modeled cable and distribution
 delays to obtain **FR calibration**. WiFi uses reference packets, IQ uses a
 broadband signal.
@@ -142,7 +177,7 @@ receive calibration.
    are omitted.
 
 **Controller monitor.** Sensors transmit pilots back through REF to the
-controller's receiver. Its response is common to all measurements. Subtracting
+controller, whose radio receives them. Its response is common to all measurements. Subtracting
 the modeled REF delays gives the relative TX phase and delay. This needs a
 bidirectional RF path.
 
@@ -171,97 +206,3 @@ calibration error, and differences between the REF and antenna routes can
 leave residual offsets. Measure those offsets once over the air and store
 them in the layout file as an :ref:`installation residual <installation-residual>`.
 The pool adds it to every measured receive correction.
-
-Inspecting a calibration
-------------------------
-
-The result of :meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>` holds the corrections for each sensor.
-The same objects are stored in :attr:`pool.calibrations <espargos.pool.Pool.calibrations>`.
-
-.. figure:: _static/calibration-objects.svg
-   :alt: Calibration contains CalibrationGroups, each containing SensorCorrections with a CalibrationState and Sensor identity.
-
-   The Python objects store per-sensor RX or TX phase and delay corrections,
-   together with the state for which each correction is valid.
-
-A :class:`Sensor <espargos.calibration.Sensor>` identifies a controller address (``host``) and a hardware sensor index (``index``), 0–7.
-These indices are not row/column indices. Use the board revision's mapping when
-indexing array-shaped CSI or IQ data.
-
-A :class:`CalibrationGroup <espargos.calibration.CalibrationGroup>` records one measurement:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 28 72
-
-   * - Attribute
-     - Content
-   * - ``corrections``
-     - One :class:`SensorCorrection <espargos.calibration.SensorCorrection>`
-       per sensor with ``state``, ``phase_rad`` and ``delay_s``.
-   * - ``reference_id``
-     - Identifies the phase reference. A subset keeps this ID.
-   * - ``sensors``, ``states``, ``mode``, ``direction``, ``frequency_hz``
-     - Derived from the corrections. ``direction`` is ``"rx"`` or ``"tx"``.
-   * - ``clock_group``
-     - The clock group that was measured.
-   * - ``method``, ``measured_at``
-     - How and when (wall-clock time) the group was measured.
-   * - ``details``
-     - What the mode recorded about the measurement, such as fit figures
-       or the reference gain.
-   * - ``reference_path_s``
-     - The reference-path delay (traces and cables) removed for each sensor.
-   * - ``sources``, ``residual``
-     - For a group returned by ``resolve()`` that joins several measurements:
-       their reference IDs and their largest disagreement.
-
-A correction multiplies a measurement by
-
-.. math::
-
-   C(f_\mathrm{RF}) = e^{j\varphi} e^{-j2\pi (f_\mathrm{RF}-f_c)\tau_c},
-
-with ``phase_rad`` :math:`\varphi`, ``delay_s`` :math:`\tau_c` and the
-state's ``frequency_hz`` :math:`f_c`. Evaluate it with
-:meth:`correction.response(frequencies_hz) <espargos.calibration.SensorCorrection.response>`
-instead of reading the two fields.
-
-Use stored corrections
-----------------------
-
-:meth:`result.select() <espargos.calibration.Calibration.select>` extracts a
-subset by sensors, direction, frequency or mode.
-:meth:`older.merge(newer) <espargos.calibration.Calibration.merge>`
-adds newer groups and keeps the groups oldest first. It drops an older
-correction when a newer group measured the same sensor, mode and frequency in
-a different state, and drops an older group when one newer group measured all
-of its sensors again in unchanged states. Otherwise both groups stay.
-
-Groups that share a sensor in the same state are joined when you ask for
-sensors of both.
-:meth:`result.resolve(states) <espargos.calibration.Calibration.resolve>`
-returns one coherent group for the states of one direction, and
-:meth:`result.partition(states) <espargos.calibration.Calibration.partition>`
-returns one group per independent reference. See :ref:`calibration-joining`.
-
-For custom processing,
-:meth:`result.response(states, frequencies_hz) <espargos.calibration.Calibration.response>`
-returns one row per supplied state and one column per **absolute RF frequency
-in Hz**. Missing or stale corrections raise ``KeyError``. Mixing independent
-references for the same RX/TX role raises ``ValueError``. Process those groups
-separately, calibrate them together or join them. This method does not read the hardware.
-
-For one sensor, use
-:meth:`result.correction(state) <espargos.calibration.Calibration.correction>`
-and its :meth:`response() <espargos.calibration.SensorCorrection.response>`.
-Apply RX corrections once. TX calibration is already applied on the sensors.
-:attr:`result.diagnostics <espargos.calibration.Calibration.diagnostics>` holds
-the measurement method and available fit results.
-
-To fit the model to your own measurement,
-:func:`espargos.calibration.fit_phase_delay(response, offsets_hz) <espargos.calibration.fit_phase_delay>`
-takes a complex frequency response and the frequency offsets from the
-reference frequency. It returns ``(phase_rad, delay_s)`` of
-:math:`e^{j(\varphi - 2\pi f \tau)}`, weighting each frequency by the
-magnitude of the response.

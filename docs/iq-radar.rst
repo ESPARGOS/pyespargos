@@ -1,4 +1,4 @@
-IQ Radar
+IQ radar
 ========
 
 .. figure:: _static/iq-radar.svg
@@ -17,13 +17,18 @@ IQ Radar
    frequency, bandwidth, power and antenna configuration. IQ transmission is
    experimental and can produce high EIRP. Use this feature at your own risk.
 
+A radar transmits a known signal and listens for its reflections. The
+delay of a reflection gives the distance of the object, its change over
+time gives the speed, and the phase across the receiving sensors gives the
+direction.
+
 IQ radar combines :doc:`IQ transmission <iq-transmission>` and
 :doc:`IQ reception <iq-reception>` in mixed operation: some sensors run in
 ``iq_tx`` mode while others run in ``iq_rx`` mode. The transmitters send known
 waveforms, and the receivers capture their reflections. This uses the same
 TX and RX APIs described on those pages, with no separate radar mode.
 
-Each sensor is half-duplex: it can either transmit or receive. Separate sensors
+Each sensor is half-duplex. It can transmit or receive, but not both at once. Separate sensors
 can transmit and receive at the same time, on one board or across several
 boards. Combining their measurements requires a shared clock and calibration.
 See :doc:`combined-arrays`.
@@ -36,7 +41,7 @@ The same APIs support OFDM signals, LFM chirps and other uploaded IQ waveforms.
 
    **Use the Accumulate trigger mode for repeating radar waveforms.**
 
-   With ``trigger.mode="accumulate"``, each sensor averages matching complex IQ samples
+   With ``trigger={"mode": "accumulate"}``, each sensor averages matching complex IQ samples
    across repeated waveforms before sending them to Python. Stable reflections
    add together while uncorrelated noise averages down. This makes weak echoes
    easier to detect and reduces network traffic and host processing compared
@@ -156,8 +161,8 @@ RX and TX calibration align the sensors within each group. To keep hardware
 delay from appearing as target distance, also measure the TX–RX delay. See
 :ref:`calibration-range-zero` for the procedure and reuse after RX/TX switches.
 
-MIMO Radar Demo
-----------------
+MIMO radar demo
+---------------
 
 .. figure:: _static/mimo-radar.jpg
    :alt: MIMO radar showing a moving hand about 5 m from the array in the range–Doppler and range–azimuth plots.

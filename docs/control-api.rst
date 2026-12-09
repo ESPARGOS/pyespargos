@@ -1,9 +1,15 @@
 Controller REST API
 ===================
 
-Use the controller's HTTP API to configure an ESPARGOS array, read sensor
-status and set up data streams. To identify your array and read its API
-version, send a GET request to its network address::
+The controller of an ESPARGOS board runs a small web server. Everything
+that *pyespargos* does to a board goes through the HTTP API of that
+server: reading the device information, changing radio settings, starting
+a calibration and setting up the data streams.
+
+You do not need this API when you work with *pyespargos*. It is documented
+here for programs in other languages and for debugging. A plain HTTP
+client is enough to try it. For example, this request identifies the array
+and returns its API version::
 
    curl http://192.168.1.2/api/v6/device
 

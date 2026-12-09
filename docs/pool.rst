@@ -1,9 +1,15 @@
 Boards and pools
-=====================
+================
 
-:class:`Board <espargos.board.Board>` represents one ESPARGOS array. :class:`Pool <espargos.pool.Pool>` groups one or more boards
-and owns their connections. The boards need not form a regular arrangement.
-Use it as a context manager so that streams are closed and transmissions
+Every program that uses ESPARGOS starts by creating a pool. The pool
+connects to your boards, and you use it to choose sensors, change their
+settings, calibrate them and receive or transmit. This page goes through
+these tasks in that order.
+
+In Python, a :class:`Board <espargos.board.Board>` represents one ESPARGOS array and a
+:class:`Pool <espargos.pool.Pool>` groups one or more boards and owns their connections.
+The boards need not form a regular arrangement.
+Use the pool as a context manager so that streams are closed and transmissions
 stopped when your program leaves the block:
 
 .. code-block:: python
@@ -22,19 +28,6 @@ them when it exits::
    with Pool([Board("192.168.1.2"), Board("192.168.1.3")]) as pool:
        pool.configure(mode="wifi", channel=6)
 
-No geometry is needed for reception or explicit per-sensor TX weights.
-For an aperture kit, load the existing configuration file instead:
-
-.. code-block:: python
-
-   pool = Pool.from_config("config/aperture-kit-8x4.yml")
-
-:doc:`array-layouts` describes board inventory, clock wiring and named apertures.
-Select a panel with ``pool.apertures["panel"]``. Loading it does not connect to hardware, change modes or enable
-transmission. Entering ``with pool:`` opens the connections. For a GUI, call
-:meth:`pool.open() <espargos.pool.Pool.open>` and :meth:`pool.close() <espargos.pool.Pool.close>` explicitly from its hardware worker.
-A pool cannot be reopened after closing it.
-
 .. raw:: html
 
    <span id="clock-groups"></span><span id="pool-clock-groups"></span>
@@ -42,8 +35,21 @@ A pool cannot be reopened after closing it.
 Passing a list of boards declares that they share a clock. If the pool contains
 independently clocked arrays, declare their :doc:`clock-groups` explicitly.
 
-Choose sensors, then configure them
------------------------------------
+A pool built from addresses knows nothing about where the boards are
+mounted. That is enough for reception and for transmission with explicit
+per-sensor weights. For an aperture kit, load its layout file instead:
+
+.. code-block:: python
+
+   pool = Pool.from_config("config/aperture-kit-8x4.yml")
+
+The file lists the boards with their names, the clock wiring and the
+apertures, see :doc:`array-layouts`. Select the sensors of a panel with
+``pool.apertures["panel"]``. Loading the file does not connect to hardware,
+change modes or enable transmission.
+
+Selecting and configuring sensors
+---------------------------------
 
 A selection is a view of the same hardware. It neither opens new connections
 nor owns a separate lifetime. Select boards by object, address, or the names
@@ -95,15 +101,29 @@ invalidate calibration for the entire selection, including boards that the
 pool had yet to update. Recalibrate the affected selection before using its
 phase corrections again.
 
-Receive and transmit
----------------------
+Receiving
+---------
 
-:attr:`pool.iq_rx <espargos.pool.Pool.iq_rx>`, :attr:`pool.wifi <espargos.pool.Pool.wifi>`,
-:attr:`pool.wifi_iq <espargos.pool.Pool.wifi_iq>` and
-:attr:`pool.ble <espargos.pool.Pool.ble>` provide shared receivers.
-Use their callbacks and backlogs, with :class:`Pool <espargos.pool.Pool>` driving processing, as described in
-:doc:`iq-reception`, :doc:`wifi-reception`, :doc:`wifi-iq-reception` and :doc:`ble-reception`. They use the same board connections,
-and :class:`Pool <espargos.pool.Pool>` manages their lifetime.
+:attr:`pool.wifi <espargos.pool.Pool.wifi>`, :attr:`pool.wifi_iq <espargos.pool.Pool.wifi_iq>`,
+:attr:`pool.ble <espargos.pool.Pool.ble>` and :attr:`pool.iq_rx <espargos.pool.Pool.iq_rx>`
+are the receivers of the four receiving modes. They share the pool's board
+connections, and the pool manages their lifetime. Subscribe a callback to
+``receiver.measurements`` and let the pool process incoming data::
+
+   def handle(packet):
+       print(packet.completion.sum(), "sensors reported")
+
+   pool.wifi.measurements.subscribe(handle)
+   pool.start_processing()
+
+:doc:`receiving-measurements` describes subscriptions, partial results and
+backlogs. :doc:`wifi-reception`, :doc:`wifi-iq-reception`,
+:doc:`ble-reception` and :doc:`iq-reception` describe what each receiver
+delivers. ``pool.get_receiver("wifi")`` returns the same receiver by mode
+name.
+
+Transmitting
+------------
 
 WiFi packet transmission also uses :attr:`pool.wifi <espargos.pool.Pool.wifi>`, as described in
 :doc:`wifi-transmission`.
@@ -137,22 +157,25 @@ Both act on each selected sensor according to its mode:
      - Pauses the schedule. The sensor keeps receiving.
 
 Starting requires transmit authorization on each board and raises
-``PermissionError`` without it. It raises ``ValueError`` when an IQ TX sensor
+``PermissionError`` without it. You enable it in the Settings of the
+controller's web interface, and ``board.transmit_authorized`` reads the
+current state::
+
+   for board in pool.boards:
+       print(board.host, board.transmit_authorized)
+
+``start_transmission()`` raises ``ValueError`` when an IQ TX sensor
 has no prepared waveform, when a WiFi sensor has no schedule, or when a
 selected sensor is in a mode that does not transmit. ``amplitude`` applies
 to IQ TX only. Sensors outside the selection keep their state. Closing the
 pool mutes IQ TX and deactivates the WiFi schedules on the boards where this
 pool started transmission.
 
-These calls are blocking. GUI applications should serialize hardware operations
-on a worker thread, as the demos do. Do not close individual boards or shared
-receivers while other parts of your application are using the pool.
-
-Calibrate the configured roles
-------------------------------
+Calibrating
+-----------
 
 :meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>` calibrates every selected sensor in the mode it
-is in: reception for WiFi, WiFi IQ, BLE and IQ RX sensors and transmission for IQ TX sensors. It returns a
+is in. That is reception for WiFi, WiFi IQ, BLE and IQ RX sensors and transmission for IQ TX sensors. It returns a
 :class:`Calibration <espargos.calibration.Calibration>`. :meth:`selection.calibrate() <espargos.pool.SensorSelection.calibrate>` returns only the requested sensor
 coverage. Options are keyed by mode, for example ``pool.calibrate(wifi={"duration": 4})``.
 Results are published to :attr:`pool.calibrations <espargos.pool.Pool.calibrations>`, the store for the
@@ -162,81 +185,67 @@ whether a measurement is running.
 
 :attr:`pool.reference <espargos.pool.SensorSelection.reference>` controls the reference signal that the
 clock master's controller generates. ``calibrate()`` prepares and restores it
-on its own. See :ref:`reference-radio`.
+on its own. See :doc:`reference-radio`.
 
 See :doc:`calibration` for sensor selection, measurement methods and when to recalibrate.
 
-Reports and measurements
-------------------------
+Opening, closing and reconnecting
+---------------------------------
 
-Subscribe on a board if you want to inspect one sensor's capture as soon
-as it arrives. For example, ``board.ble.subscribe_packets()`` gives you each
-sensor's samples and metadata separately. Subscribe on the pool receiver
-when you need the sensors that observed the same event. For direction
-finding, that grouping keeps a late report from one packet from being
-mistaken for part of the next.
+Entering ``with pool:`` opens the connections and leaving it closes them.
+For a GUI, call :meth:`pool.open() <espargos.pool.Pool.open>` and
+:meth:`pool.close() <espargos.pool.Pool.close>` explicitly from its hardware
+worker. A pool cannot be reopened after closing it.
 
-.. figure:: _static/measurement-flow.svg
-   :target: _static/measurement-flow.svg
-   :alt: Individual sensor reports for events A and B arrive interleaved. A pool receiver groups the reports and shows event B is missing sensor 2.
-   :align: center
+The calls on this page are blocking. GUI applications should serialize
+hardware operations on a worker thread, as the demos do. Do not close
+individual boards or shared receivers while other parts of your application
+are using the pool.
 
-   Reports for two events arrive interleaved. The pool groups them by
-   event and keeps a gap for the sensor that missed event B.
+After a board lost power or its network connection, call
+:meth:`pool.reconnect() <espargos.pool.Pool.reconnect>` to restart the
+streams. :meth:`pool.reboot() <espargos.pool.Pool.reboot>` restarts every
+board. Wait until the boards answer again, then reconnect. A reboot ends
+every calibration::
 
-Choose a source for the data you want. Each receiver exposes its captures as ``receiver.measurements``. Select a trigger mode with
-``pool.iq_rx.measurements["interval"]``, for example, or subscribe to all modes.
+   pool.reboot()
+   time.sleep(20)
+   pool.reconnect()
+   pool.configure(mode="wifi", channel=6)
+   pool.calibrate()
 
-For example, to display CSI as soon as four sensors hear a packet::
+Errors and logging
+------------------
 
-    with pool.wifi.measurements.subscribe(on_update=display, accept_when=lambda p: p.completion.sum() >= 4):
-        pool.start_processing()
-        input("Press Enter to stop. ")
+Connection problems raise one of four exceptions that you can import from
+``espargos``:
 
-The callback receives a CSI cluster. Its first snapshot can contain four sensors.
-Treat it as read-only. When more reports arrive,
-the callback receives another snapshot with the same ``id`` and a higher
-``revision``. The earlier snapshot retains its original measurements.
-Pass ``on_first`` to receive the first accepted snapshot, or ``on_final`` to
-receive the snapshot at completion or timeout. You can register both callbacks
-and ``on_update`` in one subscription. A positional callback receives the final snapshot.
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
 
-A final snapshot can have missing sensors. Pass ``sensors=pool.select(...)``
-to restrict delivery to a selection. The snapshot keeps the pool's board, row
-and column indices. Use ``expected_sensors_present`` to check whether every
-expected sensor in that selection reported. Use ``complete`` when you need
-a measurement from every sensor in the pool.
+   * - Exception
+     - Raised when
+   * - ``EspargosHTTPStatusError``
+     - The controller answers a request with an error status. ``status``,
+       ``path`` and ``body`` hold the details.
+   * - ``EspargosUnexpectedResponseError``
+     - The device at this address does not answer like an ESPARGOS
+       controller.
+   * - ``EspargosAPIVersionError``
+     - The controller firmware uses an API version that this SDK does not
+       support.
+   * - ``EspargosStreamConnectionError``
+     - The stream of sensor data could not be established.
 
-A subscription works without a backlog. A backlog using updates replaces
-the existing packet's row while it remains in the buffer. Its ``version``
-changes on replacement and its ``total_appended`` counts distinct rows.
-Keep callbacks short because receivers share a worker. For a slow recorder,
-inspect ``buffer_stats.dropped`` and ``buffer_stats.expired`` on its receiver.
+Invalid settings raise ``ValueError`` before anything is written. Failed
+calibrations raise :class:`CalibrationError <espargos.calibration.CalibrationError>`,
+see :doc:`calibration`.
 
-To receive one callback when the predicate first passes, use
-``source.subscribe(on_first=callback, accept_when=predicate)``. For example,
-to wait for all WiFi receivers::
+The SDK logs to the ``pyespargos`` logger at level ``INFO``. Change the
+level with :class:`espargos.Logger`::
 
-    subscription = pool.wifi.measurements.subscribe(
-        on_first=receive_csi, accept_when=lambda frame: frame.expected_sensors_present,
-    )
+   import logging
+   import espargos
 
-Call ``subscription.close()`` to unsubscribe. For a live plot that should
-fill in as more sensors report, choose ``on_update`` instead.
-
-Connection ownership
---------------------
-
-Only :class:`Pool <espargos.pool.Pool>` starts, reconnects and closes board streams. Its registered
-receivers assemble incoming messages. :meth:`pool.start_processing() <espargos.pool.Pool.start_processing>` runs their
-callbacks on one shared worker, including receivers first accessed after the
-worker starts. :meth:`pool.stop_processing() <espargos.pool.Pool.stop_processing>` stops that worker without closing
-connections. Receivers have no independent start, stop or close operation.
-Backlog ``close()`` only removes its callback. The calibration groups of every mode live in
-:attr:`pool.calibrations <espargos.pool.Pool.calibrations>`.
-
-Hardware settings are read and written through the pool or a selection, not
-through the receivers. ``selection.configuration()`` raises ``ValueError``
-when the selected sensors disagree and never changes settings. Pass
-``per_sensor=True`` or select fewer sensors when different settings are
-intentional.
+   espargos.Logger.set_level(logging.WARNING)

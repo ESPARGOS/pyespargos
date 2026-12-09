@@ -1,4 +1,4 @@
-WiFi IQ Reception
+WiFi IQ reception
 =================
 
 .. warning::
@@ -33,7 +33,7 @@ For CSI across the full 40 MHz, use :doc:`wifi-reception`.
 Capture packets
 ---------------
 
-Subscribe on a board to receive each sensor's report, including captures
+The lowest level of access is a subscription on a board. It delivers each sensor's report, including captures
 without a decoded transmitter address. The callback runs on the board's
 dispatch thread. Copy or queue the reports you want to process later::
 
@@ -57,16 +57,17 @@ dispatch thread. Copy or queue the reports you want to process later::
 samples. To use :doc:`packet-decoders` directly, pass ``packet.raw``, which
 preserves the ADC words in the decoder's input format. A shared trigger
 can produce separate waveform and modem reports for the same packet.
-Capture settings are arguments of ``selection.configure()``, and
+The WiFi IQ settings are arguments of ``selection.configure()``, and
 ``selection.configuration()`` returns them: ``channel``, ``frequency_hz``,
 ``rx_gain`` (0–76), ``gain_mode`` (``"manual"``, ``"auto"`` or ``"expert"``),
-``feed``, ``boot_sync`` and the capture settings ``deadline_us``,
-``ofdm_words``, ``dsss_words``, ``max_pps``, ``filter_bw_mhz``,
+``feed``, ``boot_sync`` (the shared trigger) and the capture settings
+``deadline_us``, ``ofdm_words``, ``dsss_words``, ``max_pps``, ``filter_bw_mhz``,
 ``boot_trigger_mask`` and ``expert_gain_words``. The sample rate is fixed at
 20 MSa/s. All WiFi IQ receivers on a board share a channel and trigger, so
-select every WiFi IQ sensor of the board to change those. On API 6,
-each sensor can use a different gain or feed. For example, to set manual
-gain on sensors 1 and 3 while leaving the other six alone::
+select every WiFi IQ sensor of the board to change those. Gain and feed
+are set per sensor. For
+example, to set manual gain on sensors 1 and 3 while leaving the other six
+alone::
 
    pool.select(sensors=[1]).configure(rx_gain=20)
    pool.select(sensors=[3]).configure(rx_gain=32)
@@ -98,7 +99,7 @@ this legacy field. It measures their common preamble, not the individual
 spatial streams. For 802.11b, the receiver fits the known Barker pulse to the
 captured SYNC symbols. The ``dsss`` estimate has 35 frequency bins spaced
 312.5 kHz apart, from -5.3125 to +5.3125 MHz relative to the channel center.
-Bins outside the training signal’s main lobe are omitted. For each packet,
+Bins outside the training signal's main lobe are omitted. For each packet,
 the field belonging to the other PHY contains NaNs.
 
 For OFDM, set ``pool.wifi_iq.estimator`` to choose the waveform fields. The SDK default,
@@ -192,11 +193,11 @@ board. To calibrate one board of a pool, call
 have a current correction.
 
 Calibration temporarily routes the sensors to the reference input, measures
-their relative phase at a fixed gain, then restores each sensor’s feed and gain.
+their relative phase at a fixed gain, then restores each sensor's feed and gain.
 During reception, the SDK uses the gain recorded during each packet's training
 field to correct for gain-dependent phase shifts. A sensor whose gain changed
 during training is left out of the calibrated estimate. Use ``selection.configure()`` to change settings during reception.
-Recalibrate after changing channel. Analog bandwidth changes preserve calibration. Each board has its own phase reference.
+Recalibrate after changing the channel. Analog bandwidth changes preserve calibration. Each board has its own phase reference.
 
 ``pool.wifi_iq.apply_calibration(cluster)`` returns the corrected common
 training field. Pass ``"spatial"`` as the second argument for the spatial
@@ -207,7 +208,7 @@ through the reference feed have no correction.
 Demos
 -----
 
-Run either demo from the SDK checkout. Both use the same **RX** drawer. Choose the channel, antenna feed,
+Two demos in the SDK checkout use this mode. Both have the same **RX** drawer. Choose the channel, antenna feed,
 gain mode and analog filter there. Select **Automatic** to let each sensor set its gain, or **Manual** to set
 a common **RX Gain**. Under **Packet capture**, select the
 capture duration, packet rate limit and which sensors can trigger a shared capture.
