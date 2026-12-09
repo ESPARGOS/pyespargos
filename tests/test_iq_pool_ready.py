@@ -27,7 +27,7 @@ def test_reference_readiness_and_capture_generation():
         def emit(antenna, flag, generation, offset=0):
             handler = board.subscribe_sensor_messages.call_args.args[1]
             packet = SimpleNamespace(flags=flag, config_generation=generation, capture_chunk_offset=offset, fire_time_ns=1000 * antenna, producer_wake_write_ptr=1, decode_iq=lambda: source[256 * offset : 256 * (offset + 1)])
-            handler(SimpleNamespace(antenna_id=antenna, payload=packet))
+            handler(SimpleNamespace(sensor_index=antenna, payload=packet))
 
         def arm(config):
             if config["trigger"]["mode"] == "reference":

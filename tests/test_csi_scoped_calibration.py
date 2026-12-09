@@ -3,7 +3,7 @@ from unittest.mock import patch, Mock
 from types import SimpleNamespace
 import numpy as np
 from espargos.hardware.control_legacy import LegacyControllerResources
-from espargos.calibration import Antenna, Calibration, CalibrationGroup, AntennaCorrection, CalibrationState
+from espargos.calibration import Sensor, Calibration, CalibrationGroup, SensorCorrection, CalibrationState
 from espargos.wifi.native.scoped_calibration import channels, estimate, apply_csi, states, calibrate
 from espargos.wifi.transceiver import CalibrationError
 from espargos.wifi import processing as csi_processing
@@ -41,8 +41,8 @@ class ScopedCSITests(unittest.TestCase):
             estimate(clusters[:4], positions, 6, 0)
 
     def test_apply_and_scope(self):
-        state = CalibrationState(Antenna("a", 2), "rx", 2437e6, 20e6, 3, 4, (("mode", "wifi"), ("primary", 6), ("secondary", 0)))
-        correction = AntennaCorrection(state, 0.7, 12e-9)
+        state = CalibrationState(Sensor("a", 2), "rx", 2437e6, 20e6, 3, 4, (("mode", "wifi"), ("primary", 6), ("secondary", 0)))
+        correction = SensorCorrection(state, 0.7, 12e-9)
         result = Calibration((CalibrationGroup((correction,)),))
         for fmt in ["lltf", "ht20", "he20"]:
             from espargos.wifi.native.scoped_calibration import frequencies
@@ -64,7 +64,7 @@ class ScopedCSITests(unittest.TestCase):
         b._resources = LegacyControllerResources(b.control)
         b.host = "a"
         b.api_version = (5, 0)
-        b.revision.antenna_id_to_row_col = lambda a: divmod(a, 4)
+        b.revision.sensor_index_to_row_col = lambda a: divmod(a, 4)
         config = {"channel-primary": 6, "channel-secondary": 0, "calib-mode": 1}
         override = {"override_active": True, "channel-primary": [1] * 4 + [11] * 4, "channel-secondary": [0] * 8}
         b.wifi_rx.get_config.return_value = config.copy()
@@ -73,7 +73,7 @@ class ScopedCSITests(unittest.TestCase):
         b.wifi_rx.get_mac_filter.return_value = {"enable": True, "mac": "x"}
         b.control.get_json.return_value = {"sensors": [{"applied_mode": "wifi", "boot_id": 5} for _ in range(8)]}
         b.control.get_json.side_effect = lambda path: {"mode": "wifi_iq"} if path == "get_controller_mode" else b.control.get_json.return_value
-        p = SimpleNamespace(boards=[b], _association_epoch=0, _wifi_calibration_epoch=0, _wifi_calibration_epochs={Antenna("a", a): 0 for a in range(8)}, _gain_phase_enabled=True, _owner=SimpleNamespace(calibrations=Calibration()))
+        p = SimpleNamespace(boards=[b], _association_epoch=0, _wifi_calibration_epoch=0, _wifi_calibration_epochs={Sensor("a", a): 0 for a in range(8)}, _gain_phase_enabled=True, _owner=SimpleNamespace(calibrations=Calibration()))
 
         from espargos import ClockGroup
 
@@ -91,7 +91,7 @@ class ScopedCSITests(unittest.TestCase):
             p._association_epoch += 1
             if kw.get("invalidate_scoped", True):
                 p._wifi_calibration_epoch += 1
-                for a in kw.get("antennas", p._wifi_calibration_epochs):
+                for a in kw.get("sensors", p._wifi_calibration_epochs):
                     p._wifi_calibration_epochs[a] = p._wifi_calibration_epoch
 
         p._invalidate_association_timebase = invalidate
@@ -116,51 +116,51 @@ class ScopedCSITests(unittest.TestCase):
         before = states(p)
         b.wifi_rx.get_channel_overrides.return_value["channel-primary"][0] = 3
         after = states(p)
-        self.assertNotEqual(before[Antenna("a", 0)], after[Antenna("a", 0)])
+        self.assertNotEqual(before[Sensor("a", 0)], after[Sensor("a", 0)])
         for a in range(1, 8):
-            self.assertEqual(before[Antenna("a", a)], after[Antenna("a", a)])
+            self.assertEqual(before[Sensor("a", a)], after[Sensor("a", a)])
         b.wifi_rx.get_channel_overrides.return_value["channel-primary"][0] = 1
         restored = states(p)
-        self.assertNotEqual(before[Antenna("a", 0)], restored[Antenna("a", 0)])
+        self.assertNotEqual(before[Sensor("a", 0)], restored[Sensor("a", 0)])
 
     def test_mode_round_trip_invalidates_only_that_sensor(self):
         p, b = self.fake_pool()
         before = states(p)
         b.control.get_json.return_value["sensors"][2]["applied_mode"] = "iq_rx"
-        self.assertNotIn(Antenna("a", 2), states(p))
+        self.assertNotIn(Sensor("a", 2), states(p))
         b.control.get_json.return_value["sensors"][2]["applied_mode"] = "wifi"
         after = states(p)
-        self.assertNotEqual(before[Antenna("a", 2)], after[Antenna("a", 2)])
+        self.assertNotEqual(before[Sensor("a", 2)], after[Sensor("a", 2)])
         for a in range(8):
             if a != 2:
-                self.assertEqual(before[Antenna("a", a)], after[Antenna("a", a)])
+                self.assertEqual(before[Sensor("a", a)], after[Sensor("a", a)])
 
     def test_groups_and_restore(self):
         p, b = self.fake_pool()
-        selected = [Antenna("a", a) for a in [0, 2, 5]]
+        selected = [Sensor("a", a) for a in [0, 2, 5]]
         with patch("espargos.wifi.native.scoped_calibration.compute_reference_path_delays", return_value=np.zeros((1, 2, 4))), patch(
             "espargos.wifi.native.scoped_calibration.estimate", side_effect=lambda c, pos, p, s: (np.zeros(len(pos)), np.zeros(len(pos)))
         ):
-            result = calibrate(p, antennas=selected, duration=0.001)
+            result = calibrate(p, sensors=selected, duration=0.001)
         self.assertEqual([len(g.corrections) for g in result.groups], [2, 1])
         self.assertTrue(result.covers(states(p)[a] for a in selected))
-        self.assertFalse(result.covers([states(p)[Antenna("a", 1)]]))
+        self.assertFalse(result.covers([states(p)[Sensor("a", 1)]]))
         b.wifi_rx.set_rf_switch.assert_called_with(2)
         b.wifi_rx.set_reference_config.assert_called_with({"channel-primary": 6, "channel-secondary": 0})
         b.wifi_rx.set_channel_overrides.assert_not_called()
 
     def test_reference_capture_keeps_active_groups_and_timing(self):
         p, board = self.fake_pool()
-        antennas = [Antenna("a", i) for i in range(4)]
+        antennas = [Sensor("a", i) for i in range(4)]
         with patch("espargos.wifi.native.scoped_calibration.compute_reference_path_delays", return_value=np.zeros((1, 2, 4))), patch(
             "espargos.wifi.native.scoped_calibration.estimate", side_effect=lambda c, pos, p, s: (np.zeros(len(pos)), np.zeros(len(pos)))
         ):
-            left = calibrate(p, antennas=antennas[:2], duration=0.001)
-            right = calibrate(p, antennas=antennas[2:], duration=0.001)
+            left = calibrate(p, sensors=antennas[:2], duration=0.001)
+            right = calibrate(p, sensors=antennas[2:], duration=0.001)
             active = p._owner.calibrations = left.merge(right)
             times = dict(p._measured_times)
             p._refresh_dense_calibration.reset_mock()
-            reference = calibrate(p, antennas=antennas[1:3], duration=0.001, reference_only=True)
+            reference = calibrate(p, sensors=antennas[1:3], duration=0.001, reference_only=True)
             result = left.align(right, using=reference)
         result.require_coherent([states(p)[a] for a in antennas])
         self.assertIs(p._owner.calibrations, active)
@@ -168,13 +168,13 @@ class ScopedCSITests(unittest.TestCase):
         p._refresh_dense_calibration.assert_not_called()
         board.wifi_rx.set_rf_switch.assert_called_with(2)
         with self.assertRaisesRegex(ValueError, "same channel"):
-            calibrate(p, antennas=[antennas[0], Antenna("a", 7)], reference_only=True)
+            calibrate(p, sensors=[antennas[0], Sensor("a", 7)], reference_only=True)
 
     def test_failure_restores_without_publishing(self):
         p, b = self.fake_pool()
         with patch("espargos.wifi.native.scoped_calibration.compute_reference_path_delays", return_value=np.zeros((1, 2, 4))), patch("espargos.wifi.native.scoped_calibration.estimate", side_effect=CalibrationError("missing")):
             with self.assertRaises(CalibrationError):
-                calibrate(p, antennas=list(states(p)), duration=0.001)
+                calibrate(p, sensors=list(states(p)), duration=0.001)
         self.assertFalse(p._owner.calibrations.groups)
         b.wifi_rx.set_rf_switch.assert_called_with(2)
         b.wifi_rx.set_mac_filter.assert_called_with({"enable": True, "mac": "x"})
@@ -185,10 +185,10 @@ class ClusterApplicationTests(unittest.TestCase):
     def test_mask_and_channel_checks(self):
         from espargos.wifi.native.scoped_calibration import WiFiPacketCalibrations
 
-        state = CalibrationState(Antenna("a", 2), "rx", 2437e6, 20e6, 3, 4, (("mode", "wifi"), ("primary", 6), ("secondary", 0)))
-        correction = AntennaCorrection(state, 0.4, 1e-9)
+        state = CalibrationState(Sensor("a", 2), "rx", 2437e6, 20e6, 3, 4, (("mode", "wifi"), ("primary", 6), ("secondary", 0)))
+        correction = SensorCorrection(state, 0.4, 1e-9)
         result = Calibration((CalibrationGroup((correction,)),))
-        board = SimpleNamespace(host="a", revision=SimpleNamespace(antenna_id_to_row_col=lambda a: divmod(a, 4)))
+        board = SimpleNamespace(host="a", revision=SimpleNamespace(sensor_index_to_row_col=lambda a: divmod(a, 4)))
         pool = SimpleNamespace(boards=[board])
         raw = np.ones((1, 2, 4, len(csi_processing.get_frequencies_lltf(6))), complex)
         cluster = SimpleNamespace(primary_channel=6, secondary_channel_relative=0, completion=np.ones((1, 2, 4), bool), has_lltf=True, deserialize_csi_lltf=lambda: raw)

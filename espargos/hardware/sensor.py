@@ -68,7 +68,7 @@ __all__ = [
     "SensorPacket",
     "decode_sensor_message",
     "get_sensor_message_type_header",
-    "uid_to_antenna_id",
+    "uid_to_sensor_index",
 ]
 
 SENSOR_PACKET_TYPE_HEADER = 0xDECAFBAD
@@ -107,7 +107,7 @@ _FRAGMENT_HEADER = struct.Struct("<IHBB")
 assert ctypes.sizeof(SensorFragmentHeader) == _FRAGMENT_HEADER.size == 8
 
 
-def uid_to_antenna_id(uid: int) -> int:
+def uid_to_sensor_index(uid: int) -> int:
     """Extract the originating antenna ID encoded in a message UID."""
 
     return (int(uid) >> SENSOR_UID_ANTENNA_SHIFT) & SENSOR_UID_ANTENNA_MASK
@@ -121,8 +121,8 @@ class SensorFragment:
     payload: bytes
 
     @property
-    def antenna_id(self) -> int:
-        return uid_to_antenna_id(self.uid)
+    def sensor_index(self) -> int:
+        return uid_to_sensor_index(self.uid)
 
     @property
     def size(self) -> int:
@@ -163,7 +163,7 @@ class SensorPacket:
             end = offset + size
             if end > len(raw):
                 raise ValueError("Sensor fragment exceeds packet boundary")
-            owner = uid_to_antenna_id(uid)
+            owner = uid_to_sensor_index(uid)
             if antenna is None:
                 antenna = owner
             elif owner != antenna:
@@ -174,8 +174,8 @@ class SensorPacket:
         raise ValueError("Sensor packet terminator missing")
 
     @property
-    def antenna_id(self) -> int | None:
-        return self.fragments[0].antenna_id if self.fragments else None
+    def sensor_index(self) -> int | None:
+        return self.fragments[0].sensor_index if self.fragments else None
 
 
 _PayloadT = TypeVar("_PayloadT")
@@ -185,7 +185,7 @@ _DecodedT = TypeVar("_DecodedT")
 @dataclass(frozen=True)
 class SensorMessage(Generic[_PayloadT]):
     uid: int
-    antenna_id: int
+    sensor_index: int
     payload: _PayloadT
 
 
@@ -231,7 +231,7 @@ class SensorMessageReassembler:
 
             if fragment.total_fragments == 1:
                 self._entries.pop(uid, None)
-                completed_messages.append(SensorMessage(uid, fragment.antenna_id, bytes(fragment.payload)))
+                completed_messages.append(SensorMessage(uid, fragment.sensor_index, bytes(fragment.payload)))
                 continue
 
             entry = self._entries.get(uid)
@@ -244,7 +244,7 @@ class SensorMessageReassembler:
             parts[fragment.fragment_index] = bytes(fragment.payload)
             if len(parts) == fragment.total_fragments:
                 payload = b"".join(parts[index] for index in range(fragment.total_fragments))
-                completed_messages.append(SensorMessage(uid, fragment.antenna_id, payload))
+                completed_messages.append(SensorMessage(uid, fragment.sensor_index, payload))
                 del self._entries[uid]
 
         return completed_messages

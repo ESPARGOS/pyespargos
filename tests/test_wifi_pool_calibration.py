@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import numpy as np
-from espargos.calibration import Antenna, CalibrationState
+from espargos.calibration import Sensor, CalibrationState
 from espargos.wifi.native.calibration import CSICalibration
 from espargos.wifi.native.scoped_calibration import calibrate, states
 from espargos.wifi.transceiver import CalibrationError
@@ -17,14 +17,14 @@ class WiFiPoolCalibrationTests(unittest.TestCase):
         self.boards = []
         for i in range(2):
             board = Mock(host=f"board{i}", api_version=(4, 4))
-            board.revision.antenna_id_to_row_col.side_effect = lambda a: (a // 4, a % 4)
+            board.revision.sensor_index_to_row_col.side_effect = lambda a: (a // 4, a % 4)
             board.revision.calib_trace_delays = np.arange(8).reshape(2, 4) * 0.1e-9
             board.wifi_rx.get_config.return_value = {"channel-primary": 5, "channel-secondary": 0}
             board.iq.get_config.return_value = {"modes": ["wifi"] * 8}
             self.boards.append(board)
         shape = (2, 2, 4)
         self.model = CSICalibration(self.boards, 5, 0, np.arange(16).reshape(shape) * 1e-8, np.arange(16).reshape(shape) * 0.2, board_cable_lengths=[0, 1.5], board_cable_vfs=[0.76, 0.76])
-        self.before = {Antenna(b.host, a): CalibrationState(Antenna(b.host, a), "rx", 2432e6, 20e6, 10, 1, (("mode", "wifi"), ("primary", 5), ("secondary", 0), ("gain_phase", True))) for b in self.boards for a in range(8)}
+        self.before = {Sensor(b.host, a): CalibrationState(Sensor(b.host, a), "rx", 2432e6, 20e6, 10, 1, (("mode", "wifi"), ("primary", 5), ("secondary", 0), ("gain_phase", True))) for b in self.boards for a in range(8)}
         from clock_group_helpers import connected_pool
         from espargos.wifi.transceiver import WiFiTransceiver
 
@@ -37,7 +37,7 @@ class WiFiPoolCalibrationTests(unittest.TestCase):
             b.wifi_rx.get_config.return_value["calib-mode"] = 1
 
     def measure(self):
-        return calibrate(self.receiver, antennas=self.before.keys(), duration=0.001, **self.cables)
+        return calibrate(self.receiver, sensors=self.before.keys(), duration=0.001, **self.cables)
 
     def test_one_measurement_preserves_array_model_and_scoped_response(self):
         def offsets(clusters, positions, primary, secondary):
@@ -56,7 +56,7 @@ class WiFiPoolCalibrationTests(unittest.TestCase):
 
     def test_first_array_position_is_the_time_origin_on_rotated_boards(self):
         for board in self.boards:
-            board.revision.antenna_id_to_row_col.side_effect = lambda a: divmod(7 - a, 4)
+            board.revision.sensor_index_to_row_col.side_effect = lambda a: divmod(7 - a, 4)
         with patch("espargos.wifi.native.scoped_calibration.states", return_value=self.before), patch("espargos.wifi.native.scoped_calibration.estimate", return_value=(np.arange(16), np.zeros(16))) as estimate:
             self.measure()
         self.assertEqual(estimate.call_args.args[1][0], (0, 0, 0))
@@ -82,7 +82,7 @@ class WiFiPoolCalibrationTests(unittest.TestCase):
     def test_api3_states_do_not_require_iq_or_channel_override_endpoints(self):
         board = self.boards[0]
         board.api_version = (3, 0)
-        receiver = SimpleNamespace(boards=[board], _gain_phase_enabled=True, _wifi_calibration_epochs={Antenna(board.host, a): 1 for a in range(8)})
+        receiver = SimpleNamespace(boards=[board], _gain_phase_enabled=True, _wifi_calibration_epochs={Sensor(board.host, a): 1 for a in range(8)})
         current = states(receiver)
         self.assertEqual(len(current), 8)
         self.assertTrue(all(s.boot_id == 0 for s in current.values()))

@@ -6,7 +6,7 @@ from types import MappingProxyType
 
 import numpy as np
 
-from espargos.calibration import Antenna, CalibrationState
+from espargos.calibration import Sensor, CalibrationState
 from espargos.steering import Beamspace, Weights, antenna_weight
 
 from .sources import Stream
@@ -17,21 +17,21 @@ from .waveforms import CW, IQSamples, Waveform, SAMPLE_RATE, _finite
 class _SignalSettings:
     waveform: Waveform | Stream
     amplitude: float
-    antennas: tuple
+    sensors: tuple
     steering: object = None
     delay_samples: object = None
 
     def __post_init__(self):
         delays = {a: _finite(value, "delay_samples") for a, value in (self.delay_samples or {}).items()}
-        if any(a not in self.antennas or abs(value) > 8192 for a, value in delays.items()):
-            raise ValueError("Delays must address this beam’s antennas and lie within ±8192 samples")
+        if any(a not in self.sensors or abs(value) > 8192 for a, value in delays.items()):
+            raise ValueError("Delays must address this beam’s sensors and lie within ±8192 samples")
         if isinstance(self.waveform, Stream) and any(delays.values()):
             raise ValueError("Per-antenna sample delays require a looped waveform")
         object.__setattr__(self, "delay_samples", MappingProxyType(delays))
 
 
 class TXSignal:
-    """A repeating or streamed waveform assigned to a set of antennas."""
+    """A repeating or streamed waveform assigned to a set of sensors."""
 
     def __init__(self, collection, settings):
         self._collection, self._settings = collection, settings
@@ -40,15 +40,15 @@ class TXSignal:
         with self._collection.transmitter.update():
             if self is not self._collection._stream_beam and self not in self._collection:
                 raise ValueError("This signal has been removed")
-            if "antennas" in settings:
-                settings["antennas"] = self._collection._antennas(settings["antennas"])
+            if "sensors" in settings:
+                settings["sensors"] = self._collection._sensors(settings["sensors"])
             if "waveform" in settings and isinstance(settings["waveform"], Stream) != isinstance(self.waveform, Stream):
                 raise ValueError("Configure the live stream separately from cyclic beams")
             self._settings = replace(self._settings, **settings)
 
     @property
     def delay_samples(self):
-        """Cyclic delay per antenna, in playback samples. Omitted antennas use zero."""
+        """Cyclic delay per antenna, in playback samples. Omitted sensors use zero."""
         return self._settings.delay_samples
 
     @delay_samples.setter
@@ -67,8 +67,8 @@ class TXSignal:
                 self._collection._items.remove(self)
 
     @property
-    def antennas(self):
-        return self._settings.antennas
+    def sensors(self):
+        return self._settings.sensors
 
     @property
     def waveform(self):
@@ -120,28 +120,28 @@ class TXSignals:
 
     def _assigned_to(self, antenna):
         """Return signals in the beam slot order used by this sensor."""
-        return tuple(signal for signal in self._sources() if antenna in signal.antennas)
+        return tuple(signal for signal in self._sources() if antenna in signal.sensors)
 
-    def _antennas(self, antennas):
+    def _sensors(self, sensors):
         tx = self.transmitter
-        available = {Antenna(b.host, a) for b in tx.boards for a in range(8)}
-        if antennas is None:
-            antennas = [Antenna(b.host, a) for i, b in enumerate(tx.boards) for a, mode in enumerate(tx.states[i]["modes"]) if mode == "iq_tx"]
-        elif hasattr(antennas, "antennas"):
-            antennas = antennas.antennas
-        result = tuple(dict.fromkeys(antennas))
+        available = {Sensor(b.host, a) for b in tx.boards for a in range(8)}
+        if sensors is None:
+            sensors = [Sensor(b.host, a) for i, b in enumerate(tx.boards) for a, mode in enumerate(tx.states[i]["modes"]) if mode == "iq_tx"]
+        elif hasattr(sensors, "sensors"):
+            sensors = sensors.sensors
+        result = tuple(dict.fromkeys(sensors))
         if not result or not set(result) <= available:
-            raise ValueError("Select antennas belonging to this pool")
+            raise ValueError("Select sensors belonging to this pool")
         return result
 
-    def add(self, *, waveform, amplitude=0.1, antennas=None, steering=None, delay_samples=None):
+    def add(self, *, waveform, amplitude=0.1, sensors=None, steering=None, delay_samples=None):
         if isinstance(waveform, Stream):
             raise ValueError("Configure the live beam with tx.configure_stream()")
-        return self._add(waveform, amplitude, antennas, steering, delay_samples)
+        return self._add(waveform, amplitude, sensors, steering, delay_samples)
 
-    def _add(self, waveform, amplitude, antennas, steering, delay_samples=None):
+    def _add(self, waveform, amplitude, sensors, steering, delay_samples=None):
         with self.transmitter.update():
-            signal = TXSignal(self, _SignalSettings(waveform, amplitude, self._antennas(antennas), steering, delay_samples))
+            signal = TXSignal(self, _SignalSettings(waveform, amplitude, self._sensors(sensors), steering, delay_samples))
             if isinstance(waveform, Stream):
                 self._stream_beam = signal
             else:
@@ -193,24 +193,24 @@ class TXSignals:
             finally:
                 self._editing = False
 
-    def _check_beam_calibration(self, antennas=None, preparing=False):
+    def _check_beam_calibration(self, sensors=None, preparing=False):
         """Geometric beams need a common TX reference, raw weights do not."""
         tx = self.transmitter
         calibration = tx.owner.calibrations
-        sensors = {Antenna(b.host, a): tx.states[bi]["sensors"][a] for bi, b in enumerate(tx.boards) for a in range(8)}
+        sensor_states = {Sensor(b.host, a): tx.states[bi]["sensors"][a] for bi, b in enumerate(tx.boards) for a in range(8)}
         known = {c.state.antenna for g in calibration.phase_delay_groups for c in g.corrections if c.state.direction == "tx"}
         for signal in self._sources():
             if not isinstance(signal.steering, Beamspace):
                 continue
-            members = set(signal.antennas)
-            if antennas is not None and not members.intersection(antennas):
+            members = set(signal.sensors)
+            if sensors is not None and not members.intersection(sensors):
                 continue
             if members:
                 tx.owner.master_for(tx.owner._selected_clock(members))
             # Waveforms are normally prepared before the first calibration.
             if preparing and not members.intersection(known):
                 continue
-            states = [CalibrationState.from_tx_status(a.host, sensors[a]) for a in signal.antennas]
+            states = [CalibrationState.from_tx_status(a.host, sensor_states[a]) for a in signal.sensors]
             calibration.require_coherent(states)
 
     def _compile(self):
@@ -226,13 +226,13 @@ class TXSignals:
                 raise ValueError("amplitude must lie between 0 and 1")
             if s.steering is not None and not isinstance(s.steering, (Beamspace, Weights)):
                 raise TypeError("steering must be Beamspace, Weights, or None")
-            targets.update(s.antennas)
+            targets.update(s.sensors)
         plans = []
         for i, board in enumerate(tx.boards):
             rate = tx.states[i].get("sample_rate_hz", SAMPLE_RATE)
             groups = {}
             for a in range(8):
-                antenna = Antenna(board.host, a)
+                antenna = Sensor(board.host, a)
                 assigned = self._assigned_to(antenna)
                 if not assigned and antenna not in self._targets:
                     continue
@@ -245,14 +245,14 @@ class TXSignals:
                     raise ValueError(f"{antenna}: at most {limit} cyclic signals can contribute to one sensor")
                 groups.setdefault(assigned, []).append(a)
             board_plan = []
-            for assigned, antennas in groups.items():
+            for assigned, sensors in groups.items():
                 records = []
                 total = np.zeros(8)
                 for signal in assigned:
                     s = signal._settings
                     weights = np.zeros(8, complex)
-                    for a in antennas:
-                        antenna = Antenna(board.host, a)
+                    for a in sensors:
+                        antenna = Sensor(board.host, a)
                         position = None if not isinstance(s.steering, Beamspace) or tx.positions is None else tx.positions[i, a]
                         weights[a] = antenna_weight(
                             s.steering,
@@ -268,14 +268,14 @@ class TXSignals:
                         recipe = {"type": "stream", "samples": self._samples}
                     else:
                         recipe = s.waveform.recipe(self._samples, sample_rate_hz=rate)
-                    record = dict(waveform={**recipe, "amplitude": 1.0, "antennas": antennas}, real=weights.real.tolist(), imag=weights.imag.tolist())
+                    record = dict(waveform={**recipe, "amplitude": 1.0, "antennas": sensors}, real=weights.real.tolist(), imag=weights.imag.tolist())
                     if s.delay_samples:
-                        record["delay_samples"] = [s.delay_samples.get(Antenna(board.host, a), 0.0) for a in range(8)]
+                        record["delay_samples"] = [s.delay_samples.get(Sensor(board.host, a), 0.0) for a in range(8)]
                     records.append((s.waveform, record))
                 if np.any(total > 1.000001):
                     raise ValueError("Sum of signal amplitude × weight magnitude must not exceed 1 per sensor")
                 if not records:
-                    records = [(CW(), dict(waveform=dict(type="cw", frequency_hz=0, samples=self._samples, amplitude=0, antennas=antennas), real=[1.0] * 8, imag=[0.0] * 8))]
-                board_plan.append((antennas, records))
+                    records = [(CW(), dict(waveform=dict(type="cw", frequency_hz=0, samples=self._samples, amplitude=0, sensors=sensors), real=[1.0] * 8, imag=[0.0] * 8))]
+                board_plan.append((sensors, records))
             plans.append(board_plan)
         return plans, targets

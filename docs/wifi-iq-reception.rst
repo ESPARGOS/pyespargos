@@ -51,7 +51,7 @@ dispatch thread. Copy or queue the reports you want to process later::
            print("No packets on channel 6")
        else:
            packet = report.payload
-           print(report.antenna_id, packet.source_mac, packet.samples.shape)
+           print(report.sensor_index, packet.source_mac, packet.samples.shape)
 
 ``samples`` contains complex ADC counts. A metadata-only report has no
 samples. To use :doc:`packet-decoders` directly, pass ``packet.raw``, which

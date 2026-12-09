@@ -130,7 +130,7 @@ class ConfigurationTests(unittest.TestCase):
         board.control.get_json = lambda path: {"override_active": True, "channel-primary": [1] * 8, "channel-secondary": [0] * 8}
         board.control.command = Mock()
         with Pool([board]) as pool:
-            pool.select(antennas=[2, 5]).configure(channel=6, secondary_channel=-1)
+            pool.select(sensors=[2, 5]).configure(channel=6, secondary_channel=-1)
             path, actual = board.control.command.call_args.args
             self.assertEqual(path, "set_wifi_channel_overrides")
             self.assertEqual(actual["channel-primary"], [1, 1, 6, 1, 1, 6, 1, 1])
@@ -142,6 +142,6 @@ class ConfigurationTests(unittest.TestCase):
         board = SimpleNamespace(host="wifi", wifi_rx=SimpleNamespace(set_channel_overrides=Mock(side_effect=OSError("lost reply"))))
         receiver = SimpleNamespace(boards=[board], invalidate_calibration=Mock())
         with self.assertRaises(OSError):
-            WiFiTransceiver.set_wifi_channel_overrides(receiver, {"channel-primary": [6] * 8}, board_index=0, antennas=[2, 5])
-        invalidated = receiver.invalidate_calibration.call_args.kwargs["antennas"]
-        self.assertEqual([a.antid for a in invalidated], [2, 5])
+            WiFiTransceiver.set_wifi_channel_overrides(receiver, {"channel-primary": [6] * 8}, board_index=0, sensors=[2, 5])
+        invalidated = receiver.invalidate_calibration.call_args.kwargs["sensors"]
+        self.assertEqual([a.index for a in invalidated], [2, 5])

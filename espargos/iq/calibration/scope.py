@@ -2,23 +2,23 @@
 
 import numpy as np
 
-from espargos.calibration import Antenna
+from espargos.calibration import Sensor
 
 
 class CalibrationScope:
-    def __init__(self, receiver, antennas=None):
+    def __init__(self, receiver, sensors=None):
         self.receiver = receiver
         self.boards = receiver.boards
-        available = {Antenna(b.host, a) for b in self.boards for a in range(8)}
-        self.antennas = available if antennas is None else set(antennas)
-        if not self.antennas or not self.antennas <= available:
-            raise ValueError("Select IQ antennas belonging to this pool")
-        self.ids = [[a for a in range(8) if Antenna(b.host, a) in self.antennas] for b in self.boards]
+        available = {Sensor(b.host, a) for b in self.boards for a in range(8)}
+        self.sensors = available if sensors is None else set(sensors)
+        if not self.sensors or not self.sensors <= available:
+            raise ValueError("Select IQ sensors belonging to this pool")
+        self.ids = [[a for a in range(8) if Sensor(b.host, a) in self.sensors] for b in self.boards]
         self.active = [bi for bi, ids in enumerate(self.ids) if ids]
         self.pairs = [(bi, a) for bi in self.active for a in self.ids[bi]]
         self.mask = np.zeros((len(self.boards), 2, 4), bool)
         for bi, a in self.pairs:
-            self.mask[bi, *self.boards[bi].revision.antenna_id_to_row_col(a)] = True
+            self.mask[bi, *self.boards[bi].revision.sensor_index_to_row_col(a)] = True
 
     def modes(self, bi, saved, mode="iq_rx"):
         return [mode if a in self.ids[bi] else m for a, m in enumerate(saved)]

@@ -72,7 +72,7 @@ def main():
         for group in result.select(direction="tx").groups:
             for correction in group.corrections:
                 state = correction.state
-                print(f"{state.antenna.host} / {state.antenna.antid}: " f"{correction.phase_rad * 180 / 3.141592653589793:.2f} degrees, " f"{correction.delay_s * state.sample_rate_hz:.4f} samples")
+                print(f"{state.antenna.host} / {state.antenna.index}: " f"{correction.phase_rad * 180 / 3.141592653589793:.2f} degrees, " f"{correction.delay_s * state.sample_rate_hz:.4f} samples")
         print(f"Validated {args.method} calibration: {result.diagnostics}")
         print(f"Calibration completed in {elapsed:.2f} seconds.")
         print("TX is calibrated and silent. Use Start on the IQ Transmission page to resume.")

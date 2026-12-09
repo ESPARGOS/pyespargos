@@ -19,7 +19,7 @@ class IQGroupResponse:
         for correction in group.corrections:
             state = correction.state
             bi, revision = by_host[state.antenna.host]
-            pos = bi, *revision.antenna_id_to_row_col(state.antenna.antid)
+            pos = bi, *revision.sensor_index_to_row_col(state.antenna.index)
             self.epochs[pos] = state.epoch
             self.phase[pos] = correction.phase_rad
             self.delay[pos] = correction.delay_s

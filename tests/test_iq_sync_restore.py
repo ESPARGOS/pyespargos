@@ -9,7 +9,7 @@ import pytest
 from espargos.hardware.control_legacy import LegacyControllerResources
 from espargos.iq.calibration.reference import reference_session
 from espargos.iq.calibration.scope import CalibrationScope
-from espargos.calibration import Antenna
+from espargos.calibration import Sensor
 from espargos.revisions import EspargosOne
 
 
@@ -41,7 +41,7 @@ def test_scoped_reference_restores_board_and_master(fail, other_role, initially_
 
     array.control.post_json.side_effect = write
     pool = SimpleNamespace(boards=boards, master_board=master, _reference_lock=Lock(), _calibrating=False)
-    scope = CalibrationScope(pool, [Antenna("array", 3)])
+    scope = CalibrationScope(pool, [Sensor("array", 3)])
 
     def acquire():
         with reference_session(pool, scope=scope) as (center, rate):

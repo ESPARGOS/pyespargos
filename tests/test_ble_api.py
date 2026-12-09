@@ -152,7 +152,7 @@ class ReceiverTests(unittest.TestCase):
         handle = self.board.ble.subscribe_packets(seen.append)
         self.board.emit(5, crc=False)
         self.assertIsInstance(seen[0].payload, BLEPacket)
-        self.assertEqual(seen[0].antenna_id, 5)
+        self.assertEqual(seen[0].sensor_index, 5)
         self.assertFalse(seen[0].payload.crc_valid)
         self.board.ble.unsubscribe(handle)
 

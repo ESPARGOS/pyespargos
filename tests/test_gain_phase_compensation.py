@@ -26,8 +26,8 @@ class _FakePool:
 
 
 class _Revision:
-    def antenna_id_to_row_col(self, antenna_id):
-        return divmod(antenna_id, 4)
+    def sensor_index_to_row_col(self, sensor_index):
+        return divmod(sensor_index, 4)
 
 
 class IQGainPhaseTests(unittest.TestCase):
@@ -47,13 +47,13 @@ class IQGainPhaseTests(unittest.TestCase):
             sample_rx_gain=lambda: gain_pattern,
         )
         cluster = IQCluster(1, [_Revision()], gain_phase_compensation=True)
-        cluster.add_message(0, SimpleNamespace(antenna_id=0, payload=payload))
+        cluster.add_message(0, SimpleNamespace(sensor_index=0, payload=payload))
 
         np.testing.assert_allclose(cluster.iq[0, 0, 0], 1.0, atol=2e-6)
         np.testing.assert_array_equal(cluster.sample_rx_gain[0, 0, 0], gain_pattern)
 
         raw_cluster = IQCluster(2, [_Revision()], gain_phase_compensation=False)
-        raw_cluster.add_message(0, SimpleNamespace(antenna_id=0, payload=payload))
+        raw_cluster.add_message(0, SimpleNamespace(sensor_index=0, payload=payload))
         np.testing.assert_array_equal(raw_cluster.iq[0, 0, 0], received)
 
     def test_cluster_keeps_finite_iq_when_all_gain_metadata_is_invalid(self):
@@ -66,7 +66,7 @@ class IQGainPhaseTests(unittest.TestCase):
         )
 
         cluster = IQCluster(3, [_Revision()], gain_phase_compensation=True)
-        cluster.add_message(0, SimpleNamespace(antenna_id=0, payload=payload))
+        cluster.add_message(0, SimpleNamespace(sensor_index=0, payload=payload))
 
         np.testing.assert_array_equal(cluster.iq[0, 0, 0], received)
         np.testing.assert_array_equal(cluster.sample_rx_gain[0, 0, 0], invalid_gains)

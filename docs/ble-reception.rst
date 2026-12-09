@@ -110,7 +110,7 @@ Use ``packet.samples`` for the complex ADC samples in capture order.
   Check ``packet.crc_valid`` separately to confirm its CRC. The record keeps up
   to 32 decoded bytes, so the advertising name may be absent or incomplete.
 * ``cluster.board_index`` identifies the board that saw the event.
-  ``cluster.get_packet(cluster.board_index, antenna_id)`` returns that
+  ``cluster.get_packet(cluster.board_index, sensor_index)`` returns that
   antenna's packet or ``None``. Two boards in one pool report events
   independently. BLE events and phase estimates are board-local.
 * ``board.ble.subscribe_packets(callback)`` delivers

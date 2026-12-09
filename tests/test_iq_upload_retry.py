@@ -18,10 +18,10 @@ class UploadTests(unittest.TestCase):
         self.tx.uploaded = {}
         self.tx._wait_generation = Mock()
         self.words = np.zeros(1024, dtype="<u4")
-        self.antennas = [2, 3]
+        self.sensors = [2, 3]
 
     def upload(self):
-        self.tx._upload(0, 0, self.words, self.antennas)
+        self.tx._upload(0, 0, self.words, self.sensors)
 
     def test_lost_chunk_restarts_transfer_and_only_then_caches(self):
         self.tx._wait_generation.side_effect = [_SensorTXError(self.board, 2, 0x103), None]
@@ -43,5 +43,5 @@ class UploadTests(unittest.TestCase):
         with patch("espargos.iq.tx.transmitter.secrets.randbits", side_effect=[101, 102]):
             self.upload()
         self.assertEqual(self.board.control.fetch.call_count, 4)
-        self.tx._wait_generation.assert_called_once_with(self.board, 102, self.antennas)
-        self.assertEqual(set(self.tx.uploaded), {(0, a, 0) for a in self.antennas})
+        self.tx._wait_generation.assert_called_once_with(self.board, 102, self.sensors)
+        self.assertEqual(set(self.tx.uploaded), {(0, a, 0) for a in self.sensors})

@@ -13,8 +13,8 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 class _Revision:
     @staticmethod
-    def antenna_id_to_row_col(antenna_id):
-        return divmod(antenna_id, 4)
+    def sensor_index_to_row_col(sensor_index):
+        return divmod(sensor_index, 4)
 
 
 def _load_demo(name, relative_path):
@@ -29,8 +29,8 @@ def _load_demo(name, relative_path):
     return module
 
 
-def _packet(lane, antenna_id):
-    value = 100 * antenna_id + lane
+def _packet(lane, sensor_index):
+    value = 100 * sensor_index + lane
     return SimpleNamespace(
         fire_time_ns=1000000,
         window_index=9,
@@ -39,8 +39,8 @@ def _packet(lane, antenna_id):
         vector_chunks=4,
         vector_chunk_index=lane,
         nominal_chunks=2048,
-        accumulated_chunks=50 + antenna_id,
-        coverage_hash=1000 + lane + antenna_id,
+        accumulated_chunks=50 + sensor_index,
+        coverage_hash=1000 + lane + sensor_index,
         deadline_aborts=0,
         adc_decimation=1,
         sample_rate_hz=80_000_000,
@@ -56,10 +56,10 @@ def _packet(lane, antenna_id):
 
 def _cluster():
     cluster = IQAccumCluster(_packet(0, 0), [_Revision()])
-    for antenna_id in range(8):
+    for sensor_index in range(8):
         for lane in range(4):
-            packet = _packet(lane, antenna_id)
-            cluster.add_message(0, SimpleNamespace(antenna_id=antenna_id, payload=packet))
+            packet = _packet(lane, sensor_index)
+            cluster.add_message(0, SimpleNamespace(sensor_index=sensor_index, payload=packet))
     assert cluster.complete
     return cluster
 
@@ -81,8 +81,8 @@ def test_signal_analyzer_splits_accumulation_into_display_sections():
     assert [index for index, _per in sets] == [8192, 8193, 8194, 8195]
     for lane, (_index, per) in enumerate(sets):
         assert set(per) == set(range(8))
-        for antenna_id in range(8):
-            np.testing.assert_array_equal(per[antenna_id], 100 * antenna_id + lane + 1j * (100 * antenna_id + lane))
+        for sensor_index in range(8):
+            np.testing.assert_array_equal(per[sensor_index], 100 * sensor_index + lane + 1j * (100 * sensor_index + lane))
 
 
 def test_delayed_stream_block_keeps_the_current_spectrum_axis():
@@ -105,7 +105,7 @@ def test_delayed_stream_block_keeps_the_current_spectrum_axis():
             sync_info=7, first_sample=0, sample_rate_hz=rate, center_freq_hz=2437000000, synchronized=True, SAMPLE_COUNT=128, fire_time_ns=1, grid_origin_ns=1, config_generation=generation, decode_iq=lambda: np.zeros(128, dtype=np.complex64)
         )
         cluster = IQStreamBlock(packet, [_Revision()])
-        cluster.add_message(0, SimpleNamespace(antenna_id=0, payload=packet))
+        cluster.add_message(0, SimpleNamespace(sensor_index=0, payload=packet))
         demo._pending_clusters = {cluster.id: (0.0, cluster)}
         sets = module.EspargosSignalAnalyzer._drain_sets(demo)
 

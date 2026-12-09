@@ -12,7 +12,7 @@ from .tone import TONE_MAX_HZ, TONE_MIN_HZ
 
 def _reference_index(receiver, scope):
     board, antenna = scope.pairs[0]
-    pos = (board, *receiver.boards[board].revision.antenna_id_to_row_col(antenna))
+    pos = (board, *receiver.boards[board].revision.sensor_index_to_row_col(antenna))
     return np.flatnonzero(scope.mask.ravel()).searchsorted(np.ravel_multi_index(pos, scope.mask.shape))
 
 

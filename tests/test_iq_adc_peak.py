@@ -9,7 +9,7 @@ from espargos.iq.calibration.reference import collect
 
 class Revision:
     @staticmethod
-    def antenna_id_to_row_col(antid):
+    def sensor_index_to_row_col(antid):
         return divmod(antid, 4)
 
 
@@ -23,7 +23,7 @@ def cluster(value):
             config_generation=1,
             sync_info=(1 << 16) | 1,
         )
-        c.add_message(0, SimpleNamespace(antenna_id=antid, payload=packet))
+        c.add_message(0, SimpleNamespace(sensor_index=antid, payload=packet))
     return c
 
 
@@ -57,7 +57,7 @@ def test_one_raw_chunk_uses_one_generation_per_controller():
     for antenna in range(8):
         for board, generation in enumerate([0xFFFFFFFF, 17]):
             packet = SimpleNamespace(decode_iq=lambda: np.zeros(256, np.complex64), sample_rx_gain=lambda: np.zeros(256, np.uint8), chunk_counter=0, sync_info=0x10001, config_generation=generation)
-            msg = SimpleNamespace(antenna_id=antenna, payload=packet)
+            msg = SimpleNamespace(sensor_index=antenna, payload=packet)
             if antenna == 7:
                 packet.config_generation = 1
                 assert not c.add_message(board, msg)

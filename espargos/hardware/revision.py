@@ -24,27 +24,27 @@ class BoardRevision(ABC):
     def esp_num_to_row_col(self, esp_num: int) -> tuple:
         """Convert ESP number to (row, column) on the board"""
 
-    def antenna_id_to_row_col(self, antenna_id: int) -> tuple:
+    def sensor_index_to_row_col(self, sensor_index: int) -> tuple:
         """Convert firmware antenna id to (row, column) on this board revision."""
-        return self.esp_num_to_row_col(self._antenna_id_to_esp_num[antenna_id])
+        return self.esp_num_to_row_col(self._sensor_index_to_esp_num[sensor_index])
 
-    def sensor_values_to_antenna_id_list(self, values, name: str = "values") -> list:
+    def sensor_values_to_index_list(self, values, name: str = "values") -> list:
         """Convert a board-local (row, column) array to firmware antenna-id order."""
         array = np.asarray(values)
         expected_shape = (constants.ROWS_PER_BOARD, constants.ANTENNAS_PER_ROW)
         if array.shape != expected_shape:
             raise ValueError(f"{name} must use (row, column) shape {expected_shape}, got {array.shape}")
 
-        values_by_antenna_id = []
-        for antenna_id in range(constants.ANTENNAS_PER_BOARD):
-            row, col = self.antenna_id_to_row_col(antenna_id)
+        values_by_sensor_index = []
+        for sensor_index in range(constants.ANTENNAS_PER_BOARD):
+            row, col = self.sensor_index_to_row_col(sensor_index)
             value = array[row, col]
-            values_by_antenna_id.append(value.item() if hasattr(value, "item") else value)
-        return values_by_antenna_id
+            values_by_sensor_index.append(value.item() if hasattr(value, "item") else value)
+        return values_by_sensor_index
 
     @property
     @abstractmethod
-    def _antenna_id_to_esp_num(self) -> dict:
+    def _sensor_index_to_esp_num(self) -> dict:
         """Map firmware antenna IDs to ESP indices."""
 
     # Private, (potentially) revision-specific properties

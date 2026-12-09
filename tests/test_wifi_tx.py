@@ -75,11 +75,11 @@ def test_transmit_report_attaches_to_csi_cluster_without_marking_rx_complete():
     report = WiFiTxReportPacket(report_bytes())
     revision = EspargosOne()
     cluster = CSICluster(WiFiFrameKey.from_packet(report), [revision])
-    message = SensorMessage(uid=3, antenna_id=3, payload=report)
+    message = SensorMessage(uid=3, sensor_index=3, payload=report)
     assert cluster.add_message(0, message)
     assert cluster.has_tx_report
     assert cluster.tx_report is report
-    row, column = revision.antenna_id_to_row_col(3)
+    row, column = revision.sensor_index_to_row_col(3)
     assert cluster.tx_index == row * 4 + column
     assert not np.any(cluster.completion)
     assert not cluster.add_message(0, message)

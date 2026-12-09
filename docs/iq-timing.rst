@@ -28,9 +28,9 @@ The TX replay length stays unchanged. For buffers longer than 1024 samples,
 the probe repeats every 1024 samples. The reference path must be shorter than
 this probe period to avoid ambiguous delays. Changing the TX replay length
 invalidates the old calibration.
-``transmitter`` is an :class:`Antenna <espargos.calibration.Antenna>` from the TX selection.
+``transmitter`` is an :class:`Sensor <espargos.calibration.Sensor>` from the TX selection.
 
-Use :meth:`pool.select(antennas=...).calibrate_tx_rx_delay() <espargos.pool.AntennaSelection.calibrate_tx_rx_delay>` to measure a subset,
+Use :meth:`pool.select(sensors=...).calibrate_tx_rx_delay() <espargos.pool.SensorSelection.calibrate_tx_rx_delay>` to measure a subset,
 including both TX and RX sensors. Below 80 MSa/s, include all active RX sensors
 on each affected board because the RX rate is shared. Independent groups need
 separate timing records.
@@ -61,10 +61,10 @@ positions in metres in a common coordinate system::
 
    import math
 
-   link = pool.select(antennas=[*tx_group.antennas, *rx_group.antennas])
+   link = pool.select(sensors=[*tx_group.sensors, *rx_group.sensors])
    flight_times = {
        (tx, rx): math.dist(position_m[tx], position_m[rx]) / 299_792_458
-       for tx in tx_group.antennas for rx in rx_group.antennas
+       for tx in tx_group.sensors for rx in rx_group.sensors
    }
    timing = link.calibrate_tx_rx_delay(
        path="antenna_r", reference_delays_s=flight_times, method="group",

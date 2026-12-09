@@ -9,12 +9,12 @@ from espargos.iq.rx.cluster import IQCluster
 
 class _Revision:
     @staticmethod
-    def antenna_id_to_row_col(antenna_id):
-        return divmod(antenna_id, 4)
+    def sensor_index_to_row_col(sensor_index):
+        return divmod(sensor_index, 4)
 
 
-def _packet(lane, antenna_id=0, count=7, coverage_hash=None):
-    value = 10 * antenna_id + lane
+def _packet(lane, sensor_index=0, count=7, coverage_hash=None):
+    value = 10 * sensor_index + lane
     if coverage_hash is None:
         coverage_hash = 1000 + lane
     return SimpleNamespace(
@@ -41,8 +41,8 @@ def _packet(lane, antenna_id=0, count=7, coverage_hash=None):
     )
 
 
-def _message(antenna_id, packet):
-    return SimpleNamespace(antenna_id=antenna_id, payload=packet)
+def _message(sensor_index, packet):
+    return SimpleNamespace(sensor_index=sensor_index, payload=packet)
 
 
 def test_cluster_orders_sections_and_tracks_sensor_completion():
@@ -57,12 +57,12 @@ def test_cluster_orders_sections_and_tracks_sensor_completion():
 
 def test_complete_cluster_requires_identical_coverage_across_sensors():
     cluster = IQAccumCluster(_packet(0), [_Revision()])
-    for antenna_id in range(8):
+    for sensor_index in range(8):
         for lane in range(2):
-            packet = _packet(lane, antenna_id)
-            if antenna_id == 7 and lane == 1:
+            packet = _packet(lane, sensor_index)
+            if sensor_index == 7 and lane == 1:
                 packet.coverage_hash += 1
-            cluster.add_message(0, _message(antenna_id, packet))
+            cluster.add_message(0, _message(sensor_index, packet))
     assert cluster.complete
     assert not cluster.coverage_consistent
 

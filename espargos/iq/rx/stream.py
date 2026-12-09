@@ -50,7 +50,7 @@ class IQStreamPacket:
 class IQStreamBlock(SensorCluster):
     """Time-aligned samples with shape (board, row, column, sample).
 
-    Missing antennas have NaN samples and a false entry in :attr:`completion`.
+    Missing sensors have NaN samples and a false entry in :attr:`completion`.
     A jump in :attr:`first_sample` exposes missing whole blocks.
     """
 
@@ -72,7 +72,7 @@ class IQStreamBlock(SensorCluster):
 
     def add_message(self, board_index, message):
         packet = message.payload
-        position = self.get_sensor_position(board_index, message.antenna_id)
+        position = self.get_sensor_position(board_index, message.sensor_index)
         if self._board_generations.setdefault(board_index, packet.config_generation) != packet.config_generation:
             return False
         x = packet.decode_iq()

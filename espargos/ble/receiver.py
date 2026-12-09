@@ -6,7 +6,7 @@ import numpy as np
 
 from espargos.delivery.subscriptions import ClusterSource
 from espargos.delivery.assembler import ClusterAssembler
-from espargos.calibration import Antenna, CalibrationError, PacketReference
+from espargos.calibration import Sensor, CalibrationError, PacketReference
 from .cluster import BLECluster
 from .association import packet_candidates
 
@@ -118,7 +118,7 @@ class BLEReceiver(ClusterAssembler):
                     return None
                 self._invalidate_board(board_index)
             self._generations[board_index] = p.generation
-            key = board_index, message.antenna_id
+            key = board_index, message.sensor_index
             current = p.clock_epoch, p.receiver_epoch, p.generation, p.settings
             previous = self._epochs.get(key)
             if previous is not None:
@@ -127,7 +127,7 @@ class BLEReceiver(ClusterAssembler):
                 elif not 0 < (p.sequence - previous[1]) & 0xFFFFFFFF < 0x80000000:
                     return None
             calibration = self._calibrations.get(board_index)
-            if calibration is not None and message.antenna_id in calibration.epochs and calibration.epochs[message.antenna_id] != (p.clock_epoch, p.receiver_epoch):
+            if calibration is not None and message.sensor_index in calibration.epochs and calibration.epochs[message.sensor_index] != (p.clock_epoch, p.receiver_epoch):
                 # apply_config clears packet sequencing, but a preserved
                 # calibration still has to witness the same hardware epoch.
                 self._invalidate_board(board_index)
@@ -175,8 +175,8 @@ class BLEReceiver(ClusterAssembler):
             if model is None:
                 return None
             host = self.boards[board_index].host
-            antennas = tuple(Antenna(host, a) for a in sorted(model.epochs))
-            return PacketReference("ble", self._owner._clock_by_host[host], antennas, model.model.phase_reference_frequency, model.reference_id, model)
+            sensors = tuple(Sensor(host, a) for a in sorted(model.epochs))
+            return PacketReference("ble", self._owner._clock_by_host[host], sensors, model.model.phase_reference_frequency, model.reference_id, model)
 
     def is_calibrated(self, board_index=0):
         with self._state_lock:
@@ -228,7 +228,7 @@ class BLEReceiver(ClusterAssembler):
             raise BLECalibrationError("No matching BLE reference for this packet’s settings and receiver epochs")
         return self.packet_iq(cluster).corrected(calibration.model)
 
-    def calibrate(self, *, board_index=0, samples=8, timeout=8.0, reference_address=None, antennas=None):
+    def calibrate(self, *, board_index=0, samples=8, timeout=8.0, reference_address=None, sensors=None):
         """Measure narrowband phase on REF and restore the previous antenna input.
 
         Each antenna needs ``samples`` measurements with the same reference antenna.
@@ -248,4 +248,4 @@ class BLEReceiver(ClusterAssembler):
         with self._owner._lock:
             if reference_address is None:
                 self._owner._read_clocks()
-            return calibrate(self, board_index, samples, timeout, reference_address, antennas)
+            return calibrate(self, board_index, samples, timeout, reference_address, sensors)

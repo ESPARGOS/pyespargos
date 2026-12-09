@@ -101,7 +101,7 @@ You can see which boards and how many antennas each measurement covers::
 
    result = pool.calibrate()
    for group in result.groups:
-       print(group.mode, group.clock_group.hosts, group.antennas)
+       print(group.mode, group.clock_group.hosts, group.sensors)
 
 Each measurement uses its clock group's master as the reference source.
 To select the antennas mounted on one panel, use
@@ -135,7 +135,7 @@ relative antenna phase *within* each board. For details see
 For example, with sensors 0 and 1 already in WiFi mode and 2, 3 and 6
 in BLE mode, you can measure just those receivers::
 
-   selected = pool.select(antennas=[0, 1, 2, 3, 6])
+   selected = pool.select(sensors=[0, 1, 2, 3, 6])
    result = selected.calibrate()
 
 The WiFi measurement and BLE packet reference appear separately in ``result.groups``. The other
@@ -154,14 +154,14 @@ path, carrier, sample rate and clock group throughout the measurement.
 For example, on a fresh single-board pool with WiFi reference generation
 enabled, calibrate the two halves separately and then connect their references::
 
-   from espargos import Antenna, Pool
+   from espargos import Sensor, Pool
 
    host = "192.168.1.2"
    with Pool(host) as pool:
        pool.configure(mode="wifi", channel=5, secondary_channel=0)
-       left = pool.select(antennas=[0, 1, 2, 3]).calibrate()
-       right = pool.select(antennas=[4, 5, 6, 7]).calibrate()
-       reference = pool.wifi.measure_reference(Antenna(host, 0), Antenna(host, 4))
+       left = pool.select(sensors=[0, 1, 2, 3]).calibrate()
+       right = pool.select(sensors=[4, 5, 6, 7]).calibrate()
+       reference = pool.wifi.measure_reference(Sensor(host, 0), Sensor(host, 4))
        combined = left.align(right, using=reference)
 
        def receive(packet):
@@ -190,7 +190,7 @@ Choose what to calibrate
 
 :meth:`pool.calibrate() <espargos.pool.Pool.calibrate>` calibrates the configured
 roles, including WiFi CSI, WiFi IQ, BLE and raw IQ reception, and IQ transmission.
-Use :meth:`pool.select(...).calibrate() <espargos.pool.AntennaSelection.calibrate>`
+Use :meth:`pool.select(...).calibrate() <espargos.pool.SensorSelection.calibrate>`
 for a selection. Both return a :class:`Calibration <espargos.calibration.Calibration>`
 and save it in :attr:`pool.calibrations <espargos.pool.Pool.calibrations>`.
 Selecting sensors alone changes no settings.
@@ -261,7 +261,7 @@ separate groups.
 
    with Pool("192.168.1.3") as pool:
        pool.configure(mode="wifi", channel=6, secondary_channel=0)
-       pool.select(antennas=[0, 1, 2, 3]).configure(channel=1)
+       pool.select(sensors=[0, 1, 2, 3]).configure(channel=1)
        receiver = pool.wifi
        receiver.set_csi_acquisition_config({"acquire_csi_force_lltf": True})
        result = pool.calibrate(duration=2)
@@ -274,7 +274,7 @@ separate groups.
 
        receiver.frames.subscribe(
            receive,
-           antennas=pool.select(antennas=[0, 1, 2, 3]),
+           sensors=pool.select(sensors=[0, 1, 2, 3]),
            accept_when=lambda c: c.lltf.valid_count == 4,
        )
        for _ in range(100):
@@ -287,9 +287,9 @@ the subscription or pass an explicitly aligned calibration.
 
 We can use a subset of an existing measurement without recalibrating::
 
-   from espargos.calibration import Antenna
+   from espargos.calibration import Sensor
 
-   subset = result.select(antennas=[Antenna("192.168.1.3", a) for a in [0, 2]])
+   subset = result.select(sensors=[Sensor("192.168.1.3", a) for a in [0, 2]])
 
 WiFi receivers sharing a clock and channel can be calibrated together.
 :meth:`Pool.from_config() <espargos.pool.Pool.from_config>` also supplies

@@ -1,12 +1,12 @@
 import numpy as np
 import pytest
 
-from espargos.calibration import Antenna, Calibration, CalibrationGroup, CalibrationState, AntennaCorrection
+from espargos.calibration import Sensor, Calibration, CalibrationGroup, CalibrationState, SensorCorrection
 from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
 
 
 def calibration():
-    return Calibration(tuple(CalibrationGroup((AntennaCorrection(CalibrationState(Antenna("board", i), role, 2380e6, 80e6, 1, 1, sample_origin_ns=0), 0, 0),)) for i, role in enumerate(("rx", "tx"))))
+    return Calibration(tuple(CalibrationGroup((SensorCorrection(CalibrationState(Sensor("board", i), role, 2380e6, 80e6, 1, 1, sample_origin_ns=0), 0, 0),)) for i, role in enumerate(("rx", "tx"))))
 
 
 def response(delay):
@@ -63,7 +63,7 @@ def test_timing_survives_split_groups_from_the_same_measurement():
 
     cal = calibration()
     rx, tx = cal.groups
-    extra = replace(rx.corrections[0], state=replace(rx.corrections[0].state, antenna=Antenna("board", 2)))
+    extra = replace(rx.corrections[0], state=replace(rx.corrections[0].state, antenna=Sensor("board", 2)))
     rx = replace(rx, corrections=(*rx.corrections, extra))
     original = Calibration((rx, tx))
     timing = TxRxDelayCalibration.from_reference(original, measured_delay_s=10e-9)
@@ -113,7 +113,7 @@ def test_timing_without_both_roles_does_not_change_capture_settings():
     owner = Mock(boards=[board])
     with patch("espargos.iq.calibration.delay._rpc", return_value={}):
         with pytest.raises(ValueError, match="needs running IQ receivers and transmitters"):
-            measure(owner, [Antenna("board", 0)], "reference", None, 5)
+            measure(owner, [Sensor("board", 0)], "reference", None, 5)
     owner.refresh_calibration.assert_not_called()
     board.iq.set_config.assert_not_called()
 
@@ -125,7 +125,7 @@ def test_invalid_timing_path_delay_does_not_change_capture_settings():
     board = Mock(host="board")
     board.iq.get_config.return_value = {"adc_decimation": 1, "modes": ["iq_tx", "iq_rx"] + ["wifi"] * 6}
     owner = Mock(boards=[board])
-    tx, rx = Antenna("board", 0), Antenna("board", 1)
+    tx, rx = Sensor("board", 0), Sensor("board", 1)
     with patch("espargos.iq.calibration.delay._rpc", return_value={"sensors": [{"samples": 256}] * 8}):
         with pytest.raises(ValueError, match="finite and nonnegative"):
             measure(owner, [tx, rx], "antenna_r", {(tx, rx): -1e-9}, 5)
@@ -158,9 +158,9 @@ def test_timing_failure_restores_every_board_and_keeps_tx_muted(restore_failure)
 
     with patch("espargos.iq.calibration.delay._rpc", side_effect=rpc), patch("espargos.iq.calibration.delay._Captures") as captures, patch("espargos.iq.calibration.delay.compute_reference_path_delays", return_value=np.zeros((2, 2, 4))):
         for board in boards:
-            board.revision.antenna_id_to_row_col.side_effect = lambda a: divmod(a, 4)
+            board.revision.sensor_index_to_row_col.side_effect = lambda a: divmod(a, 4)
         with pytest.raises(ExceptionGroup if restore_failure else RuntimeError):
-            measure(owner, [Antenna("board", 0), Antenna("board", 1)], "reference", None, 5)
+            measure(owner, [Sensor("board", 0), Sensor("board", 1)], "reference", None, 5)
         captures.return_value.close.assert_called_once()
     for board in boards:
         board.iq.set_config.assert_called_once_with({k: config[k] for k in ("rf_switch", "receivers", "trigger", "adc_decimation")})

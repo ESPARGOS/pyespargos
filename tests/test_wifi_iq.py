@@ -56,7 +56,7 @@ def test_csi_backlog_from_two_receivers(split):
     expected = receiver._expected[0]
     expected[:] = False
     for antenna in (0, 7):
-        expected[board.revision.antenna_id_to_row_col(antenna)] = True
+        expected[board.revision.sensor_index_to_row_col(antenna)] = True
     backlog = CSIBacklog(receiver.frames, delivery="first", accept_when=lambda c: c.expected_sensors_present, fields=["lltf", "mac", "rf_switch_state"], apply_calibration=False)
     backlog.add_filter(source_mac_matches(MAC.hex()))
     for antenna in (0, 7):
@@ -70,7 +70,7 @@ def test_csi_backlog_from_two_receivers(split):
     receiver._run(0)
     channels, mac, feeds = backlog.get_multiple(["lltf", "mac", "rf_switch_state"])
     for antenna, route in ((0, 2), (7, 3)):
-        row, col = board.revision.antenna_id_to_row_col(antenna)
+        row, col = board.revision.sensor_index_to_row_col(antenna)
         assert feeds[0, 0, row, col] == route
     assert channels.shape == (1, 1, 2, 4, 53)
     assert mac.tobytes() == MAC
@@ -245,7 +245,7 @@ def test_barker_channel_and_symbols_from_recorded_cck_packet():
         rx._input_queue.put_nowait((0, SensorMessage(0, antenna, p)))
     rx._run(0)
     assert np.isnan(backlog.get_latest("lltf")).all()
-    a, b = (backlog.get_latest("dsss")[(0, *board.revision.antenna_id_to_row_col(i))] for i in (0, 1))
+    a, b = (backlog.get_latest("dsss")[(0, *board.revision.sensor_index_to_row_col(i))] for i in (0, 1))
     assert a.shape == (35,) and np.isfinite(a).all()
     np.testing.assert_allclose(b, -a, atol=0.05 * np.max(abs(a)))
     symbols = symbol_constellation(backlog.get_latest("iq_packets"))

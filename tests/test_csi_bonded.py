@@ -40,7 +40,7 @@ def test_ht40_primary_channel(secondary, compressed):
     wire += tlv(3, struct.pack("<Q", 20)) + tlv(5, bytes(ctrl)) + tlv(7 if compressed else 6, payload)
     packet = csi_packet.CSIPacket(wire + tlv(255, struct.pack("<I", binascii.crc32(wire))))
     cluster = CSICluster(WiFiFrameKey.from_packet(packet), [EspargosOne()])
-    cluster.add_message(0, SensorMessage(uid=0, antenna_id=0, payload=packet))
+    cluster.add_message(0, SensorMessage(uid=0, sensor_index=0, payload=packet))
 
     np.testing.assert_allclose(cluster.deserialize_csi_ht40ltf()[cluster.completion][0], expected)
     primary = cluster.deserialize_csi_ht20ltf()

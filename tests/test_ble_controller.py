@@ -145,7 +145,7 @@ def test_camera_accepts_one_panel_on_independent_clocks():
     from demos.iq.camera.main import EspargosIQCamera
     from demos.common.application import ESPARGOSApplication
 
-    layout = SimpleNamespace(apertures={"panel": object()}, indexing_matrix=np.arange(16).reshape(2, 8), occupancy_mask=np.ones((2, 8), bool), antennas=range(16), clock_groups=[object(), object()])
+    layout = SimpleNamespace(apertures={"panel": object()}, indexing_matrix=np.arange(16).reshape(2, 8), occupancy_mask=np.ones((2, 8), bool), sensors=range(16), clock_groups=[object(), object()])
     with patch("demos.common.application.espargos.Pool.from_config", return_value=layout):
         for camera in (BLECamera, EspargosIQCamera):
             app = camera.__new__(camera)

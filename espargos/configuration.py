@@ -11,7 +11,7 @@ from threading import RLock
 from collections.abc import Callable
 import math
 
-from .calibration import Antenna
+from .calibration import Sensor
 from .hardware.control_legacy import check_iq_rx_settings, iq_tx_settings
 from .wifi.processing import get_center_frequency
 from .iq.rx.packet import DECIM_TO_FS
@@ -28,7 +28,7 @@ class ConfigurationContext:
     pool: object
     board: object
     board_index: int
-    antennas: tuple
+    sensors: tuple
     before: tuple
     modes: tuple
     snapshot: dict
@@ -66,21 +66,21 @@ def _validate(options, allowed):
 
 
 def _identities(ctx):
-    return {Antenna(ctx.board.host, a) for a in ctx.antennas}
+    return {Sensor(ctx.board.host, a) for a in ctx.sensors}
 
 
 def _require_all_receivers(ctx, mode):
-    if any(role == mode and a not in ctx.antennas for a, role in enumerate(ctx.modes)):
+    if any(role == mode and a not in ctx.sensors for a, role in enumerate(ctx.modes)):
         raise ValueError(f"These receiver settings are board-wide. Select every {mode} sensor on the board")
 
 
 def _selected_paths(ctx, output):
     path = _ROUTES[output]
-    if len(ctx.antennas) == 8:
+    if len(ctx.sensors) == 8:
         return path
     if not ctx.board._resources.per_sensor_paths:
         raise ValueError("This controller requires a board-wide RF path")
-    return {a: path for a in ctx.antennas}
+    return {a: path for a in ctx.sensors}
 
 
 def _ble(ctx, options):
@@ -143,17 +143,17 @@ def _wifi_iq(ctx, options):
         raise ValueError("boot_sync must be a boolean")
     if "output" in settings:
         settings["rf_switch"] = _selected_paths(ctx, settings.pop("output"))
-    subset = any(mode == "wifi_iq" and a not in ctx.antennas for a, mode in enumerate(ctx.modes))
+    subset = any(mode == "wifi_iq" and a not in ctx.sensors for a, mode in enumerate(ctx.modes))
     if subset:
         shared = settings.keys() - {"rf_switch", "gain_mode", "rx_gain"}
         if shared:
             raise ValueError("Select every WiFi IQ sensor on the board to change shared capture settings")
-    if len(ctx.antennas) != 8 and (subset or ctx.board._resources.per_sensor_paths):
+    if len(ctx.sensors) != 8 and (subset or ctx.board._resources.per_sensor_paths):
         for key in ("gain_mode", "rx_gain"):
             if key in settings:
                 if not ctx.board._resources.per_sensor_paths:
                     raise ValueError("This controller requires a board-wide WiFi IQ gain")
-                settings[key] = {a: settings[key] for a in ctx.antennas}
+                settings[key] = {a: settings[key] for a in ctx.sensors}
 
     def apply():
         receiver = ctx.pool._receivers.get("wifi_iq")
@@ -177,17 +177,17 @@ def _wifi(ctx, options):
     if secondary is not None:
         channel["secondary"] = 2 if secondary == -1 else secondary
     paths = _selected_paths(ctx, options["output"]) if "output" in options else None
-    antennas = _identities(ctx) if channel else set()
+    sensors = _identities(ctx) if channel else set()
 
     def apply():
         try:
-            ctx.board._resources.write_wifi_selection(ctx.antennas, channel, paths)
+            ctx.board._resources.write_wifi_selection(ctx.sensors, channel, paths)
         finally:
             receiver = ctx.pool._receivers.get("wifi")
-            if receiver is not None and antennas:
-                receiver.invalidate_calibration(antennas=antennas)
+            if receiver is not None and sensors:
+                receiver.invalidate_calibration(sensors=sensors)
 
-    return ConfigurationUpdate(after_modes=apply if channel or paths is not None else None, invalidated=antennas)
+    return ConfigurationUpdate(after_modes=apply if channel or paths is not None else None, invalidated=sensors)
 
 
 def _iq_rx(ctx, options):
@@ -204,14 +204,14 @@ def _iq_rx(ctx, options):
     elif "gain_mode" in options:
         receiver["gain_mode"] = options["gain_mode"]
     if receiver:
-        receivers = {a: dict(antid=a, **receiver) for a in ctx.antennas}
-    tx = _rpc(ctx.board, "iq/tx") if any(ctx.before[a] == "iq_tx" for a in ctx.antennas) else None
-    for a in ctx.antennas:
+        receivers = {a: dict(antid=a, **receiver) for a in ctx.sensors}
+    tx = _rpc(ctx.board, "iq/tx") if any(ctx.before[a] == "iq_tx" for a in ctx.sensors) else None
+    for a in ctx.sensors:
         old = tx["sensors"][a]["frequency_hz"] if ctx.before[a] == "iq_tx" else ctx.snapshot["receivers"][a]["rf_freq_hz"]
         if ctx.before[a] == "iq_tx" and "frequency_hz" not in options:
             receivers.setdefault(a, {"antid": a})["rf_freq_hz"] = old
         if "frequency_hz" in options and options["frequency_hz"] != old:
-            invalidated.add(Antenna(ctx.board.host, a))
+            invalidated.add(Sensor(ctx.board.host, a))
     if receivers:
         settings["receivers"] = list(receivers.values())
     path = options.get("capture_path", ctx.snapshot.get("capture_path", "wifi"))
@@ -289,7 +289,7 @@ def _iq_tx(ctx, options):
     tx = _rpc(ctx.board, "iq/tx") if options.keys() & {"frequency_hz", "sample_rate_hz"} else None
     options = iq_tx_settings(ctx.board.api_version, tx, options)
     if "sample_rate_hz" in options:
-        if any(mode == "iq_tx" and a not in ctx.antennas for a, mode in enumerate(ctx.modes)):
+        if any(mode == "iq_tx" and a not in ctx.sensors for a, mode in enumerate(ctx.modes)):
             raise ValueError("Transmit sample rate is board-wide; select every IQ TX sensor on the board")
         if options["sample_rate_hz"] not in (80000000, 40000000, 32000000, 16000000):
             raise ValueError("Unsupported transmit sample rate")
@@ -297,7 +297,7 @@ def _iq_tx(ctx, options):
         if options["sample_rate_hz"] != tx.get("sample_rate_hz", 80000000):
             common["muted"] = True
             invalidated.update(_identities(ctx))
-    for a in ctx.antennas:
+    for a in ctx.sensors:
         settings = {k: v for k, v in options.items() if k != "sample_rate_hz"}
         if ctx.before[a] != "iq_tx":
             settings["amplitude"] = 0
@@ -306,7 +306,7 @@ def _iq_tx(ctx, options):
         if "frequency_hz" in options:
             old = tx["sensors"][a]["frequency_hz"] if ctx.before[a] == "iq_tx" else ctx.snapshot["receivers"][a]["rf_freq_hz"]
             if old != options["frequency_hz"]:
-                invalidated.add(Antenna(ctx.board.host, a))
+                invalidated.add(Sensor(ctx.board.host, a))
         if settings:
             transmitters.append(dict(antid=a, **settings))
     payload = {**common, **({"transmitters": transmitters} if transmitters else {})}
@@ -343,7 +343,7 @@ def configure(selection, *, mode=None, **options):
         owner.open()
         plans, invalidated, switched = [], set(), False
         for bi, board in enumerate(owner.boards):
-            ids = tuple(a.antid for a in selection.antennas if a.host == board.host)
+            ids = tuple(a.index for a in selection.sensors if a.host == board.host)
             if not ids:
                 continue
             snapshot = board.iq.get_config()
@@ -370,7 +370,7 @@ def configure(selection, *, mode=None, **options):
                     if before[a] in ("iq_rx", "iq_tx") and modes[a] in ("iq_rx", "iq_tx"):
                         switched = True
                     else:
-                        invalidated.add(Antenna(board.host, a))
+                        invalidated.add(Sensor(board.host, a))
             if mode is not None:
                 if board._resources.per_sensor_paths:
                     rows = {r["antid"]: r for r in iq.get("receivers", ())}
@@ -399,7 +399,7 @@ def configure(selection, *, mode=None, **options):
                     if update.after_modes:
                         update.after_modes()
         except Exception:
-            owner._forget_calibration(selection.antennas)
+            owner._forget_calibration(selection.sensors)
             for _, board, *_ in plans:
                 try:
                     _rpc(board, "iq/tx", {"muted": True})

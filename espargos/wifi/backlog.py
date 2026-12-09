@@ -152,7 +152,7 @@ class CSIBacklog(SensorBacklog):
         *,
         size=100,
         accept_when=None,
-        antennas=None,
+        sensors=None,
         delivery="updates",
     ):
         self._receiver = source.receiver
@@ -167,7 +167,7 @@ class CSIBacklog(SensorBacklog):
             size=size,
             logger=logging.getLogger("pyespargos.wifi.backlog"),
         )
-        self._attach(source, self._on_new_csi, accept_when=accept_when, antennas=antennas, delivery=delivery)
+        self._attach(source, self._on_new_csi, accept_when=accept_when, sensors=sensors, delivery=delivery)
 
     @property
     def apply_calibration(self) -> bool:

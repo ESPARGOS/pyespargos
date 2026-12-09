@@ -30,7 +30,7 @@ def run(board, rates, iterations):
     def observe(message):
         packet = message.payload
         with condition:
-            chunks = records[packet.config_generation][message.antenna_id]
+            chunks = records[packet.config_generation][message.sensor_index]
             if len(chunks) < 4:
                 gains = np.unique((packet.samples >> 20) & 127).tolist()
                 chunks.append((packet.chunk_counter, gains))

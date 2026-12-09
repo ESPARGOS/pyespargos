@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import math
 from types import MappingProxyType
 import numpy as np
-from .calibration import Antenna
+from .calibration import Sensor
 from .constants import SPEED_OF_LIGHT
 from .iq.tx.waveforms import _finite
 
@@ -72,8 +72,8 @@ class Weights:
     def __post_init__(self):
         object.__setattr__(self, "values", MappingProxyType(dict(self.values)))
         for a, value in self.values.items():
-            if not isinstance(a, Antenna) or not np.isfinite(complex(value)):
-                raise ValueError("Weights must map Antenna objects to finite complex values")
+            if not isinstance(a, Sensor) or not np.isfinite(complex(value)):
+                raise ValueError("Weights must map Sensor objects to finite complex values")
 
 
 def antenna_weight(steering, antenna, position, frequency_hz):

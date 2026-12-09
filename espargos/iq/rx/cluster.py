@@ -89,7 +89,7 @@ class IQCluster(SensorCluster):
         return view
 
     def add_message(self, board_index: int, sensor_message: sensor.SensorMessage) -> bool:
-        position = self.get_sensor_position(board_index, int(sensor_message.antenna_id))
+        position = self.get_sensor_position(board_index, int(sensor_message.sensor_index))
         payload = sensor_message.payload
         generation = int(getattr(payload, "config_generation", 0))
         # Boards have independent counters. If a local edit splits this

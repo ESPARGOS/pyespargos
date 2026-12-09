@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch, call
 
 from espargos.board import EspargosAPIVersionError
 from espargos.hardware.control_legacy import LegacyControllerResources
-from espargos import ClockGroup, Pool, Antenna
+from espargos import ClockGroup, Pool, Sensor
 import espargos.pool as api
 
 
@@ -46,7 +46,7 @@ class FakeBoard(api.board_module.Board):
 
         self.control.get_json.side_effect = get_json
         self.revision = Mock()
-        self.revision.antenna_id_to_row_col.side_effect = lambda a: divmod(a, 4)
+        self.revision.sensor_index_to_row_col.side_effect = lambda a: divmod(a, 4)
         self.start = Mock()
         self.close = Mock()
         self.wifi_rx = Mock()
@@ -96,8 +96,8 @@ class PoolTests(unittest.TestCase):
 
     def test_selections_are_lazy_and_non_owning(self):
         a = Pool(["a", "b"])
-        view = a.select(boards="a", antennas=[1, 5])
-        self.assertEqual(view.antennas, (Antenna("a", 1), Antenna("a", 5)))
+        view = a.select(boards="a", sensors=[1, 5])
+        self.assertEqual(view.sensors, (Sensor("a", 1), Sensor("a", 5)))
         self.boards.assert_not_called()
         view.configure(mode="iq_rx", frequency_hz=2380000000)
         a.open()
@@ -117,7 +117,7 @@ class PoolTests(unittest.TestCase):
         with Pool([first, second]) as pool:
             pool.open()
             self.assertEqual(pool.boards, [first, second])
-            self.assertEqual(pool.select(boards=second).antennas[0], Antenna("b", 0))
+            self.assertEqual(pool.select(boards=second).sensors[0], Sensor("b", 0))
             self.boards.assert_not_called()
             first.start.assert_called_once()
         first.close.assert_called_once()
@@ -135,8 +135,8 @@ class PoolTests(unittest.TestCase):
 
     def test_nested_selection_cannot_expand(self):
         a = Pool(["a", "b"])
-        view = a.select(boards="a", antennas=[1, 3])
-        for kwargs in [dict(boards=["missing"]), dict(antennas=[8]), dict(antennas=[Antenna("b", 1)]), dict(boards=["b"])]:
+        view = a.select(boards="a", sensors=[1, 3])
+        for kwargs in [dict(boards=["missing"]), dict(sensors=[8]), dict(sensors=[Sensor("b", 1)]), dict(boards=["b"])]:
             with self.assertRaises(ValueError):
                 view.select(**kwargs)
         self.boards.assert_not_called()
@@ -145,7 +145,7 @@ class PoolTests(unittest.TestCase):
         config = {"boards": {"front": {"host": "a"}, "rear": {"host": "b"}}, "apertures": {"panel": {"boards": {name: {"top_left": [0, 4 * i]} for i, name in enumerate(("front", "rear"))}}}}
         a = Pool.from_config(config, hosts=["x", "y"])
         self.assertEqual(a.names, ["front", "rear"])
-        self.assertEqual(a.select(boards="rear").antennas[0], Antenna("y", 0))
+        self.assertEqual(a.select(boards="rear").sensors[0], Sensor("y", 0))
         self.assertEqual(a.indexing_matrix.shape, (2, 8))
         self.boards.assert_not_called()
 
@@ -169,7 +169,7 @@ class PoolTests(unittest.TestCase):
         with Pool("a") as pool:
             board = pool.boards[0]
             board.iq.config["modes"][0] = "iq_tx"
-            pool.select(antennas=[1]).configure(mode="iq_rx", sample_rate_hz=16000)
+            pool.select(sensors=[1]).configure(mode="iq_rx", sample_rate_hz=16000)
             self.assertEqual(board.iq.config["modes"], ["iq_tx", "iq_rx"] + ["wifi"] * 6)
             self.assertEqual(board.iq.config["trigger"], {"mode": "downsample", "sample_rate_hz": 16000})
 
@@ -177,11 +177,11 @@ class PoolTests(unittest.TestCase):
         with Pool("a") as pool:
             board = pool.boards[0]
             board.ble = Mock()
-            pair = pool.select(antennas=[0, 3])
+            pair = pool.select(sensors=[0, 3])
             pair.configure(mode="ble", channel=37)
             board.ble.set_config.assert_called_once_with({"channel": 37})
             with self.assertRaisesRegex(ValueError, "every ble sensor"):
-                pool.select(antennas=[3]).configure(channel=38)
+                pool.select(sensors=[3]).configure(channel=38)
             board.ble.set_config.assert_called_once()
 
     def test_boardwide_request_is_rejected_before_any_write(self):
@@ -189,7 +189,7 @@ class PoolTests(unittest.TestCase):
         a.open()
         for b in a.boards:
             b.iq.config["modes"] = ["iq_rx"] * 8
-        selection = a.select(antennas=[Antenna("a", i) for i in range(8)] + [Antenna("b", 1)])
+        selection = a.select(sensors=[Sensor("a", i) for i in range(8)] + [Sensor("b", 1)])
         with self.assertRaisesRegex(ValueError, "board-wide"):
             selection.configure(sample_rate_hz=40000000)
         self.assertFalse(any(b.iq.writes for b in a.boards))
@@ -197,20 +197,20 @@ class PoolTests(unittest.TestCase):
 
     def test_wifi_channels_only_change_selected_antennas(self):
         a = Pool("a")
-        a.select(antennas=[2, 5]).configure(frequency_hz=2412000000)
+        a.select(sensors=[2, 5]).configure(frequency_hz=2412000000)
         args = a.boards[0].control.command.call_args.args[1]
         self.assertEqual(args["channel-primary"], [6, 6, 1, 6, 6, 1, 6, 6])
         self.assertTrue(args["override_active"])
 
     def test_secondary_below_uses_firmware_channel_encoding(self):
         a = Pool("a")
-        a.select(antennas=[2]).configure(channel=6, secondary_channel=-1)
+        a.select(sensors=[2]).configure(channel=6, secondary_channel=-1)
         sent = a.boards[0].control.command.call_args.args[1]
         self.assertEqual(sent["channel-secondary"], [0, 0, 2, 0, 0, 0, 0, 0])
 
     def test_entering_tx_does_not_start_previous_waveform(self):
         a = Pool("a")
-        a.select(antennas=[2]).configure(mode="iq_tx", frequency_hz=2380000000)
+        a.select(sensors=[2]).configure(mode="iq_tx", frequency_hz=2380000000)
         payload = self.rpc.call_args.args[2]
         self.assertEqual(payload, {"transmitters": [{"antid": 2, "frequency_hz": 2380000000, "amplitude": 0}]})
         self.assertEqual(a.boards[0].iq.config["modes"][2], "iq_tx")
@@ -234,7 +234,7 @@ class PoolTests(unittest.TestCase):
         with patch("espargos.wifi.native.scoped_calibration.calibrate", return_value=Calibration()) as calibrate:
             with Pool.from_config(config) as owner:
                 owner.calibrate()
-                self.assertEqual(set(calibrate.call_args.kwargs["antennas"]), set(owner.antennas))
+                self.assertEqual(set(calibrate.call_args.kwargs["sensors"]), set(owner.sensors))
                 self.assertEqual(owner.master_for(owner.clock_groups[0]).host, "a")
 
     def test_reconnect_preserves_selected_transport(self):
@@ -341,7 +341,7 @@ class PoolTests(unittest.TestCase):
         state = {"muted": True, "sensors": [{"applied_mode": "iq_tx", "samples": 1024} for _ in range(8)]}
         self.rpc.side_effect = lambda b, command, *args: ({"authorized": True} if command == "config/transmit-authorization" else state)
         a = Pool("a")
-        a.select(antennas=[1, 5]).start_transmission(amplitude=0.2)
+        a.select(sensors=[1, 5]).start_transmission(amplitude=0.2)
         writes = [c.args[2] for c in self.rpc.call_args_list if c.args[1] == "iq/tx" and len(c.args) > 2]
         self.assertEqual(writes, [{"muted": False, "transmitters": [{"antid": i, "amplitude": 0.2 if i in (1, 5) else 0} for i in range(8)]}])
 
@@ -357,7 +357,7 @@ class PoolTests(unittest.TestCase):
         self.assertFalse(any(c.args[1] == "iq/tx" and len(c.args) > 2 for c in self.rpc.call_args_list))
 
     def test_subset_stop_does_not_mute_other_antennas(self):
-        Pool("a").select(antennas=[3]).stop_transmission()
+        Pool("a").select(sensors=[3]).stop_transmission()
         self.assertEqual(self.rpc.call_args.args[2], {"transmitters": [{"antid": 3, "amplitude": 0}]})
 
 
@@ -469,7 +469,7 @@ class ProcessingTests(unittest.TestCase):
         with Pool("a") as owner:
             owner._receivers["wifi"] = Mock()
             owner._receivers["iq"] = Mock()
-            a, b = owner.select(antennas=[0, 1]), owner.select(antennas=[1, 2])
+            a, b = owner.select(sensors=[0, 1]), owner.select(sensors=[1, 2])
             a.configure(mode="wifi")
             b.configure(mode="iq_tx")
             self.assertEqual(owner.boards[0].iq.config["modes"][:3], ["wifi", "iq_tx", "iq_tx"])
@@ -483,9 +483,9 @@ class ProcessingTests(unittest.TestCase):
             owner.boards[1].iq.config["modes"][1] = "iq_tx"
             owner._receivers["iq"] = Mock(boards=owner.boards)
             with patch("espargos.iq.calibration.orchestration.calibrate", return_value=Calibration()) as iq, patch("espargos.wifi.native.scoped_calibration.calibrate", return_value=Calibration()) as wifi:
-                owner.select(antennas=[Antenna("a", 0), Antenna("b", 1)]).calibrate(tx_method="monitor")
-                self.assertEqual(iq.call_args.kwargs["scope"].antennas, {Antenna("b", 1)})
-                self.assertEqual(wifi.call_args.kwargs["antennas"], {Antenna("a", 0)})
+                owner.select(sensors=[Sensor("a", 0), Sensor("b", 1)]).calibrate(tx_method="monitor")
+                self.assertEqual(iq.call_args.kwargs["scope"].sensors, {Sensor("b", 1)})
+                self.assertEqual(wifi.call_args.kwargs["sensors"], {Sensor("a", 0)})
 
     def test_mixed_roles_on_same_board_can_calibrate(self):
         from espargos import Calibration
@@ -495,8 +495,8 @@ class ProcessingTests(unittest.TestCase):
             iq = owner._receivers["iq"] = Mock(boards=owner.boards)
             with patch("espargos.wifi.native.scoped_calibration.calibrate", return_value=Calibration()) as wifi, patch("espargos.iq.calibration.orchestration.snapshot", return_value=Calibration()):
                 owner.calibrate()
-            self.assertEqual(iq._sync.call_args.kwargs["scope"].antennas, {Antenna("a", 0)})
-            self.assertEqual(wifi.call_args.kwargs["antennas"], {Antenna("a", a) for a in range(1, 8)})
+            self.assertEqual(iq._sync.call_args.kwargs["scope"].sensors, {Sensor("a", 0)})
+            self.assertEqual(wifi.call_args.kwargs["sensors"], {Sensor("a", a) for a in range(1, 8)})
 
     def test_mixed_rx_calibration_finishes_iq_before_wifi(self):
         from espargos import Calibration
@@ -507,7 +507,7 @@ class ProcessingTests(unittest.TestCase):
 
             def wifi(receiver, **kwargs):
                 self.assertEqual(iq._sync.call_args.kwargs["scope"].active, [1])
-                self.assertEqual(kwargs["antennas"], {Antenna("a", a) for a in range(8)})
+                self.assertEqual(kwargs["sensors"], {Sensor("a", a) for a in range(8)})
                 return Calibration()
 
             with patch("espargos.wifi.native.scoped_calibration.calibrate", side_effect=wifi) as measure, patch("espargos.iq.calibration.orchestration.snapshot", return_value=Calibration()):

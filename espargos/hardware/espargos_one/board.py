@@ -16,7 +16,7 @@ class EspargosOne(BoardRevision):
         return (row, col)
 
     @property
-    def _antenna_id_to_esp_num(self) -> dict:
+    def _sensor_index_to_esp_num(self) -> dict:
         return {0: 3, 1: 2, 2: 1, 3: 0, 4: 7, 5: 6, 6: 5, 7: 4}
 
     @property

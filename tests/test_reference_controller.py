@@ -19,7 +19,7 @@ def test_unplaced_master_can_supply_reference_for_an_aperture():
         b.api_version = (5, 0)
         b._resources = LegacyControllerResources(Mock())
         b.revision = Mock()
-        b.revision.antenna_id_to_row_col.side_effect = lambda a: divmod(a, 4)
+        b.revision.sensor_index_to_row_col.side_effect = lambda a: divmod(a, 4)
         b.iq, b.ble, b.wifi_iq, b.wifi_rx, b.wifi_tx = (Mock() for _ in range(5))
         b.wifi_rx.get_config.return_value = {"calib-source": 1 if b.host == "master" else 2}
         b.iq.get_config.return_value = {"modes": ["wifi", "wifi_iq", "ble", "iq_rx", "iq_tx", "wifi", "wifi", "wifi"]}
@@ -27,7 +27,7 @@ def test_unplaced_master_can_supply_reference_for_an_aperture():
         master = boards["master"]
         assert pool.master_for(pool.clock_groups[0]) is master
         assert pool.iq.master_board is master
-        assert {a.host for a in pool.apertures["panel"].antennas} == {"left", "right"}
+        assert {a.host for a in pool.apertures["panel"].sensors} == {"left", "right"}
         assert pool.indexing_matrix.shape == (2, 8)
         assert pool.reference_cables["cable_lengths"].shape == (3,)
         for receiver, count in [(pool.wifi, 12), (pool.wifi_iq, 3), (pool.ble, 3), (pool.iq, 3)]:

@@ -68,7 +68,7 @@ def decode_status(message):
     if len(data) != _STATUS.size:
         return None
     magic, antenna, boot, sequence, *values, crc = _STATUS.unpack(data)
-    if magic != TXSTREAM_STATUS or antenna != message.antenna_id or antenna >= 8 or not boot or not values[0] or values[1] >= len(_STREAM_STATES) or crc != zlib.crc32(data[:-4]):
+    if magic != TXSTREAM_STATUS or antenna != message.sensor_index or antenna >= 8 or not boot or not values[0] or values[1] >= len(_STREAM_STATES) or crc != zlib.crc32(data[:-4]):
         return None
     state = dict(zip(_STREAM_FIELDS, values))
     state["state"] = _STREAM_STATES[state["state"]]

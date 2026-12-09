@@ -4,20 +4,20 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 import numpy as np
-from espargos.calibration import Antenna, AntennaCorrection, Calibration, CalibrationGroup, CalibrationState
+from espargos.calibration import Sensor, SensorCorrection, Calibration, CalibrationGroup, CalibrationState
 from espargos.iq.calibration.pilots import pilots
 from espargos.iq.calibration.delay import measure
 
 
 class TimingCaptureTests(TestCase):
     def setUp(self):
-        self.tx, self.rx = Antenna("array", 0), Antenna("array", 1)
+        self.tx, self.rx = Sensor("array", 0), Sensor("array", 1)
         self.config = dict(modes=["iq_tx", "iq_rx"] + ["off"] * 6, adc_decimation=6, rf_switch=3, receivers=[], trigger={"mode": "accumulate"}, config_generation=1)
         self.board = SimpleNamespace(host="array", iq=SimpleNamespace(get_config=Mock(return_value=self.config), set_config=Mock()))
         self.states = dict(muted=True, steering={}, sensors=[dict(antid=a, boot_id=1, origin_ns=1000, samples=2048, output="antenna_l", amplitude=0.4, rf_gain={}) for a in range(8)])
         tx = CalibrationState(self.tx, "tx", 2.4e9, 80e6, 1, 1000)
         rx = CalibrationState(self.rx, "rx", 2.4e9, 10e6, 1, 1000, sample_origin_ns=1000)
-        calibration = Calibration(tuple(CalibrationGroup((AntennaCorrection(s, 0, 0),)) for s in (tx, rx)))
+        calibration = Calibration(tuple(CalibrationGroup((SensorCorrection(s, 0, 0),)) for s in (tx, rx)))
         self.owner = SimpleNamespace(boards=[self.board], refresh_calibration=Mock(return_value=calibration))
 
     def run_measurement(self, capture):
@@ -68,7 +68,7 @@ class TimingCaptureTests(TestCase):
         from dataclasses import replace
 
         self.config["modes"] = ["iq_tx"] * 5 + ["iq_rx"] * 3
-        tx, rx = [Antenna("array", a) for a in range(5)], [Antenna("array", a) for a in range(5, 8)]
+        tx, rx = [Sensor("array", a) for a in range(5)], [Sensor("array", a) for a in range(5, 8)]
         groups = []
         for group, antennas in zip(self.owner.refresh_calibration.return_value.groups, (tx, rx)):
             template = group.corrections[0]
@@ -91,7 +91,7 @@ class TimingCaptureTests(TestCase):
         turns = [c.args[1]["antennas"][0] for c in waveform.call_args_list if c.args[1]["type"] == "calibration"]
         self.assertEqual(len(turns), 3)
         self.assertEqual(len(set(turns)), 3)
-        self.assertNotIn(tx[-1].antid, turns)
+        self.assertNotIn(tx[-1].index, turns)
 
         # Four candidate transmitters, three votes required. After two empty
         # turns even perfect observations from the last two cannot establish agreement.

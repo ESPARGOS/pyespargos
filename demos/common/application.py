@@ -348,7 +348,7 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
 
     @staticmethod
     def _require_aperture(pool, *, coherent=True):
-        if len(pool.apertures) > 1 or pool.indexing_matrix is None or pool.occupancy_mask.sum() != len(pool.antennas):
+        if len(pool.apertures) > 1 or pool.indexing_matrix is None or pool.occupancy_mask.sum() != len(pool.sensors):
             raise ValueError("This demo needs one aperture covering all boards in the pool")
         if coherent and len(pool.clock_groups) != 1:
             raise ValueError("This demo needs one shared clock group")

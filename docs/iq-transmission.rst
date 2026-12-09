@@ -238,17 +238,17 @@ assign a different waveform to every sensor in an aperture kit:
 
    with tx.update():
        tx.signals.clear()
-       for index, antenna in enumerate(pool.antennas):
+       for index, antenna in enumerate(pool.sensors):
            tx.signals.add(
                waveform=CW(offset_hz=(index + 1) * 625e3),
                amplitude=0.01,
-               antennas=[antenna],
+               sensors=[antenna],
            )
 
-``antennas`` accepts :class:`Antenna <espargos.calibration.Antenna>` objects or a selection such as
-:meth:`pool.select(boards=["ba1"], antennas=[0, 1]) <espargos.pool.Pool.select>`. Every selected sensor must be
+``antennas`` accepts :class:`Sensor <espargos.calibration.Sensor>` objects or a selection such as
+:meth:`pool.select(boards=["ba1"], sensors=[0, 1]) <espargos.pool.Pool.select>`. Every selected sensor must be
 in IQ TX mode. We can change a signal's selection with
-:meth:`signal.update(antennas=selection) <espargos.iq.tx.signals.TXSignal.update>`.
+:meth:`signal.update(sensors=selection) <espargos.iq.tx.signals.TXSignal.update>`.
 
 For custom spatial weights, we use :class:`Weights <espargos.steering.Weights>` instead of :class:`Beamspace <espargos.steering.Beamspace>`::
 

@@ -156,7 +156,7 @@ class ArrayGeometry:
         xy = np.full((len(self.hosts) * ANTENNAS_PER_BOARD, 2), np.nan)
         xy[self.indices[grid_rows, grid_cols]] = np.column_stack(((cols - 1) / 2 - grid_cols, (rows - 1) / 2 - grid_rows))
         board_xy = xy.reshape(len(self.hosts), ROWS_PER_BOARD, ANTENNAS_PER_ROW, 2)
-        result = np.array([[board_xy[i][board.revision.antenna_id_to_row_col(a)] for a in range(ANTENNAS_PER_BOARD)] for i, board in enumerate(boards)])
+        result = np.array([[board_xy[i][board.revision.sensor_index_to_row_col(a)] for a in range(ANTENNAS_PER_BOARD)] for i, board in enumerate(boards)])
         return result * ANTENNA_SEPARATION
 
 

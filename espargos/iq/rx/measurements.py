@@ -47,7 +47,7 @@ class _ModeSource(ClusterSource):
         self.mode = mode
         self.preview = preview
 
-    def subscribe(self, on_final=None, *, on_first=None, on_update=None, antennas=None, accept_when=None, auto_acknowledge=True):
+    def subscribe(self, on_final=None, *, on_first=None, on_update=None, sensors=None, accept_when=None, auto_acknowledge=True):
         """Subscribe to IQ acquisitions. A positional callback receives finalized measurements.
 
         on_first and on_update receive accepted cluster revisions. A complete
@@ -56,7 +56,7 @@ class _ModeSource(ClusterSource):
         """
         if not auto_acknowledge and (self.mode not in (None, "signal") or self.preview):
             raise ValueError("Manual acknowledgement applies only to complete Signal captures")
-        handle = _IQSubscription(self, self._antenna_mask(antennas), accept_when, on_first, on_update, on_final, auto_acknowledge)
+        handle = _IQSubscription(self, self._sensor_mask(sensors), accept_when, on_first, on_update, on_final, auto_acknowledge)
         return self.receiver._register_subscription(handle)
 
 

@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from espargos.hardware.control_legacy import LegacyControllerResources
-from espargos import Antenna
+from espargos import Sensor
 from espargos.steering import Beamspace, Weights
 from espargos.iq.tx.sources import Stream
 from espargos.iq.tx.waveforms import CW, LFM, Noise, IQSamples
@@ -36,7 +36,7 @@ class SignalTests(unittest.TestCase):
         with tx.update():
             for b in tx.boards:
                 for a in range(8):
-                    tx.signals.add(waveform=CW(offset_hz=(a + 1) * 1e6), antennas=[Antenna(b.host, a)])
+                    tx.signals.add(waveform=CW(offset_hz=(a + 1) * 1e6), sensors=[Sensor(b.host, a)])
         plans, _ = tx.signals._compile()
         self.assertEqual(len(tx.signals), 32)
         self.assertEqual([len(p) for p in plans], [8] * 4)
@@ -71,7 +71,7 @@ class SignalTests(unittest.TestCase):
 
     def test_removal_sends_silence_only_to_previous_targets(self):
         tx = transmitter()
-        signal = tx.signals.add(waveform=CW(), antennas=[Antenna("board0", 3)])
+        signal = tx.signals.add(waveform=CW(), sensors=[Sensor("board0", 3)])
         signal.remove()
         plans = tx._apply_signals.call_args.args[0]
         self.assertEqual(plans[0][0][0], [3])
@@ -81,10 +81,10 @@ class SignalTests(unittest.TestCase):
         tx = transmitter()
         tx._stream = None
         tx.states[0]["sample_rate_hz"] = 16_000_000
-        selected = (Antenna("board0", 2),)
+        selected = (Sensor("board0", 2),)
         source = Stream(sample_rate_hz=8000)
         direction = Beamspace.from_angles(azimuth_deg=30)
-        beam = tx.configure_stream(source, steering=direction, antennas=selected, amplitude=0.25)
+        beam = tx.configure_stream(source, steering=direction, sensors=selected, amplitude=0.25)
         antennas, records = tx._apply_signals.call_args.args[0][0][0]
         self.assertEqual(antennas, [2])
         self.assertEqual(records[0][1]["waveform"]["type"], "stream")
@@ -96,7 +96,7 @@ class SignalTests(unittest.TestCase):
         with patch("espargos.iq.tx.stream.IQTxStream") as writer:
             self.assertIs(beam.open_stream(), writer.return_value)
             self.assertIs(writer.return_value.signal, beam)
-            self.assertEqual(writer.call_args.kwargs["antennas"], selected)
+            self.assertEqual(writer.call_args.kwargs["sensors"], selected)
             self.assertEqual(writer.call_args.kwargs["sample_rate_hz"], 8000)
             self.assertEqual(writer.call_args.kwargs["amplitude"], 0.25)
             self.assertIs(writer.call_args.kwargs["steering"], direction)
@@ -104,18 +104,18 @@ class SignalTests(unittest.TestCase):
     def test_stream_slot_and_capacity_are_per_sensor(self):
         tx = transmitter()
         tx.states[0]["sample_rate_hz"] = 16_000_000
-        a, b = Antenna("board0", 0), Antenna("board0", 1)
+        a, b = Sensor("board0", 0), Sensor("board0", 1)
         with tx.update():
-            tx.signals.add(waveform=CW(), antennas=[a])
-            live = tx.configure_stream(Stream(), antennas=[b])
+            tx.signals.add(waveform=CW(), sensors=[a])
+            live = tx.configure_stream(Stream(), sensors=[b])
             for _ in range(4):
-                tx.signals.add(waveform=CW(), antennas=[b])
+                tx.signals.add(waveform=CW(), sensors=[b])
 
         tx._apply_signals.reset_mock()
         with self.assertRaisesRegex(ValueError, "at most 4"):
-            tx.signals.add(waveform=CW(), antennas=[b])
+            tx.signals.add(waveform=CW(), sensors=[b])
         tx._apply_signals.assert_not_called()
-        live.update(antennas=[a, b])
+        live.update(sensors=[a, b])
         self.assertIs(tx.signals._assigned_to(a)[0], live)
         self.assertIs(tx.signals._assigned_to(b)[0], live)
         self.assertEqual(len(tx.signals), 5)
@@ -131,8 +131,8 @@ class SignalTests(unittest.TestCase):
 
     def test_weights_and_waveform_units(self):
         tx = transmitter()
-        a = Antenna("board0", 2)
-        tx.signals.add(waveform=LFM(delay_s=1e-6), antennas=[a], steering=Weights({a: 0.25j}))
+        a = Sensor("board0", 2)
+        tx.signals.add(waveform=LFM(delay_s=1e-6), sensors=[a], steering=Weights({a: 0.25j}))
         record = tx.signals._compile()[0][0][0][1][0][1]
         self.assertEqual(record["imag"][2], 0.025)
         self.assertEqual(record["waveform"]["offset_samples"], 80)
@@ -142,7 +142,7 @@ class SignalTests(unittest.TestCase):
         tx = transmitter()
         tx.states[0]["modes"][2] = "wifi"
         with self.assertRaisesRegex(ValueError, "IQ TX"):
-            tx.signals.add(waveform=CW(), antennas=[Antenna("board0", 2)])
+            tx.signals.add(waveform=CW(), sensors=[Sensor("board0", 2)])
         tx.positions = None
         with self.assertRaisesRegex(ValueError, "geometry"):
             tx.signals.add(waveform=CW(), steering=Beamspace.from_coordinates(0, 0))
@@ -173,8 +173,8 @@ class SignalTests(unittest.TestCase):
     def test_scheduled_groups_are_all_queued_before_waiting(self):
         tx = transmitter()
         with tx.update():
-            tx.signals.add(waveform=CW(), antennas=[Antenna("board0", 0)])
-            tx.signals.add(waveform=Noise(), antennas=[Antenna("board0", 1)])
+            tx.signals.add(waveform=CW(), sensors=[Sensor("board0", 0)])
+            tx.signals.add(waveform=Noise(), sensors=[Sensor("board0", 1)])
         del tx._apply_signals
         tx.read = lambda: tx.states
         tx._parallel = lambda fn: [fn(0, tx.boards[0])]

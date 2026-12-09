@@ -176,12 +176,12 @@ Inspecting a calibration
 The result of :meth:`pool.calibrate() <espargos.pool.Pool.calibrate>` holds the corrections for each antenna.
 
 .. figure:: _static/calibration-objects.svg
-   :alt: Calibration contains CalibrationGroups, each containing AntennaCorrections with a CalibrationState and Antenna identity.
+   :alt: Calibration contains CalibrationGroups, each containing AntennaCorrections with a CalibrationState and Sensor identity.
 
    The Python objects store per-antenna RX or TX phase and delay corrections,
    together with the state for which each correction is valid.
 
-An :class:`Antenna <espargos.calibration.Antenna>` identifies a controller address and a hardware antenna ID, 0–7.
+An :class:`Sensor <espargos.calibration.Sensor>` identifies a controller address and a hardware antenna ID, 0–7.
 These IDs are not row/column indices. Use the board revision's mapping when
 indexing array-shaped CSI or IQ data.
 
@@ -202,7 +202,7 @@ separately or calibrate them together. This method does not read the hardware.
 
 For one antenna, use
 :meth:`result.correction(state) <espargos.calibration.Calibration.correction>`
-and its :meth:`response() <espargos.calibration.AntennaCorrection.response>`.
+and its :meth:`response() <espargos.calibration.SensorCorrection.response>`.
 Apply RX corrections once. TX calibration is already applied on the sensors.
 :attr:`result.diagnostics <espargos.calibration.Calibration.diagnostics>` holds
 the measurement method and available fit results.

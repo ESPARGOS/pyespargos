@@ -23,7 +23,7 @@ from . import frames as wifi
 from espargos.delivery.assembler import ClusterAssembler
 from espargos.sensor_calibration import ClockReferenceScope
 from espargos.delivery.cluster import SensorCluster
-from espargos.calibration import Antenna, CalibrationError
+from espargos.calibration import Sensor, CalibrationError
 
 __all__ = ["WiFiTransceiver", "CalibrationError"]
 
@@ -111,10 +111,10 @@ class WiFiTransceiver(ClusterAssembler):
         # Native CSI has no hardware phase epoch. Distinguish references even
         # when two pool instances observe the same board at the same settings.
         epoch = uuid4().int
-        self._wifi_calibration_epochs = {Antenna(b.host, a): epoch for b in self.boards for a in range(8)}
+        self._wifi_calibration_epochs = {Sensor(b.host, a): epoch for b in self.boards for a in range(8)}
 
     def get_calibration_states(self):
-        """Read WiFi calibration states keyed by hardware :class:`Antenna`.
+        """Read WiFi calibration states keyed by hardware :class:`Sensor`.
 
         Checks current channels, modes and boot IDs. WiFi has no hardware
         calibration epoch. Call :meth:`invalidate_calibration` after external
@@ -125,20 +125,20 @@ class WiFiTransceiver(ClusterAssembler):
         return states(self)
 
     def modes_changed(self, board_index, before, after):
-        changed = [Antenna(self.boards[board_index].host, a) for a, (old, new) in enumerate(zip(before, after)) if old != new and "wifi" in (old, new)]
+        changed = [Sensor(self.boards[board_index].host, a) for a, (old, new) in enumerate(zip(before, after)) if old != new and "wifi" in (old, new)]
         if changed:
-            self.invalidate_calibration(antennas=changed)
+            self.invalidate_calibration(sensors=changed)
 
-    def invalidate_calibration(self, *, antennas=None):
-        """Invalidate all WiFi corrections, or only the specified antennas."""
-        if antennas is not None:
-            antennas = set(antennas)
-            if not antennas <= self._wifi_calibration_epochs.keys():
-                raise ValueError("Calibration antennas must belong to this pool")
-        self._invalidate_association_timebase("calibration explicitly invalidated", antennas=antennas)
+    def invalidate_calibration(self, *, sensors=None):
+        """Invalidate all WiFi corrections, or only the specified sensors."""
+        if sensors is not None:
+            sensors = set(sensors)
+            if not sensors <= self._wifi_calibration_epochs.keys():
+                raise ValueError("Calibration sensors must belong to this pool")
+        self._invalidate_association_timebase("calibration explicitly invalidated", sensors=sensors)
 
     def _calibration_for(self, cluster, *, calibration=None):
-        """Return the correction for the reporting antennas, or None without a common reference."""
+        """Return the correction for the reporting sensors, or None without a common reference."""
         from .native.scoped_calibration import WiFiPacketCalibrations
 
         if calibration is not None:
@@ -146,13 +146,13 @@ class WiFiTransceiver(ClusterAssembler):
         return cluster._packet_calibrations.for_cluster(cluster) if cluster._packet_calibrations else None
 
     def apply_calibration(self, cluster, csi_format="lltf", *, calibration=None):
-        """Correct this packet on its subcarrier grid. Unmeasured antennas contain NaN."""
+        """Correct this packet on its subcarrier grid. Unmeasured sensors contain NaN."""
         formats = {"lltf": "lltf", "ht20": "ht20ltf", "ht40": "ht40ltf", "he20": "he20ltf"}
         if csi_format not in formats or not getattr(cluster, "has_" + formats[csi_format]):
             raise ValueError(f"Packet does not contain {csi_format} CSI")
         correction = self._calibration_for(cluster, calibration=calibration)
         if correction is None:
-            raise CalibrationError("No common WiFi calibration for the reporting antennas on this channel")
+            raise CalibrationError("No common WiFi calibration for the reporting sensors on this channel")
         return correction.apply(csi_format, getattr(cluster, "deserialize_csi_" + formats[csi_format])())
 
     def set_rf_switch(self, state: sensor.RFSwitchState | dict[int, sensor.RFSwitchState]):
@@ -321,14 +321,14 @@ class WiFiTransceiver(ClusterAssembler):
             "WiFi channel overrides",
         )
 
-    def set_wifi_channel_overrides(self, settings: dict, *, board_index=None, antennas=None):
+    def set_wifi_channel_overrides(self, settings: dict, *, board_index=None, sensors=None):
         """
         Set per-sensor WiFi channel overrides on all boards in this pool and sanity-check that all boards end up with the same settings.
 
         This is forwarded to :meth:`pyespargos.board_wifi_rx.WiFiRxCapability.set_channel_overrides` for each board.
         For the expected JSON/dict format, refer to that method's documentation.
 
-        ``board_index`` optionally scopes the write to one board. ``antennas``
+        ``board_index`` optionally scopes the write to one board. ``sensors``
         identifies the hardware IDs changed by a prepared per-sensor update.
         Other entries in settings must retain their previous channel values.
         Calibration is invalidated even when a write loses its reply.
@@ -337,14 +337,14 @@ class WiFiTransceiver(ClusterAssembler):
         :raises EspargosUnexpectedResponseError: If any board returns an unexpected response.
         """
         indices = range(len(self.boards)) if board_index is None else [board_index]
-        ids = tuple(range(8) if antennas is None else antennas)
+        ids = tuple(range(8) if sensors is None else sensors)
         if any(type(a) is not int or not 0 <= a < 8 for a in ids):
             raise ValueError("Use hardware antenna IDs 0–7")
         for bi in indices:
             try:
                 self.boards[bi].wifi_rx.set_channel_overrides(settings)
             finally:
-                self.invalidate_calibration(antennas=[Antenna(self.boards[bi].host, a) for a in ids])
+                self.invalidate_calibration(sensors=[Sensor(self.boards[bi].host, a) for a in ids])
         if board_index is None:
             _ = self.get_wifi_channel_overrides()
 
@@ -465,23 +465,23 @@ class WiFiTransceiver(ClusterAssembler):
 
     def calibrate(self, *, duration=2):
         """Measure the pool's WiFi receivers on their current channels."""
-        antennas = list(self.get_calibration_states())
-        return self._owner.select(antennas=antennas).calibrate(duration=duration)
+        sensors = list(self.get_calibration_states())
+        return self._owner.select(sensors=sensors).calibrate(duration=duration)
 
-    def measure_reference(self, first: Antenna, second: Antenna, *, duration=2):
+    def measure_reference(self, first: Sensor, second: Sensor, *, duration=2):
         """Measure the relative WiFi phase and delay of two anchors without replacing their groups."""
         from .native.scoped_calibration import calibrate
 
         owner = self._owner
-        antennas = (first, second)
+        sensors = (first, second)
         with owner._lock:
-            if first == second or any(a not in owner.antennas for a in antennas):
-                raise ValueError("Supply two distinct anchor antennas belonging to the pool")
+            if first == second or any(a not in owner.sensors for a in sensors):
+                raise ValueError("Supply two distinct anchor sensors belonging to the pool")
             owner.open()
             owner._read_clocks()
-            clock = owner._selected_clock(antennas)
+            clock = owner._selected_clock(sensors)
             with owner._using_clock(clock):
-                return calibrate(self, antennas=antennas, duration=duration, run_in_thread=not self.processing, reference_only=True, **owner.reference_cables)
+                return calibrate(self, sensors=sensors, duration=duration, run_in_thread=not self.processing, reference_only=True, **owner.reference_cables)
 
     @property
     def calibration(self) -> csi_calibration.CSICalibration | None:
@@ -501,8 +501,8 @@ class WiFiTransceiver(ClusterAssembler):
         phase = np.empty(self.shape)
         for bi, board in enumerate(self.boards):
             for a in range(8):
-                alignment = times[Antenna(board.host, a)]
-                pos = (bi, *board.revision.antenna_id_to_row_col(a))
+                alignment = times[Sensor(board.host, a)]
+                pos = (bi, *board.revision.sensor_index_to_row_col(a))
                 timing[pos], phase[pos] = alignment.delay, alignment.phase
         scope = ClockReferenceScope.POOL if len({v.reference_id for v in times.values()}) == 1 else ClockReferenceScope.GROUPS
         self._calibration = csi_calibration.CSICalibration(self.boards, *alignment.channel, timing, phase, cables, velocities, scope)
@@ -520,11 +520,11 @@ class WiFiTransceiver(ClusterAssembler):
         calibration = self._calibration
         return calibration is not None and calibration.clock_scope == ClockReferenceScope.POOL
 
-    def _invalidate_association_timebase(self, reason: str, *, warn: bool = True, invalidate_scoped: bool = True, antennas=None) -> None:
+    def _invalidate_association_timebase(self, reason: str, *, warn: bool = True, invalidate_scoped: bool = True, sensors=None) -> None:
         """Invalidate calibration and discard timestamp-associated clusters."""
 
         with self._cluster_lock:
-            affected = self._wifi_calibration_epochs.keys() if antennas is None else antennas
+            affected = self._wifi_calibration_epochs.keys() if sensors is None else sensors
             self._capture_states = {a: state for a, state in self._capture_states.items() if a not in affected}
             self._packet_calibrations = None
             retired = {v.reference_id for a in affected if (v := self._measured_times.pop(a, None)) is not None}
@@ -536,7 +536,7 @@ class WiFiTransceiver(ClusterAssembler):
                 for a in affected:
                     self._wifi_calibration_epochs[a] = epoch
             for a in affected:
-                self._association_last_timestamp_us.pop((self._owner.hosts.index(a.host), a.antid), None)
+                self._association_last_timestamp_us.pop((self._owner.hosts.index(a.host), a.index), None)
             cache = self._cluster_caches.get(_CACHE_OTA, {})
             timestamp_clusters = [(key, cluster) for key, cluster in cache.items() if not retired.isdisjoint(cluster._clock_anchors)]
         # Removing directly from the cache would leave stale keys in the candidate index.
@@ -555,12 +555,12 @@ class WiFiTransceiver(ClusterAssembler):
         stream_packet = sensor_message.payload
         if not isinstance(stream_packet, csi_packet.CSIPacket):
             return
-        sensor_id = (board_index, sensor_message.antenna_id)
+        sensor_id = (board_index, sensor_message.sensor_index)
         timestamp_us = int(stream_packet.global_timestamp_us)
         previous = self._association_last_timestamp_us.get(sensor_id)
         if previous is not None and timestamp_us + 1_000_000 < previous:
-            self._logger.warning("Sensor %s/%s timestamp restarted (%s → %s µs)", self.boards[board_index].host, sensor_message.antenna_id, previous, timestamp_us)
-            self._invalidate_association_timebase("sensor timestamp restarted", warn=False, antennas=[Antenna(self.boards[board_index].host, sensor_message.antenna_id)])
+            self._logger.warning("Sensor %s/%s timestamp restarted (%s → %s µs)", self.boards[board_index].host, sensor_message.sensor_index, previous, timestamp_us)
+            self._invalidate_association_timebase("sensor timestamp restarted", warn=False, sensors=[Sensor(self.boards[board_index].host, sensor_message.sensor_index)])
         latest = self._association_last_timestamp_us.get(sensor_id)
         if latest is None or timestamp_us > latest:
             self._association_last_timestamp_us[sensor_id] = timestamp_us
@@ -575,7 +575,7 @@ class WiFiTransceiver(ClusterAssembler):
         self._association_stats["observations"] += 1
         stream_packet = sensor_message.payload
         signature = csi_association.FrameSignature.from_packet(stream_packet)
-        measured = self._measured_times.get(Antenna(self.boards[board_index].host, sensor_message.antenna_id))
+        measured = self._measured_times.get(Sensor(self.boards[board_index].host, sensor_message.sensor_index))
         if measured is None or (signature.channel, signature.secondary_channel_relative) != measured.channel:
             if csi_association.is_control_frame(stream_packet):
                 self._association_stats["dropped_without_calibration"] += 1
@@ -669,7 +669,7 @@ class WiFiTransceiver(ClusterAssembler):
                 match = csi_association.FrameMatch(None)
             if match is None:
                 continue
-            position = cluster.get_sensor_position(board_index, sensor_message.antenna_id)
+            position = cluster.get_sensor_position(board_index, sensor_message.sensor_index)
             if is_csi and cluster.completion[position]:
                 continue
             if not is_csi and cluster.has_tx_report:

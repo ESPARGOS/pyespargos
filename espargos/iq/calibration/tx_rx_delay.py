@@ -7,7 +7,7 @@ from types import MappingProxyType
 
 import numpy as np
 
-from espargos.calibration import Antenna, Calibration
+from espargos.calibration import Sensor, Calibration
 
 
 @dataclass(frozen=True)
@@ -20,13 +20,13 @@ class TxRxDelayCalibration:
     """
 
     calibration: Calibration
-    delays_s: Mapping[Antenna, float]
+    delays_s: Mapping[Sensor, float]
 
     def for_calibration(self, calibration):
         """Keep range zero after retiming the same measured RX/TX groups.
 
         Use the calibration returned by the pool after a mode switch.
-        The original RX/TX measurements must still cover these antennas.
+        The original RX/TX measurements must still cover these sensors.
         """
         groups = {}
         for g in calibration.phase_delay_groups:

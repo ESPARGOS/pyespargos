@@ -177,7 +177,7 @@ for running in (False, True):
             assert all(s.amplitude == .3 for s in signals)
             assert radar._transmitters.stop_transmission.call_count == (0 if running else 1)
         else:
-            pool.select.assert_called_once_with(antennas=['rx'])
+            pool.select.assert_called_once_with(sensors=['rx'])
             pool.select.return_value.configure.assert_called_once_with(rx_gain=30)
         radar._clear_history.assert_called_once()
 

@@ -36,7 +36,7 @@ class LLTFMeasurement:
 
     @property
     def coefficients(self):
-        """Complex channel estimates, with NaN for unavailable antennas."""
+        """Complex channel estimates, with NaN for unavailable sensors."""
         if not self.valid.any():
             return np.full((*self._frame.shape, csi_packet.LEGACY_COEFFICIENTS_PER_CHANNEL), np.nan, np.complex64)
         frame = self._frame
@@ -122,7 +122,7 @@ class CSICluster(SensorCluster):
         """Add CSI or WiFi transmit metadata for this cluster's Wi-Fi frame."""
 
         stream_packet = sensor_message.payload
-        board_index, row, col = self.get_sensor_position(board_index, sensor_message.antenna_id)
+        board_index, row, col = self.get_sensor_position(board_index, sensor_message.sensor_index)
 
         if isinstance(stream_packet, csi_packet.CSIPacket):
             existing_csi = self._csi_packets[board_index, row, col]

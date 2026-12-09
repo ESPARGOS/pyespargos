@@ -116,7 +116,7 @@ def decode(message):
         return None
     magic, antenna, boot, seq = HEADER.unpack_from(data)
     end = len(data) - 4
-    if magic != MAGIC or antenna >= 8 or antenna != message.antenna_id or not boot or zlib.crc32(data[:end]) != struct.unpack_from("<I", data, end)[0]:
+    if magic != MAGIC or antenna >= 8 or antenna != message.sensor_index or not boot or zlib.crc32(data[:end]) != struct.unpack_from("<I", data, end)[0]:
         return None
     at = HEADER.size
     sections = {}

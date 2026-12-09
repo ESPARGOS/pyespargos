@@ -63,9 +63,9 @@ class BLECluster(SensorCluster):
     def is_calibration(self):
         return self.packet.rf_switch == 1
 
-    def get_packet(self, board_index, antenna_id):
+    def get_packet(self, board_index, sensor_index):
         """Return one sensor capture, preserving its variable-length native IQ."""
-        return self._packets[self.get_sensor_position(board_index, antenna_id)]
+        return self._packets[self.get_sensor_position(board_index, sensor_index)]
 
     _missing_values = {"_rf_switch_state": 255}
 
@@ -92,7 +92,7 @@ class BLECluster(SensorCluster):
         window_us = 2000
         if abs(p.time_us - anchor.time_us) > window_us or np.any(abs(self._time_us[self.completion] - p.time_us) > window_us):
             raise ClusterCollisionError("BLE capture falls outside this event's timing window")
-        position = self.get_sensor_position(board_index, message.antenna_id)
+        position = self.get_sensor_position(board_index, message.sensor_index)
         existing = self._packets[position]
         if existing is not None:
             if bytes(existing) == bytes(p):

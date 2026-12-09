@@ -134,14 +134,14 @@ Per-antenna weights
 
 An explicit coefficient multiplies the signal's configured amplitude. A
 missing antenna in a ``Weights`` mapping has unit weight. A zero silences that
-antenna's contribution to the signal. Antenna objects identify both board
+antenna's contribution to the signal. Sensor objects identify both board
 and sensor, including when several boards use the same sensor ID.
 
 .. code-block:: python
 
    from espargos.steering import Weights
 
-   a0, a1 = pool.select(boards="left", antennas=[0, 1]).antennas
+   a0, a1 = pool.select(boards="left", sensors=[0, 1]).sensors
    tx.steer({beam: Weights({a0: 0, a1: 0.5j})}).wait()
    tx.steer({beam: Weights({})}).wait()
 

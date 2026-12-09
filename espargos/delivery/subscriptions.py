@@ -12,7 +12,7 @@ class ClusterSource:
         self.receiver = receiver
         self.cluster_type = cluster_type
 
-    def subscribe(self, on_final=None, *, on_first=None, on_update=None, antennas=None, accept_when=None):
+    def subscribe(self, on_final=None, *, on_first=None, on_update=None, sensors=None, accept_when=None):
         """Subscribe to one or more events for each accepted acquisition.
 
         on_first runs once on admission. on_update receives every accepted
@@ -21,17 +21,17 @@ class ClusterSource:
         for coincident events run in that order and share a read-only snapshot.
         Passing just a positional callback subscribes it to final snapshots.
         """
-        return self.receiver._register_subscription(Subscription(self.receiver, self.cluster_type, accept_when, self._antenna_mask(antennas), on_first=on_first, on_update=on_update, on_final=on_final))
+        return self.receiver._register_subscription(Subscription(self.receiver, self.cluster_type, accept_when, self._sensor_mask(sensors), on_first=on_first, on_update=on_update, on_final=on_final))
 
-    def _antenna_mask(self, antennas):
+    def _sensor_mask(self, sensors):
         mask = None
-        if antennas is not None:
-            if antennas._pool is not self.receiver._owner:
+        if sensors is not None:
+            if sensors._pool is not self.receiver._owner:
                 raise ValueError("Antenna selection belongs to another pool")
             mask = np.zeros(self.receiver.shape, bool)
-            for antenna in antennas.antennas:
+            for antenna in sensors.sensors:
                 b = self.receiver._owner.hosts.index(antenna.host)
-                mask[(b, *self.receiver.board_revisions[b].antenna_id_to_row_col(antenna.antid))] = True
+                mask[(b, *self.receiver.board_revisions[b].sensor_index_to_row_col(antenna.index))] = True
         return mask
 
 

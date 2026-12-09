@@ -44,7 +44,7 @@ class BLECalibration:
         return self.model.phase_time_correction(np.array([channel_frequency(cluster.packet.channel)]))[..., 0]
 
 
-def calibrate(receiver, board_index, samples, timeout, reference_address, antennas):
+def calibrate(receiver, board_index, samples, timeout, reference_address, sensors):
     from espargos.calibration import selected_receivers
     from .receiver import BLECalibrationError
 
@@ -55,7 +55,7 @@ def calibrate(receiver, board_index, samples, timeout, reference_address, antenn
         config = board.ble.get_config()
         if config["phy"] not in ("LE1M", "LE2M"):
             raise BLECalibrationError("BLE phase calibration requires LE1M or LE2M")
-        expected = selected_receivers(receiver, board_index, antennas)
+        expected = selected_receivers(receiver, board_index, sensors)
         anchor = tuple(np.argwhere(expected)[0])
         controller = receiver._owner.master_for(receiver._owner._clock_by_host[board.host]) if reference_address is None else None
         if controller is not None and controller is not board:
@@ -97,7 +97,7 @@ def calibrate(receiver, board_index, samples, timeout, reference_address, antenn
             valid = phase.valid[board_index] & expected
             if not valid[anchor]:
                 return
-            context = {a: (p.clock_epoch, p.receiver_epoch) for a in range(8) if expected[board.revision.antenna_id_to_row_col(a)] and (p := cluster.get_packet(board_index, a)) is not None}
+            context = {a: (p.clock_epoch, p.receiver_epoch) for a in range(8) if expected[board.revision.sensor_index_to_row_col(a)] and (p := cluster.get_packet(board_index, a)) is not None}
             with lock:
                 if ready.is_set():
                     return

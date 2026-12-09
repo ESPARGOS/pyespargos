@@ -5,7 +5,7 @@ import math
 import random
 import numpy as np
 
-from espargos.calibration import Antenna
+from espargos.calibration import Sensor
 from .capture import _Captures, _grid_origin
 from .tx_rx_delay import TxRxDelayCalibration
 from espargos.iq.tx.control import _rpc, _waveform
@@ -62,7 +62,7 @@ def _group_probe_delay(responses, capture_period, ambiguity):
     return None
 
 
-def measure(owner, antennas, path, reference_delays_s, timeout, *, method="per_tx"):
+def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx"):
     """Measure with calibration probes, then restore the application waveforms."""
     if method not in ("group", "per_tx"):
         raise ValueError("Choose group or per_tx timing calibration")
@@ -75,15 +75,15 @@ def measure(owner, antennas, path, reference_delays_s, timeout, *, method="per_t
     boards = owner.boards
     configs = [b.iq.get_config() for b in boards]
     tx_states = [_rpc(b, "iq/tx") for b in boards]
-    tx = [Antenna(b.host, a) for b, c in zip(boards, configs) for a, mode in enumerate(c["modes"]) if mode == "iq_tx" and Antenna(b.host, a) in antennas]
-    rx = [Antenna(b.host, a) for b, c in zip(boards, configs) for a, mode in enumerate(c["modes"]) if mode == "iq_rx" and Antenna(b.host, a) in antennas]
+    tx = [Sensor(b.host, a) for b, c in zip(boards, configs) for a, mode in enumerate(c["modes"]) if mode == "iq_tx" and Sensor(b.host, a) in sensors]
+    rx = [Sensor(b.host, a) for b, c in zip(boards, configs) for a, mode in enumerate(c["modes"]) if mode == "iq_rx" and Sensor(b.host, a) in sensors]
     if not rx or not tx:
         raise ValueError("Timing calibration needs running IQ receivers and transmitters")
     board_index = {b.host: i for i, b in enumerate(boards)}
     for bi, b in enumerate(boards):
-        if any(a.host == b.host for a in rx) and configs[bi]["adc_decimation"] != 1 and any(mode == "iq_rx" and Antenna(b.host, a) not in rx for a, mode in enumerate(configs[bi]["modes"])):
+        if any(a.host == b.host for a in rx) and configs[bi]["adc_decimation"] != 1 and any(mode == "iq_rx" and Sensor(b.host, a) not in rx for a, mode in enumerate(configs[bi]["modes"])):
             raise ValueError("Full-rate timing probes require all active receivers on each affected board")
-    ids = [8 * board_index[a.host] + a.antid for a in rx]
+    ids = [8 * board_index[a.host] + a.index for a in rx]
     paths = compute_reference_path_delays(boards, owner.reference_cables["cable_lengths"], owner.reference_cables["cable_velocity_factors"]) if reference_delays_s is None else None
 
     def propagation(transmitter, receiver):
@@ -92,7 +92,7 @@ def measure(owner, antennas, path, reference_delays_s, timeout, *, method="per_t
         total = 0
         for a in (transmitter, receiver):
             bi = board_index[a.host]
-            total += paths[(bi, *boards[bi].revision.antenna_id_to_row_col(a.antid))]
+            total += paths[(bi, *boards[bi].revision.sensor_index_to_row_col(a.index))]
         return total
 
     delays = {(transmitter, receiver): propagation(transmitter, receiver) for transmitter in tx for receiver in rx if not group or reference_delays_s is None or (transmitter, receiver) in reference_delays_s}
@@ -105,7 +105,7 @@ def measure(owner, antennas, path, reference_delays_s, timeout, *, method="per_t
             raise ValueError(f"Group timing needs known paths from at least {minimum_tx} transmitters")
         random.shuffle(probe_tx)
     calibration = owner.refresh_calibration(timeout)
-    scoped = calibration.select(antennas=rx, direction="rx").merge(calibration.select(antennas=tx, direction="tx"))
+    scoped = calibration.select(sensors=rx, direction="rx").merge(calibration.select(sensors=tx, direction="tx"))
     corrections = {(c.state.antenna, c.state.direction): c for g in scoped.phase_delay_groups for c in g.corrections}
     if any((a, role) not in corrections for ants, role in [(rx, "rx"), (tx, "tx")] for a in ants):
         raise ValueError("Calibrate all selected IQ receivers and transmitters first")
@@ -117,10 +117,10 @@ def measure(owner, antennas, path, reference_delays_s, timeout, *, method="per_t
     periods = {}
     period_limit = 1024
     if group:
-        shortest = min(tx_states[board_index[a.host]]["sensors"][a.antid]["samples"] for a in probe_tx)
+        shortest = min(tx_states[board_index[a.host]]["sensors"][a.index]["samples"] for a in probe_tx)
         period_limit = min(shortest, period_limit)
     for transmitter in probe_tx:
-        state = tx_states[board_index[transmitter.host]]["sensors"][transmitter.antid]
+        state = tx_states[board_index[transmitter.host]]["sensors"][transmitter.index]
         period = min(state["samples"], period_limit)
         rate = state.get("sample_rate_hz", 80000000)
         # Longer bursts exceed the receiver's reliable eight-chunk copy window.
@@ -142,18 +142,18 @@ def measure(owner, antennas, path, reference_delays_s, timeout, *, method="per_t
                 {
                     "adc_decimation": decimation,
                     "rf_switch": routes[path],
-                    "receivers": [{"antid": a.antid, "rx_gain": 24, "gain_mode": "manual"} for a in rx if a.host == b.host],
+                    "receivers": [{"antid": a.index, "rx_gain": 24, "gain_mode": "manual"} for a in rx if a.host == b.host],
                     "trigger": {"mode": "interval", "interval_chunks": 8192, "burst_chunks": burst_chunks},
                 }
             )
         for transmitter in probe_tx:
             bi = board_index[transmitter.host]
             b = boards[bi]
-            length = tx_states[bi]["sensors"][transmitter.antid]["samples"]
+            length = tx_states[bi]["sensors"][transmitter.index]["samples"]
             prepared.add(transmitter)
-            _waveform(b, {"type": "calibration", "samples": length, "amplitude": 0.25, "pilot_mask": 255, "pilot_samples": periods[transmitter][0], "antennas": [transmitter.antid]}, timeout, wait=capture.wait)
-            _rpc(b, "iq/tx", {"muted": False, "transmitters": [{"antid": a, "amplitude": 1 if a == transmitter.antid else 0, "output": path, "rf_gain": {"a": 0, "b": 0}} for a in range(8)]})
-            capture.wait(b, lambda s: abs(s["sensors"][transmitter.antid]["applied_amplitude"] - 1) < 1e-6, timeout)
+            _waveform(b, {"type": "calibration", "samples": length, "amplitude": 0.25, "pilot_mask": 255, "pilot_samples": periods[transmitter][0], "antennas": [transmitter.index]}, timeout, wait=capture.wait)
+            _rpc(b, "iq/tx", {"muted": False, "transmitters": [{"antid": a, "amplitude": 1 if a == transmitter.index else 0, "output": path, "rf_gain": {"a": 0, "b": 0}} for a in range(8)]})
+            capture.wait(b, lambda s: abs(s["sensors"][transmitter.index]["applied_amplitude"] - 1) < 1e-6, timeout)
             board_generations = [b.iq.get_config()["config_generation"] for b in boards]
             generations = {i: board_generations[i // 8] for i in ids}
             # Discard buffered captures from before the pilot started.
@@ -231,7 +231,7 @@ def measure(owner, antennas, path, reference_delays_s, timeout, *, method="per_t
             attempt(_rpc, b, "iq/tx", {"muted": True})
             for transmitter in prepared:
                 if transmitter.host == b.host:
-                    attempt(_waveform, b, {"type": "restore", "samples": tx_states[bi]["sensors"][transmitter.antid]["samples"], "antennas": [transmitter.antid]}, timeout, wait=capture.wait)
+                    attempt(_waveform, b, {"type": "restore", "samples": tx_states[bi]["sensors"][transmitter.index]["samples"], "antennas": [transmitter.index]}, timeout, wait=capture.wait)
             keys = ("antid", "output", "amplitude", "rf_gain")
             attempt(_rpc, b, "iq/tx", {"steering": tx_states[bi]["steering"], "transmitters": [{k: s[k] for k in keys} for s in tx_states[bi]["sensors"]]})
             attempt(b.iq.set_config, {k: configs[bi][k] for k in ("rf_switch", "receivers", "trigger", "adc_decimation")})

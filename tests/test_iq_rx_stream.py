@@ -39,7 +39,7 @@ def test_array_alignment_requires_a_common_grid():
     receiver = iq_receiver(2)
 
     def key(board, antenna, p):
-        return IQReceiver._get_cluster_key(receiver, board, SimpleNamespace(payload=p, antenna_id=antenna))
+        return IQReceiver._get_cluster_key(receiver, board, SimpleNamespace(payload=p, sensor_index=antenna))
 
     a = IQStreamPacket(record())
     assert key(0, 0, a) != key(0, 1, a)
@@ -49,14 +49,14 @@ def test_array_alignment_requires_a_common_grid():
     b = IQStreamPacket(record(generation=5, grid=grid, fire=450000000))
     assert key(0, 0, a) == key(1, 7, b)
     assert key(0, 0, a) != key(1, 7, IQStreamPacket(record(grid=grid + 1)))
-    revision = SimpleNamespace(antenna_id_to_row_col=lambda n: divmod(n, 4))
+    revision = SimpleNamespace(sensor_index_to_row_col=lambda n: divmod(n, 4))
     cluster = IQStreamBlock(a, [revision, revision])
     for board, antenna, packet in ((0, 0, a), (1, 7, b)):
-        cluster.add_message(board, SimpleNamespace(payload=packet, antenna_id=antenna))
+        cluster.add_message(board, SimpleNamespace(payload=packet, sensor_index=antenna))
     # A tail from the previous settings can arrive on the same sample grid.
     # The other board has its own counter, but each board must be homogeneous.
-    assert not cluster.add_message(0, SimpleNamespace(payload=b, antenna_id=1))
-    assert not cluster.add_message(1, SimpleNamespace(payload=a, antenna_id=6))
+    assert not cluster.add_message(0, SimpleNamespace(payload=b, sensor_index=1))
+    assert not cluster.add_message(1, SimpleNamespace(payload=a, sensor_index=6))
     assert cluster.synchronized and cluster.completion.sum() == 2
     assert np.isnan(cluster.iq[~cluster.completion]).all()
     assert cluster.fire_time_ns[1, 1, 3] == b.fire_time_ns
@@ -64,14 +64,14 @@ def test_array_alignment_requires_a_common_grid():
 
 def test_free_running_antennas_deliver_independent_partial_blocks_immediately():
     receiver = iq_receiver(chunk_settle_timeout=60)
-    receiver.board_revisions = (SimpleNamespace(antenna_id_to_row_col=lambda n: divmod(n, 4)),)
+    receiver.board_revisions = (SimpleNamespace(sensor_index_to_row_col=lambda n: divmod(n, 4)),)
     receiver._expected = np.ones((1, 2, 4), dtype=bool)
     partial, complete = [], []
     receiver.measurements["downsample"].subscribe(partial.append)
     receiver.measurements["downsample"].subscribe(complete.append, accept_when=lambda c: c.expected_sensors_present)
     packet = IQStreamPacket(record(grid=0))
     for antenna in [3, 5]:
-        receiver._input_queue.put_nowait((0, SimpleNamespace(antenna_id=antenna, payload=packet)))
+        receiver._input_queue.put_nowait((0, SimpleNamespace(sensor_index=antenna, payload=packet)))
     receiver._run(timeout=0)
     assert not complete
     assert [np.flatnonzero(block.completion).tolist() for block in partial] == [[3], [5]]
@@ -81,12 +81,12 @@ def test_free_running_antennas_deliver_independent_partial_blocks_immediately():
 
 def test_delayed_reports_do_not_redeliver_an_array_block():
     receiver = iq_receiver(chunk_settle_timeout=0)
-    receiver.board_revisions = (SimpleNamespace(antenna_id_to_row_col=lambda n: divmod(n, 4)),)
+    receiver.board_revisions = (SimpleNamespace(sensor_index_to_row_col=lambda n: divmod(n, 4)),)
     receiver._expected = np.ones((1, 2, 4), dtype=bool)
     received = []
     receiver.measurements["downsample"].subscribe(received.append)
     packet = IQStreamPacket(record(grid=(1 << 18) | (1 << 16) | 7))
-    reports = [(0, SimpleNamespace(antenna_id=a, payload=packet)) for a in range(8)]
+    reports = [(0, SimpleNamespace(sensor_index=a, payload=packet)) for a in range(8)]
     for batch in (reports, reports[:3], reports):
         for message in batch:
             receiver._input_queue.put_nowait(message)
@@ -96,27 +96,27 @@ def test_delayed_reports_do_not_redeliver_an_array_block():
 
 
 def bind_reference(receiver, source, fire, rate, center, ids=range(8), valid_from=None):
-    from espargos.calibration import Antenna, AntennaCorrection, CalibrationGroup
+    from espargos.calibration import Sensor, SensorCorrection, CalibrationGroup
     from espargos.iq.calibration.response import IQGroupResponse
 
     corrections = []
     for a in ids:
         epoch = int(fire.flat[a])
-        state = CalibrationState(Antenna("board0", a), "rx", center, rate, 7, epoch, sample_origin_ns=epoch, valid_from_generation=valid_from)
-        corrections.append(AntennaCorrection(state, a * 0.1, a * 1e-9))
+        state = CalibrationState(Sensor("board0", a), "rx", center, rate, 7, epoch, sample_origin_ns=epoch, valid_from_generation=valid_from)
+        corrections.append(SensorCorrection(state, a * 0.1, a * 1e-9))
     group = CalibrationGroup(tuple(corrections), clock_group=receiver._board_clocks[0])
     source._references = (IQGroupResponse(group, receiver.boards),)
 
 
 def test_calibration_follows_each_present_antenna_on_a_partial_grid():
-    revision = SimpleNamespace(antenna_id_to_row_col=lambda n: divmod(n, 4))
+    revision = SimpleNamespace(sensor_index_to_row_col=lambda n: divmod(n, 4))
     packet = IQStreamPacket(record(grid=(1 << 18) | (1 << 16) | 7))
     block = IQStreamBlock(packet, [revision])
     epochs = np.full(block.shape, packet.fire_time_ns, dtype=np.uint64)
     receiver = iq_receiver()
     bind_reference(receiver, block, epochs, 16000, 2437000000)
     assert not IQReceiver.calibration_applies_to(receiver, block)
-    block.add_message(0, SimpleNamespace(antenna_id=2, payload=packet))
+    block.add_message(0, SimpleNamespace(sensor_index=2, payload=packet))
     assert IQReceiver.calibration_applies_to(receiver, block)
     state = CalibrationState.from_iq_packet("array", 2, packet, boot_id=4)
     assert (state.epoch, state.sample_origin_ns) == (packet.fire_time_ns, packet.grid_origin_ns)
@@ -133,7 +133,7 @@ def test_buffered_samples_preceding_reference_switch_are_rejected_across_counter
     receiver = iq_receiver()
     packet = IQStreamPacket(record(grid=(1 << 18) | (1 << 16) | 7))
     block = IQStreamBlock(packet, receiver.board_revisions)
-    block.add_message(0, SimpleNamespace(antenna_id=2, payload=packet))
+    block.add_message(0, SimpleNamespace(sensor_index=2, payload=packet))
     bind_reference(receiver, block, block.fire_time_ns, packet.sample_rate_hz, packet.center_freq_hz, valid_from=0xFFFFFFFF)
     for generation, expected in [(0xFFFFFFFE, False), (0xFFFFFFFF, True), (0, True)]:
         block.config_generation[block.completion] = generation
@@ -250,14 +250,14 @@ def test_pilot_ignores_other_grid_even_when_generation_matches():
     from espargos.iq.calibration.stream import _observe
 
     flags = (1 << 18) | (1 << 16)
-    revision = SimpleNamespace(antenna_id_to_row_col=lambda a: divmod(a, 4))
+    revision = SimpleNamespace(sensor_index_to_row_col=lambda a: divmod(a, 4))
     mask = np.ones((1, 2, 4), dtype=bool)
     frames = []
     for seq in [6, 7]:
         packet = IQStreamPacket(record(grid=flags | seq, fire=100 + seq))
         block = IQStreamBlock(packet, [revision])
         for a in range(8):
-            block.add_message(0, SimpleNamespace(antenna_id=a, payload=packet))
+            block.add_message(0, SimpleNamespace(sensor_index=a, payload=packet))
         frames.append(block)
     board = SimpleNamespace(iq=SimpleNamespace(get_config=lambda: dict(config_generation=7, sync_seq=65543)))
 
@@ -278,7 +278,7 @@ def test_pilot_rejects_clipping_before_frequency_estimation(monkeypatch):
     mask = np.ones((1, 2, 4), dtype=bool)
     grid = np.ones(mask.shape, dtype=np.uint64)
     scope = SimpleNamespace(mask=mask, pairs=[(0, 0)])
-    board = SimpleNamespace(revision=SimpleNamespace(antenna_id_to_row_col=lambda a: (0, a)), iq=SimpleNamespace(set_reference=lambda *args: None))
+    board = SimpleNamespace(revision=SimpleNamespace(sensor_index_to_row_col=lambda a: (0, a)), iq=SimpleNamespace(set_reference=lambda *args: None))
     receiver = SimpleNamespace(boards=[board], master_board=board)
     fs = 3_200_000
     offset = 203_000
@@ -301,12 +301,12 @@ def test_pilot_rejects_clipping_before_frequency_estimation(monkeypatch):
 def test_partial_path_change_preserves_only_definitively_rejected_boards(rejection, request):
     from unittest.mock import Mock
     from espargos.board import EspargosHTTPStatusError
-    from espargos.calibration import Antenna
+    from espargos.calibration import Sensor
 
     boards = [Mock(host=h, api_version=(5, 1)) for h in ["first", "second"]]
     for board in boards:
         board.iq.get_config.return_value = dict(modes=["iq_rx"] * 8, capture_path="bluetooth", bluetooth_filter_khz=1580)
-        board.revision.antenna_id_to_row_col.side_effect = lambda a: divmod(a, 4)
+        board.revision.sensor_index_to_row_col.side_effect = lambda a: divmod(a, 4)
     boards[1].iq.set_config.side_effect = EspargosHTTPStatusError(rejection) if rejection else TimeoutError("response lost")
     models = Mock()
     receiver = IQReceiver(connected_pool(boards))
@@ -320,7 +320,7 @@ def test_partial_path_change_preserves_only_definitively_rejected_boards(rejecti
     with pytest.raises(RuntimeError, match="second"):
         receiver.apply_config({"capture_path": "wifi"})
     changed_hosts = ["first"] if rejection in (400, 409) else ["first", "second"]
-    models.without.assert_called_once_with({Antenna(host, a) for host in changed_hosts for a in range(8)}, mode=None)
+    models.without.assert_called_once_with({Sensor(host, a) for host in changed_hosts for a in range(8)}, mode=None)
     assert np.isnan(receiver._fit().model.phase_offsets[0]).all()
     assert np.isnan(receiver._fit().model.phase_offsets[1]).all() == ("second" in changed_hosts)
 
@@ -334,7 +334,7 @@ def test_narrow_high_gain_reference_at_tuning_limits(monkeypatch, attempt, backo
     mask = np.ones((1, 1, 2), dtype=bool)
     scope = SimpleNamespace(active=[0], ids={0: [0, 1]}, pairs=[(0, 0), (0, 1)], mask=mask)
     iq = Mock()
-    board = SimpleNamespace(iq=iq, revision=SimpleNamespace(antenna_id_to_row_col=lambda antenna: (0, antenna)))
+    board = SimpleNamespace(iq=iq, revision=SimpleNamespace(sensor_index_to_row_col=lambda antenna: (0, antenna)))
     receiver = SimpleNamespace(boards=[board], master_board=board)
     gains = [dict(antid=a, gain_mode="manual", rx_gain=g) for a, g in enumerate([46, 65])]
     configs = [dict(trigger=dict(mode="downsample"), bluetooth_filter_khz=1200, receivers=gains)]

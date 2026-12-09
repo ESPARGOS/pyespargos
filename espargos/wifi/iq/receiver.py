@@ -4,7 +4,7 @@ from collections import OrderedDict, deque
 from contextlib import ExitStack
 from copy import copy
 from uuid import uuid4
-from espargos.calibration import Antenna, PacketReference, selected_receivers
+from espargos.calibration import Sensor, PacketReference, selected_receivers
 from dataclasses import dataclass, replace
 import threading
 import time
@@ -47,7 +47,7 @@ _WINDOW_ROTATION = np.exp(-2j * np.pi / 64 * np.outer(np.arange(64), np.arange(-
 
 
 class _WindowTiming:
-    """Relative ADC counter origins for the antennas that observed a common packet."""
+    """Relative ADC counter origins for the sensors that observed a common packet."""
 
     def __init__(self, shape, period=64):
         self.period = period
@@ -166,7 +166,7 @@ class WiFiIQCluster(SensorCluster):
         return view
 
     def add_message(self, board_index, message):
-        pos = self.get_sensor_position(board_index, message.antenna_id)
+        pos = self.get_sensor_position(board_index, message.sensor_index)
         if self.completion[pos]:
             return False
         p = message.payload
@@ -389,7 +389,7 @@ class WiFiIQReceiver(ClusterAssembler):
         if p.flags & 2 and not self._observe_settings(board_index, p.clock_epoch, p.generation):
             return None
         if p.kind == b"WFM1" or p.kind.startswith(b"WFC"):
-            key = board_index, message.antenna_id, p.clock_epoch, p.receiver_epoch, p.generation, p.boot_us
+            key = board_index, message.sensor_index, p.clock_epoch, p.receiver_epoch, p.generation, p.boot_us
             other = self._shared.pop(key, None)
             if other is None or (other.kind == b"WFM1") == (p.kind == b"WFM1"):
                 self._shared[key] = p
@@ -460,7 +460,7 @@ class WiFiIQReceiver(ClusterAssembler):
             p.phy == 1,
         )
         boot = p.boot_us if p.evidence & (1 << 18) else None
-        return frame, instant, boot, message.antenna_id
+        return frame, instant, boot, message.sensor_index
 
     def _resolve_cluster_key(self, name, key, cache, board_index, message):
         frame, instant, boot, _ = key
@@ -483,7 +483,7 @@ class WiFiIQReceiver(ClusterAssembler):
                 cluster = cache[candidate]
                 p = message.payload
                 if p.ring_start is not None:
-                    pos = cluster.get_sensor_position(board_index, message.antenna_id)
+                    pos = cluster.get_sensor_position(board_index, message.sensor_index)
                     index = (p.ring_start + p.training_measurement[0]) % 16384
                     comparisons = [cluster.timing.compare_packet((pos, p.receiver_epoch, index), (q, cluster.epochs[q], cluster.ring_positions[q])) for q in cluster._packets]
                     known = [v for v in comparisons if v is not None]
@@ -559,7 +559,7 @@ class WiFiIQReceiver(ClusterAssembler):
             return None
         board = self.boards[board_index]
         gains = model.gains[board_index]
-        members = tuple(Antenna(board.host, a) for a in range(8) if np.isfinite(gains[board.revision.antenna_id_to_row_col(a)]))
+        members = tuple(Sensor(board.host, a) for a in range(8) if np.isfinite(gains[board.revision.sensor_index_to_row_col(a)]))
         return PacketReference("wifi_iq", self._owner._clock_by_host[board.host], members, model.frequency, model.reference_id, model)
 
     def has_calibration(self, board_index=0):
@@ -594,30 +594,30 @@ class WiFiIQReceiver(ClusterAssembler):
                     self._corrections.pop(board_index, None)
             return after
 
-    def calibrate(self, board_index=0, timeout=10, *, antennas=None):
+    def calibrate(self, board_index=0, timeout=10, *, sensors=None):
         """Measure relative L-LTF phase using the dedicated or local WiFi IQ reference generator."""
         if not np.isfinite(timeout) or timeout <= 0:
             raise ValueError("Calibration timeout must be positive")
         with self._owner._lock, self._calibration_lock:
             self._owner._read_clocks()
             with ExitStack() as restore:
-                correction = self._measure_reference(board_index, timeout, restore, antennas)
+                correction = self._measure_reference(board_index, timeout, restore, sensors)
             self._corrections[board_index] = correction
             return correction
 
-    def _measure_reference(self, board_index, timeout, restore, antennas):
+    def _measure_reference(self, board_index, timeout, restore, sensors):
         board = self.boards[board_index]
         config = board.wifi_iq.get_config()
-        expected = selected_receivers(self, board_index, antennas)
-        ids = [a for a in range(8) if expected[board.revision.antenna_id_to_row_col(a)]]
+        expected = selected_receivers(self, board_index, sensors)
+        ids = [a for a in range(8) if expected[board.revision.sensor_index_to_row_col(a)]]
         if not ids or not self._normal_gain(config, ids):
             raise ValueError("WiFi IQ calibration requires active receivers in automatic or manual gain mode")
         address = config["reference_address"].replace(":", "").lower()
         self._corrections.pop(board_index, None)
         done = threading.Event()
-        antennas = list(zip(*np.where(expected)))
-        anchor = (board_index, *antennas[0])
-        observations = [deque(maxlen=8) for _ in antennas]
+        sensors = list(zip(*np.where(expected)))
+        anchor = (board_index, *sensors[0])
+        observations = [deque(maxlen=8) for _ in sensors]
         epochs = np.zeros(self.shape, dtype=np.uint32)
         gains = np.full(self.shape, np.nan)
         reference_timing = None
@@ -633,7 +633,7 @@ class WiFiIQReceiver(ClusterAssembler):
             select_reference_mode(restore, board, "wifi_iq")
 
         # The cabled reference has its own signal level. Use a repeatable gain
-        # for the measurement, regardless of how the antennas receive packets.
+        # for the measurement, regardless of how the sensors receive packets.
         # A short OFDM capture is sufficient for the reference packet. An
         # antenna's longer capture or low reporting limit can otherwise leave
         # the receivers reporting different packets from the same generator.
@@ -671,7 +671,7 @@ class WiFiIQReceiver(ClusterAssembler):
                     history.clear()
                 reference_timing = cluster.timing
             channels = cluster.deserialize_csi_lltf()
-            for antenna, history in zip(antennas, observations):
+            for antenna, history in zip(sensors, observations):
                 pos = (board_index, *antenna)
                 if not valid[pos]:
                     continue

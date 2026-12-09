@@ -51,21 +51,21 @@ def _waveform(board, recipe, timeout, wait=_wait):
     started = time.monotonic()
     retry = recipe.get("start_sample") is None
     if "stream" in recipe:
-        antennas = recipe["stream"]["waveform"]["antennas"]
+        sensors = recipe["stream"]["waveform"]["antennas"]
     elif "beams" in recipe:
-        antennas = recipe["beams"][0]["waveform"]["antennas"]
+        sensors = recipe["beams"][0]["waveform"]["antennas"]
     else:
-        antennas = recipe["antennas"]
+        sensors = recipe["antennas"]
     for attempt in range(2):
         try:
             generation = _rpc(board, "iq/tx/synthesize", recipe)["generation"]
 
             def applied(state):
-                for a in antennas:
+                for a in sensors:
                     sensor = state["sensors"][a]
                     if sensor["generation"] == generation and sensor["error"]:
                         raise _SensorTXError(board, a, sensor["error"])
-                return all(state["sensors"][a]["generation"] == generation for a in antennas)
+                return all(state["sensors"][a]["generation"] == generation for a in sensors)
 
             remaining = max(0, timeout - (time.monotonic() - started))
             return wait(board, applied, min(remaining, 1.0) if retry and not attempt else remaining)
@@ -157,10 +157,10 @@ class TXStatus:
                 self.status[board][a] = state
             self.changed.notify_all()
 
-    def wait(self, board, predicate, timeout, *, antennas=()):
+    def wait(self, board, predicate, timeout, *, sensors=()):
         """Prefer streamed acknowledgements, recover dropped UDP status via HTTP.
 
-        For a long wait, pass the antennas being watched. As long as each of
+        For a long wait, pass the sensors being watched. As long as each of
         them keeps reporting, the stream is sufficient to track progress.
 
         Never hold the collector lock during a control request: stream reception
@@ -173,10 +173,10 @@ class TXStatus:
         while True:
             with self.changed:
                 live = self.status[board]
-                sensors = [s if s is not None else old for s, old in zip(live, fallback)]
-                complete = all(s is not None for s in sensors)
+                sensor_states = [s if s is not None else old for s, old in zip(live, fallback)]
+                complete = all(s is not None for s in sensor_states)
                 if complete:
-                    state = {"sensors": sensors}
+                    state = {"sensors": sensor_states}
                     try:
                         if predicate(state):
                             return state
@@ -193,7 +193,7 @@ class TXStatus:
                     continue
                 # Check outside the lock over HTTP only when a watched sensor
                 # goes quiet. Always make one final read at the timeout.
-                fresh = antennas and all(live[a] is not previous[a] for a in antennas)
+                fresh = sensors and all(live[a] is not previous[a] for a in sensors)
                 previous = list(live)
                 if complete and fresh and now < deadline:
                     next_poll = min(deadline, now + 0.25)

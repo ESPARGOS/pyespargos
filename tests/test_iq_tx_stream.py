@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 import numpy as np
-from espargos.calibration import Antenna
+from espargos.calibration import Sensor
 from espargos.iq.tx.stream import IQTxStream
 from espargos.iq.tx.control import TXStatus
 from espargos.iq.tx.protocol import Uplink
@@ -61,7 +61,7 @@ class Device:
         self.board = board
         sensors = [dict(applied_mode="iq_tx", applied_sample_rate_hz=16000000, samples=1024, boot_id=10 + a, crc32=12345 + a, frequency_hz=2437000000, enabled=True, sync_seq=7, sample_age_ms=0, sample_position=0, epoch=1) for a in range(8)]
         self.tx_state = dict(sensors=sensors, modes=["iq_tx"] * 8, muted=False, sample_rate_hz=16000000)
-        self.tx = SimpleNamespace(boards=[self.board], states=[self.tx_state], read=lambda: None, signals=SimpleNamespace(_antennas=lambda _: [Antenna("test", a) for a in range(2)], _check_beam_calibration=lambda: None))
+        self.tx = SimpleNamespace(boards=[self.board], states=[self.tx_state], read=lambda: None, signals=SimpleNamespace(_sensors=lambda _: [Sensor("test", a) for a in range(2)], _check_beam_calibration=lambda: None))
 
         self.tx.capture = TXStatus(self.tx.boards)
         self.tx.uplink = Uplink(self.tx.boards)
@@ -88,7 +88,7 @@ class Device:
                 words.append(value)
             header = struct.pack("<4IHHIHHI", 0x32535453, a, state["boot_id"], self.sequence, 1, 4, 2, 8, 4, state.get("session", 0) if state["state"] != "closed" else 0)
             packet = struct.pack("<4I20I", 0x31535854, a, state["boot_id"], self.sequence, *words) if words[0] else header
-            self.callback(SimpleNamespace(antenna_id=a, payload=packet + struct.pack("<I", zlib.crc32(packet))))
+            self.callback(SimpleNamespace(sensor_index=a, payload=packet + struct.pack("<I", zlib.crc32(packet))))
 
     def sleep(self, seconds):
         self.now += max(seconds, 0.001)
@@ -182,7 +182,7 @@ class StreamTests(TestCase):
 
     def test_sample_bound_steering_uses_absolute_source_offsets_and_self_contained_frames(self):
         with IQTxStream(self.device.tx, amplitude=0.5) as stream:
-            antenna = Antenna("test", 1)
+            antenna = Sensor("test", 1)
             stream.write(bytes(1000), steering=Weights({antenna: 1j}))
             self.device.drop = (1, 500)
             stream.write(bytes([0x71, 0x22]) * 400, steering=Weights({antenna: -1}))
@@ -198,7 +198,7 @@ class StreamTests(TestCase):
             self.assertEqual([s["missing"] for s in states], [0, 400])
 
     def test_plain_first_write_uses_initial_weights_and_can_change_later(self):
-        antenna = Antenna("test", 1)
+        antenna = Sensor("test", 1)
         with IQTxStream(self.device.tx, steering=Weights({antenna: 1j})) as stream:
             stream.write(bytes(128))
             stream.write(bytes(128), steering=Weights({antenna: -1}))
@@ -479,7 +479,7 @@ class StreamTests(TestCase):
             self.device.sensors[0].update(state="starved", missing=23)
             self.device.publish()
             stream.write(bytes(1000))
-            stream.write(bytes(800), steering=Weights({Antenna("test", 0): 1j}))
+            stream.write(bytes(800), steering=Weights({Sensor("test", 0): 1j}))
             end = stream.play()
             self.assertEqual(stream.resumptions, 1)
             self.assertTrue(all(s["end"] == 900 and s["state"] == "drained" for s in end))
@@ -606,7 +606,7 @@ class StreamTests(TestCase):
                 frame = struct.pack("<4I", 0x32535453, 0, d.sensors[0]["boot_id"], d.sequence)
                 if session is not None:
                     frame += struct.pack("<HHI", 8, 4, session)
-                d.callback(SimpleNamespace(antenna_id=0, payload=frame + struct.pack("<I", zlib.crc32(frame))))
+                d.callback(SimpleNamespace(sensor_index=0, payload=frame + struct.pack("<I", zlib.crc32(frame))))
 
             d.now += 0.1
             report(None)
@@ -620,7 +620,7 @@ class StreamTests(TestCase):
             # A delayed credit report cannot reopen the session.
             words = [stream.session, 1, 0, 512] + [0] * 16
             frame = struct.pack("<24I", 0x31535854, 0, d.sensors[0]["boot_id"], d.sequence - 1, *words)
-            d.callback(SimpleNamespace(antenna_id=0, payload=frame + struct.pack("<I", zlib.crc32(frame))))
+            d.callback(SimpleNamespace(sensor_index=0, payload=frame + struct.pack("<I", zlib.crc32(frame))))
             self.assertEqual(stream._reports.streams[key][1]["state"], "closed")
             d.publish()
 
@@ -669,7 +669,7 @@ class MultiArrayStreamTests(TestCase):
         import concurrent.futures
         from types import MethodType
         from espargos.iq.tx.transmitter import IQTransmitter
-        from espargos.calibration import Calibration, CalibrationGroup, CalibrationState, AntennaCorrection
+        from espargos.calibration import Calibration, CalibrationGroup, CalibrationState, SensorCorrection
 
         self.now = 0.0
         self.devices = [Device(), Device()]
@@ -677,7 +677,7 @@ class MultiArrayStreamTests(TestCase):
         self.devices[1].board.host = "array-b"
         self.by_board = {d.board: d for d in self.devices}
         self.latencies = {d.board: latency for d, latency in zip(self.devices, (0.013, 0.18))}
-        self.antennas = [Antenna(d.board.host, a) for d in self.devices for a in range(2)]
+        self.sensors = [Sensor(d.board.host, a) for d in self.devices for a in range(2)]
         corrections = []
         for bi, d in enumerate(self.devices):
             for a, sensor in enumerate(d.tx_state["sensors"]):
@@ -685,12 +685,12 @@ class MultiArrayStreamTests(TestCase):
                 if a < 2:
                     d.sensors[a]["boot_id"] = sensor["boot_id"]
                     state = CalibrationState.from_tx_status(d.board.host, sensor)
-                    corrections.append(AntennaCorrection(state, 0.1 * (bi + a), 1e-9 * a))
+                    corrections.append(SensorCorrection(state, 0.1 * (bi + a), 1e-9 * a))
         self.tx = SimpleNamespace(
             boards=[d.board for d in self.devices],
             states=[d.tx_state for d in self.devices],
             read=lambda: None,
-            signals=SimpleNamespace(_antennas=lambda _: self.antennas, _check_beam_calibration=lambda: None),
+            signals=SimpleNamespace(_sensors=lambda _: self.sensors, _check_beam_calibration=lambda: None),
             owner=SimpleNamespace(calibrations=Calibration((CalibrationGroup(tuple(corrections)),))),
             positions=np.array([[[bi + a * 0.06, 0, 0] for a in range(8)] for bi in range(2)]),
             workers=concurrent.futures.ThreadPoolExecutor(max_workers=2),

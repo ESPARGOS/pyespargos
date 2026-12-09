@@ -12,7 +12,7 @@ def test_progressive_delivery_revises_the_original_row():
         source = pool.ble.packets
         require_four = lambda packet: packet.completion.sum() >= 4
         source.subscribe(on_first=early.append, on_update=revisions.append, on_final=final.append, accept_when=require_four)
-        source.subscribe(scoped.append, antennas=pool.select(antennas=[0, 1]))
+        source.subscribe(scoped.append, sensors=pool.select(sensors=[0, 1]))
         with BLEBacklog(source, fields=["completion"], accept_when=require_four) as log:
             for start in (0, 4):
                 for a in range(start, start + 4):
@@ -34,7 +34,7 @@ def test_equivalent_antenna_selections_share_a_snapshot():
     with Pool([board]) as pool:
         source = pool.ble.packets
         for antennas, received in (([0, 1], first), ([1, 0], same), ([0], other)):
-            source.subscribe(on_update=received.append, antennas=pool.select(antennas=antennas))
+            source.subscribe(on_update=received.append, sensors=pool.select(sensors=antennas))
         for a in range(2):
             board.emit(a)
         pool.run(0)

@@ -8,15 +8,15 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from espargos.calibration import Antenna, AntennaCorrection, Calibration, CalibrationGroup, CalibrationState
+from espargos.calibration import Sensor, SensorCorrection, Calibration, CalibrationGroup, CalibrationState
 from espargos.iq.calibration.scope import CalibrationScope
 from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
 
 
 class CalibrationTests(unittest.TestCase):
     def setUp(self):
-        self.states = [CalibrationState(Antenna("array", a), "rx", 2.4e9, 80e6, 1, 10) for a in range(2)]
-        self.result = Calibration((CalibrationGroup(tuple(AntennaCorrection(s, a * np.pi / 2, a * 25e-9) for a, s in enumerate(self.states))),))
+        self.states = [CalibrationState(Sensor("array", a), "rx", 2.4e9, 80e6, 1, 10) for a in range(2)]
+        self.result = Calibration((CalibrationGroup(tuple(SensorCorrection(s, a * np.pi / 2, a * 25e-9) for a, s in enumerate(self.states))),))
 
     def test_response_orders_rows_and_uses_rf_frequencies(self):
         actual = self.result.response(self.states[::-1], [2.4e9, 2.41e9])
@@ -29,21 +29,21 @@ class CalibrationTests(unittest.TestCase):
 
     def test_delay_response_leaves_carrier_phase_unchanged(self):
         tx = replace(self.states[0], direction="tx")
-        calibration = self.result.merge(Calibration((CalibrationGroup((AntennaCorrection(tx, 0, 0),)),)))
+        calibration = self.result.merge(Calibration((CalibrationGroup((SensorCorrection(tx, 0, 0),)),)))
         delay = TxRxDelayCalibration(calibration, {tx.antenna: 25e-9})
         np.testing.assert_allclose(delay.response(tx.antenna, [2.4e9, 2.41e9]), [1, 1j], atol=1e-14)
 
     def test_partial_replacement_is_rejected(self):
-        updated = Calibration((CalibrationGroup((AntennaCorrection(self.states[0], 0.2, 1e-9),)),))
+        updated = Calibration((CalibrationGroup((SensorCorrection(self.states[0], 0.2, 1e-9),)),))
         with self.assertRaisesRegex(ValueError, "complete calibration group"):
             self.result.merge(updated)
         with self.assertRaisesRegex(ValueError, "array/1"):
             self.result._check_replacement([(self.states[0].antenna, "rx", 2.4e9)])
-        self.assertEqual(len(self.result.select(antennas=[self.states[0].antenna]).groups[0].corrections), 1)
+        self.assertEqual(len(self.result.select(sensors=[self.states[0].antenna]).groups[0].corrections), 1)
 
     def test_complete_replacement_and_extension(self):
-        extra = replace(self.states[0], antenna=Antenna("array", 2))
-        updated = Calibration((CalibrationGroup(tuple(AntennaCorrection(s, 0, 0) for s in [*self.states, extra])),))
+        extra = replace(self.states[0], antenna=Sensor("array", 2))
+        updated = Calibration((CalibrationGroup(tuple(SensorCorrection(s, 0, 0) for s in [*self.states, extra])),))
         self.assertEqual(self.result.merge(updated).groups, updated.groups)
 
     def test_independent_groups_require_separate_processing(self):
@@ -56,14 +56,14 @@ class CalibrationTests(unittest.TestCase):
 
     def test_remeasurement_invalidates_dependent_timing(self):
         tx = replace(self.states[0], direction="tx")
-        calibrated = self.result.merge(Calibration((CalibrationGroup((AntennaCorrection(tx, 0, 0),)),)))
+        calibrated = self.result.merge(Calibration((CalibrationGroup((SensorCorrection(tx, 0, 0),)),)))
         timing = TxRxDelayCalibration(calibrated, {tx.antenna: 1e-9})
         newer = Calibration((CalibrationGroup(self.result.groups[0].corrections),))
         with self.assertRaisesRegex(ValueError, "original calibration groups"):
             timing.for_calibration(calibrated.merge(newer))
 
     def test_pool_rejects_overlap_before_acquisition(self):
-        from espargos.pool import AntennaSelection
+        from espargos.pool import SensorSelection
 
         config = dict(modes=["iq_rx"] * 8, adc_decimation=1, receivers=[dict(rf_freq_hz=2.4e9)] * 8)
         board = SimpleNamespace(host="array", api_version=(4, 4), iq=SimpleNamespace(get_config=lambda: config))
@@ -72,7 +72,7 @@ class CalibrationTests(unittest.TestCase):
         owner._phase_delay_calibration = self.result
         with patch("espargos.pool._rpc", return_value={}) as rpc:
             with self.assertRaisesRegex(ValueError, "complete calibration group"):
-                AntennaSelection(owner, [self.states[0].antenna]).calibrate()
+                SensorSelection(owner, [self.states[0].antenna]).calibrate()
             self.assertEqual([call.args[1] for call in rpc.call_args_list], ["iq/tx"])
         self.assertIs(owner.calibrations, self.result)
 
@@ -83,7 +83,7 @@ class CalibrationTests(unittest.TestCase):
 
         sensors = [dict(antid=a, applied_mode="iq_tx", enabled=True, frequency_hz=2.4e9, boot_id=1, origin_ns=10, samples=256) for a in range(8)]
         states = [CalibrationState.from_tx_status("array", s) for s in sensors[:2]]
-        separate = Calibration(tuple(CalibrationGroup((AntennaCorrection(s, 0, 0),)) for s in states))
+        separate = Calibration(tuple(CalibrationGroup((SensorCorrection(s, 0, 0),)) for s in states))
         tx = SimpleNamespace(owner=SimpleNamespace(calibrations=separate), boards=[SimpleNamespace(host="array")], states=[dict(sensors=sensors)])
         tx.owner = connected_pool(tx.boards)
         tx.owner._phase_delay_calibration = separate
@@ -103,8 +103,8 @@ class ScopeTests(unittest.TestCase):
     def setUp(self):
         self.writes = [[], []]
         self.configs = [dict(modes=["iq_rx"] * 8, coarse_synced=True, adc_decimation=1) for _ in range(2)]
-        boards = [SimpleNamespace(host=f"board{i}", revision=SimpleNamespace(antenna_id_to_row_col=lambda a: divmod(a, 4)), iq=SimpleNamespace(get_config=lambda i=i: self.configs[i], set_config=self.writes[i].append)) for i in range(2)]
-        self.scope = CalibrationScope(SimpleNamespace(boards=boards), [Antenna("board1", a) for a in [2, 5]])
+        boards = [SimpleNamespace(host=f"board{i}", revision=SimpleNamespace(sensor_index_to_row_col=lambda a: divmod(a, 4)), iq=SimpleNamespace(get_config=lambda i=i: self.configs[i], set_config=self.writes[i].append)) for i in range(2)]
+        self.scope = CalibrationScope(SimpleNamespace(boards=boards), [Sensor("board1", a) for a in [2, 5]])
 
     def test_settings_and_modes_only_target_selected_sensors(self):
         self.configs[1]["modes"][0] = "iq_tx"

@@ -25,9 +25,9 @@ class BLEBacklog(SensorBacklog):
         "board_index": BacklogField((), np.int64, per_sensor=False, fill_value=-1),
     }
 
-    def __init__(self, source, fields=None, *, size=100, accept_when=None, antennas=None, delivery="updates"):
+    def __init__(self, source, fields=None, *, size=100, accept_when=None, sensors=None, delivery="updates"):
         super().__init__(sensor_shape=source.receiver.shape, field_specs=self.FIELD_SPECS, fields=fields, size=size, logger=logging.getLogger("pyespargos.ble.backlog"))
-        self._attach(source, self._on_cluster, accept_when=accept_when, antennas=antennas, delivery=delivery)
+        self._attach(source, self._on_cluster, accept_when=accept_when, sensors=sensors, delivery=delivery)
 
     def _on_cluster(self, cluster):
         if not self._passes_filters(cluster):

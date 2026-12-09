@@ -90,10 +90,10 @@ class SensorCluster(ABC):
             return self.complete
         return bool(self.expected.any() and self.completion[self.expected].all())
 
-    def get_sensor_position(self, board_index: int, antenna_id: int) -> tuple[int, int, int]:
+    def get_sensor_position(self, board_index: int, sensor_index: int) -> tuple[int, int, int]:
         """Map a firmware antenna ID to ``(board, row, column)``."""
 
-        row, column = self.board_revisions[board_index].antenna_id_to_row_col(antenna_id)
+        row, column = self.board_revisions[board_index].sensor_index_to_row_col(sensor_index)
         return board_index, row, column
 
     @property

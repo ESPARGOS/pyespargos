@@ -91,7 +91,7 @@ class IQAccumCluster(SensorCluster):
             self._fire_time_ns[board_index] = 0
             self.config_generation[board_index] = 0
         lane = int(payload.vector_chunk_index)
-        position = self.get_sensor_position(board_index, int(sensor_message.antenna_id))
+        position = self.get_sensor_position(board_index, int(sensor_message.sensor_index))
         slot = position + (lane,)
         iq = payload.decode_iq()
         adc_peak = max(np.max(np.abs(iq.real)), np.max(np.abs(iq.imag)))

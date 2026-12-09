@@ -37,7 +37,7 @@ def test_gap_is_neither_a_sample_nor_a_physical_antenna(dtype):
     assert not grid.mask[:, pool.occupancy_mask].any()
     np.testing.assert_array_equal(grid[:, :, :4], data[:, 0])
     np.testing.assert_array_equal(grid[:, :, 5:], data[:, 1, ::-1, ::-1])
-    revision = SimpleNamespace(antenna_id_to_row_col=lambda a: divmod(a, 4))
+    revision = SimpleNamespace(sensor_index_to_row_col=lambda a: divmod(a, 4))
     xy = pool.geometry.positions([SimpleNamespace(revision=revision)] * 2)
     np.testing.assert_allclose(xy[:, 0], ANTENNA_SEPARATION * np.array([[4, 0.5], [-4, -0.5]]))
 
@@ -79,8 +79,8 @@ def test_two_panels_share_clock_and_grid_coordinates_with_unplaced_master():
         },
     }
     pool = Pool.from_config(config)
-    assert len(pool.antennas) == 24
-    assert {ant.host for ant in pool.apertures["a"].antennas} == {"right"}
+    assert len(pool.sensors) == 24
+    assert {ant.host for ant in pool.apertures["a"].sensors} == {"right"}
     assert pool.clock_groups[0].master_host == "master"
     np.testing.assert_array_equal(pool.reference_cables["cable_lengths"], [0, 0, 2])
     with pytest.raises(ValueError, match="named aperture"):

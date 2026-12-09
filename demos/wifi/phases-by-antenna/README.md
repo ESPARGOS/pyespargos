@@ -1,4 +1,4 @@
-# Phases by Antenna
+# Phases by Sensor
 
 Show the received WiFi phase at each antenna, relative to the first antenna.
 The same view supports one ESPARGOS array or a combined array layout.

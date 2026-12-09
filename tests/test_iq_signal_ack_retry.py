@@ -103,7 +103,7 @@ def test_two_boards_retire_independent_events_and_retry_only_the_failed_board():
                         for antenna in range(8):
                             payload = _payload(antenna, capture_id, offset, chunk_count=IQ_SIGNAL_BANK_CHUNKS)
                             payload.is_signal_capture = True
-                            message = SimpleNamespace(antenna_id=antenna, payload=payload)
+                            message = SimpleNamespace(sensor_index=antenna, payload=payload)
                             rx._input_queue.put_nowait((board_index, message))
                         rx._run(timeout=0)
             expected = [call(7, i) for i in range(6)]
@@ -138,7 +138,7 @@ def test_signal_subscriptions_select_and_acknowledge_independent_boards():
         rx.measurements.subscribe(all_events.append)
         signal = rx.measurements["signal"]
         signal.chunks.subscribe(previews.append)
-        manual = signal.subscribe(on_first=selected.append, antennas=pool.select(boards=["board1"], antennas=[2]), accept_when=lambda c: c.capture_id == 7, auto_acknowledge=False)
+        manual = signal.subscribe(on_first=selected.append, sensors=pool.select(boards=["board1"], sensors=[2]), accept_when=lambda c: c.capture_id == 7, auto_acknowledge=False)
         for event_id in (7, 8):
             for offset in range(IQ_SIGNAL_BANK_CHUNKS):
                 chunk = _cluster(event_id, offset, chunk_count=IQ_SIGNAL_BANK_CHUNKS)

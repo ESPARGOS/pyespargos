@@ -38,7 +38,7 @@ def test_held_out_broadband_reference(phase_change):
     board.is_stream_connected = False
     receiver._owner._transports = ["websocket"]
     board.revision = Mock()
-    board.revision.antenna_id_to_row_col.return_value = (0, 0)
+    board.revision.sensor_index_to_row_col.return_value = (0, 0)
     board.iq = Mock()
     receiver.boards = [board]
     receiver._logger = Mock()
@@ -68,7 +68,7 @@ def test_downsample_pilot_retry_switches_radio_and_trigger_together():
     center, rate = 2440000000, 16000
     board = Mock()
     board.is_stream_connected = True
-    board.revision.antenna_id_to_row_col.return_value = (0, 0)
+    board.revision.sensor_index_to_row_col.return_value = (0, 0)
     config = dict(
         trigger=dict(mode="downsample", sample_rate_hz=rate),
         capture_path="bluetooth",

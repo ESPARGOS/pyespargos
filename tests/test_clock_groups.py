@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from espargos import ClockGroup, Pool
-from espargos.calibration import Antenna, AntennaCorrection, Calibration, CalibrationGroup, CalibrationState
+from espargos.calibration import Sensor, SensorCorrection, Calibration, CalibrationGroup, CalibrationState
 from espargos.wifi.association import FrameCandidate, FrameSignature
 from espargos.iq.rx.packet import IQ_SYNC_INFO_GRID_SYNCED
 from espargos.iq.rx.receiver import IQReceiver
@@ -71,7 +71,7 @@ def test_layout_order_is_independent_of_clock_group_order():
 def boards_for(*hosts):
     boards = [Mock(host=h) for h in hosts]
     for b in boards:
-        b.revision.antenna_id_to_row_col.side_effect = lambda a: divmod(a, 4)
+        b.revision.sensor_index_to_row_col.side_effect = lambda a: divmod(a, 4)
     return boards
 
 
@@ -83,7 +83,7 @@ def test_clock_change_invalidates_only_affected_measurements(caplog):
     pool = connected_pool(boards, [pair, lone])
 
     def result(group):
-        return CalibrationGroup(tuple(AntennaCorrection(CalibrationState(Antenna(h, 0), "rx", 2.4e9, 20e6, 1, 1), 0, 0) for h in group.hosts), clock_group=group)
+        return CalibrationGroup(tuple(SensorCorrection(CalibrationState(Sensor(h, 0), "rx", 2.4e9, 20e6, 1, 1), 0, 0) for h in group.hosts), clock_group=group)
 
     pool._phase_delay_calibration = Calibration((result(pair), result(lone)))
     pool._read_clocks()
@@ -107,7 +107,7 @@ def test_equal_iq_sample_indices_respect_clock_and_sensor_domains():
 
     def key(board, aid, sync):
         p = SimpleNamespace(is_signal_capture=False, sync_info=sync, source_chunk_index=40, sample_rate_hz=80000000, fire_time_ns=11, config_generation=5)
-        msg = SimpleNamespace(antenna_id=aid, payload=p)
+        msg = SimpleNamespace(sensor_index=aid, payload=p)
         return rx._resolve_cluster_key("chunks", rx._get_cluster_key(board, msg), {}, board, msg)
 
     sync = IQ_SYNC_INFO_GRID_SYNCED | 7
@@ -125,7 +125,7 @@ def test_csi_matches_time_only_within_the_measured_reference(control):
     rx = WiFiTransceiver(connected_pool(boards_for("a", "b", "c"), [pair, lone]))
     frame = WiFiFrameKey(b"source", b"destination", 14, 0)
     sig = FrameSignature(frame, 4 if control else 8, 10, 0, 0, 0, 6, 53, False, False)
-    msg = SimpleNamespace(antenna_id=0, payload=SimpleNamespace(frame_ctrl=SimpleNamespace(type=1 if control else 2)))
+    msg = SimpleNamespace(sensor_index=0, payload=SimpleNamespace(frame_ctrl=SimpleNamespace(type=1 if control else 2)))
 
     def obs(serial, time, reference):
         return FrameCandidate(serial, sig, time, reference)

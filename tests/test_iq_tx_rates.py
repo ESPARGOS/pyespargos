@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from espargos.hardware.control_legacy import LegacyControllerResources
-from espargos.calibration import Antenna, AntennaCorrection, Calibration, CalibrationGroup, CalibrationState
+from espargos.calibration import Sensor, SensorCorrection, Calibration, CalibrationGroup, CalibrationState
 from espargos.iq.tx.waveforms import CW, LFM
 from espargos.steering import Beamspace, Weights
 from espargos.iq.calibration.pilots import pilots
@@ -30,8 +30,8 @@ def test_waveform_frequency_and_time_units(rate):
 def test_beam_compilation_uses_board_rate():
     tx = transmitter()
     tx.states[0]["sample_rate_hz"] = 40_000_000
-    a = Antenna("board0", 2)
-    tx.signals.add(waveform=LFM(-5e6, 5e6, duration_s=1e-6), antennas=[a], steering=Weights({a: 1}))
+    a = Sensor("board0", 2)
+    tx.signals.add(waveform=LFM(-5e6, 5e6, duration_s=1e-6), sensors=[a], steering=Weights({a: 1}))
     plans = tx._apply_signals.call_args.args[0]
     recipe = plans[0][0][1][0][1]
     assert recipe["waveform"]["chirp_samples"] == 40
@@ -40,9 +40,9 @@ def test_beam_compilation_uses_board_rate():
 
 def test_manual_delay_survives_weight_updates():
     tx = transmitter()
-    a = Antenna("board0", 2)
+    a = Sensor("board0", 2)
     delays = {a: -1.5}
-    beam = tx.signals.add(waveform=CW(), antennas=[a], delay_samples=delays)
+    beam = tx.signals.add(waveform=CW(), sensors=[a], delay_samples=delays)
     delays.clear()
     beam.steering = Weights({a: 1j})
     plans = tx._apply_signals.call_args.args[0]
@@ -97,8 +97,8 @@ def test_coherent_pilot_average_preserves_relative_antenna_phase_and_delay():
 
 
 def test_half_rate_calibration_requires_measurement_after_restart():
-    state = CalibrationState(Antenna("board", 0), "tx", 2.437e9, 40e6, 1, 1000, (("samples", 1024),))
-    cal = Calibration((CalibrationGroup((AntennaCorrection(state, 0.4, 0),)),))
+    state = CalibrationState(Sensor("board", 0), "tx", 2.437e9, 40e6, 1, 1000, (("samples", 1024),))
+    cal = Calibration((CalibrationGroup((SensorCorrection(state, 0.4, 0),)),))
     # Even a whole-period restart cannot resolve the half-rate start ambiguity.
     moved = replace(state, epoch=26600)
     assert not cal.retime([moved]).groups
@@ -119,14 +119,14 @@ def test_rate_only_configuration_has_no_empty_transmitter_list(monkeypatch):
 
     writes = []
     monkeypatch.setattr(configuration, "_rpc", lambda *args: (writes.append(args), {"sample_rate_hz": 80_000_000, "sensors": [{"sample_rate_hz": 80_000_000}] * 8})[1])
-    ctx = SimpleNamespace(board=SimpleNamespace(host="board", api_version=(5, 0)), antennas=list(range(8)), before=["iq_tx"] * 8, modes=["iq_tx"] * 8, snapshot={})
+    ctx = SimpleNamespace(board=SimpleNamespace(host="board", api_version=(5, 0)), sensors=list(range(8)), before=["iq_tx"] * 8, modes=["iq_tx"] * 8, snapshot={})
     update = configuration._iq_tx(ctx, {"sample_rate_hz": 40_000_000})
     update.before_modes()
     assert writes[-1][2] == {"sample_rate_hz": 40_000_000, "muted": True}
     assert len(update.invalidated) == 8
     same = configuration._iq_tx(ctx, {"sample_rate_hz": 80_000_000})
     assert not same.invalidated
-    ctx.antennas = [0, 1]
+    ctx.sensors = [0, 1]
     with pytest.raises(ValueError, match="every IQ TX"):
         configuration._iq_tx(ctx, {"sample_rate_hz": 40_000_000})
     ctx.modes = ["iq_tx"] * 2 + ["iq_rx"] * 6
@@ -186,7 +186,7 @@ def test_streamed_playback_clock_and_steering_credit():
         for tag, words in fields:
             frame += struct.pack("<HH", tag, 4 * len(words)) + struct.pack(f"<{len(words)}I", *words)
         frame += struct.pack("<I", zlib.crc32(frame))
-        status.receive_status(board, SimpleNamespace(payload=frame, antenna_id=0))
+        status.receive_status(board, SimpleNamespace(payload=frame, sensor_index=0))
 
     publish(1, [(42, [1234, 20, 3, 239, 55])], mode=2)
     publish(2, [(40, [123, 1]), (41, [40_000_000, 77])])

@@ -350,7 +350,7 @@ class MIMORadar(ESPARGOSIQApplication):
 
         tx = self._pool.tx
         self._processor = MIMOProcessor(tx.positions.reshape(-1, 2), self._frequency, history=self._history, sample_rate=self._sampling.rate, range_maximum=self._settings["range_maximum"])
-        antennas = list(self._pool.antennas)
+        antennas = list(self._pool.sensors)
         self._tx_antennas = [antennas[i] for i in self._processor.tx_indices]
         self._rx_antennas = [antennas[i] for i in self._processor.rx_indices]
 
@@ -359,13 +359,13 @@ class MIMORadar(ESPARGOSIQApplication):
         rx_positions = []
         for antenna in self._rx_antennas:
             board_index, board = boards[antenna.host]
-            row, column = board.revision.antenna_id_to_row_col(antenna.antid)
+            row, column = board.revision.sensor_index_to_row_col(antenna.index)
             rx_positions.append((board_index, row, column))
         self._index = tuple(np.array(rx_positions).T)
 
         status(f"Configuring two transmitters and {len(self._rx_antennas)} receivers…")
         self.request_mode(self._pool)
-        self._pool.select(antennas=self._rx_antennas).configure(mode="iq_rx", frequency_hz=self._frequency, rx_gain=self._settings["rx_gain"])
+        self._pool.select(sensors=self._rx_antennas).configure(mode="iq_rx", frequency_hz=self._frequency, rx_gain=self._settings["rx_gain"])
         decimation = next(key for key, rate in DECIM_TO_FS.items() if rate == self._sampling.rate)
         self._pool.iq.apply_config(
             {
@@ -377,7 +377,7 @@ class MIMORadar(ESPARGOSIQApplication):
             }
         )
 
-        self._transmitters = self._pool.select(antennas=self._tx_antennas)
+        self._transmitters = self._pool.select(sensors=self._tx_antennas)
         self._transmitters.configure(
             mode="iq_tx",
             frequency_hz=self._frequency,
@@ -388,7 +388,7 @@ class MIMORadar(ESPARGOSIQApplication):
         )
         with tx.update(samples=self._processor.tx_samples):
             for antenna, waveform in zip(self._tx_antennas, pilots(self._sampling.rate)):
-                tx.signals.add(waveform=waveform, amplitude=self._settings["amplitude"], antennas=[antenna])
+                tx.signals.add(waveform=waveform, amplitude=self._settings["amplitude"], sensors=[antenna])
 
         tx_method = self._settings["tx_calibration"]
         if tx_method == "auto":
@@ -408,8 +408,8 @@ class MIMORadar(ESPARGOSIQApplication):
 
     def _use_calibration(self, calibration):
         """Update RX corrections and check that range zero is still valid."""
-        rx_calibration = calibration.select(antennas=self._rx_antennas, direction="rx")
-        tx_calibration = calibration.select(antennas=self._tx_antennas, direction="tx")
+        rx_calibration = calibration.select(sensors=self._rx_antennas, direction="rx")
+        tx_calibration = calibration.select(sensors=self._tx_antennas, direction="tx")
         active = rx_calibration.merge(tx_calibration)
 
         self._timing = self._timing.for_calibration(active)
@@ -454,7 +454,7 @@ class MIMORadar(ESPARGOSIQApplication):
     def _check_transmitters(self):
         statuses = dict(zip(self._pool.hosts, self._pool.tx.read()))
         for antenna in self._tx_antennas:
-            state = CalibrationState.from_tx_status(antenna.host, statuses[antenna.host]["sensors"][antenna.antid])
+            state = CalibrationState.from_tx_status(antenna.host, statuses[antenna.host]["sensors"][antenna.index])
             if not self._calibration.covers([state]):
                 raise RuntimeError("TX timing changed. Recalibrate RX + TX.")
 
@@ -544,7 +544,7 @@ class MIMORadar(ESPARGOSIQApplication):
                 self._transmitters.stop_transmission()
             self._check_transmitters()
         if "rx_gain" in changed:
-            self._pool.select(antennas=self._rx_antennas).configure(rx_gain=int(config["rx_gain"]))
+            self._pool.select(sensors=self._rx_antennas).configure(rx_gain=int(config["rx_gain"]))
         for direction in ("tx", "rx"):
             if direction + "_feed" in changed:
                 self._set_feed(direction, ("antenna_l", "antenna_r")[int(config[direction + "_feed"])])

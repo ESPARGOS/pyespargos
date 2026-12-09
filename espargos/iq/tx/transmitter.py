@@ -12,7 +12,7 @@ import numpy as np
 
 from .sources import Stream
 from espargos.hardware.control_legacy import iq_tx_settings
-from espargos.calibration import Antenna
+from espargos.calibration import Sensor
 from .protocol import Uplink
 from .control import TXStatus, _SensorTXError, _rpc, _waveform
 from .waveforms import IQSamples
@@ -100,7 +100,7 @@ class IQTransmitter:
         """The configured live beam, or None when only cyclic beams are configured."""
         return self.signals._stream_beam
 
-    def configure_stream(self, source, *, amplitude=0.1, antennas=None, steering=None):
+    def configure_stream(self, source, *, amplitude=0.1, sensors=None, steering=None):
         """Prepare the separate live input. Pass None to remove it."""
         if source is not None and not isinstance(source, Stream):
             raise TypeError("Choose a Stream source or None")
@@ -111,8 +111,8 @@ class IQTransmitter:
                     live.remove()
                 return None
             if live is None:
-                return self.signals._add(source, amplitude, antennas, steering)
-            live.update(waveform=source, amplitude=amplitude, antennas=antennas, steering=steering)
+                return self.signals._add(source, amplitude, sensors, steering)
+            live.update(waveform=source, amplitude=amplitude, sensors=sensors, steering=steering)
             return live
 
     def open_stream(self, *, signal):
@@ -130,7 +130,7 @@ class IQTransmitter:
                 packet_gap_us=source.packet_gap_us,
                 amplitude=signal.amplitude,
                 steering=signal.steering,
-                antennas=signal.antennas,
+                sensors=signal.sensors,
             )
 
     def _open_writer(self, *, signal=None, **settings):
@@ -140,9 +140,9 @@ class IQTransmitter:
             raise RuntimeError("Finish preparing the transmitter before opening a stream")
         if self._stream is not None and not self._stream.closed:
             raise RuntimeError("Close the current stream before opening another")
-        antennas = settings["antennas"]
-        if len({a.host for a in antennas}) > 1:
-            self.owner.master_for(self.owner._selected_clock(antennas))
+        sensors = settings["sensors"]
+        if len({a.host for a in sensors}) > 1:
+            self.owner.master_for(self.owner._selected_clock(sensors))
         self._stream = IQTxStream(self, **settings)
         self._stream.signal = signal
         return self._stream
@@ -157,8 +157,8 @@ class IQTransmitter:
             self.read()
             first = next((p for p in profiles if p.get("beam", {}).get("antennas")), None)
             if first is None:
-                raise ValueError("No antennas are configured for streaming. Turn TX Streaming on in IQ Transmission and prepare the live stream beam.")
-            antennas, values, scene = [], {}, {}
+                raise ValueError("No sensors are configured for streaming. Turn TX Streaming on in IQ Transmission and prepare the live stream beam.")
+            sensors, values, scene = [], {}, {}
             for bi, (board, profile) in enumerate(zip(self.boards, profiles)):
                 beam = profile.get("beam", {})
                 if not beam.get("antennas"):
@@ -177,8 +177,8 @@ class IQTransmitter:
                     state = self.states[bi]["sensors"][a]
                     if any(state.get(k) != beam[k][a] for k in ("boot_id", "crc32", "samples")):
                         raise ValueError(f"{board.host}/{a}: the prepared waveform or sensor boot ID changed. Prepare the live stream beam again and retry.")
-                    antenna = Antenna(board.host, a)
-                    antennas.append(antenna)
+                    antenna = Sensor(board.host, a)
+                    sensors.append(antenna)
                     scene[antenna] = (beam["boot_id"][a], beam["crc32"][a])
                     values[antenna] = complex(beam["real"][a], beam["imag"][a])
             modulation = {"single_carrier": SingleCarrier, "gfsk": GFSK}[first["mode"]].from_payload(bytes.fromhex(first["table_hex"])) if first["mode"] != "cs8" else None
@@ -191,7 +191,7 @@ class IQTransmitter:
                 # The controller stores effective weights. Use their peak as
                 # the gain budget when a new direction replaces those weights.
                 amplitude=min(1.0, peak),
-                antennas=antennas,
+                sensors=sensors,
                 steering=Weights({a: v / peak if peak else 0 for a, v in values.items()}),
                 **({"packet_gap_us": first.get("ui", {}).get("gfsk_gap", 20000)} if first["mode"] == "gfsk" else {}),
             )
@@ -279,12 +279,12 @@ class IQTransmitter:
         self._parallel(apply)
         return self.read()
 
-    def _upload(self, board_index, slot, words, antennas):
+    def _upload(self, board_index, slot, words, sensors):
         samples = len(words)
         crc = zlib.crc32(words.tobytes())
         board = self.boards[board_index]
-        boots = tuple(self.states[board_index]["sensors"][a]["boot_id"] for a in antennas)
-        signatures = {(board_index, a, slot): (crc, samples, boot) for a, boot in zip(antennas, boots)}
+        boots = tuple(self.states[board_index]["sensors"][a]["boot_id"] for a in sensors)
+        signatures = {(board_index, a, slot): (crc, samples, boot) for a, boot in zip(sensors, boots)}
         if all(self.uploaded.get(key) == value for key, value in signatures.items()):
             return crc
         for attempt in range(2):
@@ -292,9 +292,9 @@ class IQTransmitter:
             try:
                 for offset in range(0, samples, 1000):
                     part = words[offset : offset + 1000]
-                    header = struct.pack("<IBBBB7I", 0x31585449, 3, 7, sum(1 << a for a in antennas), slot, generation, offset, samples, crc, len(part), 0xFFFFFFFF, 0xFFFFFFFF)
+                    header = struct.pack("<IBBBB7I", 0x31585449, 3, 7, sum(1 << a for a in sensors), slot, generation, offset, samples, crc, len(part), 0xFFFFFFFF, 0xFFFFFFFF)
                     board._resources.upload(header.ljust(68, b"\0") + part.tobytes())
-                self._wait_generation(board, generation, antennas)
+                self._wait_generation(board, generation, sensors)
                 break
             except (ConnectionError, TimeoutError, _SensorTXError) as error:
                 # Restart an interrupted transfer once. A missing UART chunk
@@ -304,18 +304,18 @@ class IQTransmitter:
         self.uploaded.update(signatures)
         return crc
 
-    def _wait_generation(self, board, generation, antennas, timeout=10):
+    def _wait_generation(self, board, generation, sensors, timeout=10):
         def done(state):
-            for a in antennas:
+            for a in sensors:
                 sensor = state["sensors"][a]
                 if sensor["generation"] == generation and sensor["error"]:
                     raise _SensorTXError(board, a, sensor["error"])
-            return all(state["sensors"][a]["generation"] == generation for a in antennas)
+            return all(state["sensors"][a]["generation"] == generation for a in sensors)
 
         return self.capture.wait(board, done, timeout)
 
     @contextmanager
-    def _edit_replay(self, board, antennas, modes, resize):
+    def _edit_replay(self, board, sensors, modes, resize):
         if not resize:
             yield
             return
@@ -323,12 +323,12 @@ class IQTransmitter:
         # Resizing requires the replay engine to release both sample banks.
         # The applied RX role acknowledges this even when no IQ is delivered.
         try:
-            _rpc(board, "iq/tx", {"muted": True, "modes": ["iq_rx" if a in antennas else mode for a, mode in enumerate(modes)]})
-            self.capture.wait(board, lambda s: all(s["sensors"][a]["applied_mode"] == "iq_rx" and not s["sensors"][a]["enabled"] for a in antennas), 10)
+            _rpc(board, "iq/tx", {"muted": True, "modes": ["iq_rx" if a in sensors else mode for a, mode in enumerate(modes)]})
+            self.capture.wait(board, lambda s: all(s["sensors"][a]["applied_mode"] == "iq_rx" and not s["sensors"][a]["enabled"] for a in sensors), 10)
             yield
         finally:
             board.iq.set_config({"modes": modes})
-            self.capture.wait(board, lambda s: all(s["sensors"][a]["applied_mode"] == "iq_tx" for a in antennas), 10)
+            self.capture.wait(board, lambda s: all(s["sensors"][a]["applied_mode"] == "iq_tx" for a in sensors), 10)
 
     @property
     def samples(self):
@@ -352,42 +352,42 @@ class IQTransmitter:
     def _apply_signals(self, plans, start_sample):
         samples = self.samples
         if start_sample is not None:
-            scheduled = [Antenna(self.boards[i].host, a) for i, groups in enumerate(plans) for antennas, _ in groups for a in antennas]
+            scheduled = [Sensor(self.boards[i].host, a) for i, groups in enumerate(plans) for sensors, _ in groups for a in sensors]
             if scheduled:
                 self.owner.master_for(self.owner._selected_clock(scheduled))
             self.read()
         resize_groups = set()
         for i, groups in enumerate(plans):
-            sensors = self.states[i]["sensors"]
-            for antennas, _ in groups:
-                if any(not sensors[a]["enabled"] or sensors[a]["samples"] != samples for a in antennas):
-                    resize_groups.add((i, tuple(antennas)))
+            sensor_states = self.states[i]["sensors"]
+            for sensors, _ in groups:
+                if any(not sensor_states[a]["enabled"] or sensor_states[a]["samples"] != samples for a in sensors):
+                    resize_groups.add((i, tuple(sensors)))
         if resize_groups:
             if start_sample is not None:
                 raise ValueError("Scheduled updates require running TX with unchanged replay length")
-            # Resizing restarts these antennas. Invalidate all affected corrections
+            # Resizing restarts these sensors. Invalidate all affected corrections
             # together before the controller workers start changing modes.
-            self.owner._forget_calibration(Antenna(self.boards[i].host, a) for i, antennas in resize_groups for a in antennas)
+            self.owner._forget_calibration(Sensor(self.boards[i].host, a) for i, sensors in resize_groups for a in sensors)
 
         def apply_board(i, board):
             scene = {}
 
-            def remember(state, antennas):
-                for a in antennas:
+            def remember(state, sensors):
+                for a in sensors:
                     sensor = state["sensors"][a]
-                    scene[Antenna(board.host, a)] = (sensor["boot_id"], sensor["crc32"])
+                    scene[Sensor(board.host, a)] = (sensor["boot_id"], sensor["crc32"])
 
             scheduled = []
-            for antennas, sources in plans[i]:
+            for sensors, sources in plans[i]:
                 modes = self.states[i]["modes"]
-                resize = (i, tuple(antennas)) in resize_groups
-                with self._edit_replay(board, antennas, modes, resize):
+                resize = (i, tuple(sensors)) in resize_groups
+                with self._edit_replay(board, sensors, modes, resize):
                     payload = {"beams": []}
                     file_slot = 0
                     for source, record in sources:
                         recipe = record["waveform"]
                         if isinstance(source, IQSamples):
-                            recipe.update(slot=file_slot, crc32=self._upload(i, file_slot, source._words, antennas))
+                            recipe.update(slot=file_slot, crc32=self._upload(i, file_slot, source._words, sensors))
                             file_slot += 1
                         if isinstance(source, Stream):
                             payload["stream"] = record
@@ -398,20 +398,20 @@ class IQTransmitter:
                     if start_sample is None:
                         state = _waveform(board, payload, 10, wait=self.capture.wait)
                         if "stream" in payload:
-                            remember(state, antennas)
+                            remember(state, sensors)
                     else:
                         # Queue every disjoint sensor group before waiting for
                         # the shared boundary; waiting here would make later groups late.
                         generation = _rpc(board, "iq/tx/synthesize", payload)["generation"]
-                        scheduled.append((generation, antennas, "stream" in payload))
+                        scheduled.append((generation, sensors, "stream" in payload))
                 if resize:
-                    self.capture.wait(board, lambda s: all(s["sensors"][a]["enabled"] and s["sensors"][a]["applied_mode"] == "iq_tx" for a in antennas), 10)
-                for a in antennas:
+                    self.capture.wait(board, lambda s: all(s["sensors"][a]["enabled"] and s["sensors"][a]["applied_mode"] == "iq_tx" for a in sensors), 10)
+                for a in sensors:
                     self.states[i]["sensors"][a].update(samples=samples, enabled=True)
-            for generation, antennas, has_stream in scheduled:
-                state = self._wait_generation(board, generation, antennas)
+            for generation, sensors, has_stream in scheduled:
+                state = self._wait_generation(board, generation, sensors)
                 if has_stream:
-                    remember(state, antennas)
+                    remember(state, sensors)
             return scene
 
         try:

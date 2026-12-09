@@ -123,7 +123,7 @@ class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
         calibration = self.receiver.calibration
         for board_index, (board_obj, board_config) in enumerate(zip(self.receiver.boards, pool_tx_config.board_configs)):
             for antid, mac in enumerate(board_config["mac_by_antid"]):
-                row, col = board_obj.revision.antenna_id_to_row_col(antid)
+                row, col = board_obj.revision.sensor_index_to_row_col(antid)
                 reference_start_s = board_config["start_by_antid"][antid] / espargos.wifi.tx.schedule.WIFI_TX_TIME_SCALE - calibration.timing_offsets[board_index, row, col]
                 schedule_by_source_mac[self._normalize_mac(mac)] = {
                     "board_index": board_index,
@@ -296,7 +296,7 @@ class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
         return board_index * espargos.constants.ANTENNAS_PER_BOARD + row * espargos.constants.ANTENNAS_PER_ROW + col
 
     def _tx_flat_index_from_schedule(self, schedule: dict) -> int:
-        row, col = self.receiver.boards[schedule["board_index"]].revision.antenna_id_to_row_col(schedule["antid"])
+        row, col = self.receiver.boards[schedule["board_index"]].revision.sensor_index_to_row_col(schedule["antid"])
         return self._sensor_flat_index(schedule["board_index"], row, col)
 
     def _update_tx_rx_timestamp_table(self, schedule: dict, tx_report, rx_timestamps_s: np.ndarray):

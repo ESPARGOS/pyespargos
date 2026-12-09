@@ -14,10 +14,10 @@ from .board import (
     EspargosUnexpectedResponseError,
     SensorMessageSubscription,
 )
-from .pool import Pool, Aperture, AntennaSelection
+from .pool import Pool, Aperture, SensorSelection
 from .clock_group import ClockGroup
 from .array_geometry import AperturePose, ArrayGeometry, AntennaOrientation
-from .calibration import Antenna, CalibrationState, AntennaCorrection, CalibrationGroup, Calibration, CalibrationError, PacketReference
+from .calibration import Sensor, CalibrationState, SensorCorrection, CalibrationGroup, Calibration, CalibrationError, PacketReference
 from .sensor_calibration import ClockReferenceScope, SensorCalibration
 from .configuration import ConfigurationContext, ConfigurationUpdate
 from .revisions import BoardRevision, BoardRevisionDensiflorus, EspargosOne

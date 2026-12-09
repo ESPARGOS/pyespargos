@@ -20,7 +20,7 @@ class _Captures(TXStatus):
         self.not_before = {}
         try:
             for bi, b in enumerate(boards):
-                self.subscriptions.append((b, b.subscribe_sensor_messages(IQ_CHUNK_TYPE_HEADER, lambda m, bi=bi: self.receive(8 * bi + m.antenna_id, m))))
+                self.subscriptions.append((b, b.subscribe_sensor_messages(IQ_CHUNK_TYPE_HEADER, lambda m, bi=bi: self.receive(8 * bi + m.sensor_index, m))))
         except Exception:
             self.close()
             raise

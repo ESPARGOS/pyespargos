@@ -8,7 +8,7 @@ import time
 
 import numpy as np
 
-from espargos.calibration import Antenna, CalibrationState
+from espargos.calibration import Sensor, CalibrationState
 from .control import _rpc, estimated_playback_sample
 from .protocol import Command
 from .sources import Stream
@@ -47,7 +47,7 @@ class IQTxStream:
         mode="cs8",
         sample_rate_hz=16000,
         amplitude=0.1,
-        antennas=None,
+        sensors=None,
         steering=None,
         modulation=None,
         packet_gap_us=20000,
@@ -75,9 +75,9 @@ class IQTxStream:
         self._amplitude = amplitude
         self._block_headers = None
         self._scene = dict(scene or {})
-        self._open_session(antennas)
+        self._open_session(sensors)
 
-    def _open_session(self, antennas):
+    def _open_session(self, sensors):
         """Set up a fresh sensor FIFO without resetting the stream's clock history."""
         self.closed = self.started = self.finished = False
         self.offset = 0
@@ -92,13 +92,13 @@ class IQTxStream:
 
         transmitter.read()
         transmitter.signals._check_beam_calibration()
-        self.antennas = transmitter.signals._antennas(antennas)
+        self.sensors = transmitter.signals._sensors(sensors)
         if isinstance(steering, Beamspace):
-            states = [CalibrationState.from_tx_status(a.host, transmitter.states[bi]["sensors"][a.antid]) for bi, b in enumerate(transmitter.boards) for a in self.antennas if a.host == b.host]
+            states = [CalibrationState.from_tx_status(a.host, transmitter.states[bi]["sensors"][a.index]) for bi, b in enumerate(transmitter.boards) for a in self.sensors if a.host == b.host]
             transmitter.owner.calibrations.require_coherent(states)
         try:
             for bi, board in enumerate(transmitter.boards):
-                ids = [a.antid for a in self.antennas if a.host == board.host]
+                ids = [a.index for a in self.sensors if a.host == board.host]
                 if not ids:
                     continue
                 state = transmitter.states[bi]
@@ -116,14 +116,14 @@ class IQTxStream:
                     if samples > 2048:
                         raise ValueError(f"{label}: replay length is {samples} samples. Set Samples to 2048 or fewer on IQ Transmission.")
                 scene_crc = [0] * 8
-                for antenna in self.antennas:
+                for antenna in self.sensors:
                     if antenna.host != board.host:
                         continue
-                    sensor = state["sensors"][antenna.antid]
+                    sensor = state["sensors"][antenna.index]
                     identity = (sensor["boot_id"], sensor["crc32"])
                     if self._scene.setdefault(antenna, identity) != identity:
                         raise ValueError(f"{antenna}: stream beam changed since preparation")
-                    scene_crc[antenna.antid] = identity[1]
+                    scene_crc[antenna.index] = identity[1]
                 target = (board, ids, tuple(state["sensors"][a]["boot_id"] for a in ids))
                 self.targets.append(target)
                 payload = _OPEN.pack(
@@ -210,8 +210,8 @@ class IQTxStream:
             if all(map(predicate, states)):
                 return states
             if time.monotonic() >= deadline:
-                sensors = (f"{board.host}/{a}" for board, ids, _ in self.targets for a in ids)
-                missing = ", ".join(label for label, state in zip(sensors, states) if not predicate(state))
+                sensor_states = (f"{board.host}/{a}" for board, ids, _ in self.targets for a in ids)
+                missing = ", ".join(label for label, state in zip(sensor_states, states) if not predicate(state))
                 raise TimeoutError(f"Timed out waiting for sensor stream acknowledgement from {missing}")
             time.sleep(0.02)
 
@@ -261,7 +261,7 @@ class IQTxStream:
             data = bytearray(struct.pack("<I", round(self._amplitude * 32767)))
             for a in sorted(ids):
                 position = tx.positions[bi, a] if isinstance(direction, Beamspace) and tx.positions is not None else None
-                weight = antenna_weight(direction, Antenna(board.host, a), position, tx.states[bi]["sensors"][a]["frequency_hz"])
+                weight = antenna_weight(direction, Sensor(board.host, a), position, tx.states[bi]["sensors"][a]["frequency_hz"])
                 if not math.isfinite(abs(weight)) or abs(weight) > 1.000000000001:
                     raise ValueError("Block steering coefficients must have magnitude at most one")
                 data.extend(struct.pack("<hh", int(weight.real * 32767), int(weight.imag * 32767)))
@@ -417,7 +417,7 @@ class IQTxStream:
         """
         missing = max((s["missing"] for s in self._states()), default=0)
         self.close()
-        self._open_session(self.antennas)
+        self._open_session(self.sensors)
         self.resumptions += 1
         self.previous_missing += missing
         self._auto_start = True
@@ -447,18 +447,18 @@ class IQTxStream:
                 self.transmitter.states[self.transmitter.boards.index(board)] = state
                 if state["muted"]:
                     raise ValueError("Unmute the prepared TX scene before starting its stream")
-                sensors = state["sensors"]
+                sensor_states = state["sensors"]
                 for a in ids:
-                    if not sensors[a]["enabled"]:
+                    if not sensor_states[a]["enabled"]:
                         raise ValueError(f"{board.host}/{a}: TX replay is stopped. Start playback on IQ Transmission and retry.")
-                    if not sensors[a]["sync_seq"]:
+                    if not sensor_states[a]["sync_seq"]:
                         raise ValueError(f"{board.host}/{a}: sensor timing is unsynchronized. Run Calibrate array before streaming.")
-                    sequences.add(sensors[a]["sync_seq"])
-                    positions.append((estimated_playback_sample(sensors[a]), read_started))
-                plans.append((target, [s["epoch"] for s in sensors]))
+                    sequences.add(sensor_states[a]["sync_seq"])
+                    positions.append((estimated_playback_sample(sensor_states[a]), read_started))
+                plans.append((target, [s["epoch"] for s in sensor_states]))
             self.transmitter.signals._check_beam_calibration()
             if isinstance(self.steering, Beamspace):
-                states = [CalibrationState.from_tx_status(a.host, self.transmitter.states[bi]["sensors"][a.antid]) for bi, b in enumerate(self.transmitter.boards) for a in self.antennas if a.host == b.host]
+                states = [CalibrationState.from_tx_status(a.host, self.transmitter.states[bi]["sensors"][a.index]) for bi, b in enumerate(self.transmitter.boards) for a in self.sensors if a.host == b.host]
                 self.transmitter.owner.calibrations.require_coherent(states)
             if len(sequences) != 1:
                 raise ValueError("Selected sensors do not share a synchronization sequence. Calibrate the selected arrays together and retry.")

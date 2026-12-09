@@ -52,12 +52,12 @@ _CALIBRATION_MAX_RESIDUAL_RAD = 0.30
 _SIGNAL_EPOCH_MISMATCH_RECOVERY_THRESHOLD = 3
 
 
-def iq_receiver_config(config, antenna_id=0):
+def iq_receiver_config(config, sensor_index=0):
     """Return one receiver from a canonical controller IQ config."""
     for receiver in config.get("receivers", []):
-        if int(receiver.get("antid", -1)) == int(antenna_id):
+        if int(receiver.get("antid", -1)) == int(sensor_index):
             return receiver
-    raise ValueError(f"IQ config has no receiver entry for antenna {antenna_id}")
+    raise ValueError(f"IQ config has no receiver entry for antenna {sensor_index}")
 
 
 class IQCalibrationError(CalibrationError):
@@ -357,7 +357,7 @@ class IQReceiver(ClusterAssembler):
         self.signal_settle_timeout = float(signal_settle_timeout)
         self._gain_phase_enabled = bool(gain_phase_compensation)
 
-        # A synchronized grid shares one 24-bit counter across antennas.
+        # A synchronized grid shares one 24-bit counter across sensors.
         # Before sync, or after a single-sensor reboot, counters advance independently.
         self._unwrap_lock = threading.Lock()
         self._unwrap_latest = OrderedDict()
@@ -451,23 +451,23 @@ class IQReceiver(ClusterAssembler):
             return _CACHE_SIGNAL_CHUNKS
         return _CACHE_CHUNKS
 
-    def _grid_domain(self, board_index, antenna_id, packet):
+    def _grid_domain(self, board_index, sensor_index, packet):
         group = self._board_clocks[board_index]
         if packet.sync_info & IQ_SYNC_INFO_GRID_SYNCED and group not in self._owner._clock_errors:
             return group
-        return (board_index, antenna_id, packet.fire_time_ns)
+        return (board_index, sensor_index, packet.fire_time_ns)
 
     def _get_cluster_key(self, board_index, sensor_message) -> int:
         p = sensor_message.payload
         if isinstance(p, IQStreamPacket):
             # Free-running counters are local to an individual antenna.
-            local = self._grid_domain(board_index, sensor_message.antenna_id, p) if p.synchronized else (board_index, sensor_message.antenna_id, p.fire_time_ns)
+            local = self._grid_domain(board_index, sensor_message.sensor_index, p) if p.synchronized else (board_index, sensor_message.sensor_index, p.fire_time_ns)
             generation = p.config_generation if len(self._board_clocks[board_index].boards) == 1 else None
             return (p.sync_info, generation, local, p.center_freq_hz, p.sample_rate_hz, p.first_sample)
         if isinstance(sensor_message.payload, IQAccumPacket):
             payload = sensor_message.payload
             return (
-                self._grid_domain(board_index, sensor_message.antenna_id, payload),
+                self._grid_domain(board_index, sensor_message.sensor_index, payload),
                 int(payload.sync_info) & 0xFFFF,
                 payload.config_generation if len(self._board_clocks[board_index].boards) == 1 else None,
                 int(payload.source_chunk_start),
@@ -486,7 +486,7 @@ class IQReceiver(ClusterAssembler):
             # this synthetic, contiguous key is association-only.
             return (1 << 128) | (int(board_index) << 96) | (int(payload.config_generation) << 64) | (int(payload.capture_id) << 32) | int(payload.capture_chunk_offset)
         raw = int(payload.source_chunk_index) & 0x00FFFFFF
-        domain = (self._grid_domain(board_index, sensor_message.antenna_id, payload), payload.sync_info & 0xFFFF, payload.sample_rate_hz)
+        domain = (self._grid_domain(board_index, sensor_message.sensor_index, payload), payload.sync_info & 0xFFFF, payload.sample_rate_hz)
         with self._unwrap_lock:
             # Keep the newest observation in each domain. An out-of-order
             # pre-wrap packet maps to the previous turn of that same counter.
@@ -508,7 +508,7 @@ class IQReceiver(ClusterAssembler):
             # still in flight. Only a synchronized grid names the same sample
             # across boards, whose configuration counters are independent.
             if not payload.sync_info & IQ_SYNC_INFO_GRID_SYNCED or self._board_clocks[board_index] in self._owner._clock_errors:
-                session = (board_index, sensor_message.antenna_id, payload.fire_time_ns, payload.config_generation)
+                session = (board_index, sensor_message.sensor_index, payload.fire_time_ns, payload.config_generation)
             elif len(self._board_clocks[board_index].boards) == 1:
                 session = (board_index, payload.config_generation)
             else:
@@ -519,7 +519,7 @@ class IQReceiver(ClusterAssembler):
     def _on_cluster_removed(self, cache_name, cluster_key, sensor_cluster):
         if cache_name == _CACHE_STREAM:
             # A delayed duplicate after delivery must not open a second block
-            # for the same antennas and sample index.
+            # for the same sensors and sample index.
             self._recent_stream_blocks[cluster_key] = None
             if len(self._recent_stream_blocks) > self._stream_history_limit:
                 self._recent_stream_blocks.popitem(last=False)
@@ -600,13 +600,13 @@ class IQReceiver(ClusterAssembler):
 
     # ---- configuration ----
 
-    def _invalidate_rx_phases(self, antennas):
-        for antenna in antennas:
+    def _invalidate_rx_phases(self, sensors):
+        for antenna in sensors:
             model = self._fit(self._owner._clock_by_host[antenna.host]).model
             if model is None:
                 continue
             bi = self._owner.hosts.index(antenna.host)
-            row, col = self.boards[bi].revision.antenna_id_to_row_col(antenna.antid)
+            row, col = self.boards[bi].revision.sensor_index_to_row_col(antenna.index)
             model.phase_offsets[bi, row, col] = np.nan
 
     def apply_config(self, config: dict):
@@ -635,12 +635,12 @@ class IQReceiver(ClusterAssembler):
         if receiver_update:
             if "receivers" in config:
                 raise ValueError("cannot combine array-wide receiver fields with receivers")
-            config["receivers"] = [{"antid": antenna_id, **receiver_update} for antenna_id in range(SENSOR_COUNT)]
+            config["receivers"] = [{"antid": sensor_index, **receiver_update} for sensor_index in range(SENSOR_COUNT)]
 
         invalid = set()
         # Gain and antenna routing preserve the sample epoch.
         if any(f.model is not None for f in self._fits.values()) or self._owner.calibrations.groups:
-            from espargos.calibration import Antenna
+            from espargos.calibration import Sensor
 
             shared = {
                 "capture_path",
@@ -667,17 +667,17 @@ class IQReceiver(ClusterAssembler):
                     else:
                         active_fields = shared - {"bluetooth_sample_rate_hz", "bluetooth_filter_mode"}
                     if "trigger" in config and receive_sample_rate(old) != receive_sample_rate(updated) or any(updated[k] != old.get(k) for k in active_fields.intersection(config)):
-                        invalid.update(Antenna(board.host, a) for a, mode in enumerate(old["modes"]) if mode == "iq_rx")
+                        invalid.update(Sensor(board.host, a) for a, mode in enumerate(old["modes"]) if mode == "iq_rx")
                     modes = old["modes"]
                     if "mode" in config:
                         modes = ["iq_rx" if config["mode"] in ("iq", True) else "wifi"] * SENSOR_COUNT
                     for a, mode in enumerate(config.get("modes", modes)):
                         if mode != old["modes"][a]:
-                            invalid.add(Antenna(board.host, a))
+                            invalid.add(Sensor(board.host, a))
                     for r in tuning:
                         previous = iq_receiver_config(old, r["antid"])
                         if r["rf_freq_hz"] != previous["rf_freq_hz"]:
-                            invalid.add(Antenna(board.host, r["antid"]))
+                            invalid.add(Sensor(board.host, r["antid"]))
 
         errors = self._fanout(lambda board_obj: board_obj.iq.set_config(dict(config)))
         if invalid:
@@ -842,7 +842,7 @@ class IQReceiver(ClusterAssembler):
             raise ValueError("Expected board, row and column axes followed by samples or frequency bins")
         weights = self.correction_for(capture, values.shape[-1], calibration=calibration)
         if weights is None:
-            raise IQCalibrationError("No common IQ calibration for the reporting antennas at this frequency, sample rate and capture epoch")
+            raise IQCalibrationError("No common IQ calibration for the reporting sensors at this frequency, sample rate and capture epoch")
         if time_domain:
             values = np.fft.fftshift(np.fft.fft(values, axis=-1), axes=-1)
         corrected = values * weights.reshape((*weights.shape[:3], *((1,) * (values.ndim - 4)), weights.shape[-1]))
@@ -869,19 +869,19 @@ class IQReceiver(ClusterAssembler):
         This low-level entry point retains the receive-only API used by older
         applications. It shares the pool's calibration lock.
         """
-        from espargos.calibration import Antenna
+        from espargos.calibration import Sensor
         from espargos.iq.calibration.scope import CalibrationScope
 
         with self._owner._lock:
             self._owner.master_for(self._owner._operation_clock())
-            antennas = [Antenna(b.host, a) for b in self.boards for a, mode in enumerate(b.iq.get_config()["modes"]) if mode == "iq_rx"]
-            scope = CalibrationScope(self, antennas)
+            sensors = [Sensor(b.host, a) for b in self.boards for a, mode in enumerate(b.iq.get_config()["modes"]) if mode == "iq_rx"]
+            scope = CalibrationScope(self, sensors)
             configs = [b.iq.get_config() for b in self.boards]
-            self._owner.calibrations._check_replacement((Antenna(self.boards[bi].host, a), "rx", center_hz or configs[bi]["receivers"][a]["rf_freq_hz"]) for bi, a in scope.pairs)
+            self._owner.calibrations._check_replacement((Sensor(self.boards[bi].host, a), "rx", center_hz or configs[bi]["receivers"][a]["rf_freq_hz"]) for bi, a in scope.pairs)
             try:
                 return self._sync(center_hz, rx_gain, attempts, cable_lengths, cable_velocity_factors, timeout, iq_ready_timeout, scope=scope, publish=True)
             except Exception:
-                self._owner._forget_calibration(antennas)
+                self._owner._forget_calibration(sensors)
                 raise
 
     def _sync(self, center_hz=None, rx_gain=None, attempts=5, cable_lengths=None, cable_velocity_factors=None, timeout=3.0, iq_ready_timeout=3.0, *, scope=None, publish=False):
@@ -906,7 +906,7 @@ class IQReceiver(ClusterAssembler):
         # Only reuse a local grid for a single board, or a required subgroup.
         warm_grid = len(scope.active) == 1 and scope.has_grid(configs)
         bi, a = scope.pairs[0]
-        row, col = self.boards[bi].revision.antenna_id_to_row_col(a)
+        row, col = self.boards[bi].revision.sensor_index_to_row_col(a)
         ref = bi * 8 + row * 4 + col
         streaming = configs[bi].get("trigger", {}).get("mode") == "downsample"
         bluetooth = configs[bi].get("capture_path") == "bluetooth" or streaming

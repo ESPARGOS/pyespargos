@@ -79,7 +79,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
     owners = np.where(abs(bins) == period // 16 + 1, 0, abs(bins) % 8)
     frequencies = bins * 80e6 / period
     target_ids = [8 * bi + a for bi, a in targets]
-    positions = [(bi, *boards[bi].revision.antenna_id_to_row_col(a)) for bi, a in targets]
+    positions = [(bi, *boards[bi].revision.sensor_index_to_row_col(a)) for bi, a in targets]
     initial_corrections = [copy.deepcopy(s["calibration"]) for s in saved_tx]
     steering = [copy.deepcopy(s["steering"]) for s in saved_tx]
     for bi, a in targets:
@@ -326,7 +326,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
         changes = []
         for bi, a in receivers:
             p = packets[8 * bi + a][0][0]
-            pos = (bi, *boards[bi].revision.antenna_id_to_row_col(a))
+            pos = (bi, *boards[bi].revision.sensor_index_to_row_col(a))
             epoch[pos] = p.fire_time_ns
             grid[pos] = _grid_origin(p)
             changes.append((pos, ((int(grid[pos]) - int(rx_origins[pos]) + 26843545600) % 53687091200 - 26843545600) * 1e-9))

@@ -118,7 +118,7 @@ class LegacyControllerResources:
             value = {"lltf_bit_mode": value["lltf_8bit_mode"], **value}
         self.control.command("set_" + self._wifi_fields[field], value)
 
-    def write_wifi_selection(self, antennas, channel, paths):
+    def write_wifi_selection(self, sensors, channel, paths):
         # v5 writes both full channel vectors, even when one antenna changes.
         if channel:
             state = self.wifi_channels()
@@ -127,7 +127,7 @@ class LegacyControllerResources:
                 state.update({key: [base[key]] * 8 for key in ("channel-primary", "channel-secondary")})
             state["override_active"] = True
             for field, value in channel.items():
-                for a in antennas:
+                for a in sensors:
                     state["channel-" + field][a] = value
             self.set_wifi_channels(state)
         if paths is not None:

@@ -1,13 +1,13 @@
 from dataclasses import replace
 import numpy as np
 import pytest
-from espargos.calibration import Antenna, Calibration, CalibrationGroup, CalibrationState, AntennaCorrection
+from espargos.calibration import Sensor, Calibration, CalibrationGroup, CalibrationState, SensorCorrection
 from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
 
 
 def model(direction="rx"):
-    s = CalibrationState(Antenna("board", 0), direction, 2385e6, 80e6, 99, 1000, (("samples", 256),) if direction == "tx" else (), sample_origin_ns=100)
-    return Calibration((CalibrationGroup((AntennaCorrection(s, 0.3, 2e-9),)),))
+    s = CalibrationState(Sensor("board", 0), direction, 2385e6, 80e6, 99, 1000, (("samples", 256),) if direction == "tx" else (), sample_origin_ns=100)
+    return Calibration((CalibrationGroup((SensorCorrection(s, 0.3, 2e-9),)),))
 
 
 @pytest.mark.parametrize("direction", ["rx", "tx"])
@@ -60,7 +60,7 @@ def test_timing_preserved_only_for_same_measured_groups():
     rx = model()
     tx = model("tx")
     cal = rx.merge(tx)
-    timing = TxRxDelayCalibration(cal, {Antenna("board", 0): 123e-9})
+    timing = TxRxDelayCalibration(cal, {Sensor("board", 0): 123e-9})
     states = [replace(c.state, epoch=1037, sample_origin_ns=137) for g in cal.groups for c in g.corrections]
     updated = cal.retime(states)
     assert timing.for_calibration(updated).delays_s == timing.delays_s
@@ -81,11 +81,11 @@ def test_pool_retune_discards_both_directions_before_restoring_frequency():
         pool.boards[0].iq.config["modes"] = ["iq_rx"] * 8
         pool.boards[0].iq.config["receivers"][0]["rf_freq_hz"] = 2385e6
         pool._phase_delay_calibration = model().merge(model("tx"))
-        pool.select(antennas=[0]).configure(rx_gain=25)
+        pool.select(sensors=[0]).configure(rx_gain=25)
         assert len(pool.calibrations.groups) == 2
-        pool.select(antennas=[0]).configure(frequency_hz=2386e6)
+        pool.select(sensors=[0]).configure(frequency_hz=2386e6)
         assert not pool.calibrations.groups
-        pool.select(antennas=[0]).configure(frequency_hz=2385e6)
+        pool.select(sensors=[0]).configure(frequency_hz=2385e6)
         assert not pool.calibrations.groups
         pool.close()
 
@@ -105,14 +105,14 @@ def test_pool_switch_keeps_active_frequency_and_both_directions():
         pool.boards[0].iq.config["receivers"][0]["rf_freq_hz"] = 2385e6
         pool._phase_delay_calibration = model().merge(model("tx"))
         with patch.object(pool, "refresh_calibration") as refresh:
-            pool.select(antennas=[0]).configure(mode="iq_tx")
+            pool.select(sensors=[0]).configure(mode="iq_tx")
             refresh.assert_called_once()
             change = next(c.args[2] for c in rpc.call_args_list if c.args[1] == "iq/tx" and len(c.args) > 2)
             assert change["transmitters"][0]["frequency_hz"] == 2385e6
             assert change["transmitters"][0]["amplitude"] == 0
             assert len(pool.calibrations.groups) == 2
-            pool.select(antennas=[0]).configure(mode="iq_rx")
+            pool.select(sensors=[0]).configure(mode="iq_rx")
             assert pool.boards[0].iq.config["receivers"][0]["rf_freq_hz"] == 2385e6
-            pool.select(antennas=[0]).configure(mode="wifi")
+            pool.select(sensors=[0]).configure(mode="wifi")
             assert not pool.calibrations.groups
         pool.close()

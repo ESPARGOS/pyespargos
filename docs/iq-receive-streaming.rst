@@ -127,7 +127,7 @@ complete blocks, so use the sample index when assembling a recording.
 For independently tuned sensors, or to inspect one sensor before array
 synchronization, use
 ``board.iq.subscribe_stream(callback)``. Each message carries an
-``antenna_id`` and a ``payload`` with the first sample index, sample rate
+``sensor_index`` and a ``payload`` with the first sample index, sample rate
 and a ``decode_iq()`` method. Free-running sensors have independent sample
 indices. The pool groups synchronized antennas tuned to the same frequency.
 

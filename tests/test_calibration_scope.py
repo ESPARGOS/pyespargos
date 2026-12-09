@@ -6,8 +6,8 @@ from espargos.calibration import *
 
 class ScopeTests(unittest.TestCase):
     def setUp(self):
-        self.state = CalibrationState(Antenna("a", 0), "tx", 2380e6, 80e6, 123, 456)
-        self.c = AntennaCorrection(self.state, 0.3, 1e-9)
+        self.state = CalibrationState(Sensor("a", 0), "tx", 2380e6, 80e6, 123, 456)
+        self.c = SensorCorrection(self.state, 0.3, 1e-9)
         self.result = Calibration((CalibrationGroup((self.c,)),))
 
     def test_stale_config_is_rejected(self):
@@ -19,11 +19,11 @@ class ScopeTests(unittest.TestCase):
                 self.result.correction(state)
 
     def test_independent_groups_and_subsets(self):
-        other = replace(self.c, state=replace(self.state, antenna=Antenna("b", 3), frequency_hz=2437e6))
+        other = replace(self.c, state=replace(self.state, antenna=Sensor("b", 3), frequency_hz=2437e6))
         rx = replace(self.c, state=replace(self.state, direction="rx"))
         combined = self.result.merge(Calibration((CalibrationGroup((other,)), CalibrationGroup((rx,)))))
         self.assertEqual(len(combined.groups), 3)
-        selected = combined.select([Antenna("b", 3)], "tx", 2437e6)
+        selected = combined.select([Sensor("b", 3)], "tx", 2437e6)
         self.assertEqual(selected.groups[0].corrections, (other,))
         self.assertEqual(selected.groups[0].reference_id, combined.groups[1].reference_id)
         fresh = replace(self.c, state=replace(self.state, epoch=999))
@@ -41,7 +41,7 @@ class ScopeTests(unittest.TestCase):
         from espargos.sensor_calibration import SensorCalibration
 
         m = SensorCalibration((1, 2, 4), np.ones((1, 2, 4)) * 2e-9, np.ones((1, 2, 4)) * 0.3, 2380e6, reference_path_delays=np.ones((1, 2, 4)) * 1e-9)
-        c = AntennaCorrection(replace(self.state, direction="rx"), -0.3 - 2 * np.pi * 2380e6 * 1e-9, -1e-9)
+        c = SensorCorrection(replace(self.state, direction="rx"), -0.3 - 2 * np.pi * 2380e6 * 1e-9, -1e-9)
         f = np.array([2360e6, 2380e6, 2400e6])
         np.testing.assert_allclose(c.response(f), m.phase_time_correction(f)[0, 0, 0], atol=1e-7)
 
@@ -54,11 +54,11 @@ def test_reference_alignment_preserves_group_responses_and_can_be_chained():
     from espargos import ClockGroup
 
     clock = ClockGroup("board")
-    states = [CalibrationState(Antenna("board", i), "rx", 2432e6, 20e6, 1, 3) for i in range(6)]
+    states = [CalibrationState(Sensor("board", i), "rx", 2432e6, 20e6, 1, 3) for i in range(6)]
     offsets = [(0.8, 9e-9), (-1.1, -3e-9), (0.25, 2e-9)]
 
     def measure(indices, offset):
-        corrections = tuple(AntennaCorrection(states[i], 0.3 * i + offset[0], i * 1e-9 + offset[1]) for i in indices)
+        corrections = tuple(SensorCorrection(states[i], 0.3 * i + offset[0], i * 1e-9 + offset[1]) for i in indices)
         return Calibration((CalibrationGroup(corrections, clock_group=clock),))
 
     left, right, third = (measure([i * 2, i * 2 + 1], offset) for i, offset in enumerate(offsets))

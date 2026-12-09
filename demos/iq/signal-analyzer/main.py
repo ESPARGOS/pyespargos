@@ -370,7 +370,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
         if not clusters or board >= len(self.receiver.boards):
             return []
         revision = self.receiver.boards[board].revision
-        positions = [revision.antenna_id_to_row_col(antenna_id) for antenna_id in range(SENSOR_COUNT)]
+        positions = [revision.sensor_index_to_row_col(sensor_index) for sensor_index in range(SENSOR_COUNT)]
         sets = []
         for arrived, cluster in clusters:
             if isinstance(cluster, IQStreamBlock):

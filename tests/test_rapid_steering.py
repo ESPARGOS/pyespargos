@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from espargos.hardware.control_api import ControllerResources
-from espargos.calibration import Antenna, AntennaCorrection, Calibration, CalibrationGroup, CalibrationState
+from espargos.calibration import Sensor, SensorCorrection, Calibration, CalibrationGroup, CalibrationState
 from espargos.iq.tx.protocol import Command, HEADER, MAGIC, VERSION, Uplink
 from espargos.iq.tx.transmitter import IQTransmitter
 from espargos.iq.tx.control import _wait
@@ -140,9 +140,9 @@ def scene():
     tx._stream, tx._steering_uplink, tx._steering_runs = None, None, {}
     tx._parallel = lambda f, boards: [f(i, b) for i, b in enumerate(tx.boards) if b in boards]
     tx.uplink = Uplink(boards)
-    tx.capture = SimpleNamespace(wait=lambda board, predicate, timeout, *, antennas: _wait(board, predicate, timeout))
+    tx.capture = SimpleNamespace(wait=lambda board, predicate, timeout, *, sensors: _wait(board, predicate, timeout))
     tx.signals = TXSignals(tx)
-    a, b = Antenna("left", 1), Antenna("right", 4)
+    a, b = Sensor("left", 1), Sensor("right", 4)
     beam = TXSignal(tx.signals, _SignalSettings(CW(), 0.2, (a, b)))
     pilot = TXSignal(tx.signals, _SignalSettings(CW(), 0.1, (b,)))
     tx.signals._items.extend([pilot, beam])
@@ -155,16 +155,16 @@ def test_prepared_table_is_resident_sparse_and_reusable(scene):
     left.lose_response = True
     rows = [(64, {beam: Weights({a: 1j, b: -1}), pilot: Weights({b: 0})}), (96, {pilot: Weights({b: 1})})]
     p = tx.prepare_steering(rows)
-    assert list(struct.iter_unpack("<Ihh", left.tables[a.antid])) == [(64, 0, 6553), (96, 0, 6553)]
-    assert list(struct.iter_unpack("<I4h", right.tables[b.antid])) == [(64, 0, 0, -6553, 0), (96, 3276, 0, -6553, 0)]
+    assert list(struct.iter_unpack("<Ihh", left.tables[a.index])) == [(64, 0, 6553), (96, 0, 6553)]
+    assert list(struct.iter_unpack("<I4h", right.tables[b.index])) == [(64, 0, 0, -6553, 0), (96, 3276, 0, -6553, 0)]
     assert not left.arms and not right.arms
     run = p.start(passes=np.uint32(10))
     run.wait()
-    assert left.arms[-1] == (run.id, run.start_sample, 10, 1 << a.antid)
-    assert right.arms[-1] == (run.id, run.start_sample, 10, 1 << b.antid)
+    assert left.arms[-1] == (run.id, run.start_sample, 10, 1 << a.index)
+    assert right.arms[-1] == (run.id, run.start_sample, 10, 1 << b.index)
     repeat = p.start(passes=None)
     repeat.stop()
-    assert left.state["sensors"][a.antid]["steer_cancelled"] == repeat.id
+    assert left.state["sensors"][a.index]["steer_cancelled"] == repeat.id
     assert p.period_samples == 160
 
 
@@ -186,9 +186,9 @@ def test_unobserved_completed_runs_are_replaced_per_sensor(scene):
     for _ in range(10):
         previous = scan.start()
     next_run = tx.prepare_steering([(32, {pilot: Weights({})})]).start()
-    assert tx._steering_runs == {(left, a.antid): previous, (right, b.antid): next_run}
+    assert tx._steering_runs == {(left, a.index): previous, (right, b.index): next_run}
     previous.stop()
-    assert tx._steering_runs == {(right, b.antid): next_run}
+    assert tx._steering_runs == {(right, b.index): next_run}
     next_run.wait()
     assert not tx._steering_runs
 
@@ -228,18 +228,18 @@ def test_long_table_and_limits(scene):
     w = {beam: Weights({})}
     p = tx.prepare_steering((dwell, w) for dwell in np.arange(1, 8193, dtype=np.uint32))
     assert p.rows == 8192
-    assert list(struct.iter_unpack("<Ihh", tx.boards[0].tables[a.antid]))[-1] == (8192, 6553, 0)
+    assert list(struct.iter_unpack("<Ihh", tx.boards[0].tables[a.index]))[-1] == (8192, 6553, 0)
     with pytest.raises(ValueError, match="16384"):
         tx.prepare_steering((1, w) for _ in range(16385))
     with pytest.raises(ValueError, match="dwell"):
         tx.prepare_steering([(0, w)])
-    assert tx.boards[0].state["sensors"][a.antid]["steer_program"] == p.id
+    assert tx.boards[0].state["sensors"][a.index]["steer_program"] == p.id
 
 
 def test_interactive_subset_loss_and_independent_boards(scene):
     tx, beam, pilot, a, b = scene
     left, right = tx.boards
-    right.drop = b.antid, 0
+    right.drop = b.index, 0
     first = tx.steer({beam: Weights({a: 1j, b: -1})})
     with pytest.raises(TimeoutError):
         first.wait(timeout=0)
@@ -248,14 +248,14 @@ def test_interactive_subset_loss_and_independent_boards(scene):
     tx.steer({beam: Weights({a: -1, b: 1j})}).wait()
     with pytest.raises(RuntimeError, match="later steering update"):
         first.wait(timeout=0)
-    assert left.points[0] == pytest.approx((a.antid, 2**64 - 1, 0, 0.2j), abs=1 / 32767)
-    assert right.points[-1] == pytest.approx((b.antid, 2**64 - 1, 1, 0.2j), abs=1 / 32767)
+    assert left.points[0] == pytest.approx((a.index, 2**64 - 1, 0, 0.2j), abs=1 / 32767)
+    assert right.points[-1] == pytest.approx((b.index, 2**64 - 1, 1, 0.2j), abs=1 / 32767)
 
 
 def test_synchronized_start_and_asap_on_independent_grids(scene):
     tx, beam, pilot, a, b = scene
     left, right = tx.boards
-    left.state["sensors"][a.antid]["sync_seq"] += 1
+    left.state["sensors"][a.index]["sync_seq"] += 1
     p = tx.prepare_steering([(32, {beam: Weights({})})])
     with pytest.raises(ValueError, match="one calibrated sample grid"):
         p.start()
@@ -283,7 +283,7 @@ def test_matching_grid_numbers_on_independent_clocks(scene):
 def test_clock_age_and_generation_checked_on_start(scene):
     tx, beam, _, a, _ = scene
     p = tx.prepare_steering([(7, {beam: Weights({})})])
-    sensor = tx.boards[0].state["sensors"][a.antid]
+    sensor = tx.boards[0].state["sensors"][a.index]
     sensor["sample_age_ms"] = 370
     r = p.start()
     assert r.start_sample >= 2**35 + 69_600_000
@@ -308,15 +308,15 @@ def test_live_grid_and_local_slots(scene):
         tx.steer(changes)
     changes = {beam: Weights({b: -0.5j})}
     p = tx.prepare_steering([(12, changes)])
-    tx._stream = SimpleNamespace(closed=False, started=True, antennas=(a,), session=35, signal=live)
-    left.sessions[a.antid] = 35
+    tx._stream = SimpleNamespace(closed=False, started=True, sensors=(a,), session=35, signal=live)
+    left.sessions[a.index] = 35
     with pytest.raises(ValueError, match="multiples of 32"):
         p.start()
     with pytest.raises(ValueError, match="32-sample"):
         tx.steer(changes, at_sample=2**36 + 1)
     tx.steer(changes, at_sample=2**36).wait()
-    assert left.points == [pytest.approx((a.antid, 2**36, 1, 0.2), abs=1 / 32767)]
-    assert right.points == [pytest.approx((b.antid, 2**36, 1, -0.1j), abs=1 / 32767)]
+    assert left.points == [pytest.approx((a.index, 2**36, 1, 0.2), abs=1 / 32767)]
+    assert right.points == [pytest.approx((b.index, 2**36, 1, -0.1j), abs=1 / 32767)]
 
 
 def test_geometric_steering_requires_one_reference_per_signal(scene):
@@ -325,8 +325,8 @@ def test_geometric_steering_requires_one_reference_per_signal(scene):
     tx.signals._items.append(left)
     groups = []
     for board, antenna in zip(tx.boards, (a, b)):
-        state = CalibrationState.from_tx_status(board.host, board.state["sensors"][antenna.antid])
-        groups.append(CalibrationGroup((AntennaCorrection(state, 0, 0),)))
+        state = CalibrationState.from_tx_status(board.host, board.state["sensors"][antenna.index])
+        groups.append(CalibrationGroup((SensorCorrection(state, 0, 0),)))
     tx.owner._phase_delay_calibration = Calibration(tuple(groups))
     direction = Beamspace.from_angles(azimuth_deg=20)
     with pytest.raises(ValueError, match="independent calibration references"):
@@ -337,13 +337,13 @@ def test_geometric_steering_requires_one_reference_per_signal(scene):
 def test_stream_restart_preserves_other_senders(scene):
     tx, beam, _, a, b = scene
     left, right = tx.boards
-    tx._stream = SimpleNamespace(closed=False, started=True, antennas=(a,), session=37, signal=None)
-    left.sessions[a.antid] = 37
+    tx._stream = SimpleNamespace(closed=False, started=True, sensors=(a,), session=37, signal=None)
+    left.sessions[a.index] = 37
     tx.steer({beam: Weights({})}).wait()
-    l = left.state["sensors"][a.antid]
-    r = right.state["sensors"][b.antid]
+    l = left.state["sensors"][a.index]
+    r = right.state["sensors"][b.index]
     old_left, old_right = l["steer_id"], r["steer_id"]
-    tx._stream.session = left.sessions[a.antid] = 39
+    tx._stream.session = left.sessions[a.index] = 39
     tx.steer({beam: Weights({})}).wait()
     assert l["steer_id"] != old_left and l["steer_last_ordinal"] == 0
     assert r["steer_id"] == old_right and r["steer_last_ordinal"] == 1

@@ -68,7 +68,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
 
     def path(sensor):
         bi, a = sensor
-        return paths[(bi, *boards[bi].revision.antenna_id_to_row_col(a))]
+        return paths[(bi, *boards[bi].revision.sensor_index_to_row_col(a))]
 
     steering = [copy.deepcopy(s["steering"]) for s in saved_tx]
     for bi, a in scope.pairs:

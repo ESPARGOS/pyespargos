@@ -38,7 +38,7 @@ We can tune subsets of sensors to different WiFi channels. For example:
 
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="wifi", channel=6, secondary_channel=0)
-       pool.select(antennas=[0, 1, 2, 3]).configure(channel=1)
+       pool.select(sensors=[0, 1, 2, 3]).configure(channel=1)
        calibration = pool.calibrate()
 
 Each clock group has a separate RX calibration for each channel in use.

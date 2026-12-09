@@ -200,7 +200,7 @@ class ReferenceSessionTests(unittest.TestCase):
         pool.boards = [None]
         keys = []
         for sequence, rate in [(7, 80_000_000), (7, 40_000_000), (8, 80_000_000)]:
-            message = SimpleNamespace(antenna_id=0, payload=SimpleNamespace(fire_time_ns=0, sync_info=sequence, sample_rate_hz=rate, config_generation=4))
+            message = SimpleNamespace(sensor_index=0, payload=SimpleNamespace(fire_time_ns=0, sync_info=sequence, sample_rate_hz=rate, config_generation=4))
             keys.append(pool._resolve_cluster_key("chunks", 123, {}, 0, message))
         self.assertEqual(len(set(keys)), 3)
 
@@ -212,7 +212,7 @@ class ReferenceSessionTests(unittest.TestCase):
 
         def key(board, generation, sync=0, antenna=0, fire=1):
             payload = SimpleNamespace(sync_info=sync, fire_time_ns=fire, sample_rate_hz=80_000_000, config_generation=generation)
-            return receiver._resolve_cluster_key("chunks", 16384, {}, board, SimpleNamespace(antenna_id=antenna, payload=payload))
+            return receiver._resolve_cluster_key("chunks", 16384, {}, board, SimpleNamespace(sensor_index=antenna, payload=payload))
 
         self.assertNotEqual(key(0, 557), key(0, 558))
         self.assertNotEqual(key(0, 557), key(1, 557))
@@ -238,7 +238,7 @@ class ReferenceSessionTests(unittest.TestCase):
 
         def observe(index, sync, antenna=0, fire=0):
             payload = SimpleNamespace(is_signal_capture=False, source_chunk_index=index, sync_info=sync, sample_rate_hz=80_000_000, fire_time_ns=fire)
-            return pool._get_cluster_key(0, SimpleNamespace(antenna_id=antenna, payload=payload))
+            return pool._get_cluster_key(0, SimpleNamespace(sensor_index=antenna, payload=payload))
 
         indices = [observe(i, IQ_SYNC_INFO_GRID_SYNCED | 1) for i in raw]
         self.assertEqual(indices, [wrap - 2, wrap, wrap - 1, wrap + 1, wrap, wrap + 2])

@@ -63,7 +63,7 @@ def main():
                 unix_start=time.time(),
                 settings=dict(cfo=r.get_cfo_correction(), gain=r.get_gain_settings(), acquire=r.get_csi_acquisition_config(), wifi=r.get_config(), tx=b.wifi_tx.get_config()),
                 timing_offsets=pool.calibration.timing_offsets,
-                sensor_mapping=b.revision.sensor_values_to_antenna_id_list(np.arange(8).reshape(2, 4)),
+                sensor_mapping=b.revision.sensor_values_to_index_list(np.arange(8).reshape(2, 4)),
             )
             metadata["debug_start"] = b.control.get_json("get_sensor_debug")
             records = {k: [] for k in ["csi", "t", "rx_t", "rssi", "cfo", "rx_gain", "fft_gain", "enqueue_us", "tx_count", "clip_fraction", "raw_peak"]}

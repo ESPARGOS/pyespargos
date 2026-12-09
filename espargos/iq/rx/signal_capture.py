@@ -52,7 +52,7 @@ class IQSignalCapture:
     ``(board, row, column, capture_sample)``. ``source_chunk_start`` and
     ``source_chunk_end`` retain each sensor's raw 24-bit grid range for
     diagnostics. The receiver supplies the originating Board in ``board``.
-    The leading IQ dimension is one even in a multi-board pool. Active receivers share the same source range. Inactive antennas have NaN IQ.
+    The leading IQ dimension is one even in a multi-board pool. Active receivers share the same source range. Inactive sensors have NaN IQ.
     """
 
     trigger_mode = "signal"

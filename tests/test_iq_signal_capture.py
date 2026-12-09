@@ -18,8 +18,8 @@ from espargos.iq.rx.signal_capture import (
 
 class _Revision:
     @staticmethod
-    def antenna_id_to_row_col(antenna_id):
-        return divmod(antenna_id, 4)
+    def sensor_index_to_row_col(sensor_index):
+        return divmod(sensor_index, 4)
 
 
 _BASES = np.full(8, 1000)
@@ -36,7 +36,7 @@ def _flags(offset, chunk_count):
 
 
 def _payload(
-    antenna_id,
+    sensor_index,
     capture_id,
     offset,
     *,
@@ -44,16 +44,16 @@ def _payload(
     bases=_BASES,
     chunk_count=_DEFAULT_CAPTURE_CHUNKS,
 ):
-    value = capture_id * 1000 + offset * 10 + antenna_id
+    value = capture_id * 1000 + offset * 10 + sensor_index
     return SimpleNamespace(
         flags=_flags(offset, chunk_count),
         sample_rate_hz=80_000_000,
         center_freq_hz=2_462_000_000,
         config_generation=generation,
         sync_info=IQ_SYNC_INFO_GRID_SYNCED | 4,
-        fire_time_ns=123456 + antenna_id * 1000,
-        chunk_counter=int(bases[antenna_id]) + offset,
-        source_chunk_index=(int(bases[antenna_id]) + offset) & 0xFFFFFF,
+        fire_time_ns=123456 + sensor_index * 1000,
+        chunk_counter=int(bases[sensor_index]) + offset,
+        source_chunk_index=(int(bases[sensor_index]) + offset) & 0xFFFFFF,
         capture_id=capture_id,
         capture_chunk_offset=offset,
         capture_chunk_count=chunk_count,
@@ -73,15 +73,15 @@ def _cluster(
     chunk_count=_DEFAULT_CAPTURE_CHUNKS,
 ):
     cluster = IQCluster((capture_id << 32) | offset, [_Revision()])
-    for antenna_id in range(8):
-        if antenna_id in missing:
+    for sensor_index in range(8):
+        if sensor_index in missing:
             continue
         cluster.add_message(
             0,
             SimpleNamespace(
-                antenna_id=antenna_id,
+                sensor_index=sensor_index,
                 payload=_payload(
-                    antenna_id,
+                    sensor_index,
                     capture_id,
                     offset,
                     generation=generation,

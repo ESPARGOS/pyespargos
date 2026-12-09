@@ -10,9 +10,9 @@ def snapshot(boards):
     return rx, tx
 
 
-def prepare_board(board, modes, antennas, bandwidth_mhz, *, silence=(), **settings):
+def prepare_board(board, modes, sensors, bandwidth_mhz, *, silence=(), **settings):
     _rpc(board, "iq/monitor", {"enabled": False})
-    transmitters = [{"antid": a, "rf_gain": {"a": 0, "b": 0}, "bandwidth_mhz": bandwidth_mhz} for a in antennas]
+    transmitters = [{"antid": a, "rf_gain": {"a": 0, "b": 0}, "bandwidth_mhz": bandwidth_mhz} for a in sensors]
     transmitters.extend({"antid": a, "amplitude": 0} for a in silence)
     # RX-only boards still change mode. Firmware accepts an omitted list.
     if transmitters:

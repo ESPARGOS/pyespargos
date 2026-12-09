@@ -279,7 +279,7 @@ def _acquire_grid(pool, center, timeout=3.0, scope=None, *, threshold=REFERENCE_
             return
         if not p.flags & (REFERENCE | READY):
             return
-        key = (board_index, message.antenna_id)
+        key = (board_index, message.sensor_index)
         with changed:
             if p.flags & READY:
                 ready[key] = p.config_generation
@@ -298,8 +298,8 @@ def _acquire_grid(pool, center, timeout=3.0, scope=None, *, threshold=REFERENCE_
                     pool._logger.debug("REF timeout: generations=%s, ready=%s, captured=%s", generations, ready, captured)
                     if not missing:
                         missing = [(bi, a) for bi, a in scope.pairs if len(snapshots.get(((bi, a), generations.get(bi)), {})) != 4]
-                    antennas = ", ".join(f"{pool.boards[bi].host}/{a}" for bi, a in missing)
-                    raise RuntimeError(f"Broadband sync timed out waiting for {detail}: {antennas}")
+                    sensors = ", ".join(f"{pool.boards[bi].host}/{a}" for bi, a in missing)
+                    raise RuntimeError(f"Broadband sync timed out waiting for {detail}: {sensors}")
                 changed.wait(left)
 
     try:

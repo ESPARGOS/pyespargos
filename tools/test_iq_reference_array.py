@@ -26,7 +26,7 @@ def verify_tones(pool, expected):
     board = pool.master_board
     fs = pool.calibration_sample_rate
     center = pool.calibration_center_frequency
-    row, col = board.revision.antenna_id_to_row_col(0)
+    row, col = board.revision.sensor_index_to_row_col(0)
     ref = row * 4 + col
     cal = pool.calibration
     errors = []

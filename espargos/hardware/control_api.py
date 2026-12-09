@@ -128,15 +128,15 @@ class ControllerResources:
             rows = changes.pop("receivers")
             # A caller may set gain and polarization on the same antenna.
             paths = {r["antid"]: r[key] for r in changes.pop("sensors", ())}
-            sensors = []
+            sensor_states = []
             for row in rows:
                 row = dict(row)
                 if row["antid"] in paths:
                     row[key] = paths.pop(row["antid"])
-                sensors.append(row)
-            sensors.extend({"antid": antenna, key: path} for antenna, path in paths.items())
-            if sensors:
-                changes["sensors"] = sensors
+                sensor_states.append(row)
+            sensor_states.extend({"antid": antenna, key: path} for antenna, path in paths.items())
+            if sensor_states:
+                changes["sensors"] = sensor_states
         response = self.control.post_json("api/v6/" + resource, changes)
         if response == "ok":
             return None
@@ -198,14 +198,14 @@ class ControllerResources:
         else:
             self.command("wifi/rx", {field: value})
 
-    def write_wifi_selection(self, antennas, channel, paths):
+    def write_wifi_selection(self, sensors, channel, paths):
         settings = {"channel": channel} if channel else {}
-        if len(antennas) == 8 and not isinstance(paths, dict):
+        if len(sensors) == 8 and not isinstance(paths, dict):
             if paths is not None:
                 settings["input"] = _input_name(paths)
         else:
             rows = []
-            for antenna in antennas:
+            for antenna in sensors:
                 row = {"antid": antenna, **settings}
                 if paths is not None:
                     row["input"] = _input_name(paths[antenna] if isinstance(paths, dict) else paths)

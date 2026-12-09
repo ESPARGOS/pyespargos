@@ -125,15 +125,15 @@ class IQCapability(BoardCapability):
             },
         )
 
-    def set_receiver(self, antenna_id: int, **settings):
+    def set_receiver(self, sensor_index: int, **settings):
         """Apply a partial update to one IQ receiver."""
-        if not isinstance(antenna_id, int) or not 0 <= antenna_id < 8:
-            raise ValueError("antenna_id must be an integer in the range 0..7")
-        self.set_config({"receivers": [{"antid": antenna_id, **settings}]})
+        if not isinstance(sensor_index, int) or not 0 <= sensor_index < 8:
+            raise ValueError("sensor_index must be an integer in the range 0..7")
+        self.set_config({"receivers": [{"antid": sensor_index, **settings}]})
 
     def set_all_receivers(self, **settings):
         """Apply the same receiver settings to all eight IQ receivers."""
-        self.set_config({"receivers": [{"antid": antenna_id, **settings} for antenna_id in range(8)]})
+        self.set_config({"receivers": [{"antid": sensor_index, **settings} for sensor_index in range(8)]})
 
     def set_sync_anchor(self, anchor_ns: list, seq=None, *, boot_ids=None) -> str:
         """Post CPU-cycle reference timestamps (one per antenna ID, encoded in ns).

@@ -94,7 +94,7 @@ class SensorBacklog:
         selected_fields = set(self._field_specs) if fields is None else set(fields)
         self._initialize_storage(size=size, fields=selected_fields)
 
-    def _attach(self, source, callback, *, accept_when, antennas, delivery):
+    def _attach(self, source, callback, *, accept_when, sensors, delivery):
         if delivery not in ("first", "updates", "final"):
             raise ValueError("Backlog delivery must be first, updates, or final")
         self._callback_handle = source.subscribe(
@@ -102,7 +102,7 @@ class SensorBacklog:
             on_update=callback if delivery == "updates" else None,
             on_final=callback if delivery == "final" else None,
             accept_when=accept_when,
-            antennas=antennas,
+            sensors=sensors,
         )
 
     def close(self):

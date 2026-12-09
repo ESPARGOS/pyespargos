@@ -60,7 +60,7 @@ class WiFiRxCapability(BoardCapability):
     }
 
     def set_rf_switch(self, state: sensor.RFSwitchState | dict[int, sensor.RFSwitchState]):
-        """Set every WiFi input, or update the antennas named in a mapping."""
+        """Set every WiFi input, or update the sensors named in a mapping."""
         self._board._resources.set_wifi_inputs(state)
 
     def get_rf_switch(self) -> sensor.RFSwitchState | dict[int, sensor.RFSwitchState]:
@@ -173,7 +173,7 @@ class WiFiRxCapability(BoardCapability):
             return values
         if np.asarray(values).ndim == 0:
             return values
-        return self._board.revision.sensor_values_to_antenna_id_list(values, name=key)
+        return self._board.revision.sensor_values_to_index_list(values, name=key)
 
     def set_gain_settings(self, settings: dict):
         """Configure automatic, fixed, or per-sensor receive gain.

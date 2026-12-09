@@ -18,31 +18,31 @@ class CalibrationError(RuntimeError):
     """A reference measurement failed or does not cover the supplied capture."""
 
 
-def selected_receivers(receiver, board_index, antenna_ids):
+def selected_receivers(receiver, board_index, sensor_indices):
     """Board-shaped selection of active receivers for a packet reference measurement."""
     active = receiver._expected[board_index]
-    if antenna_ids is None:
+    if sensor_indices is None:
         mask = active.copy()
     else:
         mask = np.zeros_like(active)
-        for a in antenna_ids:
+        for a in sensor_indices:
             if not isinstance(a, Integral) or not 0 <= a < 8:
                 raise ValueError("Select hardware antenna IDs 0–7")
-            mask[receiver.board_revisions[board_index].antenna_id_to_row_col(a)] = True
+            mask[receiver.board_revisions[board_index].sensor_index_to_row_col(a)] = True
     if not mask.any() or (mask & ~active).any():
         raise ValueError("Select active receivers on the board being calibrated")
     return mask
 
 
 @dataclass(frozen=True, order=True)
-class Antenna:
-    """A controller address and its hardware antenna ID (not row/column)."""
+class Sensor:
+    """One sensor: its controller address and hardware index (not row/column)."""
 
     host: str
-    antid: int
+    index: int
 
     def __post_init__(self):
-        if not self.host or not isinstance(self.antid, Integral) or not 0 <= self.antid < 8:
+        if not self.host or not isinstance(self.index, Integral) or not 0 <= self.index < 8:
             raise ValueError("An antenna needs a controller address and ID 0–7")
 
 
@@ -58,7 +58,7 @@ class CalibrationState:
     ``valid_from_generation`` excludes IQ queued before returning from REF.
     """
 
-    antenna: Antenna
+    antenna: Sensor
     direction: str
     frequency_hz: float
     sample_rate_hz: float
@@ -88,7 +88,7 @@ class CalibrationState:
         rate = sensor.get("sample_rate_hz", 80e6)
         if sensor.get("applied_sample_rate_hz", rate) != rate:
             raise ValueError("Transmit sample rate is still changing")
-        return cls(Antenna(host, sensor["antid"]), "tx", sensor["frequency_hz"], rate, sensor["boot_id"], sensor["origin_ns"], (("samples", sensor["samples"]),))
+        return cls(Sensor(host, sensor["antid"]), "tx", sensor["frequency_hz"], rate, sensor["boot_id"], sensor["origin_ns"], (("samples", sensor["samples"]),))
 
     @classmethod
     def from_iq_packet(cls, host, antid, packet, boot_id):
@@ -102,11 +102,11 @@ class CalibrationState:
         else:
             base = (packet.source_chunk_index - packet.chunk_counter) & 0xFFFFFF
             origin = packet.fire_time_ns - round(base * 256e9 / packet.sample_rate_hz)
-        return cls(Antenna(host, antid), "rx", packet.center_freq_hz, packet.sample_rate_hz, boot_id, packet.fire_time_ns, sample_origin_ns=origin, valid_from_generation=getattr(packet, "config_generation", None))
+        return cls(Sensor(host, antid), "rx", packet.center_freq_hz, packet.sample_rate_hz, boot_id, packet.fire_time_ns, sample_origin_ns=origin, valid_from_generation=getattr(packet, "config_generation", None))
 
 
 @dataclass(frozen=True)
-class AntennaCorrection:
+class SensorCorrection:
     """Multiply by exp(j*phase_rad - j*2π*(f-center)*delay_s)."""
 
     state: CalibrationState
@@ -129,12 +129,12 @@ class CalibrationGroup:
     retains this ID, even when it no longer contains the reference antenna.
     """
 
-    corrections: tuple[AntennaCorrection, ...]
+    corrections: tuple[SensorCorrection, ...]
     reference_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     clock_group: ClockGroup | None = None
 
     @property
-    def antennas(self):
+    def sensors(self):
         return tuple(c.state.antenna for c in self.corrections)
 
     @property
@@ -152,7 +152,7 @@ class CalibrationGroup:
         if not states or len({s.antenna for s in states}) != len(states):
             raise ValueError("A group needs distinct antennas")
         if self.clock_group is not None and any(s.antenna.host not in self.clock_group.hosts for s in states):
-            raise ValueError("A calibration group can only contain antennas from its clock group")
+            raise ValueError("A calibration group can only contain sensors from its clock group")
         if len({(s.direction, s.frequency_hz, s.sample_rate_hz) for s in states}) != 1:
             raise ValueError("A group must share direction, frequency and sample rate")
 
@@ -163,7 +163,7 @@ class PacketReference:
 
     mode: str
     clock_group: ClockGroup
-    antennas: tuple[Antenna, ...]
+    sensors: tuple[Sensor, ...]
     frequency_hz: float
     reference_id: str
     model: object = field(repr=False, compare=False)
@@ -193,10 +193,10 @@ class Calibration:
         measured = getattr(cluster, "_reference", None)
         if measured is not None:
             for ref in self.packet_references:
-                if ref.mode == mode and ref.reference_id == measured.reference_id and ref.antennas[0].host == board.host:
+                if ref.mode == mode and ref.reference_id == measured.reference_id and ref.sensors[0].host == board.host:
                     mask = np.zeros(cluster.shape, bool)
-                    for antenna in ref.antennas:
-                        mask[cluster.get_sensor_position(cluster.board_index, antenna.antid)] = True
+                    for antenna in ref.sensors:
+                        mask[cluster.get_sensor_position(cluster.board_index, antenna.index)] = True
                     if (mask & cluster.completion).any():
                         return cluster if not (~mask & cluster.completion).any() else cluster.snapshot(mask, cluster.completion)
         raise CalibrationError("The supplied calibration does not cover this packet's reference and antennas")
@@ -252,7 +252,7 @@ class Calibration:
         for group in self.phase_delay_groups:
             members = {(c.state.antenna, c.state.direction, c.state.frequency_hz) for c in group.corrections}
             if members & keys and not members <= keys:
-                missing = ", ".join(f"{a.host}/{a.antid} ({direction}, {frequency:g} Hz)" for a, direction, frequency in sorted(members - keys))
+                missing = ", ".join(f"{a.host}/{a.index} ({direction}, {frequency:g} Hz)" for a, direction, frequency in sorted(members - keys))
                 raise ValueError(f"Recalibrate the complete calibration group. Also select: {missing}")
 
     def covers(self, states):
@@ -263,19 +263,19 @@ class Calibration:
         except KeyError:
             return False
 
-    def without(self, antennas, *, mode=None):
-        """Forget the selected antennas while keeping unrelated groups and roles."""
-        removed = set(antennas)
-        if not removed or not any((mode is None or group.mode == mode) and removed.intersection(group.antennas) for group in self.groups):
+    def without(self, sensors, *, mode=None):
+        """Forget the selected sensors while keeping unrelated groups and roles."""
+        removed = set(sensors)
+        if not removed or not any((mode is None or group.mode == mode) and removed.intersection(group.sensors) for group in self.groups):
             return self
         groups = []
         for group in self.groups:
             if mode is not None and group.mode != mode:
                 groups.append(group)
             elif isinstance(group, PacketReference):
-                members = tuple(a for a in group.antennas if a not in removed)
+                members = tuple(a for a in group.sensors if a not in removed)
                 if members:
-                    groups.append(replace(group, antennas=members))
+                    groups.append(replace(group, sensors=members))
             else:
                 remaining = tuple(c for c in group.corrections if c.state.antenna not in removed)
                 if remaining:
@@ -328,20 +328,20 @@ class Calibration:
                 groups.append(replace(group, corrections=tuple(corrections)))
         return Calibration(tuple(groups) + self.packet_references, self.diagnostics)
 
-    def select(self, antennas=None, direction=None, frequency_hz=None):
-        antennas = None if antennas is None else set(antennas)
+    def select(self, sensors=None, direction=None, frequency_hz=None):
+        sensors = None if sensors is None else set(sensors)
         groups = []
         for group in self.phase_delay_groups:
-            selected = tuple(c for c in group.corrections if (antennas is None or c.state.antenna in antennas) and (direction is None or c.state.direction == direction) and (frequency_hz is None or c.state.frequency_hz == frequency_hz))
+            selected = tuple(c for c in group.corrections if (sensors is None or c.state.antenna in sensors) and (direction is None or c.state.direction == direction) and (frequency_hz is None or c.state.frequency_hz == frequency_hz))
             if selected:
                 groups.append(replace(group, corrections=selected))
         packets = []
         for ref in self.packet_references:
             if direction == "tx" or frequency_hz is not None and frequency_hz != ref.frequency_hz:
                 continue
-            members = tuple(a for a in ref.antennas if antennas is None or a in antennas)
+            members = tuple(a for a in ref.sensors if sensors is None or a in sensors)
             if members:
-                packets.append(replace(ref, antennas=members))
+                packets.append(replace(ref, sensors=members))
         return Calibration((*groups, *packets), self.diagnostics)
 
     def align(self, other, *, using):
@@ -396,6 +396,6 @@ class Calibration:
         replaced = {key(c) for g in newer.phase_delay_groups for c in g.corrections}
         self._check_replacement(replaced)
         groups = [group for group in self.phase_delay_groups if not any(key(c) in replaced for c in group.corrections)]
-        replaced_packets = {(ref.mode, ref.antennas[0].host) for ref in newer.packet_references}
-        packets = tuple(ref for ref in self.packet_references if (ref.mode, ref.antennas[0].host) not in replaced_packets)
+        replaced_packets = {(ref.mode, ref.sensors[0].host) for ref in newer.packet_references}
+        packets = tuple(ref for ref in self.packet_references if (ref.mode, ref.sensors[0].host) not in replaced_packets)
         return Calibration((*groups, *packets, *newer.groups), newer.diagnostics)

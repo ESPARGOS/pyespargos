@@ -52,7 +52,7 @@ class IQBacklog(SensorBacklog):
         *,
         size=100,
         accept_when=None,
-        antennas=None,
+        sensors=None,
         delivery="updates",
     ):
         if source.cluster_type is not IQCluster:
@@ -64,7 +64,7 @@ class IQBacklog(SensorBacklog):
             size=size,
             logger=logging.getLogger("pyespargos.iq.rx.backlog"),
         )
-        self._attach(source, self._on_new_cluster, accept_when=accept_when, antennas=antennas, delivery=delivery)
+        self._attach(source, self._on_new_cluster, accept_when=accept_when, sensors=sensors, delivery=delivery)
 
     def _on_new_cluster(self, iq_cluster):
         """Translate one delivered IQ cluster into a backlog datapoint."""

@@ -60,13 +60,13 @@ indices. IDs apply to each board in the selection:
 
 .. code-block:: python
 
-   selected = pool.select(boards="ba1", antennas=[0, 2, 5])
+   selected = pool.select(boards="ba1", sensors=[0, 2, 5])
    selected.configure(mode="iq_rx", frequency_hz=2412e6)
 
 Nested selections can only narrow the selected set. For different antenna
-lists on different boards, pass explicit :class:`Antenna(host, antid) <espargos.calibration.Antenna>` identities.
+lists on different boards, pass explicit :class:`Sensor(host, antid) <espargos.calibration.Sensor>` identities.
 
-:meth:`configure() <espargos.pool.AntennaSelection.configure>` changes the supplied fields on selected antennas. See :doc:`modes` for
+:meth:`configure() <espargos.pool.SensorSelection.configure>` changes the supplied fields on selected antennas. See :doc:`modes` for
 the available roles, board-wide settings and an example of mixing roles.
 
 Gain-only IQ receiver updates preserve calibration. A failed mode change can
@@ -94,8 +94,8 @@ Beamspace steering across boards requires geometry from :meth:`from_config() <es
 A :class:`Pool <espargos.pool.Pool>` built from addresses alone supports explicit per-antenna
 complex weights.
 Creating these TX controls mutes transmission. Preparing a waveform does not
-start it. Use :meth:`selection.start_transmission() <espargos.pool.AntennaSelection.start_transmission>` and
-:meth:`selection.stop_transmission() <espargos.pool.AntennaSelection.stop_transmission>` to control selected transmitters. Stop sends
+start it. Use :meth:`selection.start_transmission() <espargos.pool.SensorSelection.start_transmission>` and
+:meth:`selection.stop_transmission() <espargos.pool.SensorSelection.stop_transmission>` to control selected transmitters. Stop sends
 silence while replay continues, preserving calibration.
 
 These calls are blocking. GUI applications should serialize hardware operations
@@ -107,7 +107,7 @@ Calibrate the configured roles
 
 :meth:`pool.calibrate() <espargos.pool.Pool.calibrate>` examines the current modes. It calibrates reception for
 WiFi/IQ RX antennas and transmission for IQ TX antennas, returning a
-:class:`Calibration <espargos.calibration.Calibration>`. :meth:`selection.calibrate() <espargos.pool.AntennaSelection.calibrate>` returns only the requested antenna
+:class:`Calibration <espargos.calibration.Calibration>`. :meth:`selection.calibrate() <espargos.pool.SensorSelection.calibrate>` returns only the requested antenna
 coverage. Recalibration must include each overlapping calibration group in
 full. Using a subset without recalibrating is always allowed.
 Successful results are also merged into :attr:`pool.calibrations <espargos.pool.Pool.calibrations>`.
@@ -150,7 +150,7 @@ Pass ``on_first`` to receive the first accepted snapshot, or ``on_final`` to
 receive the snapshot at completion or timeout. You can register both callbacks
 and ``on_update`` in one subscription. A positional callback receives the final snapshot.
 
-A final snapshot can have missing antennas. Pass ``antennas=pool.select(...)``
+A final snapshot can have missing antennas. Pass ``sensors=pool.select(...)``
 to restrict delivery to a selection. The snapshot keeps the pool's board, row
 and column indices. Use ``expected_sensors_present`` to check whether every
 expected antenna in that selection reported. Use ``complete`` when you need

@@ -98,7 +98,7 @@ class WaterfallTests(unittest.TestCase):
         app._display_epoch = None
         app._display_epoch_time = -1
         app.active_board = 0
-        app.receiver = SimpleNamespace(boards=[SimpleNamespace(revision=SimpleNamespace(antenna_id_to_row_col=lambda a: (0, a)))])
+        app.receiver = SimpleNamespace(boards=[SimpleNamespace(revision=SimpleNamespace(sensor_index_to_row_col=lambda a: (0, a)))])
         cluster = SimpleNamespace(id=object(), completion=np.zeros((1, 1, 8), bool), iq=np.ones((1, 1, 8, 256)), flags=np.zeros((1, 1, 8), int), sync_info=np.ones((1, 1, 8), int), sample_rate_hz=np.full((1, 1, 8), 80000000), chunk_index=0)
         cls = self.module.EspargosSignalAnalyzer
         with patch.object(self.module.time, "monotonic", return_value=0):

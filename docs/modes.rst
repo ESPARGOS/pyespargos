@@ -83,7 +83,7 @@ aperture kit and raw IQ on the other 28 antennas::
 
    with Pool.from_config("config/aperture-kit-8x4.yml") as pool:
        pool.configure(mode="iq_rx", frequency_hz=2437e6, sample_rate_hz=80e6)
-       pool.select(antennas=[1]).configure(mode="wifi", channel=6)
+       pool.select(sensors=[1]).configure(mode="wifi", channel=6)
 
        pool.iq.measurements["interval"].subscribe(handle_iq)
        pool.wifi.frames.subscribe(handle_csi)
@@ -113,7 +113,7 @@ API 6 controllers you can change individual feeds while collecting data::
 
    with Pool(["192.168.1.2"]) as pool:
        pool.configure(mode="wifi_iq", channel=11, input="right")
-       pool.select(antennas=[1, 3, 5, 7]).configure(input="left")
+       pool.select(sensors=[1, 3, 5, 7]).configure(input="left")
 
 The same selection works for WiFi CSI, BLE and raw IQ reception. For IQ
 transmission use ``output="left"`` or ``output="right"``. An older

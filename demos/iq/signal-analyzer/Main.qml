@@ -149,8 +149,8 @@ Common.ESPARGOSApplication {
 							spacing: 4
 
 							Label {
-								text: "Antenna " + antennaPanel.antid
-								color: window.antennaColor(antennaPanel.antid)
+								text: "Antenna " + antennaPanel.index
+								color: window.antennaColor(antennaPanel.index)
 								font.bold: true
 								font.pixelSize: 13
 							}
@@ -166,14 +166,14 @@ Common.ESPARGOSApplication {
 									fillMode: Image.Stretch
 									cache: false
 									smooth: false
-									source: "image://display" + antennaPanel.antid
+									source: "image://display" + antennaPanel.index
 
 									property int frameRevision: 0
 									Connections {
 										target: backend
 										function onWaterfallFrameReady() {
 											displayImage.frameRevision += 1
-											displayImage.source = "image://display" + antennaPanel.antid
+											displayImage.source = "image://display" + antennaPanel.index
 												+ "?" + displayImage.frameRevision
 										}
 									}
@@ -185,7 +185,7 @@ Common.ESPARGOSApplication {
 									sourceComponent: Component {
 										ChartView {
 											id: timeChart
-											property int antid: antennaPanel.antid
+											property int antid: antennaPanel.index
 											legend.visible: false
 											antialiasing: true
 											backgroundColor: "#101014"
@@ -235,7 +235,7 @@ Common.ESPARGOSApplication {
 												running: true
 												repeat: true
 												onTriggered: {
-													const stats = backend.updateTimeChart(timeChart.antid, iTrace, qTrace)
+													const stats = backend.updateTimeChart(timeChart.index, iTrace, qTrace)
 													if (stats.rmsDbfs !== undefined) {
 														timeStats.rmsDbfs = stats.rmsDbfs
 														timeStats.peakDbfs = stats.peakDbfs
@@ -252,7 +252,7 @@ Common.ESPARGOSApplication {
 									sourceComponent: Component {
 										ChartView {
 											id: spectrumChart
-											property int antid: antennaPanel.antid
+											property int antid: antennaPanel.index
 											legend.visible: false
 											antialiasing: true
 											backgroundColor: "#101014"
@@ -292,7 +292,7 @@ Common.ESPARGOSApplication {
 												id: spectrumLine
 												axisX: spectrumFrequencyAxis
 												axisY: spectrumAmplitudeAxis
-												color: window.antennaColor(spectrumChart.antid)
+												color: window.antennaColor(spectrumChart.index)
 												width: 1.25
 												useOpenGL: Qt.platform.os === "linux"
 											}
@@ -301,7 +301,7 @@ Common.ESPARGOSApplication {
 												interval: 1000 / 25
 												running: true
 												repeat: true
-												onTriggered: backend.updateSpectrumChart(spectrumChart.antid, spectrumLine, spectrumFrequencyAxis)
+												onTriggered: backend.updateSpectrumChart(spectrumChart.index, spectrumLine, spectrumFrequencyAxis)
 											}
 										}
 									}
@@ -315,7 +315,7 @@ Common.ESPARGOSApplication {
 									sourceComponent: Component {
 										ChartView {
 											id: constellationChart
-											property int antid: antennaPanel.antid
+											property int antid: antennaPanel.index
 											legend.visible: false
 											antialiasing: true
 											backgroundColor: "#101014"
@@ -347,7 +347,7 @@ Common.ESPARGOSApplication {
 												id: constellationPoints
 												axisX: constellationIAxis
 												axisY: constellationQAxis
-												color: window.antennaColor(constellationChart.antid)
+												color: window.antennaColor(constellationChart.index)
 												borderColor: "transparent"
 												markerSize: 3
 												useOpenGL: Qt.platform.os === "linux"
@@ -357,7 +357,7 @@ Common.ESPARGOSApplication {
 												interval: 1000 / 25
 												running: true
 												repeat: true
-												onTriggered: backend.updateConstellationChart(constellationChart.antid, constellationPoints)
+												onTriggered: backend.updateConstellationChart(constellationChart.index, constellationPoints)
 											}
 
 											Label {

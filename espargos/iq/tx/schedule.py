@@ -11,7 +11,7 @@ import struct
 import time
 import zlib
 
-from espargos.calibration import Antenna, CalibrationState
+from espargos.calibration import Sensor, CalibrationState
 from espargos.board import EspargosHTTPStatusError
 from .protocol import Command, HEADER, MAGIC, VERSION
 from .control import _rpc, _wait, estimated_playback_sample
@@ -74,7 +74,7 @@ class _Scene:
             raise ValueError("Only cyclic beams support rapid steering commands. Use write(..., steering=...) for raw I/Q.")
         if any(signal not in tx.signals for signal in signals):
             raise ValueError("Select a configured cyclic beam")
-        hosts = {a.host for signal in signals for a in signal.antennas}
+        hosts = {a.host for signal in signals for a in signal.sensors}
         self.tx = tx
         self.calibration = tx.owner.calibrations
         self.beams = {}
@@ -94,10 +94,10 @@ class _Scene:
             bi = tx.boards.index(board)
             by_sensor = defaultdict(list)
             for signal in signals:
-                for antenna in signal.antennas:
+                for antenna in signal.sensors:
                     if antenna.host != board.host:
                         continue
-                    a = antenna.antid
+                    a = antenna.index
                     sensor = state["sensors"][a]
                     if not sensor.get("enabled") or not sensor.get("applied_generation"):
                         raise ValueError(f"{antenna}: prepare a waveform in IQ TX mode first")
@@ -130,12 +130,12 @@ class _Scene:
 
     def targets(self, states, *, synchronized=True):
         live = self.tx._stream
-        live_antennas = set(live.antennas) if live and not live.closed else set()
+        live_antennas = set(live.sensors) if live and not live.closed else set()
         targets = {}
         grids = {}
-        for signal, sensors in self.signal_states.items():
-            for board, antenna, prepared, _ in sensors:
-                a = antenna.antid
+        for signal, sensor_states in self.signal_states.items():
+            for board, antenna, prepared, _ in sensor_states:
+                a = antenna.index
                 sensor = states[board]["sensors"][a]
                 if (sensor.get("boot_id"), sensor.get("applied_generation")) != self.generations[board, a] or sensor["frequency_hz"] != prepared["frequency_hz"]:
                     raise RuntimeError(f"{antenna}: waveform scene changed")
@@ -147,8 +147,8 @@ class _Scene:
                 targets[board, a] = (sensor["epoch"], sensor["applied_generation"], session)
                 grids[board, a] = sensor["sync_seq"], sensor["applied_sample_rate_hz"]
         if synchronized and len(self.beams) > 1:
-            antennas = [antenna for sensors in self.signal_states.values() for _, antenna, _, _ in sensors]
-            self.tx.owner.master_for(self.tx.owner._selected_clock(antennas))
+            sensors = [antenna for sensor_states in self.signal_states.values() for _, antenna, _, _ in sensor_states]
+            self.tx.owner.master_for(self.tx.owner._selected_clock(sensors))
         if synchronized and len(set(grids.values())) != 1:
             raise ValueError("Steering participants require one calibrated sample grid")
         return targets, grids
@@ -186,7 +186,7 @@ class SteeringProgram:
             prefix = struct.pack("<I", dwell)
             for signal, direction in changes.items():
                 for board, antenna, _, member in scene.signal_states[signal]:
-                    a = antenna.antid
+                    a = antenna.index
                     packed[board, a][member.slot] = scene.pack_weight(member, antenna, direction)
             for (board, a), data in tables.items():
                 data.extend(prefix)
@@ -198,19 +198,19 @@ class SteeringProgram:
             for a, beams in scene.beams[board].items():
                 data = bytes(tables[board, a])
                 groups[scene.generations[board, a][1], _mask(m.slot for m in beams), data].append(a)
-            for (generation, mask, data), antennas in groups.items():
-                self._upload_table(board, antennas, generation, mask, data)
+            for (generation, mask, data), sensors in groups.items():
+                self._upload_table(board, sensors, generation, mask, data)
 
         tx._parallel(upload, boards=scene.beams)
 
-    def _upload_table(self, board, antennas, generation, mask, data):
+    def _upload_table(self, board, sensors, generation, mask, data):
         stride = len(data) // self.rows
         chunk_rows = (_FRAME_BYTES - _UPLOAD.size) // stride
         header = _UPLOAD.pack(self.rows, zlib.crc32(data), generation)
-        targets = _mask(antennas)
+        targets = _mask(sensors)
 
         def progress(state):
-            return [state["sensors"][a] for a in antennas]
+            return [state["sensors"][a] for a in sensors]
 
         def ready(state):
             return all(s["steer_program"] == self.id and s["steer_stored_rows"] == self.rows and not s["steer_program_error"] for s in progress(state))
@@ -224,13 +224,13 @@ class SteeringProgram:
                 _wait(board, ready, 3 if attempt else 1)
                 return
             except TimeoutError:
-                sensors = progress(_rpc(board, "iq/tx"))
+                sensor_states = progress(_rpc(board, "iq/tx"))
                 if attempt:
-                    details = ", ".join(f"{a}: {s['steer_stored_rows']}/{self.rows}, error {s['steer_program_error']:#x}" for a, s in zip(antennas, sensors))
+                    details = ", ".join(f"{a}: {s['steer_stored_rows']}/{self.rows}, error {s['steer_program_error']:#x}" for a, s in zip(sensors, sensor_states))
                     raise TimeoutError(f"{board.host}: steering table was not acknowledged ({details})") from None
                 # A controller write acknowledges forwarding. If a sensor missed a
                 # UART chunk, resume at its cursor using the original chunk boundaries.
-                first = min(s["steer_stored_rows"] if s["steer_program"] == self.id else 0 for s in sensors)
+                first = min(s["steer_stored_rows"] if s["steer_program"] == self.id else 0 for s in sensor_states)
                 first = min(first // chunk_rows, (self.rows - 1) // chunk_rows) * chunk_rows
 
     def start(self, *, at_sample=None, passes=1):
@@ -255,7 +255,7 @@ class SteeringRun:
         states = dict(zip(scene.beams, tx._parallel(lambda _, b: _rpc(b, "iq/tx"), boards=scene.beams)))
         targets, grids = scene.targets(states)
         for signal in scene.calibrated:
-            scene.tx.owner.calibrations.require_coherent([CalibrationState.from_tx_status(b.host, states[b]["sensors"][a.antid]) for b, a, _, _ in scene.signal_states[signal]])
+            scene.tx.owner.calibrations.require_coherent([CalibrationState.from_tx_status(b.host, states[b]["sensors"][a.index]) for b, a, _, _ in scene.signal_states[signal]])
         self._targets = targets
         sync, rate = next(iter(grids.values()))
         live = any(session for _, _, session in targets.values())
@@ -278,14 +278,14 @@ class SteeringRun:
         self._armed = False
 
         def arm(_, board):
-            antennas = scene.beams[board]
+            sensors = scene.beams[board]
             data = _START.pack(sample, program.id, passes or 0, sync)
-            data += b"".join(_TARGET.pack(*targets[board, a]) for a in antennas)
+            data += b"".join(_TARGET.pack(*targets[board, a]) for a in sensors)
             for attempt in range(2):
                 # A controller can acknowledge forwarding even if a sensor
                 # missed the frame. Repeat the same arm only before its start.
                 if not attempt or time.monotonic() < start_time:
-                    _control(board, Command.STEER_START, _mask(antennas), self.id, payload=data)
+                    _control(board, Command.STEER_START, _mask(sensors), self.id, payload=data)
                 try:
                     _wait(board, lambda state: self._check(board, state, False), 3 if attempt else 0.15)
                     return
@@ -371,9 +371,9 @@ class SteeringRun:
         scene = self.program._scene
 
         def cancel(_, board):
-            antennas = scene.beams[board]
-            _control(board, Command.STEER_CANCEL, _mask(antennas), self.id)
-            _wait(board, lambda s: all(s["sensors"][a]["steer_cancelled"] == self.id or s["sensors"][a]["boot_id"] != scene.generations[board, a][0] for a in antennas), 3)
+            sensors = scene.beams[board]
+            _control(board, Command.STEER_CANCEL, _mask(sensors), self.id)
+            _wait(board, lambda s: all(s["sensors"][a]["steer_cancelled"] == self.id or s["sensors"][a]["boot_id"] != scene.generations[board, a][0] for a in sensors), 3)
 
         scene.tx._parallel(cancel, boards=scene.beams)
         self._forget()
@@ -414,7 +414,7 @@ class SteeringUpdate:
                     complete &= s["steer_last_ordinal"] == expected
                 return complete
 
-            scene.tx.capture.wait(board, applied, timeout, antennas=tuple(scene.beams[board]))
+            scene.tx.capture.wait(board, applied, timeout, sensors=tuple(scene.beams[board]))
 
         scene.tx._parallel(wait, boards=scene.beams)
 
@@ -469,10 +469,10 @@ class SteeringUplink:
         self.identities.update(identities)
         receipts = {}
         packets = {}
-        for board, antennas in scene.beams.items():
+        for board, sensors in scene.beams.items():
             groups = defaultdict(dict)
-            for a, members in antennas.items():
-                antenna = Antenna(board.host, a)
+            for a, members in sensors.items():
+                antenna = Sensor(board.host, a)
                 owner, ordinal = self.receipts.get((board, a), (self.owner, 0))
                 data = bytearray(_TARGET.pack(*targets[board, a]))
                 for m in members:
