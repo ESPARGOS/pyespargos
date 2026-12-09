@@ -70,7 +70,9 @@ loads the layout and cable lengths. Pass ``-c FILE`` for an assembled array or
 
 Instantaneous CSI accepts boards from several apertures or clock groups.
 The WiFi CSI and raw IQ cameras use one aperture on a shared clock.
-The WiFi IQ camera accepts one receiving board. The BLE camera estimates
+The WiFi IQ camera accepts several boards. Each board measures a packet
+against its own phase reference, so the boards add to the image without a
+common phase. The BLE camera estimates
 a direction on each board and combines the resulting power maps, so its
 boards can have independent clocks. See
 :doc:`array-layouts` for layouts and :doc:`combined-arrays` for wiring.

@@ -691,9 +691,11 @@ class WiFiIQReceiver(ClusterAssembler):
         """
         if not np.isfinite(timeout) or timeout <= 0:
             raise ValueError("Calibration timeout must be positive")
-        groups = []
+        groups, calibrated = [], []
         with self._owner._lock, self._calibration_lock:
             self._owner._read_clocks()
+            # Boards whose stored reference matches their configuration before this measurement.
+            current = {b for b, session in self._sessions.items() if self.boards[b].wifi_iq.get_config()["generation"] == session.generation}
             for board_index, board in enumerate(self.boards):
                 indices = [s.index for s in sensors if s.host == board.host]
                 if not indices:
@@ -705,6 +707,15 @@ class WiFiIQReceiver(ClusterAssembler):
                 # The measurement itself is the latest observation of these sensors.
                 self._tracked = {**self._tracked, **{c.state.sensor: c.state for c in group.corrections}}
                 groups.append(group)
+                calibrated.append(board_index)
+            # Generating the reference for another board advances the clock master's
+            # configuration counter. Its receivers and its own reference are unchanged.
+            for board_index in sorted(set(calibrated) | current):
+                state = self.boards[board_index].wifi_iq.get_config()
+                if state["generation"] != self._sessions[board_index].generation:
+                    self._observe_settings(board_index, state["clock_epoch"], state["generation"])
+                    self._rebind(board_index, state["generation"])
+            groups = [next(g for g in self._owner.calibrations.snapshot.groups if g.reference_id == group.reference_id) for group in groups]
         return Calibration(tuple(groups), {"method": "wifi-iq-reference"})
 
     def _reference_group(self, board_index, measured):
@@ -808,7 +819,9 @@ class WiFiIQReceiver(ClusterAssembler):
             mean = np.array([np.mean(history, axis=0) for history in observations])
             if not np.all(np.median(np.abs(mean), axis=-1) >= 0.9):
                 return
-            result.append(dict(mean={(board_index, *sensor): row for sensor, row in zip(sensors, mean)}, epochs=epochs.copy(), gains=gains.copy(), timing=cluster.timing, frequency=cluster.frame.frequency, clock_epoch=cluster.frame.clock_epoch, generation=None))
+            result.append(
+                dict(mean={(board_index, *sensor): row for sensor, row in zip(sensors, mean)}, epochs=epochs.copy(), gains=gains.copy(), timing=cluster.timing, frequency=cluster.frame.frequency, clock_epoch=cluster.frame.clock_epoch, generation=None)
+            )
             done.set()
 
         handle = self.measurements.subscribe(observe)

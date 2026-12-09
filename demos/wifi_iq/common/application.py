@@ -113,8 +113,6 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
             from espargos import packet_decoders  # Loads the native extension.
         except ImportError as exc:
             raise RuntimeError("Build the packet decoders with this Python interpreter: " f"{sys.executable} -m pip install -e . (from the pyespargos checkout)") from exc
-        if len(owner.boards) != 1:
-            raise ValueError("The WiFi IQ drawer controls one receiving board")
         self.request_mode(owner)
         receiver = owner.wifi_iq
         receiver.configure_buffering(BufferPolicy(capacity=256, max_age=0.4, batch_size=32))

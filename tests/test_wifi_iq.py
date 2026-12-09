@@ -288,3 +288,41 @@ def test_first_preamble_can_already_have_different_fft_starts():
         channel = np.array([np.ones(53), np.exp(2j * np.pi * tones * (offset - path_delay) / 64)])
         shifts = clock.shifts(np.array([850, 1200 + offset]), np.ones(2), channel)
         assert (shifts[1] - shifts[0] - offset) % 256 == 0
+
+
+def test_reference_generation_for_another_board_keeps_the_clock_masters_calibration():
+    from espargos.calibration import CalibrationGroup, Sensor, SensorCorrection
+    from espargos.wifi.iq.receiver import _state
+
+    generations = {"master": 5, "other": 7}
+    boards = [SimpleNamespace(host=host, revision=EspargosOne(), wifi_iq=Mock()) for host in generations]
+    for board in boards:
+        board.wifi_iq.get_config.side_effect = lambda host=board.host: {"generation": generations[host], "clock_epoch": 501}
+    receiver = WiFiIQReceiver(connected_pool(boards))
+    receiver._owner._read_clocks = Mock()
+
+    def measure(board_index, timeout, restore, indices):
+        # The clock master generates the reference packets for the other board.
+        generations["master"] += 2 * board_index
+        return {"generation": generations[boards[board_index].host], "clock_epoch": 501, "frequency": 2437000000, "timing": None}
+
+    def group(board_index, measured):
+        host = boards[board_index].host
+        return CalibrationGroup(tuple(SensorCorrection(_state(host, a, measured["frequency"], 501, 1, measured["generation"]), 0.0, 0.0) for a in range(8)))
+
+    receiver._measure_reference, receiver._reference_group = measure, group
+    sensors = [Sensor(board.host, a) for board in boards for a in range(8)]
+
+    def covered():
+        current = [_state(host, a, 2437000000, 501, 1, generation) for host, generation in generations.items() for a in range(8)]
+        return receiver._owner.calibrations.covers(current)
+
+    result = receiver._calibrate(sensors)
+    assert generations == {"master": 7, "other": 7}
+    assert covered()
+    assert {dict(c.state.settings)["generation"] for g in result.groups for c in g.corrections} == {7}
+
+    # Calibrating only the other board advances the master's counter again.
+    receiver._calibrate(sensors[8:])
+    assert generations["master"] == 9
+    assert covered()

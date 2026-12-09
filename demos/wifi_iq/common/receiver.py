@@ -1,4 +1,4 @@
-"""WiFi IQ controls for a single-board camera or other calibrated CSI display."""
+"""WiFi IQ controls for a camera or other calibrated CSI display. The settings apply to every board of the pool."""
 
 from concurrent.futures import ThreadPoolExecutor
 import logging
