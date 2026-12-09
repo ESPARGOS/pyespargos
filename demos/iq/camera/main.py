@@ -34,7 +34,7 @@ from espargos import CHUNK_SAMPLES
 from espargos.iq.rx.packet import IQ_SYNC_INFO_GRID_SYNCED
 from espargos.iq.rx.stream import receive_sample_rate
 from demos.iq.common.application import IQCaptureApplication
-from demos.iq.camera.processing import DirectionHistory, peak_directions
+from demos.iq.camera.processing import DirectionHistory, channelize, peak_directions
 from demos.iq.camera.worker import process_capture, initialize_processor
 from demos.iq.common.iq_waterfall import WaterfallImageProvider
 
@@ -184,8 +184,6 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         self._manager = threading.Thread(target=self._manage_capture, daemon=True)
         self._status = "Synchronizing"  # overrides the calibration status while set
         self._noise_power = None
-        self._correction = None
-        self._correction_source = None
         self._capture_time = 0.0
         self._latest_signal_position = None
         self._reset_image()
@@ -290,7 +288,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
                     return
             self._latest_signal_position = (generation, capture, offset)
         elif isinstance(source, espargos.IQStreamBlock):
-            epoch = (source.config_generation.tobytes(), source.sync_info, source.center_freq_hz, source.sample_rate_hz, self.receiver.phase_reference_id(source), self._backlog_since)
+            epoch = (source.config_generation.tobytes(), source.sync_info, source.center_freq_hz, source.sample_rate_hz, self.receiver.reference_id(source), self._backlog_since)
             source = self._stream_frames.add(source, epoch)
             if source is None:
                 return
@@ -336,19 +334,17 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         generations = np.asarray(source.config_generation).reshape(len(source.config_generation), -1)
         if self.receiver.calibrating or not np.all(generations == generations[:, :1]):
             return
-        correction = self.receiver.correction_for(source, bins)
-        if correction is None:
-            return
         now = time.monotonic()
         beamformer = self.appconfig.get("beamformer")
         sample_rate = float(np.ravel(source.sample_rate_hz)[0])
         center = float(np.ravel(source.center_freq_hz)[0])
 
-        if correction is not self._correction_source:
-            self._correction = self._combine(correction).astype(np.complex64).reshape(-1, 1, bins)
-            self._correction_source = correction
-        antennas = self._combine(iq)
-        samples = antennas.reshape(len(antennas), -1, bins)
+        # The SDK corrects the spectra the worker beamforms, so calibration costs one multiplication.
+        windows = np.asarray(iq).reshape(*np.shape(iq)[:3], -1, bins)
+        try:
+            spectra = self._combine(self.receiver.apply_calibration(source, spectrum=channelize(windows, window, beamformer["reject_dc"])))
+        except espargos.IQCalibrationError:
+            return
         # AGC can choose a new gain on every chunk. Reset the noise estimator
         # for commanded hardware changes, never for one sensor's first sample.
         preview = _is_signal_preview(source)
@@ -359,7 +355,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             kind = "stream"
         elif isinstance(source, espargos.IQAccumCluster):
             kind = "accumulate"
-        noise_key = (kind, sample_rate, center, tuple(generations[:, 0]), self.receiver.phase_reference_id(source))
+        noise_key = (kind, sample_rate, center, tuple(generations[:, 0]), self.receiver.reference_id(source))
         visualization = dict(self.appconfig.get("visualization"))
         if preview:
             visualization["waterfall"] = False  # The full event supplies every waterfall row once.
@@ -383,7 +379,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             event_count = int(beamformer["accumulation_windows"])
             event_id = received_at
         part_id = source.chunk_index if isinstance(source, espargos.IQCluster) else None
-        args = (samples, self._correction, window, self._aperture_shape, center, sample_rate, noise_key, dict(beamformer), visualization, now, backlog_since, event_id, event_count, self._occupied_cells, part_id)
+        args = (spectra, self._aperture_shape, center, sample_rate, noise_key, dict(beamformer), visualization, now, backlog_since, event_id, event_count, self._occupied_cells, part_id)
         result = self._dsp_executor.submit(process_capture, *args).result()
         self.dsp_ms = result["dsp_ms"]
         with self._lock:

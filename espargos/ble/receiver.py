@@ -297,8 +297,7 @@ class BLEReceiver(ClusterAssembler):
                 indices = [s.index for s in sensors if s.host == board.host]
                 if not indices:
                     continue
-                group = calibrate(self, b, samples, timeout, reference_address, indices)
+                group = self._owner._publish_calibration(calibrate(self, b, samples, timeout, reference_address, indices))
                 self._published(b, group)
-                self._owner.calibrations.publish(group)
                 groups.append(group)
         return Calibration(tuple(groups), {"method": "ble-reference"})

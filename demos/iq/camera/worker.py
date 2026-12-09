@@ -9,7 +9,7 @@ import numpy as np
 from espargos import CHUNK_SAMPLES
 from espargos.algorithms.beamforming import plane_wave_power_bound, resolved_signal_covariance
 from espargos.beamforming import BeamformingHistory, SpatialMeasurement, MeasurementAxes
-from demos.iq.camera.processing import SPATIAL_BANDWIDTH_HZ, NoiseFloor, covariance_bands, channelize, locate, flash_image, spatial_noise_power, detection_grid
+from demos.iq.camera.processing import SPATIAL_BANDWIDTH_HZ, NoiseFloor, covariance_bands, locate, flash_image, spatial_noise_power, detection_grid
 from demos.iq.common.iq_waterfall import power_db_row
 
 
@@ -140,11 +140,10 @@ class CaptureProcessor:
         self.axes = None
         self.backlog_key = None
 
-    def process(self, samples, correction, window, shape, center, sample_rate, noise_key, beamformer, visualization, now, backlog_key=None, event_id=None, event_count=1, cells=None, part_id=None):
+    def process(self, spectra, shape, center, sample_rate, noise_key, beamformer, visualization, now, backlog_key=None, event_id=None, event_count=1, cells=None, part_id=None):
         started = time.perf_counter()
-        bins = samples.shape[-1]
+        bins = spectra.shape[-1]
         frequencies = center + np.fft.fftshift(np.fft.fftfreq(bins, d=1 / sample_rate))
-        spectra = channelize(samples, window, beamformer["reject_dc"]) * correction
         # Only the automatic hardware signal trigger needs a noise-floor estimate.
         signal_trigger = noise_key[0] == "signal"
         power = np.mean(np.abs(spectra) ** 2, axis=0)
@@ -170,7 +169,7 @@ class CaptureProcessor:
         if bands and event_id is not None:
             if key != self.backlog_key:
                 self.backlog = BeamformingHistory(capacity)
-                antennas = tuple(range(samples.shape[0])) if cells is None else tuple(cells)
+                antennas = tuple(range(spectra.shape[0])) if cells is None else tuple(cells)
                 centers = tuple((frequencies[first] + frequencies[stop - 1]) / 2 for first, stop in bands)
                 self.axes = MeasurementAxes(antennas, centers, noise_key)
                 self.backlog_key = key

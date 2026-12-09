@@ -22,6 +22,11 @@ class TxRxDelayCalibration:
     calibration: Calibration
     delays_s: Mapping[Sensor, float]
 
+    @property
+    def reference_ids(self):
+        """The references of the RX and TX groups this record relates. It lives in the store as long as both do."""
+        return tuple(sorted(g.reference_id for g in self.calibration.groups))
+
     def for_calibration(self, calibration):
         """Keep range zero after retiming the same measured RX/TX groups.
 

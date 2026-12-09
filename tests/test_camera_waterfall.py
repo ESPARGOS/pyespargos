@@ -25,13 +25,12 @@ def test_capture_rows_are_preserved_before_gui_refresh_and_during_warmup():
     window = (np.hanning(256) / np.hanning(256).sum()).astype(np.float32)
     app = SimpleNamespace(
         _dsp_executor=executor,
-        receiver=SimpleNamespace(calibrating=False, calibration_applies_to=lambda _: True, calibration=object(), phase_reference_id=lambda capture: "measured", correction_for=lambda capture, size: np.ones((1, 2, 4, 256))),
+        receiver=SimpleNamespace(calibrating=False, reference_id=lambda capture: "measured", apply_calibration=lambda capture, spectrum: spectrum),
         n_rows=2,
         n_cols=4,
-        _combine=lambda x: x.reshape(8, -1),
+        _combine=lambda x: x.reshape(8, *x.shape[3:]),
         _occupied_cells=None,
         _aperture_shape=(2, 4),
-        _correction_source=None,
         _steering_key=None,
         _noise_key=None,
         _lock=threading.Lock(),
@@ -61,17 +60,16 @@ def test_capture_finishing_after_clear_cannot_repopulate_display():
         return SimpleNamespace(result=lambda: dict(dsp_ms=5))
 
     app = SimpleNamespace(
-        receiver=SimpleNamespace(calibrating=False, calibration=object(), calibration_applies_to=lambda _: True, phase_reference_id=lambda capture: "measured", correction_for=lambda capture, size: np.ones((1, 2, 4, CHUNK_SAMPLES))),
+        receiver=SimpleNamespace(calibrating=False, reference_id=lambda capture: "measured", apply_calibration=lambda capture, spectrum: spectrum),
         _lock=threading.Lock(),
         _dsp_executor=SimpleNamespace(submit=submit),
-        _correction_source=None,
-        _combine=lambda x: x.reshape(8, -1),
+        _combine=lambda x: x.reshape(8, *x.shape[3:]),
         _occupied_cells=None,
         _aperture_shape=(2, 4),
         n_rows=2,
         n_cols=4,
         _window=np.ones(CHUNK_SAMPLES),
-        appconfig=SimpleNamespace(get=lambda *_: {}),
+        appconfig=SimpleNamespace(get=lambda *_: {"reject_dc": True}),
     )
     source = SimpleNamespace(config_generation=np.zeros((1, 8)), center_freq_hz=2472e6, sample_rate_hz=80e6, iq=np.ones((1, 2, 4, CHUNK_SAMPLES)))
     EspargosIQCamera._reset_image(app)

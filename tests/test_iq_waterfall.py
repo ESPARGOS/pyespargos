@@ -23,7 +23,7 @@ class WaterfallTests(unittest.TestCase):
             display_width=1,
             iqcontrol=None,
             display_mode="power",
-            _display_weights=None,
+            _display_capture=None,
             block_acc={},
             block_time={},
             complete_only=False,
@@ -143,8 +143,10 @@ class WaterfallTests(unittest.TestCase):
         self.app.active_board = 0
         self.app.display_width = 256
         render = self.module.EspargosSignalAnalyzer._render_block_rows
-        for offset, correction in ((0, None), (1, 1j)):
-            self.app._display_weights = correction
+        capture = SimpleNamespace(completion=np.ones((1, 2, 4), bool))
+        self.app.receiver = SimpleNamespace(apply_calibration=lambda capture, spectrum: spectrum * 1j)
+        for offset, calibrated in ((0, None), (1, (capture, 0, [divmod(a, 4) for a in range(8)]))):
+            self.app._display_capture = calibrated
             with patch.object(self.module.time, "monotonic", return_value=offset):
                 render(self.app, [(offset * 4 + k, self.chunk) for k in range(4)], "phase")
             with patch.object(self.module.time, "monotonic", return_value=offset + 0.21):

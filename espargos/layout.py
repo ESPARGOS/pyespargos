@@ -54,6 +54,16 @@ class Layout:
                 if any(type(x) not in (int, float) or not np.isfinite(x) for x in (length, factor)) or length < 0 or not 0 < factor <= 1:
                     raise ValueError(f"{name}: invalid reference cable length or velocity factor")
                 self.lengths[indices[name]], self.factors[indices[name]] = length, factor
+        # Per-sensor delay and phase that the cabled reference cannot see (antenna feeds, mounting), measured over the air once.
+        self.installation_residual = {}
+        for name, entry in _mapping(data.get("installation_residual", {}), "installation_residual").items():
+            if name not in indices or not isinstance(entry, dict) or entry.keys() != {"frequency_hz", "phase_rad", "delay_s"}:
+                raise ValueError(f"{name}: an installation residual needs frequency_hz, phase_rad and delay_s for a board of the inventory")
+            phases, delays, frequency = entry["phase_rad"], entry["delay_s"], entry["frequency_hz"]
+            values = [frequency, *phases, *delays] if isinstance(phases, list) and isinstance(delays, list) else [float("nan")]
+            if len(values) != 17 or any(type(x) not in (int, float) or not np.isfinite(x) for x in values) or frequency <= 0:
+                raise ValueError(f"{name}: installation residual needs a frequency and eight finite phases and delays in sensor-index order")
+            self.installation_residual[self.hosts[indices[name]]] = (float(frequency), tuple(map(float, phases)), tuple(map(float, delays)))
         self.apertures = {}
         placed = set()
         for name, panel in _mapping(data.get("apertures", {}), "apertures").items():

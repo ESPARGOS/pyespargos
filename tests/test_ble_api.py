@@ -382,7 +382,9 @@ class GainMetadataTests(unittest.TestCase):
 
 class PoolExtensionTests(unittest.TestCase):
     def test_additional_receiver_uses_shared_processing_and_cleanup(self):
-        Pool.register_receiver("test_packet_capture", BLEReceiver, sensor_mode="ble")
+        from espargos import Mode, register_mode
+
+        register_mode(Mode("test_packet_capture", receiver=BLEReceiver, sensor_mode="ble"))
         board = FakeBoard()
         with Pool([board]) as pool:
             ordinary, extra = [], []

@@ -95,7 +95,9 @@ class ConfigurationTests(unittest.TestCase):
             seen.append(("plan", ctx.board.host))
             return ConfigurationUpdate(after_modes=lambda: seen.append(("apply", ctx.board.host, options["frequency_hz"])))
 
-        Pool.register_configuration("test_preamble_iq", plan)
+        from espargos import Mode, register_mode
+
+        register_mode(Mode("test_preamble_iq", configure=plan))
         boards = [FakeBoard("a"), FakeBoard("b")]
         for board in boards:
             board.iq.set_config = lambda cfg, board=board: setattr(board, "modes", cfg["modes"])

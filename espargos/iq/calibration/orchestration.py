@@ -81,3 +81,63 @@ def calibrate(pool, *, method="monitor", path="reference", scope=None, **kwargs)
         # A result without verified hardware scope must never leave TX active.
         _map(lambda b: _rpc(b, "iq/tx", {"muted": True}), pool.boards if scope is None else [pool.boards[bi] for bi in scope.active])
         raise
+
+
+def check_options(options):
+    method, path = options["iq_tx"]["method"], options["iq_tx"]["path"]
+    if method not in ("monitor", "reciprocity") or path not in ("reference", "antenna_l", "antenna_r"):
+        raise ValueError("Unknown TX calibration method or signal path")
+    if method == "monitor" and path != "reference":
+        raise ValueError("Monitor calibration requires the reference path")
+
+
+def plan(context, sensors):
+    """Validate an IQ RX/TX measurement of ``sensors`` and return the function that performs it."""
+    from .scope import CalibrationScope
+
+    owner, roles = context.pool, context.roles
+    method, path = context.options["iq_tx"]["method"], context.options["iq_tx"]["path"]
+    selected = set(sensors)
+    tx_states = [_rpc(b, "iq/tx") for b in owner.boards]
+    keys, rates = [], set()
+    for bi, (board, config) in enumerate(zip(owner.boards, context.configs)):
+        if "iq_tx" in config["modes"] and any(a.host == board.host for a in selected) and any(s.get("stream_session") or s.get("steer_active_beams") for s in tx_states[bi]["sensors"]):
+            raise RuntimeError(f"{board.host}: close the TX stream writer and stop any steering sweep before calibrating")
+        for a in range(8):
+            sensor = Sensor(board.host, a)
+            if sensor in selected:
+                direction = "tx" if roles[sensor] == "iq_tx" else "rx"
+                frequency = tx_states[bi]["sensors"][a]["frequency_hz"] if direction == "tx" else config["receivers"][a]["rf_freq_hz"]
+                keys.append((sensor, direction, frequency))
+                if direction == "rx":
+                    rates.add(receive_sample_rate(config))
+    # The measurement re-locks its sensors, so it cannot extend a group it only partly covers.
+    owner.calibrations.snapshot._check_replacement(keys)
+    transmitters = [a for a in sensors if roles[a] == "iq_tx"]
+    if transmitters and method == "reciprocity" and len(transmitters) < 2:
+        raise ValueError("Reciprocity calibration requires at least two selected IQ transmitters")
+    centers = {frequency for _, _, frequency in keys}
+    if len(centers) != 1 or len(rates) > 1:
+        raise ValueError("Selected IQ sensors require one frequency and RX sample rate")
+
+    def measure():
+        receiver = owner.iq_rx
+        scope = CalibrationScope(receiver, selected)
+        scope.check_sync(context.configs)
+        cables = owner.reference_cables
+        try:
+            if transmitters:
+                measured = calibrate(receiver, method=method, path=path, scope=scope, **cables)
+            else:
+                receiver._sync(center_hz=next(iter(centers)), scope=scope, publish=False, **cables)
+                measured = snapshot(receiver, scope=scope)
+        except Exception:
+            owner._forget_calibration(selected)
+            raise
+        measured = owner._publish_calibration(measured)
+        wifi = owner._receivers.get("wifi")
+        if wifi is not None:
+            wifi.invalidate_calibration(sensors=selected)
+        return measured
+
+    return measure

@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch, call
 
 from espargos.board import EspargosAPIVersionError
 from espargos.hardware.control_legacy import LegacyControllerResources
-from espargos import ClockGroup, Pool, Sensor
+from espargos import ClockGroup, Mode, Pool, Sensor
 import espargos.pool as api
 
 
@@ -67,6 +67,7 @@ class PoolTests(unittest.TestCase):
     def setUp(self):
         self.boards = patch.object(api, "Board", side_effect=FakeBoard).start()
         self.rpc = patch.object(api, "_rpc", return_value={"sensors": [{"frequency_hz": 2437000000}] * 8}).start()
+        patch("espargos.iq.calibration.orchestration._rpc", self.rpc).start()
         self.wait = patch.object(api, "_wait").start()
         patch("espargos.configuration._rpc", self.rpc).start()
         patch("espargos.configuration._wait", self.wait).start()
@@ -224,7 +225,7 @@ class PoolTests(unittest.TestCase):
 
     def test_receive_pools_share_connections_and_are_closed(self):
         iq, csi = Mock(), Mock()
-        with patch.dict(Pool._receiver_factories, iq_rx=(iq, "iq_rx"), wifi=(csi, "wifi")):
+        with patch.dict("espargos.modes._MODES", iq_rx=Mode("iq_rx", receiver=iq), wifi=Mode("wifi", receiver=csi)):
             with Pool("a") as a:
                 self.assertIs(a.iq_rx, a.iq_rx)
                 self.assertIs(a.wifi, a.wifi)
@@ -420,7 +421,7 @@ class ProcessingTests(unittest.TestCase):
 
         csi_seen, iq_seen = threading.Event(), threading.Event()
         iq, csi = Mock(), Mock()
-        with patch.dict(Pool._receiver_factories, iq_rx=(iq, "iq_rx"), wifi=(csi, "wifi")):
+        with patch.dict("espargos.modes._MODES", iq_rx=Mode("iq_rx", receiver=iq), wifi=Mode("wifi", receiver=csi)):
             csi.return_value._run.side_effect = lambda **k: (csi_seen.set(), 0)[1]
             iq.return_value._run.side_effect = lambda **k: (iq_seen.set(), 0)[1]
             with Pool("a") as owner:

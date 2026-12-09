@@ -680,7 +680,7 @@ class IQReceiver(ClusterAssembler):
         match = self._reference_for(capture, calibration)
         return match[0].reference_id if match is not None else None
 
-    def correction_for(self, capture, fft_size, *, calibration=None):
+    def _weights(self, capture, fft_size, calibration=None):
         """Read-only FFT-shifted correction factors, or None without a matching reference."""
         if not isinstance(fft_size, (int, np.integer)) or fft_size < 1:
             raise ValueError("FFT size must be a positive integer")
@@ -702,7 +702,7 @@ class IQReceiver(ClusterAssembler):
         values = capture.iq if time_domain else np.asarray(spectrum)
         if values.ndim < 4 or values.shape[:3] != capture.completion.shape:
             raise ValueError("Expected board, row and column axes followed by samples or frequency bins")
-        weights = self.correction_for(capture, values.shape[-1], calibration=calibration)
+        weights = self._weights(capture, values.shape[-1], calibration)
         if weights is None:
             raise IQCalibrationError("No common IQ calibration for the reporting sensors at this frequency, sample rate and capture epoch")
         if time_domain:

@@ -27,6 +27,8 @@ from .iq.rx.packet import DECIM_TO_FS
 from .iq.rx.stream import IQ_RX_STREAM_RATES, receive_sample_rate
 from .iq.tx.control import _rpc, _wait
 
+__all__ = ["ConfigurationContext", "ConfigurationUpdate", "configure", "configuration", "register_configuration"]
+
 _ROUTES = {"isolated": 0, "reference": 1, "antenna_r": 2, "antenna_l": 3, "random": 4}
 _PLANNERS = {}
 _READERS = {}
@@ -548,10 +550,6 @@ def _read_iq_tx(ctx):
         row = state["sensors"][a]
         result[a] = dict(frequency_hz=row["frequency_hz"], sample_rate_hz=row.get("sample_rate_hz", 80000000), rf_gain=row["rf_gain"], bandwidth_hz=row["bandwidth_mhz"] * 1e6, feed=row["output"])
     return result
-
-
-for _mode, _planner, _reader in (("ble", _ble, _read_ble), ("wifi", _wifi, _read_wifi), ("wifi_iq", _wifi_iq, _read_wifi_iq), ("iq_rx", _iq_rx, _read_iq_rx), ("iq_tx", _iq_tx, _read_iq_tx)):
-    register_configuration(_mode, _planner, _reader)
 
 
 def configuration(selection, *, per_sensor=False):

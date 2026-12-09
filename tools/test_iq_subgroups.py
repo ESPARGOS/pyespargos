@@ -17,20 +17,20 @@ def main():
     parser.add_argument("host")
     host = parser.parse_args().host
     with Pool(host) as pool:
-        pool.configure(mode="iq_rx", frequency_hz=2385e6, sample_rate_hz=80e6, output="reference", rx_gain=30)
-        pool.boards[0].iq.set_config({"trigger": {"mode": "interval", "interval_chunks": 8192, "burst_chunks": 1}})
+        pool.configure(mode="iq_rx", frequency_hz=2385e6, sample_rate_hz=80e6, feed="reference", rx_gain=30)
+        pool.configure(trigger={"mode": "interval", "interval_chunks": 8192, "burst_chunks": 1})
         print("INITIAL RX", flush=True)
         rx = pool.calibrate()
         print("RX PASS", len(rx.groups[0].corrections), flush=True)
         # A new owner starts independent groups on the established hardware grid.
     with Pool(host) as pool:
         selected = pool.select(sensors=[0, 1, 2, 3])
-        selected.configure(mode="iq_tx", frequency_hz=2385e6, output="reference", rf_gain={"a": 0, "b": 0}, bandwidth_mhz=60)
+        selected.configure(mode="iq_tx", frequency_hz=2385e6, feed="reference", rf_gain={"a": 0, "b": 0}, bandwidth_hz=60e6)
         tx = pool.iq_tx
         with tx.update(samples=256):
             tx.signals.add(waveform=CW(offset_hz=1.25e6), amplitude=0.05, sensors=selected)
-        pool.select(sensors=[0, 1, 4, 5]).calibrate(tx_method="monitor")
-        pool.select(sensors=[2, 3, 6, 7]).calibrate(tx_method="monitor")
+        pool.select(sensors=[0, 1, 4, 5]).calibrate(iq_tx={"method": "monitor"})
+        pool.select(sensors=[2, 3, 6, 7]).calibrate(iq_tx={"method": "monitor"})
         b = pool.boards[0]
         before = b.iq.get_config()
         saved_groups = pool.calibrations.groups
@@ -51,7 +51,7 @@ def main():
             untouched = pool.calibrations.select(sensors=[Sensor(host, a) for a in [2, 3, 6, 7]])
             started = time.monotonic()
             print("SUBGROUP", method, flush=True)
-            result = pool.select(sensors=[0, 1, 4, 5]).calibrate(tx_method=method)
+            result = pool.select(sensors=[0, 1, 4, 5]).calibrate(iq_tx={"method": method})
             new_tx = b.control.get_json("get_iq_tx")
             new_rx = b.iq.get_config()
             assert old_rx["modes"] == new_rx["modes"]
@@ -72,13 +72,13 @@ def main():
                     untouched.correction(state)
             finally:
                 capture.close()
-            assert {c.state.antenna.index for g in result.groups for c in g.corrections} == {0, 1, 4, 5}
+            assert {c.state.sensor.index for g in result.groups for c in g.corrections} == {0, 1, 4, 5}
             print("PASS", method, round(time.monotonic() - started, 2), result.diagnostics, flush=True)
         print("RX SUBGROUP", flush=True)
         result = pool.select(sensors=[6, 7]).calibrate()
         print("PASS RX", len(result.groups[0].corrections), flush=True)
         try:
-            pool.select(sensors=[0]).calibrate(tx_method="reciprocity")
+            pool.select(sensors=[0]).calibrate(iq_tx={"method": "reciprocity"})
         except ValueError as e:
             print("PASS single TX rejected:", e, flush=True)
         else:

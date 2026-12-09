@@ -73,7 +73,7 @@ class CalibrationTests(unittest.TestCase):
         owner = connected_pool([board])
         owner._read_clocks = Mock()
         owner._phase_delay_calibration = self.result
-        with patch("espargos.pool._rpc", return_value={}) as rpc:
+        with patch("espargos.iq.calibration.orchestration._rpc", return_value={"sensors": [{}] * 8}) as rpc:
             with self.assertRaisesRegex(ValueError, "complete calibration group"):
                 SensorSelection(owner, [self.states[0].sensor]).calibrate()
             self.assertEqual([call.args[1] for call in rpc.call_args_list], ["iq/tx"])

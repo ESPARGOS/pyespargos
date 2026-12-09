@@ -43,7 +43,7 @@ from .wifi.frames import (
     WiFiPhyRate,
     WiFiTxPower,
 )
-from .wifi.iq import WiFiIQPacket, WiFiIQCapability, WiFiIQReceiver
+from .wifi.iq import WiFiIQPacket, WiFiIQCapability, WiFiIQReceiver, WiFiIQCluster
 from .wifi.native.calibration import CSICalibration
 from .wifi.native.capability import WiFiRxCapability
 from .wifi.native.cluster import CSICluster
@@ -85,16 +85,136 @@ from .iq.rx.stream import IQStreamBlock, IQStreamPacket
 from .iq.tx.transmitter import IQTransmitter
 from .beamforming import DirectionEstimator, BeamformingHistory, DirectionEstimate, SpatialMeasurement, MeasurementAxes, fit_polarized_wave
 
-Board.register_capability("wifi_rx", WiFiRxCapability)
-Board.register_capability("wifi_tx", WiFiTxCapability)
-Board.register_capability("iq", IQCapability)
-Board.register_capability("wifi_iq", WiFiIQCapability)
-Board.register_capability("ble", BLECapability)
+from .modes import Mode, CalibrationContext, register_mode, registered_modes, get_mode
+from .reference import Reference
+from . import configuration as _configuration
+from .iq.calibration import orchestration as _iq_calibration
+from .wifi.native import scoped_calibration as _wifi_calibration
 
-Pool.register_receiver("wifi_iq", WiFiIQReceiver, sensor_mode="wifi_iq")
-Pool.register_receiver("wifi", WiFiTransceiver, sensor_mode="wifi")
-Pool.register_receiver("iq_rx", IQReceiver, sensor_mode="iq_rx")
-Pool.register_receiver("ble", BLEReceiver, sensor_mode="ble")
+# Registration order is calibration order: IQ first (it re-locks its sensors), then the packet modes.
+register_mode(
+    Mode(
+        "iq_rx",
+        receiver=IQReceiver,
+        configure=_configuration._iq_rx,
+        configuration=_configuration._read_iq_rx,
+        plan_calibration=_iq_calibration.plan,
+        calibrates=("iq_rx", "iq_tx"),
+        calibration_options={"iq_rx": {}, "iq_tx": {"method": "reciprocity", "path": "reference"}},
+        check_calibration_options=_iq_calibration.check_options,
+        capabilities={"iq": IQCapability},
+    )
+)
+register_mode(Mode("iq_tx", configure=_configuration._iq_tx, configuration=_configuration._read_iq_tx))
+register_mode(
+    Mode(
+        "wifi",
+        receiver=WiFiTransceiver,
+        configure=_configuration._wifi,
+        configuration=_configuration._read_wifi,
+        plan_calibration=_wifi_calibration.plan,
+        calibration_options={"wifi": {"duration": 2}},
+        check_calibration_options=_wifi_calibration.check_options,
+        capabilities={"wifi_rx": WiFiRxCapability, "wifi_tx": WiFiTxCapability},
+    )
+)
+register_mode(
+    Mode(
+        "ble",
+        receiver=BLEReceiver,
+        configure=_configuration._ble,
+        configuration=_configuration._read_ble,
+        plan_calibration=lambda context, sensors: lambda: context.pool.ble._calibrate(sensors, **context.options["ble"]),
+        calibration_options={"ble": {"samples": 8, "timeout": 8.0, "reference_address": None}},
+        capabilities={"ble": BLECapability},
+    )
+)
+register_mode(
+    Mode(
+        "wifi_iq",
+        receiver=WiFiIQReceiver,
+        configure=_configuration._wifi_iq,
+        configuration=_configuration._read_wifi_iq,
+        plan_calibration=lambda context, sensors: lambda: context.pool.wifi_iq._calibrate(sensors, **context.options["wifi_iq"]),
+        calibration_options={"wifi_iq": {"timeout": 10}},
+        capabilities={"wifi_iq": WiFiIQCapability},
+    )
+)
+
+# The supported developer API. Other names in this module (wire constants, packet and
+# capability classes) stay importable for low-level work but may change between releases.
+__all__ = [
+    # system
+    "Pool",
+    "SensorSelection",
+    "Aperture",
+    "ClockGroup",
+    "Sensor",
+    "Reference",
+    "Board",
+    "Logger",
+    # modes
+    "Mode",
+    "register_mode",
+    "registered_modes",
+    "get_mode",
+    "CalibrationContext",
+    "ConfigurationContext",
+    "ConfigurationUpdate",
+    "BoardCapability",
+    # mode handles
+    "WiFiTransceiver",
+    "WiFiIQReceiver",
+    "BLEReceiver",
+    "IQReceiver",
+    "IQTransmitter",
+    # captures and their delivery
+    "SensorCluster",
+    "CSICluster",
+    "WiFiIQCluster",
+    "BLECluster",
+    "IQCluster",
+    "IQAccumCluster",
+    "IQStreamBlock",
+    "IQSignalCapture",
+    "ClusterSource",
+    "Subscription",
+    "SensorBacklog",
+    "BacklogField",
+    "CSIBacklog",
+    "BLEBacklog",
+    "IQBacklog",
+    "BufferPolicy",
+    "BufferStats",
+    # calibration
+    "Calibration",
+    "CalibrationGroup",
+    "CalibrationState",
+    "SensorCorrection",
+    "CalibrationStore",
+    "CalibrationError",
+    "BLECalibrationError",
+    "IQCalibrationError",
+    # geometry and direction finding
+    "ArrayGeometry",
+    "AperturePose",
+    "AntennaOrientation",
+    "DirectionEstimator",
+    "DirectionEstimate",
+    "BeamformingHistory",
+    "SpatialMeasurement",
+    "MeasurementAxes",
+    "fit_polarized_wave",
+    "algorithms",
+    "polarization",
+    "steering",
+    # errors
+    "EspargosAPIVersionError",
+    "EspargosHTTPStatusError",
+    "EspargosStreamConnectionError",
+    "EspargosUnexpectedResponseError",
+    "ClusterCollisionError",
+]
 
 __version__ = "0.2.0"
 __title__ = "pyespargos"

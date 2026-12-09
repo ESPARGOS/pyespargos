@@ -93,7 +93,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
         self._pending_clusters = {}
         self._display_config = {}
         self._display_schedule = None
-        self._display_weights = None
+        self._display_capture = None
         self._display_epoch = None
         self._stream_epochs = deque(maxlen=8)
         self._display_epoch_time = -1.0
@@ -217,7 +217,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
             return
         self.active_board = index
         self._stream_epochs.clear()
-        self._display_weights = None
+        self._display_capture = None
         self._display_epoch = None
         self.block_acc = {}
         self.last_display_block = -1
@@ -391,16 +391,13 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
                 epoch = ("raw", int(cluster.sync_info[present][0]) & 0xFFFF, int(cluster.sample_rate_hz[present][0]), bool(cluster.flags[present][0] & 256))
             reference = None
             if self.display_mode == "phase" and self.iqcontrol is not None and self.iqcontrol.apply_calibration:
-                reference = self.receiver.phase_reference_id(cluster)
+                reference = self.receiver.reference_id(cluster)
                 epoch += (reference, self.fft_size)
             if epoch != self._display_epoch:
                 if arrived < self._display_epoch_time:
                     continue
                 self._display_epoch = epoch
-                self._display_weights = None
-                if reference is not None:
-                    weights = self.receiver.correction_for(cluster, self.fft_size)[board]
-                    self._display_weights = np.stack([weights[pos] for pos in positions])
+                self._display_capture = (cluster, board, positions) if reference is not None else None
                 self.block_acc = {}
                 self.block_time = {}
                 self.last_display_block = -1
@@ -546,8 +543,14 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
             spectra = np.fft.fftshift(np.fft.fft(np.asarray(windows) * self._win, axis=-1), axes=-1)
             masks = np.asarray(masks)
             if mode == "phase":
-                if self._display_weights is not None:
-                    spectra *= self._display_weights
+                if self._display_capture is not None:
+                    # One reference covers every window of this display epoch, so its first capture stands for all of them.
+                    capture, board, positions = self._display_capture
+                    grid = np.zeros((*capture.completion.shape, len(spectra), spectra.shape[-1]), spectra.dtype)
+                    for a, pos in enumerate(positions):
+                        grid[(board, *pos)] = spectra[:, a]
+                    grid = self.receiver.apply_calibration(capture, spectrum=grid)
+                    spectra = np.stack([grid[(board, *pos)] for pos in positions], axis=1)
                 spectra *= np.conj(spectra[:, :1])
                 pooled = pool_complex_to_width(spectra, self.display_width)
                 pixels = (PHASE_MAPPER.cmap(PHASE_MAPPER.norm(np.angle(pooled))) * 255).astype(np.uint8)

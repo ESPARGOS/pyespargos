@@ -3,7 +3,7 @@
 from collections import OrderedDict, deque
 from contextlib import ExitStack
 from copy import copy
-from espargos.calibration import Sensor, Calibration, CalibrationGroup, CalibrationState, SensorCorrection, selected_receivers
+from espargos.calibration import Sensor, Calibration, CalibrationGroup, CalibrationState, SensorCorrection, fit_phase_delay, selected_receivers
 from dataclasses import dataclass, replace
 import threading
 import time
@@ -274,20 +274,6 @@ def _state(host, sensor_index, frequency, clock_epoch, receiver_epoch, generatio
     return state
 
 
-def fit_phase_delay(response, offsets_hz):
-    """Phase at the channel center and delay of one sensor's reference response.
-
-    ``response`` holds unit phasors over the subcarriers (their magnitude is
-    the coherence used as weight). Returns ``(phase_rad, delay_s)`` of
-    exp(j*(phase - 2π·offset·delay)).
-    """
-    weight = np.abs(response)
-    phase = np.unwrap(np.angle(response))
-    center = np.average(offsets_hz, weights=weight)
-    slope = np.sum(weight * (offsets_hz - center) * (phase - np.average(phase, weights=weight))) / np.sum(weight * (offsets_hz - center) ** 2)
-    return float(np.angle(np.sum(response * np.exp(-1j * slope * offsets_hz)))), float(-slope / (2 * np.pi))
-
-
 class _PhaseCorrection:
     """Per-subcarrier weights of one resolved group, with the reference gains factored out."""
 
@@ -342,6 +328,18 @@ class _PhaseCorrection:
     def apply_lltf(self, csi):
         return csi * self.weights
 
+    def apply(self, cluster, csi_format=None):
+        """Correct the common training field, or the spatial channels when asked for."""
+        if csi_format is None:
+            csi_format = "dsss" if cluster.is_11b else "lltf"
+        if csi_format == "lltf" and cluster.has_lltf:
+            return self.apply_lltf(cluster.deserialize_csi_lltf())
+        if csi_format == "dsss" and cluster.is_11b:
+            return self.apply_dsss(cluster.deserialize_csi_dsss())
+        if csi_format == "spatial" and cluster.spatial_csi is not None:
+            return self.apply_spatial(cluster.spatial_csi)
+        raise ValueError(f"Packet does not contain {csi_format} CSI")
+
 
 @dataclass
 class _Session:
@@ -372,15 +370,7 @@ class WiFiIQReceiver(ClusterAssembler):
         correction = self._calibration_for(cluster, calibration)
         if correction is None:
             raise CalibrationError("No matching WiFi IQ reference for this packet")
-        if csi_format is None:
-            csi_format = "dsss" if cluster.is_11b else "lltf"
-        if csi_format == "lltf" and cluster.has_lltf:
-            return correction.apply_lltf(cluster.deserialize_csi_lltf())
-        if csi_format == "dsss" and cluster.is_11b:
-            return correction.apply_dsss(cluster.deserialize_csi_dsss())
-        if csi_format == "spatial" and cluster.spatial_csi is not None:
-            return correction.apply_spatial(cluster.spatial_csi)
-        raise ValueError(f"Packet does not contain {csi_format} CSI")
+        return correction.apply(cluster, csi_format)
 
     def _calibration_for(self, cluster, calibration=None):
         """Look up the packet’s reference and account for each reporting sensor’s gain."""
@@ -710,9 +700,8 @@ class WiFiIQReceiver(ClusterAssembler):
                     continue
                 with ExitStack() as restore:
                     measured = self._measure_reference(board_index, timeout, restore, indices)
-                group = self._reference_group(board_index, measured)
+                group = self._owner._publish_calibration(self._reference_group(board_index, measured))
                 self._sessions[board_index] = _Session(measured["generation"], measured["clock_epoch"], measured["frequency"], measured["timing"], group.reference_id)
-                self._owner.calibrations.publish(group)
                 groups.append(group)
         return Calibration(tuple(groups), {"method": "wifi-iq-reference"})
 

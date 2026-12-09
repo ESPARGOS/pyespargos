@@ -19,7 +19,26 @@ from .clock_group import ClockGroup
 import uuid
 import numpy as np
 
-__all__ = ["Sensor", "CalibrationState", "SensorCorrection", "CalibrationGroup", "Calibration", "CalibrationStore", "CalibrationError"]
+__all__ = ["Sensor", "CalibrationState", "SensorCorrection", "CalibrationGroup", "Calibration", "CalibrationStore", "CalibrationError", "fit_phase_delay"]
+
+
+def fit_phase_delay(response, offsets_hz):
+    """Phase at offset zero and delay of a measured frequency response.
+
+    ``response`` holds complex values over ``offsets_hz`` (frequency minus the
+    reference frequency). Their magnitudes weight the fit. Returns
+    ``(phase_rad, delay_s)`` of ``exp(j * (phase - 2π · offset · delay))``.
+    """
+    response, offsets_hz = np.asarray(response), np.asarray(offsets_hz, dtype=np.float64)
+    usable = np.isfinite(response) & (np.abs(response) > 0)
+    if usable.sum() < 2:
+        raise ValueError("A phase and delay fit needs at least two usable frequencies")
+    response, offsets_hz = response[usable], offsets_hz[usable]
+    weight = np.abs(response)
+    phase = np.unwrap(np.angle(response))
+    center = np.average(offsets_hz, weights=weight)
+    slope = np.sum(weight * (offsets_hz - center) * (phase - np.average(phase, weights=weight))) / np.sum(weight * (offsets_hz - center) ** 2)
+    return float(np.angle(np.sum(response * np.exp(-1j * slope * offsets_hz)))), float(-slope / (2 * np.pi))
 
 
 class CalibrationError(RuntimeError):
