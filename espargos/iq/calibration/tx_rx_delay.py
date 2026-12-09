@@ -1,4 +1,4 @@
-"""TX–RX timing from a known coupling path, after relative array calibration."""
+"""TX–RX timing from a known coupling path, after relative calibration of the sensors."""
 
 import math
 from collections.abc import Mapping
@@ -14,13 +14,17 @@ from espargos.calibration import Sensor, Calibration
 class TxRxDelayCalibration:
     """Per-transmitter hardware delay relative to one coherent receiver group.
 
-    Measured by ``Pool.calibrate_tx_rx_delay()`` using its own probes.
-    ``calibration`` records the RX/TX corrections used during measurement.
+    Measured by ``pool.calibrate_tx_rx_delay()`` with its own probes.
+    ``calibration`` records the corrections used during the measurement. For
+    IQ these are an RX and a TX group. For WiFi it is the RX group alone,
+    because every sensor both transmits and receives.
     The result corrects timing but leaves the common TX–RX phase unknown.
     """
 
     calibration: Calibration
     delays_s: Mapping[Sensor, float]
+    #: Largest disagreement between the links of each transmitter, where the measurement reports it.
+    spread_s: Mapping[Sensor, float] | None = None
 
     @property
     def reference_ids(self):
@@ -28,7 +32,7 @@ class TxRxDelayCalibration:
         return tuple(sorted(g.reference_id for g in self.calibration.groups))
 
     def for_calibration(self, calibration):
-        """Keep range zero after retiming the same measured RX/TX groups.
+        """Return this record bound to a retimed calibration of the same groups, so that range zero stays valid.
 
         Use the calibration returned by the pool after a mode switch.
         The original RX/TX measurements must still cover these sensors.
@@ -55,13 +59,18 @@ class TxRxDelayCalibration:
         delays = dict(self.delays_s)
         if not all(math.isfinite(v) for v in delays.values()):
             raise ValueError("TX–RX delays must be finite")
-        transmitters = {c.state.sensor for g in self.calibration.select(direction="tx").groups for c in g.corrections}
-        if set(delays) != transmitters:
-            raise ValueError("Provide a delay for each calibrated transmitter")
-        object.__setattr__(self, "delays_s", MappingProxyType(delays))
         groups = self.calibration.groups
-        if sorted(g.corrections[0].state.direction for g in groups) != ["rx", "tx"]:
-            raise ValueError("Select one coherent RX group and one coherent TX group")
+        directions = sorted(g.corrections[0].state.direction for g in groups)
+        if directions == ["rx"] and groups[0].mode == "wifi":
+            if not set(delays) <= {c.state.sensor for c in groups[0].corrections}:
+                raise ValueError("WiFi TX–RX delays need calibrated sensors")
+        else:
+            if directions != ["rx", "tx"]:
+                raise ValueError("Select one coherent RX group and one coherent TX group")
+            transmitters = {c.state.sensor for g in self.calibration.select(direction="tx").groups for c in g.corrections}
+            if set(delays) != transmitters:
+                raise ValueError("Provide a delay for each calibrated transmitter")
+        object.__setattr__(self, "delays_s", MappingProxyType(delays))
         if len({c.state.frequency_hz for g in groups for c in g.corrections}) != 1:
             raise ValueError("TX–RX timing requires one carrier frequency")
 

@@ -186,6 +186,30 @@ class WiFiTransceiver(ClusterAssembler):
             raise CalibrationError("No common WiFi calibration for the reporting sensors on this channel")
         return correction.apply(csi_format, getattr(cluster, "deserialize_csi_" + formats[csi_format])())
 
+    def apply_tx_timing(self, cluster, csi):
+        """Refer the L-LTF CSI of a packet that one of the pool's sensors sent to its transmit time.
+
+        ``csi`` is the result of :meth:`apply_calibration` for ``"lltf"``. The
+        transmit timestamp of the packet and the transmitter's delay from
+        ``pool.calibrate_tx_rx_delay()`` are removed, so the remaining delay
+        is the travel time from the transmitting to the receiving antenna.
+        """
+        from .processing import get_frequencies_lltf
+
+        offsets = cluster.clock_offsets
+        if not cluster.has_tx_report or offsets is None or cluster.tx_index < 0:
+            raise ValueError("Packet was not sent by a calibrated sensor of this pool")
+        b, row, column = np.unravel_index(cluster.tx_index, self.shape)
+        revision = self.boards[b].revision
+        index = next(i for i in range(self.shape[1] * self.shape[2]) if tuple(revision.sensor_index_to_row_col(i)) == (row, column))
+        transmitter = Sensor(self.boards[b].host, index)
+        delay = next((link.delays_s[transmitter] for link in self._owner.calibrations.links if transmitter in getattr(link, "delays_s", ()) and link.calibration.groups[0].mode == "wifi"), None)
+        if delay is None:
+            raise CalibrationError("No TX–RX delay for the transmitting sensor. Call calibrate_tx_rx_delay() first")
+        frequencies = get_frequencies_lltf(cluster.primary_channel)
+        stamp = cluster.tx_report.get_hardware_tx_timestamp_ns() / 1e9
+        return wifi_tx.correct_csi_tx_timestamps(csi[np.newaxis], np.asarray([stamp]), np.asarray([cluster.tx_index]), frequencies - np.mean(frequencies), offsets, tx_timestamp_offset_s=delay)[0]
+
     def _expected_for(self, cluster):
         if cluster.tx_index < 0:
             return self._expected
@@ -236,7 +260,7 @@ class WiFiTransceiver(ClusterAssembler):
         """
         Get the stored calibration values.
 
-        :return: The stored calibration values as a :class:`.csi_calibration.CSICalibration` object
+        :return: The stored calibration values as a :class:`.CSICalibration` object, or None without a calibration
         """
         self._alignment()
         return self._calibration

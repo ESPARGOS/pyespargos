@@ -92,7 +92,7 @@ Common.ESPARGOSApplication {
 				Label { text: slotSlider.value.toFixed(1); color: "#ffffff"; font.family: "monospace"; Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight }
 			}
 
-			Label { text: "TX Offset [ns]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			Label { text: "TX Offset Adjust [ns]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			RowLayout {
 				spacing: 10
 				Slider {
@@ -100,12 +100,12 @@ Common.ESPARGOSApplication {
 					property string configKey: "tx_timestamp_offset_ns"
 					property string configProp: "value"
 					property var encode: function(v) { return Math.round(v) }
-					property var decode: function(v) { return Math.max(-5000, Math.min(5000, parseInt(v === undefined || v === null || v === "" ? 1063 : v))) }
+					property var decode: function(v) { return Math.max(-5000, Math.min(5000, parseInt(v === undefined || v === null || v === "" ? 0 : v))) }
 					Component.onCompleted: appDrawer.configManager.register(this)
 					onValueChanged: appDrawer.configManager.onControlChanged(this)
-					from: 1060
-					to: 1100
-					value: 1085
+					from: -20
+					to: 20
+					value: 0
 					stepSize: 0.1
 					implicitWidth: 145
 					function isUserActive() { return pressed }

@@ -29,7 +29,8 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
         "tx_phymode": 2,
         "tx_rate": 11,
         "rfswitch_state": 2,
-        "tx_timestamp_offset_ns": 1085,
+        # Manual adjustment added to the measured TX–RX delay.
+        "tx_timestamp_offset_ns": 0,
     }
 
     def __init__(self, argv):
@@ -98,11 +99,29 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
         rx_index, tx_index = self._link_indices(link_index)
         return f"TX{tx_index:02d} -> RX{rx_index:02d}"
 
+    def _measure_tx_rx_delay(self):
+        """Measure each sensor's TX–RX delay over the reference network, with a typical value as the fallback."""
+        offsets = np.full(self.sensor_count, 1080e-9)
+        try:
+            timing = self.pool.calibrate_tx_rx_delay()
+        except Exception as error:
+            self.logger.warning(f"TX-RX delay calibration failed, using a typical delay: {error}")
+        else:
+            shape = self.receiver.shape
+            for board_index, board in enumerate(self.pool.boards):
+                for sensor_index in range(espargos.constants.ANTENNAS_PER_BOARD):
+                    delay = timing.delays_s.get(espargos.Sensor(board.host, sensor_index))
+                    if delay is not None:
+                        position = (board_index, *board.revision.sensor_index_to_row_col(sensor_index))
+                        offsets[np.ravel_multi_index(position, shape)] = delay
+        self._tx_offsets_s = offsets
+
     @PyQt6.QtCore.pyqtSlot()
     def applyRadarSchedule(self):
         if not hasattr(self, "pool") or self.receiver.calibration is None:
             return
 
+        self._measure_tx_rx_delay()
         calibration = self.receiver.calibration
         requested_start_s = self._get_schedule_ms("start") / 1e3
         min_safe_start_s = max(0.0, -float(np.nanmin(calibration.timing_offsets))) + 1e-6
@@ -213,7 +232,7 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
             np.asarray([tx_index], dtype=np.int32),
             subcarrier_frequencies,
             offsets,
-            tx_timestamp_offset_s=float(self.appconfig.get("tx_timestamp_offset_ns")) * 1e-9,
+            tx_timestamp_offset_s=float(self._tx_offsets_s[tx_index]) + float(self.appconfig.get("tx_timestamp_offset_ns")) * 1e-9,
         )[0].reshape(self.sensor_count, -1)
 
         finite_links = completion & np.all(np.isfinite(corrected), axis=1)

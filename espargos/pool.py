@@ -71,15 +71,15 @@ class SensorSelection:
         """Change the mode and settings of the selected sensors in one validated transaction.
 
         ``mode`` switches the selected sensors to that mode. ``settings`` belong
-        to the mode the sensors are in (or switch to); the mode rejects names
+        to the mode the sensors are in (or switch to). The mode rejects names
         it does not know. Common names are ``frequency_hz``, ``channel``,
         ``sample_rate_hz``, ``rx_gain``, ``gain_mode``, ``bandwidth_hz`` and
         ``feed`` (``"antenna_r"``, ``"antenna_l"``, ``"reference"``,
         ``"isolated"``, for receivers also ``"random"``). ``None`` leaves a
-        setting unchanged. See :doc:`modes` for the settings of each mode.
+        setting unchanged. See :doc:`/modes` for the settings of each mode.
 
         Everything is validated on every board before the first write.
-        Calibration that the change invalidates is forgotten; calibration that
+        Calibration that the change invalidates is forgotten. Calibration that
         survives it is kept. Returns the selection.
         """
         from .configuration import configure
@@ -110,14 +110,21 @@ class SensorSelection:
         return configuration(self, per_sensor=per_sensor)
 
     def calibrate_tx_rx_delay(self, *, path="reference", reference_delays_s=None, timeout=5.0, method="per_tx"):
-        """Measure each IQ transmitter's delay relative to calibrated receivers.
+        """Measure each transmitter's hardware delay relative to calibrated receivers.
 
-        Temporarily receive calibration probes at 80 MSa/s, then restore the RX
-        rate and application waveforms without changing the TX replay length.
-        Below 80 MSa/s, select all active RX sensors on each affected board.
+        The selected sensors send probes over a path of known length. With IQ
+        sensors, the IQ transmitters send calibration waveforms to the IQ
+        receivers. With WiFi sensors, each sensor sends scheduled packets in
+        turn and the others receive them. Settings and waveforms are restored
+        afterwards.
+
+        With IQ sensors, reception temporarily runs at 80 MSa/s without changing
+        the TX replay length. Below 80 MSa/s, select all active RX sensors on each
+        affected board. At least one calibrated IQ receiver and transmitter must
+        be running. With WiFi sensors, calibrate the selected sensors together first.
+
         Reference-path delays come from board traces and configured cable lengths.
-        For antenna paths, supply {(tx_antenna, rx_antenna): delay_seconds}.
-        At least one calibrated IQ receiver and transmitter must be running.
+        For antenna paths, supply {(tx_sensor, rx_sensor): delay_seconds}.
         The default "per_tx" measures each transmitter. Use "group" to infer
         one common delay for internally delay-aligned TX and RX groups.
         Group probing stops when independent transmitters agree and can use
@@ -126,17 +133,33 @@ class SensorSelection:
         The record is returned and kept in ``pool.calibrations.links`` for as
         long as the RX and TX groups it relates stay calibrated.
         """
-        from .iq.calibration.delay import measure
-
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be positive and finite")
         owner = self._pool
         with owner._lock:
             owner.open()
-            group = owner._selected_clock(self.sensors)
+            modes = {}
+            for board in owner.boards:
+                ids = [a for a in self.sensors if a.host == board.host]
+                if ids:
+                    reported = board.iq.get_config()["modes"] if board.api_version[0] >= 4 else ["wifi"] * 8
+                    modes.update({a: reported[a.index] for a in ids})
+            iq = {m for m in modes.values() if m in ("iq_rx", "iq_tx")}
+            wifi = [a for a in self.sensors if modes[a] == "wifi"]
+            if iq and wifi:
+                raise ValueError("Select either IQ sensors or WiFi sensors for timing calibration")
+            if wifi:
+                from .wifi.tx.delay import measure
+
+                sensors = wifi
+            else:
+                from .iq.calibration.delay import measure
+
+                sensors = self.sensors
+            group = owner._selected_clock(sensors)
             owner.master_for(group)
             with owner._using_clock(group):
-                record = measure(owner, self.sensors, path, reference_delays_s, timeout, method=method)
+                record = measure(owner, sensors, path, reference_delays_s, timeout, method=method)
             owner.calibrations.add_link(record)
             return record
 
@@ -222,7 +245,7 @@ class SensorSelection:
                 raise
 
     def stop_transmission(self):
-        """Stop the selected sensors' transmissions: IQ replay continues with silence, WiFi schedules pause."""
+        """Stop the transmissions of the selected sensors. IQ replay continues with silence and WiFi schedules pause."""
         owner = self._pool
         with owner._lock:
             owner.open()
@@ -347,9 +370,9 @@ class Pool(SensorSelection):
 
     Construction and from_config() perform no hardware I/O. Use as a context
     manager or call open()/close(). Selection views never close the owner.
-    ``iq`` exposes IQ reception and ``wifi`` combines WiFi reception and transmission. ``tx`` exposes the existing
-    waveform/beam controls over those same boards. Creating a TX controller
-    leaves transmission muted. Operations are blocking.
+    Receivers are reached as ``pool.wifi``, ``pool.wifi_iq``, ``pool.ble`` and
+    ``pool.iq_rx``. ``pool.iq_tx`` controls IQ transmission. Creating it leaves
+    transmission muted. Operations are blocking.
     """
 
     def __init__(self, boards=None, *, clock_groups=None):
@@ -410,7 +433,7 @@ class Pool(SensorSelection):
 
         Optional host overrides follow the named board order in the file.
         Optional clock_groups refer to the measurement boards by layout name.
-        Demo-specific YAML sections are ignored. No modes or TX are enabled.
+        Demo-specific YAML sections are ignored. This does not change sensor modes or enable transmission.
         """
         layout = Layout(config, hosts)
         pool = cls.__new__(cls)
@@ -433,7 +456,7 @@ class Pool(SensorSelection):
 
     @property
     def occupancy_mask(self):
-        """Occupied antenna positions in the layout, or None without a layout."""
+        """Occupied sensor positions in the layout, or None without a layout."""
         return self.geometry.occupancy_mask
 
     @property
@@ -597,7 +620,7 @@ class Pool(SensorSelection):
 
     @property
     def calibrations(self):
-        """The pool's :class:`CalibrationStore <espargos.calibration.CalibrationStore>`: the active calibration groups of every mode."""
+        """The pool's :class:`CalibrationStore <espargos.calibration.CalibrationStore>`, which holds the active calibration groups of every mode."""
         return self._calibrations
 
     @property
@@ -722,7 +745,7 @@ class Pool(SensorSelection):
         return ReferenceMonitor(board)
 
     def configure_monitor(self, config, *, clock_group=None):
-        """Configure a master’s reference monitor. Specify its clock group in a multi-clock pool."""
+        """Configure a master's reference monitor. Specify its clock group in a multi-clock pool."""
 
         with self._lock:
             self.open()
