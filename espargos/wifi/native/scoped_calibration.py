@@ -199,11 +199,15 @@ def estimate(clusters, positions, primary, secondary, minimum=5):
     raise CalibrationError(f"Channel {primary}/{secondary}: need {minimum} complete reference packets for the selected {len(positions)} sensors; received {len(matching)} matching packets")
 
 
+RECEPTION_WAIT_S = 10.0
+
+
 def calibrate(pool, *, sensors, duration=2, cable_lengths=None, cable_velocity_factors=None, run_in_thread=True):
     """Measure the selected WiFi sensors on their existing channels.
 
     One reference capture per channel, without retuning receivers. ``duration``
-    is per channel. Different channels and independent boards remain separate
+    is per channel and counts from the first complete reference packet, which
+    is awaited for up to ``RECEPTION_WAIT_S`` (sensors pause after a retune). Different channels and independent boards remain separate
     phase-reference groups. All reference/filter settings are restored on failure.
     """
     if not np.isfinite(duration) or duration <= 0:
@@ -247,10 +251,21 @@ def calibrate(pool, *, sensors, duration=2, cable_lengths=None, cable_velocity_f
             pool._clear_cluster_cache("calibration")
             for b in boards:
                 b.wifi_rx.set_rf_switch(sensor.RFSwitchState.SENSOR_RFSWITCH_REFERENCE)
-            start = time.monotonic()
-            while time.monotonic() - start < duration:
+            # Sensors receive nothing for a few seconds after a retune. The
+            # capture time counts from the first complete reference packet.
+            where = [positions[a] for a in members]
+            start = last_check = time.monotonic()
+            first = None
+            while True:
+                now = time.monotonic()
+                if first is None and now - last_check >= 0.1:
+                    last_check = now
+                    if any(c.primary_channel == primary and c.secondary_channel_relative == secondary and all(c.completion[p] for p in where) for c in pool._get_cluster_cache_snapshot("calibration")):
+                        first = now
+                if now - (start if first is None else first) >= (RECEPTION_WAIT_S if first is None else duration):
+                    break
                 if run_in_thread:
-                    pool._run(timeout=min(0.05, max(0, duration - (time.monotonic() - start))))
+                    pool._run(timeout=0.05)
                 else:
                     time.sleep(0.01)
             for b in boards:

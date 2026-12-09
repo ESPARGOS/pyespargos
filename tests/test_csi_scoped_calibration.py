@@ -10,6 +10,31 @@ from espargos.wifi import processing as csi_processing
 
 
 class ScopedCSITests(unittest.TestCase):
+    def setUp(self):
+        # The fakes deliver their packets only in the final snapshot.
+        waiting = patch("espargos.wifi.native.scoped_calibration.RECEPTION_WAIT_S", 0.05)
+        waiting.start()
+        self.addCleanup(waiting.stop)
+
+    def test_capture_time_counts_from_the_first_reference_packet(self):
+        """Sensors pause after a retune, so the capture waits for reception before timing the measurement."""
+        import time
+
+        p, b = self.fake_pool()
+        selected = [Sensor("a", a) for a in [0, 2, 5]]
+        primary, secondary = dict(states(p)[selected[0]].settings)["primary"], dict(states(p)[selected[0]].settings)["secondary"]
+        packet = SimpleNamespace(primary_channel=primary, secondary_channel_relative=secondary, completion=np.ones((1, 2, 4), bool))
+        begin = time.monotonic()
+        p._get_cluster_cache_snapshot = Mock(side_effect=lambda name: [packet] if time.monotonic() - begin > 0.4 else [])
+        with patch("espargos.wifi.native.scoped_calibration.RECEPTION_WAIT_S", 2.0), patch("espargos.wifi.native.scoped_calibration.compute_reference_path_delays", return_value=np.zeros((1, 2, 4))), patch(
+            "espargos.wifi.native.scoped_calibration.estimate", side_effect=lambda c, pos, p, s: (np.zeros(len(pos)), np.zeros(len(pos)))
+        ):
+            result = calibrate(p, sensors=[a for a in selected if dict(states(p)[a].settings)["primary"] == primary], duration=0.3)
+        self.assertEqual(len(result.groups), 1)
+        elapsed = time.monotonic() - begin
+        self.assertGreater(elapsed, 0.65)
+        self.assertLess(elapsed, 1.5)
+
     def test_actual_channels(self):
         cfg = {"channel-primary": 6, "channel-secondary": 0}
         override = {"override_active": True, "channel-primary": [1] * 4 + [11] * 4, "channel-secondary": [0] * 8}

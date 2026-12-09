@@ -14,6 +14,10 @@ from espargos.wifi.transceiver import CalibrationError
 
 class WiFiPoolCalibrationTests(unittest.TestCase):
     def setUp(self):
+        # The fakes deliver their packets only in the final snapshot.
+        waiting = patch("espargos.wifi.native.scoped_calibration.RECEPTION_WAIT_S", 0.05)
+        waiting.start()
+        self.addCleanup(waiting.stop)
         self.boards = []
         for i in range(2):
             board = Mock(host=f"board{i}", api_version=(4, 4))

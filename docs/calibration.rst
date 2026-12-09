@@ -398,7 +398,10 @@ Enable transmit authorization before using the board’s internal reference gene
 
 For WiFi, :meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>` measures each
 configured channel without retuning the sensors. ``duration`` is the capture
-time per channel. CSI backlogs use the same packet correction as
+time per channel, counted from the first complete reference packet. Sensors
+receive nothing for a few seconds after a channel change, so a calibration that
+follows ``configure(channel=...)`` waits up to ten seconds for reception to
+resume. CSI backlogs use the same packet correction as
 ``receiver.apply_calibration()``. Sensors that resolve to one reference on one
 channel also share a timebase, which supports timestamp-based frame
 association and WiFi transmit scheduling. Sensors on different channels keep
