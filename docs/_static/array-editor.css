@@ -83,7 +83,10 @@
 #array-editor .ae-tabs [aria-selected=true] { border-color: #197340; color: #155834; font-weight: bold; }
 #array-editor .ae-toolbar { align-items: end; }
 #array-editor .ae-file { align-items: center; justify-content: space-between; }
-#array-editor .ae-board-tools, #array-editor .ae-axes { margin-top: .65rem; }
+#array-editor .ae-board-tools { margin-top: .65rem; }
+#array-editor .ae-settings { display: flex; flex-direction: column; gap: .6rem; }
+#array-editor .ae-settings > label:first-child { max-width: 18rem; }
+#array-editor .ae-axes p { margin: 0 0 .5rem; font-size: .88rem; }
 #array-editor .ae-inline { flex-direction: row; align-items: center; }
 #array-editor [type=checkbox] { width: auto; }
 #array-editor .ae-wiring { display: grid; grid-template-columns: minmax(8rem, 1fr) 2fr; gap: 1rem; }

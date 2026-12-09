@@ -42,14 +42,17 @@
     </div>
     <details>
       <summary>Aperture settings</summary>
-      <div class="ae-fields">
+      <div class="ae-settings">
         <label>Aperture name <input data-action="panel-name"></label>
-        <label class="ae-inline"><input type="checkbox" data-action="pose"> Set world pose</label>
-      </div>
-      <div class="ae-fields ae-axes" hidden>
-        <label>Position (m) <input data-axis="position"></label>
-        <label>Column direction <input data-axis="column_direction"></label>
-        <label>Row direction <input data-axis="row_direction"></label>
+        <label class="ae-inline"><input type="checkbox" data-action="pose"> Place this aperture in the room (world pose)</label>
+        <div class="ae-axes" hidden>
+          <p>The position is the centre of the antenna in row 0, column 0 of the grid above, which is its top-left cell. Give it in metres in your room coordinates, even if that cell is empty. The two directions point along increasing columns and increasing rows.</p>
+          <div class="ae-fields">
+            <label>Position of cell [0, 0] (m) <input data-axis="position" placeholder="x, y, z"></label>
+            <label>Column direction <input data-axis="column_direction" placeholder="x, y, z"></label>
+            <label>Row direction <input data-axis="row_direction" placeholder="x, y, z"></label>
+          </div>
+        </div>
       </div>
     </details>
   </div>
