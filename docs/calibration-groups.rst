@@ -12,8 +12,8 @@ Sensor subsets and groups
 -------------------------
 
 **One group per clock group.** In every mode, the selected receivers of a
-clock group are measured on the same reference signal and form one
-calibration group. A shared-clock kit is therefore calibrated as one array,
+clock group on one channel are measured on the same reference signal and
+form one calibration group. A shared-clock kit is therefore calibrated as one array,
 and level ``FR`` holds across its boards.
 
 A later measurement of the same sensors replaces their corrections for

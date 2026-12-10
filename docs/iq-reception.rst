@@ -162,8 +162,8 @@ A sensor does not send every sample it receives, because the uplink to the
 controller is too slow for that. The trigger decides which samples are
 recorded and sent. Set the ``trigger`` setting to a dictionary with a mode name and its settings,
 as in ``pool.configure(trigger={"mode": "interval", "burst_chunks": 4})``.
-This replaces all trigger settings, using defaults for fields you leave out.
-Omit ``trigger`` to keep the current settings. Continuous downsampling
+Fields you leave out keep their value while the mode stays the same. A new
+mode starts from its defaults. Omit ``trigger`` to keep the current settings. Continuous downsampling
 (see :doc:`iq-receive-streaming`) uses its own trigger: a continuous sample
 rate selects it, and any other sample rate or filter leaves it. A ``trigger``
 passed together with such a change must agree with it. The trigger is shared by all

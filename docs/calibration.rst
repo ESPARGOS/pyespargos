@@ -161,8 +161,8 @@ web interface. See :doc:`iq-reception` for capture and trigger setup.
 
 For IQ transmission, we first configure sensor modes and source waveforms.
 ``pool.calibrate()`` then also calibrates the transmitters. It measures them
-with the controller's monitor receiver on a single board that is its own
-clock master, and by exchanging pilots between the sensors otherwise. Pass a
+with the controller's monitor receiver when the pool is a single board that
+is its own clock master, and by exchanging pilots between the sensors otherwise. Pass a
 procedure to choose the method yourself::
 
    from espargos import IQMonitor, IQReciprocity

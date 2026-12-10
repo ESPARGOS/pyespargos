@@ -57,7 +57,7 @@ The store is a :class:`CalibrationStore <espargos.calibration.CalibrationStore>`
    * - ``add_relations(relations)``
      - Adds measured :class:`Relation <espargos.calibration.Relation>`
        objects. A relation of the same sensors and kind is replaced.
-   * - ``forget(sensors=None, mode=None)``
+   * - ``forget(sensors=None, *, mode=None)``
      - Drops the measurements of these sensors, or of all sensors, optionally
        for one mode.
    * - ``save(path)``

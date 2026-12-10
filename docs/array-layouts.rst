@@ -185,7 +185,7 @@ Mapping measurements to an aperture
 -----------------------------------
 
 Raw measurements retain their pool-wide board, row and column axes. Select a
-grid to display one panel from a capture::
+grid to display one panel. The data has the captures on its first axis::
 
    geometry = pool.apertures["front_wall"].geometry
    grid = geometry.to_grid(csi)

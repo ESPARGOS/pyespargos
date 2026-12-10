@@ -127,10 +127,10 @@ Use ``packet.samples`` for the complex ADC samples in capture order.
   random time, which tells their repetitions apart. With a single
   transmitter that repeats one packet at exactly constant intervals, the
   offset stays undecided and the boards keep separate clusters.
-* ``ble_control.subscribe_packets(board, callback)`` delivers
+* ``board.subscribe(BLEPacket, callback)`` delivers
   ``SensorMessage[BLEPacket]`` records, including received candidates that
   could not be decoded. Keep its handle and pass it to
-  ``ble_control.unsubscribe(board, handle)`` to detach.
+  ``board.unsubscribe(handle)`` to detach.
 
 For a bounded recording, create a ``BLEBacklog`` before processing starts::
 

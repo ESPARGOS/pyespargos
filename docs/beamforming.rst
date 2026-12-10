@@ -280,9 +280,12 @@ arbitrary sensor positions, ``taper_window()``, ``mvdr_weights()`` and
 ``array_pattern()``. ``steering_vectors_2d()`` and ``bartlett_fft_2d()``
 accept the same ``taper`` arguments as the estimator.
 
-With ``frequency_hz``, the grid spans the visible directions in
-:class:`~espargos.steering.Beamspace` coordinates from −1 to 1, azimuth
-first. Path delays are estimated with the same methods, see :doc:`delay-estimation`.
+With ``frequency_hz``, the grid spans the visible directions from −1 to 1,
+azimuth first. Estimated directions are seen from the front of the array:
+positive values point to its right and down. A
+:class:`~espargos.steering.Beamspace` direction for transmitting looks
+outward from the array and has the opposite sign on both axes. Path delays
+are estimated with the same methods, see :doc:`delay-estimation`.
 
 For polarization, ``espargos.fit_polarized_wave(measurement, steering,
 response)`` scans a measurement with mixed feeds for one source and

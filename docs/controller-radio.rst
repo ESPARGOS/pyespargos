@@ -79,8 +79,8 @@ setting unchanged.
      - ``frequency_hz``, ``backoff_db``
      - Broadband noise around ``frequency_hz``.
    * - ``"packets"``
-     - ``mode``, ``channel``, and for WiFi ``secondary_channel``, ``power``,
-       ``interval_s``
+     - ``mode``, ``channel``, and except for BLE ``secondary_channel``,
+       ``power``, ``interval_s``
      - Reference packets of packet mode ``"wifi"``, ``"ble"`` or
        ``"wifi_iq"``. Ends a tone or noise.
    * - ``"off"``

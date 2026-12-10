@@ -132,8 +132,9 @@ or ``get_frequencies_he20()``.
 
 Leave unused subcarriers, such as a gap between two channels, out of both
 the frequencies and the data. The estimator finds the gaps from the
-frequencies and does not move a sub-band window across them. Mark single
-missing values with NaN.
+frequencies and does not move a sub-band window across them. Mark values
+that are missing in single captures with NaN. A frequency that is missing in
+every capture belongs to the unused ones.
 
 Frequencies without a common spacing also work, for example the tones of
 a multitone signal at irregular offsets. The transmitter has to send all of
