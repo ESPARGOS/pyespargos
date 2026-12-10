@@ -69,7 +69,8 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
         def apply_initial_config():
             try:
                 current_config = self._read_config_from_pool(overridden=force_config)
-            except ValueError as error:
+            except Exception as error:
+                # Boards that disagree raise ValueError. An unreachable board raises a connection error.
                 self.initFailed.emit(str(error))
                 return
             self.cfgman.set(current_config)
@@ -220,7 +221,7 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
                 if mac_filter_delta.get("mac_address"):
                     if not re.fullmatch(
                         r"(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}",
-                        mac_filter_delta["mac_address"],
+                        str(mac_filter_delta["mac_address"]),
                     ):
                         raise ValueError("mac_address must be in format 00:11:22:33:44:55")
 

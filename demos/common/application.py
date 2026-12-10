@@ -6,6 +6,8 @@ import PyQt6.QtQml
 
 import espargos
 
+import re
+import signal
 import subprocess
 import os
 import sys
@@ -124,7 +126,15 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
             handler.setFormatter(espargos.ColorFormatter("[%(name)-20s] %(message)s"))
             demo_logger.addHandler(handler)
             demo_logger.setLevel(logging.INFO)
-        self.aboutToQuit.connect(self.onAboutToQuit)
+        self.aboutToQuit.connect(self._tear_down)
+        # Ctrl+C ends the event loop like closing the window does, so the pool
+        # is closed. Python only notices the signal while it runs, hence the
+        # idle timer. quit() is queued because the handler can run inside any slot.
+        if threading.current_thread() is threading.main_thread():
+            signal.signal(signal.SIGINT, lambda *_: PyQt6.QtCore.QMetaObject.invokeMethod(self, "quit", PyQt6.QtCore.Qt.ConnectionType.QueuedConnection))
+            self._interrupt_timer = PyQt6.QtCore.QTimer(self)
+            self._interrupt_timer.timeout.connect(lambda: None)
+            self._interrupt_timer.start(200)
         self._qml_ok = True
 
         # Parse command-line arguments
@@ -167,7 +177,10 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
             if "=" not in opt:
                 raise ValueError(f"Invalid option format '{opt}', expected KEY=VALUE")
             key, value = opt.split("=", 1)
-            value = yaml.safe_load(value)  # Parse value as YAML to support int, float, bool, etc.
+            # Parse the value as YAML to support int, float, bool, etc. YAML reads a MAC address made of digits as a base-60 number.
+            value = value if re.fullmatch(r"(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}", value) else yaml.safe_load(value)
+            if key == "pool.hosts" and isinstance(value, str):
+                value = [host.strip() for host in value.split(",")]
             parts = key.split(".")
             nested = {}
             current = nested
@@ -468,13 +481,27 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         """
         pass
 
+    def _tear_down(self):
+        """Run the quit handler once. An exception that leaves a slot would abort the process."""
+        if getattr(self, "_torn_down", False):
+            return
+        self._torn_down = True
+        try:
+            self.onAboutToQuit()
+        except Exception:
+            self.logger.exception("Shutdown did not complete")
+
     def onAboutToQuit(self):
-        if hasattr(self, "backlog"):
-            self.backlog.close()
-        if hasattr(self, "pool"):
-            self.pool.close()
-        if hasattr(self, "engine"):
-            self.engine.deleteLater()
+        try:
+            if hasattr(self, "backlog"):
+                self.backlog.close()
+        finally:
+            try:
+                if hasattr(self, "pool"):
+                    self.pool.close()
+            finally:
+                if hasattr(self, "engine"):
+                    self.engine.deleteLater()
 
     def exec(self):
         if not self._qml_ok:
@@ -513,7 +540,7 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
 
     @PyQt6.QtCore.pyqtSlot()
     def shutdownComputer(self):
-        self.onAboutToQuit()
+        self._tear_down()
         subprocess.Popen(["systemctl", "poweroff"])
         self.quit()
 
