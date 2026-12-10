@@ -155,7 +155,7 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
     @PyQt6.QtCore.pyqtSlot(list, list, PyQt6.QtCharts.QValueAxis, PyQt6.QtCharts.QValueAxis)
     def updateCSI(self, powerSeries, phaseSeries, subcarrierAxis, axis):
         align = bool(self.appconfig.get("align_clock_groups"))
-        if (result := self.get_backlog_csi("rf_switch_state", *self.level_fields, allow_incomplete=True, remove_global_sto=False, return_format=True)) is None:
+        if (result := self.get_backlog_csi("rf_switch_state", *self.level_fields, allow_incomplete=True, remove_global_sto=False, interpolate_gaps=False, return_format=True)) is None:
             for series in (*powerSeries, *phaseSeries):
                 if series.count():
                     series.clear()
@@ -199,6 +199,9 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
             group = csi_backlog[:, rows]
             packet_slopes.append(espargos.wifi.processing.remove_mean_sto(group))
             csi_backlog[:, rows] = group
+
+        # A packet timing offset can rotate the tones on opposite sides of DC into cancellation.
+        self._interpolate_gaps(csi_key, csi_backlog)
 
         # Unaligned, the groups are shown as one array. Their averages are only comparable when
         # each carries the timing and phase of the same packet: the newest one that all groups received.

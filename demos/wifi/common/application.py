@@ -223,12 +223,21 @@ class SingleCSIFormatMixin:
         best_format = max(self.CSI_FORMATS, key=counts.get)
         return best_format if counts[best_format] > 0 else default
 
-    def get_backlog_csi(self, *additional_keys: str, allow_incomplete: bool = False, remove_global_sto=True, return_format: bool = False) -> np.ndarray | tuple[np.ndarray, ...] | None:
+    @staticmethod
+    def _interpolate_gaps(csi_key, csi_backlog):
+        if csi_key == "ht40":
+            espargos.wifi.processing.interpolate_ht40ltf_gap(csi_backlog)
+        elif csi_key == "ht20":
+            espargos.wifi.processing.interpolate_ht20ltf_gap(csi_backlog)
+        elif csi_key == "he20":
+            espargos.wifi.processing.interpolate_he20ltf_gaps(csi_backlog)
+
+    def get_backlog_csi(self, *additional_keys: str, allow_incomplete: bool = False, remove_global_sto=True, interpolate_gaps: bool = True, return_format: bool = False) -> np.ndarray | tuple[np.ndarray, ...] | None:
         """
         Retrieve latest CSI datapoints from backlog for the selected preamble format.
 
         Returns None if backlog does not exist (yet), is empty, or data is otherwise unavailable.
-        Automatically interpolates gaps for HT20/HT40 formats.
+        By default, interpolates gaps for HT20, HT40 and HE20.
 
         :param additional_keys: Additional backlog keys to retrieve alongside the CSI data.
         :param allow_incomplete: If True, keep CSI datapoints with at least one antenna with valid CSI and
@@ -237,6 +246,7 @@ class SingleCSIFormatMixin:
             the CSI cluster predicate can create incomplete clusters (timeout or accepting non-full completion state).
         :param remove_global_sto: If True, remove global STO from CSI data by re-centering the cluster on the mean STO.
             This should be true unless you want to do processing across multiple subsequent CSI datapoints where the global STO would be relevant.
+        :param interpolate_gaps: Disable when the caller will interpolate after its own timing correction.
         :param return_format: If true, include the concrete preamble format used
             for this readback as the first returned tuple element.
         :return: CSI array if no additional keys, tuple of (csi, *additional) if keys specified,
@@ -268,13 +278,8 @@ class SingleCSIFormatMixin:
                     espargos.wifi.processing.remove_mean_sto(part)
                     csi_backlog[:, boards] = part
 
-        # Interpolate DC subcarrier gap for HT formats
-        if csi_key == "ht40":
-            espargos.wifi.processing.interpolate_ht40ltf_gap(csi_backlog)
-        elif csi_key == "ht20":
-            espargos.wifi.processing.interpolate_ht20ltf_gap(csi_backlog)
-        elif csi_key == "he20":
-            espargos.wifi.processing.interpolate_he20ltf_gaps(csi_backlog)
+        if interpolate_gaps:
+            self._interpolate_gaps(csi_key, csi_backlog)
 
         # Handle data containing NaN values (from incomplete CSI clusters)
         if np.any(np.isnan(csi_backlog)):
