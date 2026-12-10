@@ -1,5 +1,7 @@
 """Antenna selection for IQ calibration and its board-wide capture controls."""
 
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 
 from espargos.calibration import Sensor
@@ -29,7 +31,8 @@ class CalibrationScope:
         config = dict(config)
         settings = {k: config.pop(k) for k in ("rf_freq_hz", "gain_mode", "rx_gain") if k in config}
         mode = config.pop("mode", None)
-        for bi in self.active:
+
+        def apply(bi):
             payload = dict(config)
             if settings:
                 payload["receivers"] = [dict(antid=a, **settings) for a in self.ids[bi]]
@@ -37,6 +40,10 @@ class CalibrationScope:
                 # The measurement enters its mode together with its tuning, so no sensor runs with the settings of another one.
                 payload["modes"] = self.modes(bi, iq_control.get_config(self.boards[bi])["modes"])
             iq_control.set_config(self.boards[bi], payload)
+
+        # The boards are independent, so they are configured at the same time.
+        with ThreadPoolExecutor(max_workers=max(1, len(self.active))) as executor:
+            list(executor.map(apply, self.active))
 
     def has_grid(self, configs):
         """Whether every selected receiver still has a boot-matched grid anchor."""

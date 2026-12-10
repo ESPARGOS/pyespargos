@@ -6,8 +6,8 @@ calibration, what it transmits and the object it puts on the pool
 (``pool.wifi``, ``pool.iq_rx``, ...). The pool itself names no mode. It asks
 the modes of the selected sensors.
 
-The mode's name is the value passed to ``configure(mode=...)``, the name of
-its endpoint on the pool and the key of its options in ``calibrate(...)``.
+The mode's name is the value passed to ``configure(mode=...)`` and the name of
+its endpoint on the pool.
 """
 
 from dataclasses import dataclass
@@ -21,17 +21,15 @@ _LOCK = RLock()
 
 @dataclass(frozen=True)
 class CalibrationContext:
-    """What a mode's calibration planner works with.
+    """What a calibration procedure works with.
 
-    ``roles`` maps every sensor of the pool to its mode, ``clock_group`` is
-    the group being calibrated and ``options`` holds the per-mode options
-    passed to ``calibrate()``, completed with each mode's defaults.
+    ``roles`` maps every sensor of the pool to its mode and ``clock_group``
+    is the group being calibrated.
     """
 
     pool: object
     roles: dict
     clock_group: object
-    options: dict
 
 
 class Mode:
@@ -48,12 +46,6 @@ class Mode:
     sensor_mode = None
     #: Lowest controller API major version that supports this mode.
     min_api = 0
-    #: Modes measured together by :meth:`plan_calibration`, such as IQ receive
-    #: and IQ transmit (default: only this mode, if it plans a calibration).
-    calibrates = ()
-    #: Default calibration options per calibrated mode, such as
-    #: ``{"wifi": {"duration": 2}}``. They define what ``calibrate()`` accepts.
-    calibration_options = {}
     #: Settings whose entries are distinct per sensor by nature, as
     #: ``{setting: (entry, ...)}``. Reading them back yields ``{Sensor: value}``.
     per_sensor_settings = {}
@@ -62,9 +54,6 @@ class Mode:
         if not isinstance(self.name, str) or not self.name.isidentifier() or self.name.startswith("_"):
             raise ValueError("A mode name must be a public Python identifier")
         self.sensor_mode = self.sensor_mode or self.name
-        if not self.calibrates and type(self).plan_calibration is not Mode.plan_calibration:
-            self.calibrates = (self.name,)
-        self.calibrates = tuple(self.calibrates)
 
     def __repr__(self):
         return f"<Mode {self.name}>"
@@ -117,24 +106,16 @@ class Mode:
 
     # Calibration
 
-    def check_calibration_options(self, options):
-        """Raise ValueError for bad option values, before the pool touches any hardware."""
+    def default_procedures(self, context, sensors):
+        """The procedures that ``calibrate()`` without arguments runs for ``sensors`` of one clock group.
 
-    def needs_reference(self, options):
-        """Whether calibrating with these options needs the clock group's reference controller."""
-        return True
-
-    def plan_calibration(self, context, sensors):
-        """Validate without changing hardware and return a function that measures.
-
-        That function publishes to ``pool.calibrations`` and returns a
-        :class:`Calibration <espargos.calibration.Calibration>`.
+        ``sensors`` are all selected sensors of the group, in any mode. Return
+        :class:`CalibrationProcedure <espargos.calibration.CalibrationProcedure>`
+        objects in the order to run them, for the sensors of this mode. The
+        aim is the most complete calibration the setup allows. Must not
+        change hardware.
         """
-        raise ValueError(f"No calibration for sensor mode {self.name}")
-
-    def measure_tx_rx_delay(self, pool, sensors, **options):
-        """Measure the hardware delay between transmitting and receiving sensors of this mode's calibration family."""
-        raise ValueError(f"Sensors in {self.name} mode have no TX–RX delay measurement")
+        return ()
 
     # Transmission
 

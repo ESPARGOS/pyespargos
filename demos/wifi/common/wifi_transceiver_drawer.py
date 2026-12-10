@@ -7,6 +7,7 @@ import copy
 import re
 
 import espargos.wifi.transceiver
+import espargos
 from espargos.configuration import setting_differences
 
 from demos.common.config_manager import ConfigManager
@@ -330,7 +331,7 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
             success = False
             error_message = ""
             try:
-                self.pool.calibrate(wifi={"duration": duration})
+                self.pool.calibrate(espargos.WiFiReference(duration=duration))
                 success = True
             except Exception as e:
                 error_message = str(e)

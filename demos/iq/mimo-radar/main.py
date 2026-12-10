@@ -21,6 +21,7 @@ from PyQt6 import QtCore, QtGui, QtQuick, QtQml
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
 from demos.iq.common.application import ESPARGOSIQApplication
+import espargos
 from espargos.calibration import CalibrationState
 from mimo_processing import MIMOProcessor, pilots, C, RATE, SAMPLES, INTERVAL, DOPPLER_WINDOWS, DOPPLER_OVERSAMPLING, SAMPLE_RATES, Sampling, render_maps
 from espargos.iq import control as iq_control
@@ -391,14 +392,14 @@ class MIMORadar(ESPARGOSIQApplication):
             for antenna, waveform in zip(self._tx_antennas, pilots(self._sampling.rate)):
                 tx.signals.add(waveform=waveform, amplitude=self._settings["amplitude"], sensors=[antenna])
 
+        # Receivers, transmitters and the delay between them. Without arguments the pool chooses the transmitter method.
         tx_method = self._settings["tx_calibration"]
+        status(f"Calibrating RX, TX and TX–RX timing through Reference ({tx_method})…")
         if tx_method == "auto":
-            tx_method = self._default_tx_calibration(self._pool)
-        status(f"Calibrating RX and TX through Reference ({tx_method})…")
-        self._pool.calibrate(iq_tx={"method": tx_method})
-
-        status("Measuring TX–RX timing through Reference…")
-        self._timing = self._pool.calibrate_tx_rx_delay()
+            self._pool.calibrate()
+        else:
+            self._pool.calibrate(espargos.IQMonitor() if tx_method == "monitor" else espargos.IQReciprocity(), espargos.IQTxRxLink())
+        self._pool.require_calibration("FR+FT+F-delay")
 
         self._receivers.configure(trigger={"mode": "accumulate", "vector_chunks": 1, "interval_chunks": self._sampling.accumulation_chunks})
         self._callback = self._pool.iq_rx.measurements["accumulate"].subscribe(self._capture, accept_when=lambda w: w.coverage_consistent)
@@ -411,20 +412,24 @@ class MIMORadar(ESPARGOSIQApplication):
         """Update RX corrections and check that range zero is still valid."""
         rx_calibration = calibration.select(sensors=self._rx_antennas, direction="rx")
         tx_calibration = calibration.select(sensors=self._tx_antennas, direction="tx")
-        active = rx_calibration.merge(tx_calibration)
+        states = {c.state.sensor: c.state for g in rx_calibration.groups for c in g.corrections}
+        tx_states = {c.state.sensor: c.state for g in tx_calibration.groups for c in g.corrections}
+        if set(states) != set(self._rx_antennas) or set(tx_states) != set(self._tx_antennas):
+            raise RuntimeError("Calibration is no longer valid. Recalibrate the radar.")
 
-        self._timing = self._timing.for_calibration(active)
+        # The hardware delay that remains from each transmitter to the corrected receivers. Removing it puts range zero at the antennas.
+        rx_states = [states[a] for a in self._rx_antennas]
+        try:
+            self._tx_rx_delays = {a: calibration.tx_rx_offset(tx_states[a], rx_states)[0] for a in self._tx_antennas}
+        except espargos.CalibrationError as error:
+            raise RuntimeError(f"TX–RX timing is no longer valid. Recalibrate the radar. ({error})") from error
         frequencies = self._frequency + self._processor.offsets
-        tx_response = np.stack([self._timing.response(antenna, frequencies) for antenna in self._tx_antennas])
+        tx_response = np.exp(2j * np.pi * np.outer([self._tx_rx_delays[a] for a in self._tx_antennas], self._processor.offsets))
         # Each tone belongs to just one TX. Fold its range-zero correction
         # into the receiver equalizer once per calibration.
         timing_response = np.sum(tx_response * self._processor.masks, axis=0)
 
-        states = {c.state.sensor: c.state for g in rx_calibration.groups for c in g.corrections}
-        if set(states) != set(self._rx_antennas):
-            raise RuntimeError("RX calibration is no longer valid. Recalibrate the radar.")
-
-        self._calibration = active
+        self._calibration = rx_calibration.merge(tx_calibration)
         self._epochs = np.array([states[a].epoch for a in self._rx_antennas], np.uint64)
         rx_response = rx_calibration.response([states[a] for a in self._rx_antennas], frequencies)
         self._correction = (rx_response * timing_response).astype(np.complex64)
@@ -450,7 +455,7 @@ class MIMORadar(ESPARGOSIQApplication):
 
         # Drop the backlog collected while checking transmitter status.
         self._clear_history()
-        self.logger.info("TX–RX hardware delays (ns): %s", {str(a): round(d * 1e9, 3) for a, d in self._timing.delays_s.items()})
+        self.logger.info("TX–RX hardware delays (ns): %s", {str(a): round(d * 1e9, 3) for a, d in self._tx_rx_delays.items()})
 
     def _check_transmitters(self):
         statuses = dict(zip(self._pool.hosts, self._pool.iq_tx.read()))

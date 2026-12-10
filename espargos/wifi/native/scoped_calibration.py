@@ -320,28 +320,3 @@ def calibrate(pool, *, sensors, duration=2, cable_lengths=None, cable_velocity_f
         pool._capture_states = {**getattr(pool, "_capture_states", {}), **{a: current[a] for a in selected}}
     result = Calibration(tuple(measured), {"method": "wifi-reference"})
     return result
-
-
-def check_options(options):
-    import math
-
-    duration = options["wifi"]["duration"]
-    if not math.isfinite(duration) or duration <= 0:
-        raise ValueError("duration must be positive and finite")
-
-
-def plan(context, sensors):
-    """Return the function that measures the WiFi reference of ``sensors`` and publishes it."""
-    owner = context.pool
-    selected = set(sensors)
-
-    def measure():
-        receiver = owner.wifi
-        try:
-            measured = calibrate(receiver, sensors=selected, duration=context.options["wifi"]["duration"], run_in_thread=not receiver.processing, **owner.reference_cables)
-        except Exception:
-            owner._forget_calibration(selected, mode="wifi")
-            raise
-        return owner._publish_calibration(measured)
-
-    return measure

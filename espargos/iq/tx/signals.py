@@ -255,7 +255,7 @@ class TXSignals:
             if preparing and not members.intersection(known):
                 continue
             states = [CalibrationState.from_tx_status(a.host, sensor_states[a]) for a in signal.sensors]
-            calibration.require_coherent(states)
+            calibration.require(states, "FT")
 
     def _compile(self):
         tx = self.transmitter

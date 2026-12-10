@@ -115,7 +115,7 @@ class _Scene:
             check_steering(value, optional=False)
             if isinstance(value, Beamformer) and signal not in self.calibrated:
                 states = [CalibrationState.from_tx_status(b.host, s) for b, _, s, _ in self.signal_states[signal]]
-                self.tx.owner.calibrations.require_coherent(states)
+                self.tx.owner.calibrations.require(states, "FT")
                 self.calibrated.add(signal)
         if not changes:
             raise ValueError("Select at least one steering change")
@@ -266,7 +266,7 @@ class SteeringRun:
         states = dict(zip(scene.beams, tx._parallel(lambda _, b: _rpc(b, "iq/tx"), boards=scene.beams)))
         targets, grids = scene.targets(states)
         for signal in scene.calibrated:
-            scene.tx.owner.calibrations.require_coherent([CalibrationState.from_tx_status(b.host, states[b]["sensors"][a.index]) for b, a, _, _ in scene.signal_states[signal]])
+            scene.tx.owner.calibrations.require([CalibrationState.from_tx_status(b.host, states[b]["sensors"][a.index]) for b, a, _, _ in scene.signal_states[signal]], "FT")
         self._targets = targets
         sync, rate = next(iter(grids.values()))
         live = any(session for _, _, session in targets.values())

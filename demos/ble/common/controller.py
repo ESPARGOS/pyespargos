@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import logging
 from PyQt6 import QtCore
+import espargos
 from espargos.ble import control as ble_control
 
 
@@ -176,7 +177,7 @@ class BLEController(QtCore.QObject):
 
     def _calibrate(self):
         for i in self._saved:
-            self._selection(i).calibrate(ble={"reference_address": self._config.get("reference_address")})
+            self._selection(i).calibrate(espargos.BLEReference(reference_address=self._config.get("reference_address")))
 
     def report_error(self, message):
         if not self._closed and message != self._status:

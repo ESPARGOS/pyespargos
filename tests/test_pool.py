@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch, call
 
 from espargos.board import EspargosAPIVersionError
 from espargos.hardware.control_legacy import LegacyControllerResources
+import espargos
 from espargos import ClockGroup, Mode, Pool, Sensor
 import espargos.pool as api
 from conftest import make_mode
@@ -96,6 +97,11 @@ class PoolTests(unittest.TestCase):
         patch("espargos.iq.calibration.orchestration._rpc", self.rpc).start()
         self.wait = patch("espargos.iq.mode._wait").start()
         self.addCleanup(patch.stopall)
+
+    def calibrate_without_schedules(self, selection):
+        """Default calibration of sensors that have no transmit schedule, so no TX–RX link is measured."""
+        with patch("espargos.wifi.mode.wifi_tx_control.get_config", return_value={"period_by_antid": [0] * 8}):
+            return selection.calibrate()
 
     def test_rx_sample_rate_selects_capture_path(self):
         with Pool("a") as pool:
@@ -265,7 +271,7 @@ class PoolTests(unittest.TestCase):
         config = {"boards": {"one": {"host": "a"}, "two": {"host": "b"}}, "apertures": {"panel": {"boards": {name: {"top_left": [0, 4 * i]} for i, name in enumerate(("one", "two"))}}}}
         with patch("espargos.wifi.native.scoped_calibration.calibrate", return_value=Calibration()) as calibrate:
             with Pool.from_config(config) as owner:
-                owner.calibrate()
+                PoolTests.calibrate_without_schedules(self, owner)
                 self.assertEqual(set(calibrate.call_args.kwargs["sensors"]), set(owner.sensors))
                 self.assertEqual(owner.master_for(owner.clock_groups[0]).host, "a")
 
@@ -380,7 +386,7 @@ class PoolTests(unittest.TestCase):
                 self.rpc.return_value = {"sensors": [{key: 1}] * 8}
                 self.rpc.side_effect = None
                 with self.assertRaisesRegex(RuntimeError, "before calibrating"):
-                    pool.calibrate(iq_tx={"method": "monitor"})
+                    pool.calibrate(espargos.IQMonitor())
                 self.assertFalse(board.iq.writes)
                 self.assertFalse(any(len(c.args) > 2 for c in self.rpc.call_args_list))
 
@@ -430,7 +436,7 @@ class ProcessingTests(unittest.TestCase):
         owner = Pool("a")
         for duration in (0, -1, float("nan")):
             with self.assertRaisesRegex(ValueError, "duration"):
-                owner.calibrate(wifi={"duration": duration})
+                owner.calibrate(espargos.WiFiReference(duration=duration))
         self.boards.assert_not_called()
 
     def test_one_worker_processes_receivers_created_later(self):
@@ -499,7 +505,7 @@ class ProcessingTests(unittest.TestCase):
             owner.boards[1].iq.config["modes"][1] = "iq_tx"
             owner._endpoints["iq_rx"] = Mock(boards=owner.boards)
             with patch("espargos.iq.calibration.orchestration.calibrate", return_value=Calibration()) as iq, patch("espargos.wifi.native.scoped_calibration.calibrate", return_value=Calibration()) as wifi:
-                owner.select(sensors=[Sensor("a", 0), Sensor("b", 1)]).calibrate(iq_tx={"method": "monitor"})
+                owner.select(sensors=[Sensor("a", 0), Sensor("b", 1)]).calibrate(espargos.IQMonitor(), espargos.WiFiReference())
                 self.assertEqual(iq.call_args.kwargs["scope"].sensors, {Sensor("b", 1)})
                 self.assertEqual(wifi.call_args.kwargs["sensors"], {Sensor("a", 0)})
 
@@ -510,7 +516,7 @@ class ProcessingTests(unittest.TestCase):
             owner.boards[0].iq.config["modes"][0] = "iq_rx"
             iq = owner._endpoints["iq_rx"] = Mock(boards=owner.boards)
             with patch("espargos.wifi.native.scoped_calibration.calibrate", return_value=Calibration()) as wifi, patch("espargos.iq.calibration.orchestration.snapshot", return_value=Calibration()):
-                owner.calibrate()
+                PoolTests.calibrate_without_schedules(self, owner)
             self.assertEqual(iq._sync.call_args.kwargs["scope"].sensors, {Sensor("a", 0)})
             self.assertEqual(wifi.call_args.kwargs["sensors"], {Sensor("a", a) for a in range(1, 8)})
 
@@ -527,7 +533,7 @@ class ProcessingTests(unittest.TestCase):
                 return Calibration()
 
             with patch("espargos.wifi.native.scoped_calibration.calibrate", side_effect=wifi) as measure, patch("espargos.iq.calibration.orchestration.snapshot", return_value=Calibration()):
-                owner.calibrate()
+                PoolTests.calibrate_without_schedules(self, owner)
             measure.assert_called_once()
 
     def test_default_callbacks_only_wait_for_their_roles(self):

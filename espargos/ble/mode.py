@@ -14,19 +14,16 @@ _BLE_NATIVE = ("phy", "decimation", "sensor_filter", "expert_gain_words")
 class BLEMode(Mode):
     name = "ble"
     min_api = 5
-    calibration_options = {"ble": {"samples": 8, "timeout": 8.0, "reference_address": None}}
 
     def open(self, pool):
         from .receiver import BLEReceiver
 
         return BLEReceiver(pool)
 
-    def needs_reference(self, options):
-        # An external BLE reference generator needs no controller reference.
-        return options["ble"]["reference_address"] is None
+    def default_procedures(self, context, sensors):
+        from .procedures import BLEReference
 
-    def plan_calibration(self, context, sensors):
-        return lambda: context.pool.ble._calibrate(sensors, **context.options["ble"])
+        return (BLEReference(),) if any(context.roles[a] == self.name for a in sensors) else ()
 
     def plan(self, ctx, options):
         check_names(options, ("channel", "frequency_hz", "rx_gain", "gain_mode", "feed", *_BLE_NATIVE), "ble")

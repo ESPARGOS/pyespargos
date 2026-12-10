@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from espargos.hardware.control_api import ControllerResources
-from espargos.calibration import Sensor, SensorCorrection, Calibration, CalibrationGroup, CalibrationState
+from espargos.calibration import Sensor, SensorCorrection, Calibration, CalibrationGroup, CalibrationState, CalibrationError
 from espargos.iq.tx.protocol import Command, HEADER, MAGIC, VERSION, Uplink
 from espargos.iq.tx.transmitter import IQTransmitter
 from espargos.iq.tx.control import _wait
@@ -329,7 +329,7 @@ def test_geometric_steering_requires_one_reference_per_signal(scene):
         groups.append(CalibrationGroup((SensorCorrection(state, 0, 0),)))
     tx.owner._phase_delay_calibration = Calibration(tuple(groups))
     direction = Bartlett(Beamspace.from_angles(azimuth_deg=20))
-    with pytest.raises(ValueError, match="independent calibration references"):
+    with pytest.raises(CalibrationError, match="FT: the transmitting sensors have no common reference"):
         tx.prepare_steering([(32, {combined: direction})])
     tx.prepare_steering([(32, {left: direction, right: direction})]).start().wait()
 

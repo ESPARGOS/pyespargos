@@ -184,9 +184,11 @@ class WiFiTransceiver(ClusterAssembler):
         """Refer the L-LTF CSI of a packet that one of the pool's sensors sent to its transmit time.
 
         ``csi`` is the result of :meth:`apply_calibration` for ``"lltf"``. The
-        transmit timestamp of the packet and the transmitter's delay from
-        ``pool.calibrate_tx_rx_delay()`` are removed, so the remaining delay
-        is the travel time from the transmitting to the receiving antenna.
+        transmit timestamp of the packet and the transmitter's delay, measured
+        by :class:`WiFiTxRxLink <espargos.wifi.WiFiTxRxLink>`, are removed, so
+        the remaining delay is the travel time from the transmitting to the
+        receiving antenna. Raises :class:`CalibrationError` without that
+        measurement.
         """
         from .processing import get_frequencies_lltf
 
@@ -197,9 +199,9 @@ class WiFiTransceiver(ClusterAssembler):
         revision = self.boards[b].revision
         index = next(i for i in range(self.shape[1] * self.shape[2]) if tuple(revision.sensor_index_to_row_col(i)) == (row, column))
         transmitter = Sensor(self.boards[b].host, index)
-        delay = next((link.delays_s[transmitter] for link in self._owner.calibrations.links if transmitter in getattr(link, "delays_s", ()) and link.calibration.groups[0].mode == "wifi"), None)
-        if delay is None:
-            raise CalibrationError("No TX–RX delay for the transmitting sensor. Call calibrate_tx_rx_delay() first")
+        receivers = [Sensor(board.host, i) for bi, board in enumerate(self.boards) for i in range(self.shape[1] * self.shape[2]) if cluster.completion[(bi, *board.revision.sensor_index_to_row_col(i))]]
+        # Raises CalibrationError while no TX–RX link relates the transmitter to these receivers.
+        delay = self._owner.calibrations.tx_rx_delay(transmitter, receivers)
         frequencies = get_frequencies_lltf(cluster.primary_channel)
         stamp = cluster.tx_report.get_hardware_tx_timestamp_ns() / 1e9
         return wifi_tx.correct_csi_tx_timestamps(csi[np.newaxis], np.asarray([stamp]), np.asarray([cluster.tx_index]), frequencies - np.mean(frequencies), offsets, tx_timestamp_offset_s=delay)[0]

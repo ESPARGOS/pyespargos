@@ -27,10 +27,21 @@ def test_mode_has_settings_in_both_directions(name):
 
 
 @pytest.mark.parametrize("name", BUILT_IN)
-def test_every_built_in_mode_is_calibrated_by_one_planner(name):
-    planners = [m.name for m in registered_modes() if name in m.calibrates]
+def test_every_built_in_mode_is_calibrated_by_the_default_procedures_of_one_mode(name):
+    from unittest.mock import Mock
+    from espargos import ClockGroup, Sensor
+    from espargos.modes import CalibrationContext
+
+    sensors = (Sensor("a", 0), Sensor("a", 1))
+    board = Mock(host="a", transmit_authorized=False)
+    pool = Mock(boards=[board], hosts=("a",))
+    context = CalibrationContext(pool, {a: name for a in sensors}, ClockGroup("a"))
+    planners = []
+    for mode in registered_modes():
+        procedures = [p for p in mode.default_procedures(context, sensors) if not p.extends]
+        if any(p.members(context, sensors) == sensors for p in procedures):
+            planners.append(mode.name)
     assert len(planners) == 1
-    assert name in get_mode(planners[0]).calibration_options
 
 
 @pytest.mark.parametrize("name", RECEIVING)
@@ -73,16 +84,22 @@ def test_registration_is_idempotent_and_exclusive():
         register_mode("wifi")
 
 
-def test_calibrate_options_are_keyed_by_mode():
+def test_calibrate_takes_procedures_whose_options_are_checked_on_construction():
     from clock_group_helpers import connected_pool
     from unittest.mock import Mock
 
     pool = connected_pool([Mock(host="a")])
-    with pytest.raises(TypeError, match="keyed by sensor mode"):
+    with pytest.raises(TypeError):
         pool.calibrate(duration=2)
-    with pytest.raises(TypeError, match="Unknown wifi calibration option"):
-        pool.calibrate(wifi={"seconds": 2})
+    with pytest.raises(TypeError, match="takes CalibrationProcedure objects"):
+        pool.calibrate({"duration": 2})
+    with pytest.raises(TypeError):
+        espargos.WiFiReference(seconds=2)
     with pytest.raises(ValueError, match="duration"):
-        pool.calibrate(wifi={"duration": 0})
-    with pytest.raises(ValueError, match="Monitor calibration"):
-        pool.calibrate(iq_tx={"method": "monitor", "path": "antenna_l"})
+        espargos.WiFiReference(duration=0)
+    with pytest.raises(TypeError):
+        espargos.IQMonitor(path="antenna_l")
+    with pytest.raises(ValueError, match="path"):
+        espargos.IQReciprocity(path="cable")
+    with pytest.raises(ValueError, match="known_delays_s"):
+        espargos.IQTxRxLink(path="antenna_r")

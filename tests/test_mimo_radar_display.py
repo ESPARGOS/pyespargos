@@ -41,18 +41,19 @@ def test_leakage_alignment_brings_a_nearby_target_into_view():
     delay = 2 * 156 / radar.C - p.virtual_positions[:, 0, None] * np.sin(np.deg2rad(24)) / radar.C
     target = np.exp(-2j * np.pi * (p.frequency + p.offsets) * delay) * mask
     velocity = p.velocities[np.argmin(abs(p.velocities - 0.75))]
-    from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
+    from espargos.calibration import Calibration
     from test_iq_timing import calibration
 
     cal = calibration()
-    transmitter = cal.select(direction="tx").groups[0].corrections[0].state.sensor
-    timing = TxRxDelayCalibration.from_reference(cal, measured_delay_s=2 * 150 / radar.C)
-    correction = timing.correction(transmitter, p.offsets)
+    rx, tx = (g.corrections[0].state for g in cal.groups)
+    cal = cal.merge(Calibration(relations=cal.tx_rx_relations({tx: 2 * 150 / radar.C}, [rx])))
+    hardware_delay, _ = cal.tx_rx_offset(tx, [rx])
+    correction = np.exp(2j * np.pi * p.offsets * hardware_delay)
     for i in range(3 * p.history):
         p.push((reference + target * np.exp(-2j * np.pi * 2 * p.frequency * velocity / radar.C * i * p.dt)) * correction, i * radar.INTERVAL)
     rd, ra = p.maps()
     r, v = np.unravel_index(np.argmax(rd), rd.shape)
-    assert abs(timing.delays_s[transmitter] * radar.C / 2 - 150) < 0.25
+    assert abs(hardware_delay * radar.C / 2 - 150) < 0.25
     assert abs(p.ranges[r] - 6) < 0.3
     assert abs(p.velocities[v] - velocity) < 0.01
     assert abs(p.angles[np.argmax(ra.max(axis=0))] - 24) <= 2

@@ -73,6 +73,7 @@ def boards_for(*hosts):
     for b in boards:
         b.revision.sensor_index_to_row_col.side_effect = lambda a: divmod(a, 4)
         b.sensor_modes.return_value = ("wifi",) * 8
+        b.transmit_authorized = False
     return boards
 
 

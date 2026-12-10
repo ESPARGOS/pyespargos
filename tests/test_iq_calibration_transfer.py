@@ -2,7 +2,6 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from espargos.calibration import Sensor, Calibration, CalibrationGroup, CalibrationState, SensorCorrection
-from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
 
 
 def model(direction="rx"):
@@ -60,14 +59,15 @@ def test_timing_preserved_only_for_same_measured_groups():
     rx = model()
     tx = model("tx")
     cal = rx.merge(tx)
-    timing = TxRxDelayCalibration(cal, {Sensor("board", 0): 123e-9})
+    old = {c.state.direction: c.state for g in cal.groups for c in g.corrections}
+    cal = cal.merge(Calibration(relations=cal.tx_rx_relations({old["tx"]: 123e-9}, [old["rx"]])))
     states = [replace(c.state, epoch=1037, sample_origin_ns=137) for g in cal.groups for c in g.corrections]
+    new = {state.direction: state for state in states}
     updated = cal.retime_to_sample_origins(states)
-    assert timing.for_calibration(updated).delays_s == timing.delays_s
-    with pytest.raises(ValueError):
-        timing.for_calibration(model().merge(model("tx")))
-    with pytest.raises(ValueError):
-        timing.for_calibration(updated.without([states[0].sensor]))
+    # Range zero stays where it was although both sensors restarted on other clock ticks.
+    assert updated.tx_rx_offset(new["tx"], [new["rx"]])[0] == pytest.approx(cal.tx_rx_offset(old["tx"], [old["rx"]])[0])
+    assert not model().merge(model("tx")).relations
+    assert not updated.without([states[0].sensor]).relations
 
 
 def test_pool_retune_discards_both_directions_before_restoring_frequency():

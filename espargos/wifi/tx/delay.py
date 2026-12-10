@@ -4,14 +4,12 @@ import time
 
 import numpy as np
 
-from espargos.calibration import Sensor, fit_phase_delay
-from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
+from espargos.calibration import Calibration, Sensor, fit_phase_delay
 from espargos.sensor_calibration import compute_reference_path_delays
 from espargos.wifi.processing import get_frequencies_lltf
 from .schedule import correct_csi_tx_timestamps
 from espargos.wifi.tx import control as wifi_tx_control
 
-_PACKETS = 8
 _SLOT_S = 0.004
 
 
@@ -38,8 +36,12 @@ def _circular_median(values, period):
     return float(np.median((values - center + period / 2) % period - period / 2) + center) % period
 
 
-def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx"):
-    """Send scheduled packets from each selected sensor in turn and time them at the others."""
+def check(owner, sensors, path, reference_delays_s, method, transmitters=None):
+    """Validate a WiFi TX–RX delay measurement without changing hardware."""
+    _plan(owner, sensors, path, reference_delays_s, method, transmitters)
+
+
+def _plan(owner, sensors, path, reference_delays_s, method, allowed=None):
     if method not in ("group", "per_tx"):
         raise ValueError("Choose group or per_tx timing calibration")
     if path not in ("reference", "antenna_r", "antenna_l"):
@@ -55,15 +57,16 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
     position = {}  # Sensor -> (board, row, column)
     for a in sensors:
         position[a] = (board_index[a.host], *boards[board_index[a.host]].revision.sensor_index_to_row_col(a.index))
-    shape = receiver.shape
-    flat = {a: int(np.ravel_multi_index(p, shape)) for a, p in position.items()}
-    by_flat = {i: a for a, i in flat.items()}
 
-    scoped = owner.calibrations.snapshot.select(sensors=sensors, direction="rx", mode="wifi")
-    covered = {c.state.sensor for g in scoped.groups for c in g.corrections}
-    if len(scoped.groups) != 1 or covered != set(sensors):
-        raise ValueError("Calibrate the selected WiFi sensors together on one channel first")
-    TxRxDelayCalibration(scoped, {a: 0.0 for a in sensors})  # Validate the scope before transmitting.
+    calibration = owner.calibrations.snapshot
+    tracked = receiver._tracked_states()
+    states = {a: tracked.get(a) for a in sensors}
+    if any(state is None or not calibration.covers([state]) for state in states.values()):
+        raise ValueError("Calibrate the selected WiFi sensors first")
+    try:
+        calibration.resolve([states[a] for a in sensors])
+    except ValueError as error:
+        raise ValueError(f"The selected WiFi sensors need one calibration reference: {error}") from None
 
     if reference_delays_s is None:
         paths = compute_reference_path_delays(boards, owner.reference_cables["cable_lengths"], owner.reference_cables["cable_velocity_factors"])
@@ -72,9 +75,24 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
         known = {(t, r): float(v) for (t, r), v in reference_delays_s.items() if t in position and r in position and t != r}
     if any(not np.isfinite(v) or v < 0 for v in known.values()):
         raise ValueError("Reference propagation delays must be finite and nonnegative")
-    transmitters = [t for t in sensors if any((t, r) in known for r in sensors)]
+    wanted = [t for t in sensors if allowed is None or t in allowed]
+    if not wanted:
+        raise ValueError("None of the transmitters is among the selected WiFi sensors")
+    transmitters = [t for t in wanted if any((t, r) in known for r in sensors)]
     if not transmitters:
         raise ValueError("No known path between the selected sensors")
+    if method == "per_tx" and len(transmitters) < len(wanted):
+        raise ValueError("Some transmitting sensors have no known path to a receiver")
+    return sensors, receiver, boards, board_index, position, calibration, states, known, transmitters
+
+
+def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx", packets=8, transmitters=None):
+    """Send scheduled packets from each selected sensor in turn and time them at the others. Returns the measured relations as a Calibration."""
+    sensors, receiver, boards, board_index, position, calibration, states, known, transmitters = _plan(owner, sensors, path, reference_delays_s, method, transmitters)
+    shape = receiver.shape
+    flat = {a: int(np.ravel_multi_index(p, shape)) for a, p in position.items()}
+    by_flat = {i: a for a, i in flat.items()}
+    _PACKETS = packets
 
     selection = owner.select(sensors=sensors)
     previous = selection.configuration(per_sensor=True)
@@ -146,9 +164,13 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
         spread[t] = float(np.max(np.abs((np.asarray(per_link) - measured[t] + period / 2) % period - period / 2)))
     if method == "group":
         common = _circular_median(list(measured.values()), period)
-        measured = {t: common for t in measured}
-    for t in sensors:
-        measured.setdefault(t, float("nan"))
-    if any(not np.isfinite(v) for v in measured.values()):
-        raise RuntimeError("Some selected sensors have no known path to a receiver")
-    return TxRxDelayCalibration(scoped, measured, spread)
+        measured = {t: common for t in transmitters}
+    # The packets were corrected with the receive calibration of all selected sensors in one reference.
+    relations = calibration.tx_rx_relations(
+        {states[t]: delay for t, delay in measured.items()},
+        [states[a] for a in sensors],
+        period_s=period,
+        stds_s={states[t]: max(spread.get(t, 0.0) / 2, 50e-12) for t in measured},
+        method=f"wifi-tx-rx-{method}",
+    )
+    return Calibration(relations=relations, diagnostics={"method": f"wifi-tx-rx-{method}", "path": path, "delays_s": dict(measured), "spread_s": dict(spread)})

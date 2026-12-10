@@ -220,7 +220,7 @@ def test_half_rate_reciprocity_is_rejected_before_hardware_changes():
 
     board.control = SimpleNamespace(get_json=get_json)
     board.api = LegacyControllerResources(board.control)
-    with pytest.raises(ValueError, match='"method": "monitor"'):
+    with pytest.raises(ValueError, match="IQMonitor"):
         reciprocity.calibrate(pool, scope=scope)
     assert calls == ["get_iq_tx"]
 

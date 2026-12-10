@@ -8,6 +8,7 @@ from PyQt6.QtCore import QObject, QTimer, QUrl, pyqtProperty, pyqtSignal, pyqtSl
 
 from waveform import waveform, load_iq, default_beam_settings, synthesized_waveform
 from demos.iq.common.application import ESPARGOSIQApplication
+import espargos
 from espargos.algorithms.beamforming import array_pattern, beamspace_axis, focus_vector
 from espargos.steering import MVDR, Bartlett, Beamspace, Point
 from espargos.iq.tx.waveforms import IQSamples
@@ -447,7 +448,8 @@ class IQTxController(QObject):
                             i, q = words & 1023, (words >> 10) & 1023
                             previews[index] = (key, (np.where(i >= 512, i - 1024, i) + 1j * np.where(q >= 512, q - 1024, q)) / 511)
                 self.steering_cleared = True
-                result = self.pool.calibrate(iq_tx={"method": method, "path": path}) if "calibrate" in kinds else None
+                procedure = espargos.IQMonitor() if method == "monitor" else espargos.IQReciprocity(path=path)
+                result = self.pool.calibrate(procedure) if "calibrate" in kinds else None
                 if signals_pending and "calibrate" in kinds:
                     self._apply_signals(snapshot)
                 if "start" in kinds and not self.closing:

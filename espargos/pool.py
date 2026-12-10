@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextvars import ContextVar
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import logging
 from threading import RLock, Lock, Event, Thread, current_thread
 import time
@@ -16,7 +16,7 @@ from .array_geometry import ArrayGeometry
 from .board import Board
 from . import board as board_module
 from .clock_group import ClockGroup
-from .calibration import Sensor, Calibration, CalibrationError, CalibrationStore
+from .calibration import Sensor, Calibration, CalibrationError, CalibrationProcedure, CalibrationStore
 from .modes import CalibrationContext, Mode, get_mode, registered_modes
 from espargos.wifi.native import control as wifi_control
 
@@ -108,54 +108,6 @@ class SensorSelection:
 
         return configuration(self, per_sensor=per_sensor)
 
-    def calibrate_tx_rx_delay(self, *, path="reference", reference_delays_s=None, timeout=5.0, method="per_tx"):
-        """Measure each transmitter's hardware delay relative to calibrated receivers.
-
-        The selected sensors send probes over a path of known length. With IQ
-        sensors, the IQ transmitters send calibration waveforms to the IQ
-        receivers. With WiFi sensors, each sensor sends scheduled packets in
-        turn and the others receive them. Settings and waveforms are restored
-        afterwards.
-
-        With IQ sensors, reception temporarily runs at 80 MSa/s without changing
-        the TX replay length. Below 80 MSa/s, select all active RX sensors on each
-        affected board. At least one calibrated IQ receiver and transmitter must
-        be running. With WiFi sensors, calibrate the selected sensors together first.
-
-        Reference-path delays come from board traces and configured cable lengths.
-        For antenna paths, supply {(tx_sensor, rx_sensor): delay_seconds}.
-        The default "per_tx" measures each transmitter. Use "group" to infer
-        one common delay for internally delay-aligned TX and RX groups.
-        Group probing stops when independent transmitters agree and can use
-        a sparse mapping of known propagation paths.
-
-        The record is returned and kept in ``pool.calibrations.links`` for as
-        long as the RX and TX groups it relates stay calibrated.
-        """
-        if not math.isfinite(timeout) or timeout <= 0:
-            raise ValueError("timeout must be positive and finite")
-        owner = self._pool
-        with owner._lock:
-            owner.open()
-            # Modes that are calibrated together are also timed together.
-            members = {}
-            for mode, sensors in self._by_mode().items():
-                family = owner._calibrating_mode(mode.name)
-                if family is not None and type(family).measure_tx_rx_delay is not Mode.measure_tx_rx_delay:
-                    members.setdefault(family, []).extend(sensors)
-            if not members:
-                raise ValueError("The selected sensors are in modes without a TX–RX delay measurement")
-            if len(members) > 1:
-                raise ValueError("Select sensors of one kind for timing calibration, not " + " and ".join(m.name for m in members))
-            ((family, sensors),) = members.items()
-            sensors = [a for a in self.sensors if a in set(sensors)]
-            group = owner._selected_clock(sensors)
-            owner.master_for(group)
-            with owner._using_clock(group):
-                record = family.measure_tx_rx_delay(owner, sensors, path=path, reference_delays_s=reference_delays_s, timeout=timeout, method=method)
-            owner.calibrations.add_link(record)
-            return record
-
     def _by_mode(self):
         """The selected sensors by the mode they are in, as ``{Mode: [Sensor, ...]}`` in registration order."""
         owner = self._pool
@@ -211,61 +163,108 @@ class SensorSelection:
                 if mode.transmits:
                     mode.stop_transmission(owner, sensors)
 
-    def calibrate(self, **options):
-        """Measure selected sensors together within each declared clock group.
+    def calibrate(self, *procedures):
+        """Run calibration procedures on the selected sensors, within each clock group.
 
-        Every selected sensor is calibrated in the mode it is in. Options are
-        given per mode, keyed by the mode name::
+        Without arguments, every selected sensor gets the most complete
+        calibration its setup allows, with default options: receivers are
+        calibrated among themselves, transmitters among themselves, and where
+        calibrated transmitters and receivers share a clock group the delay
+        between them is measured too. That last step only involves sensors
+        that transmit: IQ sensors in ``iq_tx`` mode and WiFi sensors whose
+        schedule is running. It is left out where it cannot run.
 
-            pool.calibrate(iq_tx={"method": "monitor"}, wifi={"duration": 4})
+        Pass :class:`CalibrationProcedure <espargos.calibration.CalibrationProcedure>`
+        objects to choose the measurements and their options yourself::
 
-        ``wifi``: ``duration``. ``iq_tx``: ``method`` ("reciprocity" or
-        "monitor") and ``path`` ("reference", "antenna_l", "antenna_r").
-        ``ble``: ``samples``, ``timeout``, ``reference_address``.
-        ``wifi_iq``: ``timeout``.
+            pool.calibrate(espargos.wifi.WiFiReference(duration=1))
 
-        The result is published to :attr:`Pool.calibrations` and returned.
-        Validation errors are raised before any hardware changes. When a
-        measurement fails after others succeeded, :class:`CalibrationError`
-        carries what was measured in ``partial`` and the sensors without a
-        new calibration in ``failed``. Their previous corrections are gone.
+        Each procedure measures the selected sensors of its modes, in the
+        order given. A procedure that matches no selected sensor raises
+        ValueError.
+
+        What was measured is stored in :attr:`Pool.calibrations` and
+        returned. :meth:`require_calibration` tells whether a calibration
+        level has been reached. Validation errors are raised before any
+        hardware changes. When a measurement fails after others succeeded,
+        :class:`CalibrationError` carries what was measured in ``partial``
+        and the sensors without a new calibration in ``failed``. Their
+        previous corrections are gone.
         """
-        modes = registered_modes()
-        settings = {name: dict(defaults) for mode in modes for name, defaults in mode.calibration_options.items()}
-        for name, values in options.items():
-            if name not in settings:
-                raise TypeError(f"calibrate() options are keyed by sensor mode ({', '.join(settings)}), got {name!r}")
-            unknown = set(values) - set(settings[name])
-            if unknown:
-                raise TypeError(f"Unknown {name} calibration option(s): {', '.join(sorted(unknown))}")
-            settings[name].update(values)
-        for mode in modes:
-            mode.check_calibration_options(settings)
+        for procedure in procedures:
+            if not isinstance(procedure, CalibrationProcedure):
+                raise TypeError(f"calibrate() takes CalibrationProcedure objects, got {procedure!r}")
         owner = self._pool
         with owner._lock:
             owner.open()
             owner._read_clocks()
             selected = {a.host for a in self.sensors}
             groups = [g for g in owner.clock_groups if selected.intersection(g.hosts)]
-            # Every clock group is checked before the first one is measured.
             tables = [b.sensor_modes() for b in owner.boards]
             roles = {Sensor(b.host, a): table[a] for b, table in zip(owner.boards, tables) for a in range(8)}
-            unsupported = sorted({roles[a] for a in self.sensors if owner._calibrating_mode(roles[a]) is None})
-            if unsupported:
-                raise ValueError(f"No calibration for sensor modes {unsupported}")
+            # Every clock group is planned and checked before the first one is measured.
+            plans = []
             for group in groups:
-                if any(owner._calibrating_mode(roles[a]).needs_reference(settings) for a in self.sensors if a.host in group.hosts):
+                context = CalibrationContext(owner, roles, group)
+                sensors = tuple(a for a in self.sensors if a.host in group.hosts)
+                if procedures:
+                    steps = [(procedure, procedure.members(context, sensors), False) for procedure in procedures]
+                else:
+                    chosen = [procedure for mode in registered_modes() for procedure in mode.default_procedures(context, sensors)]
+                    # Procedures that relate calibrated sensors run after the ones that calibrate them.
+                    chosen = [p for p in chosen if not p.extends] + [p for p in chosen if p.extends]
+                    steps = [(procedure, procedure.members(context, sensors), procedure.extends) for procedure in chosen]
+                    covered = {a for procedure, members, _ in steps if not procedure.extends for a in members}
+                    unsupported = sorted({roles[a] for a in sensors if a not in covered})
+                    if unsupported:
+                        raise ValueError(f"No calibration for sensor modes {unsupported}")
+                plans.append((group, context, [step for step in steps if step[1]]))
+            for procedure in procedures:
+                if not any(step[0] is procedure for _, _, steps in plans for step in steps):
+                    raise ValueError(f"{procedure!r} measures sensors in {' or '.join(procedure.modes)} mode, and none is selected")
+            for group, context, steps in plans:
+                if any(procedure.needs_reference for procedure, _, _ in steps):
                     owner.master_for(group)
             owner._refresh_endpoints(tables)
+            for group, context, steps in plans:
+                measured = set()
+                for procedure, members, optional in steps:
+                    # A step that relates calibrated sensors is checked once the steps before it have calibrated them.
+                    # Without arguments, it is then left out when the setup does not allow it.
+                    if not optional and not (procedure.extends and measured.intersection(members)):
+                        with owner._using_clock(group):
+                            procedure.check(context, members)
+                    if not procedure.extends:
+                        measured.update(members)
             result = Calibration()
             owner._calibrating += 1
             try:
-                for group in groups:
-                    selection = self.select(boards=group.hosts)
+                for group, context, steps in plans:
                     progress = []
                     try:
-                        with owner._using_clock(group):
-                            selection._calibrate_group(CalibrationContext(owner, roles, group, settings), progress)
+                        with owner._using_clock(group), ExitStack() as sessions:
+                            # Procedures that share a session keep its settings for all of their steps.
+                            shared = {}
+                            for procedure, members, _ in steps:
+                                if procedure.session is not None:
+                                    known = shared.setdefault(procedure.session, [])
+                                    known.extend([a for a in members if a not in known])
+                            for session, members in shared.items():
+                                sessions.enter_context(session(context, tuple(members)))
+                            try:
+                                for procedure, members, optional in steps:
+                                    if procedure.extends:
+                                        try:
+                                            procedure.check(context, members)
+                                        except ValueError as reason:
+                                            if not optional:
+                                                raise
+                                            logging.getLogger("pyespargos.pool").info("Leaving out %r: %s", procedure, reason)
+                                            continue
+                                    progress.append(procedure.run(context, members))
+                            finally:
+                                # A measurement switches sensor modes, also when it fails.
+                                owner._refresh_endpoints()
                     except Exception as error:
                         error.add_note("Clock group: " + ", ".join(group.hosts))
                         for measured in progress:
@@ -274,27 +273,37 @@ class SensorSelection:
                             raise
                         done = {c.state.sensor for g in result.groups for c in g.corrections}
                         failed = tuple(a for a in self.sensors if a not in done)
-                        raise CalibrationError(f"Calibration failed for {len(failed)} of {len(self.sensors)} sensors: {error}", partial=result, failed=failed) from error
+                        message = f"Calibration failed for {len(failed)} of {len(self.sensors)} sensors: {error}" if failed else f"Calibration is incomplete: {error}"
+                        raise CalibrationError(message, partial=result, failed=failed) from error
                     for measured in progress:
                         result = result.merge(measured)
             finally:
                 owner._calibrating -= 1
             return result
 
-    def _calibrate_group(self, context, progress):
-        owner = self._pool
-        # Every mode validates before the first one changes hardware.
-        plans = []
-        for mode in registered_modes():
-            members = tuple(a for a in self.sensors if context.roles[a] in mode.calibrates)
-            if members:
-                plans.append(mode.plan_calibration(context, members))
-        try:
-            for measure in plans:
-                progress.append(measure())
-        finally:
-            # A measurement switches sensor modes, also when it fails.
-            owner._refresh_endpoints()
+    def calibration_provides(self):
+        """The calibration levels reached for the selected sensors right now, as a frozenset.
+
+        ``"FR"``: the receivers share a phase and delay reference. ``"FT"``:
+        the transmitters do. ``"R"``: the transmit-to-receive relation of the
+        sensors is known relative to each other. ``"F-delay"``: the delay
+        from every transmitter to every receiver is known. ``"F"``: FR, FT
+        and the delay and phase from every transmitter to every receiver.
+        See :doc:`/calibration-methods`. No hardware is accessed.
+        """
+        return self._pool.calibrations.provides(self)
+
+    def require_calibration(self, levels):
+        """Raise :class:`CalibrationError` unless the selected sensors reach ``levels`` right now.
+
+        ``levels`` joins level names with ``+``, for example ``"FR"`` or
+        ``"FR+FT+F-delay"``. The error names what is missing. A level that
+        cannot apply to the selected sensors, such as ``"FT"`` for sensors
+        that only receive, raises ValueError. The selection need not be one
+        that was calibrated together: measurements of different selections
+        combine when they share sensors. No hardware is accessed.
+        """
+        self._pool.calibrations.require(self, levels)
 
 
 class Aperture(SensorSelection):
@@ -537,7 +546,7 @@ class Pool(SensorSelection):
                 group = replace(group, corrections=tuple(corrections), details={**group.details, "installation_residual": True})
             groups.append(group)
         if isinstance(measured, Calibration):
-            return Calibration(tuple(groups), measured.diagnostics, measured.links)
+            return Calibration(tuple(groups), measured.diagnostics, measured.relations)
         return groups[0]
 
     def _forget_calibration(self, sensors, *, mode=None):
@@ -566,23 +575,21 @@ class Pool(SensorSelection):
         states = {}
         for mode in registered_modes():
             states.update(mode.tracked_states(self))
-        return states
+        # A sensor that left a mode can keep its calibration for a later return. It does not describe the sensor now.
+        roles = getattr(self, "_sensor_roles", {})
+        return {sensor: state for sensor, state in states.items() if roles.get(sensor, state.mode) == state.mode}
 
     def mode_state(self, mode):
         """A dict in which a :class:`Mode <espargos.modes.Mode>` keeps what it needs to remember about this pool."""
         return self._mode_state.setdefault(mode.name, {})
 
-    def _calibrating_mode(self, name):
-        """The mode whose calibration covers sensors in mode ``name``, or None."""
-        return next((mode for mode in registered_modes() if name in mode.calibrates), None)
-
     def _refresh_endpoints(self, tables=None):
         """Tell every open endpoint which sensors are in its mode. Called outside the callback thread."""
         endpoints = [(name, e) for name, e in self._endpoints.items() if getattr(e, "closed", False) is not True]
-        if not endpoints:
-            return
         if tables is None:
             tables = [b.sensor_modes() for b in self.boards]
+        # Remembered so that calibration queries know each sensor's mode without hardware access.
+        self._sensor_roles = {Sensor(b.host, a): mode for b, table in zip(self.boards, tables) for a, mode in enumerate(table)}
         for name, endpoint in endpoints:
             endpoint._sensor_modes_read(get_mode(name).sensor_mode, tables)
 
@@ -671,9 +678,12 @@ class Pool(SensorSelection):
             raise ValueError("timeout must be positive and finite")
         with self._lock:
             self.open()
+            done = set()
             for mode in registered_modes():
-                # Modes that are calibrated together are handled once, by the mode that measures them.
-                if mode.calibrates:
+                # Modes that share one implementation, such as IQ receive and transmit, are handled once.
+                function = type(mode).calibrate_sample_origins
+                if function not in done:
+                    done.add(function)
                     mode.calibrate_sample_origins(self, timeout)
             return self.calibrations
 

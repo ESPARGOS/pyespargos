@@ -79,7 +79,8 @@ def test_groups_sharing_a_sensor_resolve_as_one_reference_and_chain():
     group = joined.resolve(states[:4])
     # The oldest group is the frame: its corrections are kept exactly and its reference names the result.
     assert group.reference_id == left.groups[0].reference_id
-    assert group.method == "joined" and group.sources == (left.groups[0].reference_id, right.groups[0].reference_id)
+    # Every measurement that connects the sensors is a source, including the one that bridges the two groups.
+    assert group.method == "joined" and group.sources == tuple(g.reference_id for g in joined.groups)
     np.testing.assert_allclose(joined.response(states[:2], grid), left.response(states[:2], grid))
     expected = measure(range(6))
     np.testing.assert_allclose(_relative(joined.response(states[:4], grid)), _relative(expected.response(states[:4], grid)), atol=1e-9)
@@ -96,7 +97,8 @@ def test_joining_reports_disagreement_and_needs_the_same_state():
     left = measure([0, 1, 2])
     skewed = Calibration((CalibrationGroup(tuple(SensorCorrection(states[i], 0.3 * i + (0.02 if i == 2 else 0), i * 1e-9) for i in (1, 2, 3)), clock_group=left.groups[0].clock_group),))
     group = left.merge(skewed).resolve(states[:4])
-    assert group.residual["phase_rad"] == pytest.approx(0.01)
+    # The two measurements of sensor 2 against sensor 1 differ by 0.02 rad. Least squares spreads that over the four corrections.
+    assert group.residual["phase_rad"] == pytest.approx(0.005)
 
     relocked = replace(states[2], epoch=4)
     other = Calibration((CalibrationGroup((SensorCorrection(relocked, 0, 0), SensorCorrection(states[3], 0, 0)), clock_group=left.groups[0].clock_group),))

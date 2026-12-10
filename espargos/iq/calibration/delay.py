@@ -7,9 +7,10 @@ import numpy as np
 
 from espargos.calibration import Sensor
 from .capture import _Captures, _grid_origin
-from .tx_rx_delay import TxRxDelayCalibration
+from espargos.calibration import Calibration
 from espargos.iq.tx.control import _rpc, _waveform
 from .pilots import pilots
+from .reference import _map
 from espargos.sensor_calibration import compute_reference_path_delays
 from espargos.iq import control as iq_control
 
@@ -63,8 +64,12 @@ def _group_probe_delay(responses, capture_period, ambiguity):
     return None
 
 
-def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx"):
-    """Measure with calibration probes, then restore the application waveforms."""
+def check(owner, sensors, path, reference_delays_s, method):
+    """Validate a TX–RX delay measurement without changing hardware."""
+    _plan(owner, sensors, path, reference_delays_s, method)
+
+
+def _plan(owner, sensors, path, reference_delays_s, method):
     if method not in ("group", "per_tx"):
         raise ValueError("Choose group or per_tx timing calibration")
     group = method == "group"
@@ -74,8 +79,8 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
     if path != "reference" and reference_delays_s is None:
         raise ValueError("Antenna-path timing requires reference_delays_s for each TX/RX pair")
     boards = owner.boards
-    configs = [iq_control.get_config(b) for b in boards]
-    tx_states = [_rpc(b, "iq/tx") for b in boards]
+    configs = _map(iq_control.get_config, boards)
+    tx_states = _map(lambda b: _rpc(b, "iq/tx"), boards)
     tx = [Sensor(b.host, a) for b, c in zip(boards, configs) for a, mode in enumerate(c["modes"]) if mode == "iq_tx" and Sensor(b.host, a) in sensors]
     rx = [Sensor(b.host, a) for b, c in zip(boards, configs) for a, mode in enumerate(c["modes"]) if mode == "iq_rx" and Sensor(b.host, a) in sensors]
     if not rx or not tx:
@@ -105,14 +110,40 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
         if len(probe_tx) < minimum_tx:
             raise ValueError(f"Group timing needs known paths from at least {minimum_tx} transmitters")
         random.shuffle(probe_tx)
-    calibration = owner._calibrate_sample_origins(timeout)
-    scoped = calibration.select(sensors=rx, direction="rx").merge(calibration.select(sensors=tx, direction="tx"))
-    corrections = {(c.state.sensor, c.state.direction): c for g in scoped.groups for c in g.corrections}
-    if any((a, role) not in corrections for ants, role in [(rx, "rx"), (tx, "tx")] for a in ants):
-        raise ValueError("Calibrate all selected IQ receivers and transmitters first")
-    TxRxDelayCalibration(scoped, {a: 0.0 for a in tx})  # Validate coherent group scope before transmitting.
+    _corrections(owner, rx, tx)
+    return boards, configs, tx_states, tx, rx, board_index, ids, delays, probe_tx, minimum_tx, group, routes
+
+
+def _corrections(owner, rx, tx):
+    """The stored calibration and the corrections in use for these receivers and transmitters, each side in one reference."""
+    calibration = owner.calibrations.snapshot
+    tracked = owner._tracked_states()
+    states = {}
+    for members, role in ((rx, "rx"), (tx, "tx")):
+        for a in members:
+            state = tracked.get(a)
+            if state is None or state.direction != role or not calibration.covers([state]):
+                raise ValueError("Calibrate all selected IQ receivers and transmitters first")
+            states[a, role] = state
+    if len({state.frequency_hz for state in states.values()}) != 1:
+        raise ValueError("TX–RX timing requires one carrier frequency")
+    corrections = {}
+    for members, role in ((rx, "rx"), (tx, "tx")):
+        try:
+            resolved = calibration.resolve([states[a, role] for a in members])
+        except ValueError as error:
+            raise ValueError(f"The selected IQ {'receivers' if role == 'rx' else 'transmitters'} need one calibration reference: {error}") from None
+        corrections.update({(a, role): c for a, c in zip(members, resolved.corrections)})
     if any(corrections[a, "rx"].state.sample_origin_ns is None for a in rx):
         raise ValueError("Timing probes require calibrated RX sample origins")
+    return calibration, corrections
+
+
+def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx", captures=16, simultaneous=1):
+    """Measure with calibration probes, then restore the application waveforms. Returns the measured relations as a Calibration."""
+    boards, configs, tx_states, tx, rx, board_index, ids, delays, probe_tx, minimum_tx, group, routes = _plan(owner, sensors, path, reference_delays_s, method)
+    owner._calibrate_sample_origins(timeout)
+    calibration, corrections = _corrections(owner, rx, tx)
     # A 32 MSa/s pilot can occupy a fractional number of 256-sample RX
     # chunks. Collect whole pilot periods and whole transport chunks.
     periods = {}
@@ -133,10 +164,12 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
     burst_chunks = max(v[2] for v in periods.values()) // 256
     capture = _Captures(boards)
     prepared = set()
-    measured = {}
+    measured, deviation, ambiguities = {}, {}, []
     success = False
     try:
-        for bi, b in enumerate(boards):
+
+        def prepare(bi):
+            b = boards[bi]
             _rpc(b, "iq/tx", {"muted": True, "steering": {"phase_deg": [0] * 8, "delay_samples": [0] * 8}})
             decimation = 1 if any(a.host == b.host for a in rx) else configs[bi]["adc_decimation"]
             iq_control.set_config(
@@ -145,29 +178,61 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
                     "adc_decimation": decimation,
                     "rf_switch": routes[path],
                     "receivers": [{"antid": a.index, "rx_gain": 24, "gain_mode": "manual"} for a in rx if a.host == b.host],
-                    "trigger": {"mode": "interval", "interval_chunks": 8192, "burst_chunks": burst_chunks},
+                    # Bursts of up to four chunks fit the uplink at twice the capture rate.
+                    "trigger": {"mode": "interval", "interval_chunks": 4096 if burst_chunks <= 4 else 8192, "burst_chunks": burst_chunks},
                 },
             )
+
+        _map(prepare, range(len(boards)))
+        # Transmitters with equal waveform lengths can share a capture, also across boards: each then
+        # sends its own comb of every eighth tone instead of all tones. A comb repeats its impulse
+        # response eight times within the pilot period, which can be shorter than the hardware delay.
+        # The first transmitter of each kind is therefore measured alone on all tones, and the
+        # others are placed on the repetition nearest to it.
+        batches = []
+        anchors = {}
         for transmitter in probe_tx:
             bi = board_index[transmitter.host]
-            b = boards[bi]
-            length = tx_states[bi]["sensors"][transmitter.index]["samples"]
-            prepared.add(transmitter)
-            _waveform(b, {"type": "calibration", "samples": length, "amplitude": 0.25, "pilot_mask": 255, "pilot_samples": periods[transmitter][0], "antennas": [transmitter.index]}, timeout, wait=capture.wait)
-            _rpc(b, "iq/tx", {"muted": False, "transmitters": [{"antid": a, "amplitude": 1 if a == transmitter.index else 0, "output": path, "rf_gain": {"a": 0, "b": 0}} for a in range(8)]})
-            capture.wait(b, lambda s: abs(s["sensors"][transmitter.index]["applied_amplitude"] - 1) < 1e-6, timeout)
-            board_generations = [iq_control.get_config(b)["config_generation"] for b in boards]
+            key = (tx_states[bi]["sensors"][transmitter.index]["samples"], periods[transmitter])
+            shared = not group and simultaneous > 1 and key in anchors
+            if shared and batches[-1][0] == key and batches[-1][1][0] is not anchors[key] and len(batches[-1][1]) < simultaneous:
+                batches[-1][1].append(transmitter)
+            else:
+                anchors.setdefault(key, transmitter)
+                batches.append((key, [transmitter]))
+        for (length, (period, rx_period, capture_period)), members in batches:
+            dense = len(members) == 1
+            prepared.update(members)
+            # Several transmitters add up at the receivers. Their level is lowered to keep the sum in range.
+            level = min(0.25, 0.4 / math.sqrt(len(members)))
+            emitting = sorted({board_index[a.host] for a in members})
+
+            def start(bi):
+                b = boards[bi]
+                request = {"type": "calibration", "samples": length, "amplitude": level, "pilot_samples": period}
+                active = [a.index for a in members if a.host == b.host]
+                if len(emitting) == 1:
+                    # The comb of a transmitter follows its position in the list.
+                    _waveform(b, {**request, "pilot_mask": 255 if dense else 0, "antennas": active}, timeout, wait=capture.wait)
+                else:
+                    # Combs are numbered across the boards, so each transmitter is given its own.
+                    for slot, a in enumerate(members):
+                        if a.host == b.host:
+                            _waveform(b, {**request, "pilot_mask": 1 << slot, "antennas": [a.index]}, timeout, wait=capture.wait)
+                _rpc(b, "iq/tx", {"muted": False, "transmitters": [{"antid": a, "amplitude": 1 if a in active else 0, "output": path, "rf_gain": {"a": 0, "b": 0}} for a in range(8)]})
+                capture.wait(b, lambda s: all(abs(s["sensors"][a]["applied_amplitude"] - 1) < 1e-6 for a in active), timeout)
+
+            _map(start, emitting)
+            board_generations = _map(lambda b: iq_control.get_config(b)["config_generation"], boards)
             generations = {i: board_generations[i // 8] for i in ids}
             # Discard buffered captures from before the pilot started.
             # The short pilot repeats without changing the replay buffer length.
-            period, rx_period, capture_period = periods[transmitter]
-            active_ids = [i for r, i in zip(rx, ids) if (transmitter, r) in delays]
+            active_ids = [i for r, i in zip(rx, ids) if any((t, r) in delays for t in members)]
             settled = capture.collect(active_ids, capture_period, 2, timeout, generations, allow_missing=group)
-            frames = capture.collect(list(settled), capture_period, 16, timeout, generations, allow_missing=group)
-            bins, spectrum, _ = pilots(period, peak=128, mask=255)[0]
-            capture_bins = bins * (capture_period // rx_period)
+            frames = capture.collect(list(settled), capture_period, captures, timeout, generations, allow_missing=group)
+            models = pilots(period, peak=128, mask=255) if dense else pilots(period, peak=128)
             frequencies = np.fft.fftfreq(capture_period, 1 / 80e6)
-            responses = []
+            received = {}
             for receiver, i in zip(rx, ids):
                 if i not in frames:
                     continue
@@ -185,38 +250,65 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
                     if group:
                         continue
                     raise ValueError("Timing calibration clips the receiver")
-                h = np.zeros(z.shape, complex)
-                h[:, capture_bins % capture_period] = np.fft.fft(z, axis=-1)[:, capture_bins % capture_period] / spectrum[bins % period]
-                h *= correction.response(correction.state.frequency_hz + frequencies) * np.exp(-2j * np.pi * frequencies * shift_s)
-                h *= np.exp(2j * np.pi * frequencies * delays[transmitter, receiver])
-                responses.append(h)
-            _rpc(b, "iq/tx", {"muted": True})
-            ambiguity = rx_period / 80e6
-            if group:
-                delay = _group_probe_delay(responses, capture_period, ambiguity)
-                if delay is not None:
+                received[receiver] = np.fft.fft(z, axis=-1) * correction.response(correction.state.frequency_hz + frequencies) * np.exp(-2j * np.pi * frequencies * shift_s)
+            _map(lambda bi: _rpc(boards[bi], "iq/tx", {"muted": True}), emitting)
+            # A comb of every eighth tone repeats its impulse response eight times within the pilot period.
+            ambiguity = rx_period / 80e6 / (1 if dense else 8)
+            ambiguities.append(rx_period / 80e6)
+            for slot, transmitter in enumerate(members):
+                bins, spectrum, _ = models[slot]
+                capture_bins = bins * (capture_period // rx_period)
+                responses = []
+                for receiver in rx:
+                    if receiver not in received or (transmitter, receiver) not in delays:
+                        continue
+                    h = np.zeros(received[receiver].shape, complex)
+                    h[:, capture_bins % capture_period] = received[receiver][:, capture_bins % capture_period] / spectrum[bins % period]
+                    h *= np.exp(2j * np.pi * frequencies * delays[transmitter, receiver])
+                    responses.append(h)
+                if group:
+                    delay = _group_probe_delay(responses, capture_period, ambiguity)
+                    if delay is not None:
+                        measured[transmitter] = delay
+                    cluster = _delay_cluster(list(measured.values()), ambiguity)
+                    support = len(cluster)
+                    dissent = len(measured) - support
+                    if support >= minimum_tx and support > dissent:
+                        logging.getLogger(__name__).info("Group range zero: %d TX agree after probing %d of %d", support, len(prepared), len(tx))
+                        measured = dict.fromkeys(tx, float(np.median(cluster) % ambiguity))
+                        break
+                    # Even unanimous remaining probes cannot rescue this measurement.
+                    remaining = len(probe_tx) - len(prepared)
+                    if support + remaining < minimum_tx or support + remaining <= dissent:
+                        raise ValueError(f"No common TX–RX delay: {support} agreeing TXs, {len(measured)} usable, {len(prepared)} probed")
+                else:
+                    first, second = np.asarray(responses).reshape(len(responses), 2, captures // 2, capture_period).mean(axis=2).transpose(1, 0, 2)
+                    delay, checked = _delay(first, 80e6) % ambiguity, _delay(second, 80e6) % ambiguity
+                    if abs((checked - delay + ambiguity / 2) % ambiguity - ambiguity / 2) > 1 / 80e6:
+                        raise ValueError("TX–RX timing changed between reference captures")
+                    if not dense:
+                        nearby = measured[anchors[length, (period, rx_period, capture_period)]]
+                        delay = nearby + (delay - nearby + ambiguity / 2) % ambiguity - ambiguity / 2
                     measured[transmitter] = delay
-                cluster = _delay_cluster(list(measured.values()), ambiguity)
-                support = len(cluster)
-                dissent = len(measured) - support
-                if support >= minimum_tx and support > dissent:
-                    logging.getLogger(__name__).info("Group range zero: %d TX agree after probing %d of %d", support, len(prepared), len(tx))
-                    measured = dict.fromkeys(tx, float(np.median(cluster) % ambiguity))
-                    break
-                # Even unanimous remaining probes cannot rescue this measurement.
-                remaining = len(probe_tx) - len(prepared)
-                if support + remaining < minimum_tx or support + remaining <= dissent:
-                    raise ValueError(f"No common TX–RX delay: {support} agreeing TXs, {len(measured)} usable, {len(prepared)} probed")
+                    deviation[transmitter] = abs((checked - delay + ambiguity / 2) % ambiguity - ambiguity / 2) / 2
             else:
-                first, second = np.asarray(responses).reshape(len(rx), 2, 8, capture_period).mean(axis=2).transpose(1, 0, 2)
-                delay, checked = _delay(first, 80e6) % ambiguity, _delay(second, 80e6) % ambiguity
-                if abs((checked - delay + ambiguity / 2) % ambiguity - ambiguity / 2) > 1 / 80e6:
-                    raise ValueError("TX–RX timing changed between reference captures")
-                measured[transmitter] = delay
-        final = [_rpc(b, "iq/tx") for b in boards]
+                continue
+            break
+        final = _map(lambda b: _rpc(b, "iq/tx"), boards)
         if any((s["boot_id"], s["origin_ns"]) != (v["boot_id"], v["origin_ns"]) for old, new in zip(tx_states, final) for s, v in zip(old["sensors"], new["sensors"])):
             raise RuntimeError("Sensor restarted during timing calibration")
-        result = TxRxDelayCalibration(scoped, measured)
+        # The corrections in use relate each measured delay to the chains of the transmitter and one receiver.
+        states = {a: corrections[a, "tx"].state for a in measured}
+        relations = calibration.tx_rx_relations(
+            {states[a]: delay for a, delay in measured.items()},
+            [corrections[a, "rx"].state for a in rx],
+            period_s=min(ambiguities),
+            stds_s={states[a]: max(deviation.get(a, 0.0), 20e-12) for a in measured},
+            method=f"iq-tx-rx-{method}",
+        )
+        # Receiving at another rate for the measurement restarts capture on another clock tick once the rate is restored.
+        rate_changed = any(configs[board_index[a.host]]["adc_decimation"] != 1 for a in rx)
+        result = Calibration(relations=relations, diagnostics={"method": f"iq-tx-rx-{method}", "path": path, "delays_s": {a: float(v) for a, v in measured.items()}, "rate_changed": rate_changed})
         success = True
         return result
     finally:
@@ -229,21 +321,77 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
                 errors.append(error)
 
         # Try every board even if one fails. Keep TX muted if restoration fails.
-        for bi, b in enumerate(boards):
+        def restore(bi):
+            b = boards[bi]
             attempt(_rpc, b, "iq/tx", {"muted": True})
+            # Transmitters with the same replay length are restored together.
+            lengths = {}
             for transmitter in prepared:
                 if transmitter.host == b.host:
-                    attempt(_waveform, b, {"type": "restore", "samples": tx_states[bi]["sensors"][transmitter.index]["samples"], "antennas": [transmitter.index]}, timeout, wait=capture.wait)
+                    lengths.setdefault(tx_states[bi]["sensors"][transmitter.index]["samples"], []).append(transmitter.index)
+            for length, antennas in lengths.items():
+                attempt(_waveform, b, {"type": "restore", "samples": length, "antennas": sorted(antennas)}, timeout, wait=capture.wait)
             keys = ("antid", "output", "amplitude", "rf_gain")
             attempt(_rpc, b, "iq/tx", {"steering": tx_states[bi]["steering"], "transmitters": [{k: s[k] for k in keys} for s in tx_states[bi]["sensors"]]})
             attempt(iq_control.set_config, b, {k: configs[bi][k] for k in ("rf_switch", "receivers", "trigger", "adc_decimation")})
+
+        _map(restore, range(len(boards)))
         attempt(capture.close)
         if success and not errors:
-            for b, state in zip(boards, tx_states):
-                attempt(_rpc, b, "iq/tx", {"muted": state["muted"]})
-                if errors:
-                    break
+            _map(lambda pair: attempt(_rpc, pair[0], "iq/tx", {"muted": pair[1]["muted"]}), zip(boards, tx_states))
         if errors:
-            for b in boards:
-                attempt(_rpc, b, "iq/tx", {"muted": True})
+            _map(lambda b: attempt(_rpc, b, "iq/tx", {"muted": True}), boards)
             raise ExceptionGroup("Could not restore settings after TX–RX delay calibration", errors)
+
+
+_TICK_S = 1 / 80e6
+
+
+def tick_slips(delays_s, *, tolerance_s=2.5e-9):
+    """Transmitters whose TX–RX delay is whole sample-clock ticks away from the others.
+
+    ``delays_s`` maps transmitters of one transmit calibration to the delay
+    that remained to the receivers. They should all be equal. A replay that
+    started one tick off the reported origin shows as a delay that differs
+    from the rest by a multiple of 12.5 ns. Returns ``{transmitter: seconds}``
+    with that multiple, relative to the largest group of transmitters that
+    agree (the earliest one if two are equally large). Nothing is returned
+    unless every transmitter is within the tolerance of a whole number of
+    ticks from that group: other disagreements are not tick slips.
+    """
+    if len(delays_s) < 3:
+        return {}
+    values = np.array(list(delays_s.values()))
+    members = [np.abs(values - value) <= tolerance_s for value in values]
+    best = max(range(len(values)), key=lambda i: (members[i].sum(), -values[i]))
+    if members[best].sum() < 2:
+        return {}
+    deviation = values - np.mean(values[members[best]])
+    ticks = np.rint(deviation / _TICK_S)
+    if np.any(np.abs(deviation - ticks * _TICK_S) > tolerance_s) or np.any(np.abs(ticks) > 4):
+        return {}
+    return {a: float(k * _TICK_S) for a, k in zip(delays_s, ticks) if k}
+
+
+def repair_tick_slips(owner, slips, timeout):
+    """Move the transmit corrections of ``{transmitter: seconds}`` earlier by that time, on the sensors and in the store."""
+    tracked = owner._tracked_states()
+    shifts = {tracked[a]: -slip for a, slip in slips.items()}
+    owner.calibrations.update(lambda current: current.shifted(shifts))
+    updated = owner.calibrations.snapshot
+    capture = _Captures(owner.boards)
+    try:
+        for b in owner.boards:
+            members = [a for a in slips if a.host == b.host]
+            if not members:
+                continue
+            state = _rpc(b, "iq/tx")
+            correction = {k: list(v) for k, v in state["calibration"].items()}
+            for a in members:
+                correction["delay_samples"][a.index] = updated.correction(tracked[a]).delay_s * tracked[a].sample_rate_hz
+            _rpc(b, "iq/tx", {"calibration": correction})
+            steering = state["steering"]
+            capture.wait(b, lambda s: all(abs(s["sensors"][a.index]["delay_samples"] - correction["delay_samples"][a.index] - steering["delay_samples"][a.index]) < 1e-3 for a in members), timeout)
+    finally:
+        capture.close()
+    return updated

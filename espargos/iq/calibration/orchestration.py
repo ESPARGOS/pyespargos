@@ -91,23 +91,18 @@ def calibrate(pool, *, method="monitor", path="reference", scope=None, **kwargs)
         raise
 
 
-def check_options(options):
-    method, path = options["iq_tx"]["method"], options["iq_tx"]["path"]
-    if method not in ("monitor", "reciprocity") or path not in ("reference", "antenna_l", "antenna_r"):
-        raise ValueError("Unknown TX calibration method or signal path")
-    if method == "monitor" and path != "reference":
-        raise ValueError("Monitor calibration requires the reference path")
+def plan(context, sensors, method=None, path="reference", **options):
+    """Validate an IQ RX/TX measurement of ``sensors`` and return the function that performs it.
 
-
-def plan(context, sensors):
-    """Validate an IQ RX/TX measurement of ``sensors`` and return the function that performs it."""
+    ``method`` is ``None`` for receivers alone, or the transmitter method
+    ``"monitor"`` or ``"reciprocity"``. ``options`` go to that measurement.
+    """
     from .scope import CalibrationScope
 
     owner, roles = context.pool, context.roles
-    method, path = context.options["iq_tx"]["method"], context.options["iq_tx"]["path"]
     selected = set(sensors)
-    tx_states = [_rpc(b, "iq/tx") for b in owner.boards]
-    configs = [iq_control.get_config(b) for b in owner.boards]
+    tx_states = _map(lambda b: _rpc(b, "iq/tx"), owner.boards)
+    configs = _map(iq_control.get_config, owner.boards)
     keys, rates = [], set()
     for bi, (board, config) in enumerate(zip(owner.boards, configs)):
         if "iq_tx" in config["modes"] and any(a.host == board.host for a in selected) and any(s.get("stream_session") or s.get("steer_active_beams") for s in tx_states[bi]["sensors"]):
@@ -123,6 +118,8 @@ def plan(context, sensors):
     # The measurement re-locks its sensors, so it cannot extend a group it only partly covers.
     owner.calibrations.snapshot._check_replacement(keys)
     transmitters = [a for a in sensors if roles[a] == "iq_tx"]
+    if method is not None and not transmitters:
+        raise ValueError("No sensor in iq_tx mode is selected")
     if transmitters and method == "reciprocity" and len(transmitters) < 2:
         raise ValueError("Reciprocity calibration requires at least two selected IQ transmitters")
     centers = {frequency for _, _, frequency in keys}
@@ -136,7 +133,7 @@ def plan(context, sensors):
         cables = owner.reference_cables
         try:
             if transmitters:
-                measured = calibrate(receiver, method=method, path=path, scope=scope, **cables)
+                measured = calibrate(receiver, method=method, path=path, scope=scope, **cables, **options)
             else:
                 receiver._sync(center_hz=next(iter(centers)), scope=scope, publish=False, **cables)
                 measured = snapshot(receiver, scope=scope)

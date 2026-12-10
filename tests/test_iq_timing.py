@@ -1,8 +1,7 @@
 import numpy as np
 import pytest
 
-from espargos.calibration import Sensor, Calibration, CalibrationGroup, CalibrationState, SensorCorrection
-from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
+from espargos.calibration import Sensor, Calibration, CalibrationError, CalibrationGroup, CalibrationState, Relation, SensorCorrection
 
 
 def calibration():
@@ -16,20 +15,32 @@ def response(delay):
     return h
 
 
-def test_reference_delay_is_removed_without_waveform_assumptions():
-    result = TxRxDelayCalibration.from_reference(calibration(), measured_delay_s=52e-9, reference_delay_s=12e-9)
-    assert list(result.delays_s.values()) == [pytest.approx(40e-9)]
+def states(cal):
+    return [g.corrections[0].state for g in cal.groups]
 
 
-@pytest.mark.parametrize("measured,reference", [(float("nan"), 0), (0, float("inf")), (0, -1)])
-def test_invalid_reference_delay(measured, reference):
+def test_a_measured_delay_is_stored_as_a_relation_and_read_back():
+    cal = calibration()
+    rx, tx = states(cal)
+    linked = cal.merge(Calibration(relations=cal.tx_rx_relations({tx: 52e-9 - 12e-9}, [rx])))
+    assert linked.tx_rx_offset(tx, [rx]) == (pytest.approx(40e-9), None)
+    assert linked.provides([rx, tx]) == {"FR", "FT", "F-delay"}
+
+
+@pytest.mark.parametrize("delay", [float("nan"), float("inf")])
+def test_invalid_delay(delay):
+    rx, tx = states(calibration())
     with pytest.raises(ValueError):
-        TxRxDelayCalibration.from_reference(calibration(), measured_delay_s=measured, reference_delay_s=reference)
+        Relation.tx_rx(tx, rx, delay)
 
 
-def test_timing_requires_coherent_rx_and_tx_groups():
-    with pytest.raises(ValueError):
-        TxRxDelayCalibration.from_reference(calibration().select(direction="rx"), measured_delay_s=0)
+def test_timing_requires_calibrated_receivers_and_a_measurement():
+    cal = calibration()
+    rx, tx = states(cal)
+    with pytest.raises(KeyError):
+        cal.select(direction="tx").tx_rx_relations({tx: 0.0}, [rx])
+    with pytest.raises(CalibrationError, match="No TX–RX measurement"):
+        cal.tx_rx_offset(tx, [rx])
 
 
 def test_internal_probe_delay_fit():
@@ -41,14 +52,6 @@ def test_internal_probe_delay_fit():
             h = np.exp(-2j * np.pi * frequencies * expected)
             measured = _delay(h, 80e6) * 80e6
             assert abs((measured - expected + samples / 2) % samples - samples / 2) < 0.003
-
-
-def test_per_transmitter_delay_correction():
-    cal = calibration()
-    tx = cal.select(direction="tx").groups[0].corrections[0].state.sensor
-    result = TxRxDelayCalibration(cal, {tx: 23e-9})
-    f = np.array([-20e6, 0, 20e6])
-    np.testing.assert_allclose(result.correction(tx, f) * np.exp(-2j * np.pi * f * 23e-9), 1)
 
 
 def test_internal_probe_rejects_silence():
@@ -66,11 +69,10 @@ def test_timing_survives_split_groups_from_the_same_measurement():
     extra = replace(rx.corrections[0], state=replace(rx.corrections[0].state, sensor=Sensor("board", 2)))
     rx = replace(rx, corrections=(*rx.corrections, extra))
     original = Calibration((rx, tx))
-    timing = TxRxDelayCalibration.from_reference(original, measured_delay_s=10e-9)
-    split = Calibration((replace(rx, corrections=rx.corrections[:1]), replace(rx, corrections=rx.corrections[1:]), tx))
-    updated = timing.for_calibration(split)
-    assert updated.delays_s == timing.delays_s
-    assert len(updated.calibration.select(direction="rx").groups[0].corrections) == 2
+    relations = original.tx_rx_relations({tx.corrections[0].state: 10e-9}, rx.states)
+    # The same corrections stored as two groups plus a measurement that connects them.
+    split = Calibration((replace(rx, corrections=rx.corrections[:1]), replace(rx, corrections=rx.corrections[1:]), rx, tx), relations=relations)
+    assert split.tx_rx_offset(tx.corrections[0].state, rx.states)[0] == pytest.approx(10e-9)
 
 
 def test_capture_cleanup_attempts_all_subscriptions():
@@ -145,7 +147,8 @@ def test_timing_failure_restores_every_board_and_keeps_tx_muted(restore_failure)
     if restore_failure:
         boards[0].iq.set_config.side_effect = RuntimeError("restore failed")
     owner = Mock(boards=boards, reference_cables={"cable_lengths": None, "cable_velocity_factors": None})
-    owner._calibrate_sample_origins.return_value = calibration()
+    owner.calibrations.snapshot = calibration()
+    owner._tracked_states.return_value = {state.sensor: state for state in states(calibration())}
     state = {"muted": False, "steering": {}, "sensors": [dict(antid=i, samples=256, output="antenna_r", amplitude=1, rf_gain={"a": 0, "b": 0}) for i in range(8)]}
     calls = []
 
@@ -204,3 +207,51 @@ def test_group_probe_rejects_loud_reflection_and_unstable_links():
     delay = _group_probe_delay(paths, 256, 256 / 80e6)
     assert delay == pytest.approx(100.5e-9, abs=0.1e-9)
     assert _group_probe_delay([frames(100), frames(150)], 256, 256 / 80e6) is None
+
+
+def test_tick_slips_are_found_relative_to_the_largest_agreeing_group():
+    from espargos.iq.calibration.delay import tick_slips
+
+    tick = 12.5e-9
+    names = "abcd"
+    assert tick_slips(dict(zip(names, [969.1e-9, 969.2e-9, 968.9e-9 + tick, 968.6e-9]))) == {"c": tick}
+    assert tick_slips(dict(zip(names, [969.1e-9 - tick, 969.2e-9, 968.9e-9, 968.6e-9 + 2 * tick]))) == {"a": -tick, "d": 2 * tick}
+    # Two against two: the earlier pair is kept.
+    assert tick_slips(dict(zip(names, [969.1e-9, 969.2e-9 + tick, 968.9e-9 + tick, 968.6e-9]))) == {"b": tick, "c": tick}
+    # Agreement, too few transmitters, or a disagreement that is not a whole tick: nothing to repair.
+    assert tick_slips(dict(zip(names, [969.1e-9, 969.2e-9, 968.9e-9, 968.6e-9]))) == {}
+    assert tick_slips({"a": 969e-9, "b": 969e-9 + tick}) == {}
+    assert tick_slips(dict(zip(names, [969.1e-9, 969.2e-9, 968.9e-9 + 6e-9, 968.6e-9]))) == {}
+
+
+def test_shifted_moves_stored_delays_and_leaves_relations():
+    cal = calibration()
+    rx, tx = states(cal)
+    linked = cal.merge(Calibration(relations=cal.tx_rx_relations({tx: 40e-9}, [rx])))
+    moved = linked.shifted({tx: -12.5e-9})
+    assert moved.correction(tx).delay_s == pytest.approx(-12.5e-9) and moved.relations == linked.relations
+    assert moved.tx_rx_offset(tx, [rx])[0] == pytest.approx(27.5e-9)
+
+
+def test_calibration_holds_an_interval_trigger_in_place_of_a_signal_trigger():
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from espargos.calibration import Sensor
+    from espargos.iq.procedures import IQMonitor, IQReference, IQTxRxLink, _steady_capture
+
+    signal = {"mode": "signal", "threshold": 64, "antennas": [0], "capture_chunks": 56}
+    boards = [SimpleNamespace(host=name) for name in ("a", "b", "c")]
+    configs = {
+        "a": {"modes": ["iq_rx"] * 8, "trigger": signal},
+        "b": {"modes": ["iq_rx"] * 8, "trigger": {"mode": "interval", "interval_chunks": 16384, "burst_chunks": 4}},
+        "c": {"modes": ["iq_rx"] * 8, "trigger": signal},
+    }
+    context = SimpleNamespace(pool=SimpleNamespace(boards=boards))
+    with patch("espargos.iq.control.get_config", side_effect=lambda b: configs[b.host]), patch("espargos.iq.control.set_config") as set_config:
+        # Board "c" has no selected sensor and keeps its trigger.
+        with _steady_capture(context, (Sensor("a", 0), Sensor("b", 0))):
+            assert [(c.args[0].host, c.args[1]["trigger"]["mode"]) for c in set_config.call_args_list] == [("a", "interval")]
+        assert [(c.args[0].host, c.args[1]["trigger"]) for c in set_config.call_args_list[1:]] == [("a", signal)]
+    # All IQ procedures share the session, so one calibrate() call enters it once.
+    assert IQReference.session is IQMonitor.session is IQTxRxLink.session

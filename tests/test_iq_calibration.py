@@ -8,9 +8,8 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from espargos.calibration import Sensor, SensorCorrection, Calibration, CalibrationGroup, CalibrationState
+from espargos.calibration import Sensor, SensorCorrection, Calibration, CalibrationGroup, CalibrationState, CalibrationError
 from espargos.iq.calibration.scope import CalibrationScope
-from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
 
 
 class CalibrationTests(unittest.TestCase):
@@ -26,12 +25,6 @@ class CalibrationTests(unittest.TestCase):
             self.result.response([replace(self.states[0], epoch=11)], [2.4e9])
         with self.assertRaises(ValueError):
             self.result.response(self.states, [[2.4e9]])
-
-    def test_delay_response_leaves_carrier_phase_unchanged(self):
-        tx = replace(self.states[0], mode="iq_tx")
-        calibration = self.result.merge(Calibration((CalibrationGroup((SensorCorrection(tx, 0, 0),)),)))
-        delay = TxRxDelayCalibration(calibration, {tx.sensor: 25e-9})
-        np.testing.assert_allclose(delay.response(tx.sensor, [2.4e9, 2.41e9]), [1, 1j], atol=1e-14)
 
     def test_partial_remeasurement_joins_and_iq_preflight_rejects_it(self):
         updated = Calibration((CalibrationGroup((SensorCorrection(self.states[0], 0.2, 1e-9),)),))
@@ -60,10 +53,12 @@ class CalibrationTests(unittest.TestCase):
     def test_remeasurement_invalidates_dependent_timing(self):
         tx = replace(self.states[0], mode="iq_tx")
         calibrated = self.result.merge(Calibration((CalibrationGroup((SensorCorrection(tx, 0, 0),)),)))
-        timing = TxRxDelayCalibration(calibrated, {tx.sensor: 1e-9})
-        newer = Calibration((CalibrationGroup(self.result.groups[0].corrections),))
-        with self.assertRaisesRegex(ValueError, "original calibration groups"):
-            timing.for_calibration(calibrated.merge(newer))
+        calibrated = calibrated.merge(Calibration(relations=calibrated.tx_rx_relations({tx: 1e-9}, self.states)))
+        self.assertEqual(len(calibrated.relations), 1)
+        # Measuring the receiver of the relation again in a new state ends the relation.
+        relocked = [replace(state, epoch=state.epoch + 1) for state in self.states]
+        newer = Calibration((CalibrationGroup(tuple(SensorCorrection(state, 0, 0) for state in relocked)),))
+        self.assertEqual(calibrated.merge(newer).relations, ())
 
     def test_pool_rejects_overlap_before_acquisition(self):
         from espargos.pool import SensorSelection
@@ -92,13 +87,13 @@ class CalibrationTests(unittest.TestCase):
         tx.owner._phase_delay_calibration = separate
         signals = TXSignals(tx)
         signals._items = [TXSignal(signals, _SignalSettings(CW(), 0.1, tuple(s.sensor for s in states), Bartlett(Beamspace.from_coordinates(0, 0))))]
-        with self.assertRaisesRegex(ValueError, "independent calibration references"):
+        with self.assertRaisesRegex(CalibrationError, "FT: the transmitting sensors have no common reference"):
             signals._check_beam_calibration()
         tx.owner._phase_delay_calibration = Calibration((CalibrationGroup(tuple(g.corrections[0] for g in separate.groups)),))
         signals._check_beam_calibration()
         tx.owner._phase_delay_calibration = Calibration()
         signals._check_beam_calibration(preparing=True)
-        with self.assertRaises(KeyError):
+        with self.assertRaisesRegex(CalibrationError, "no transmit calibration for array/0, array/1"):
             signals._check_beam_calibration()
 
 

@@ -8,6 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "demos/iq/transmit-beamforming"))
 from PyQt6.QtWidgets import QApplication
 from controller import IQTxController
+import espargos
 from espargos import Pool
 
 
@@ -68,9 +69,9 @@ class TransmitBeamUITests(unittest.TestCase):
         self.assertEqual(c.data["output"], "antenna_r")
         c.flush()  # Start the monitor first.
         c.flush()
-        c.session.calibrate.assert_called_once_with(iq_tx={"method": "monitor", "path": "reference"})
+        c.session.calibrate.assert_called_once_with(espargos.IQMonitor())
         calls = c.session.mock_calls
-        self.assertLess(calls.index(unittest.mock.call.calibrate(iq_tx={"method": "monitor", "path": "reference"})), calls.index(unittest.mock.call.mute(False)))
+        self.assertLess(calls.index(unittest.mock.call.calibrate(espargos.IQMonitor())), calls.index(unittest.mock.call.mute(False)))
         self.assertTrue(c.data["playing"])
         self.assertFalse(c.data["calibrating"])
 

@@ -103,17 +103,20 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
         """Measure each sensor's TX–RX delay over the reference network, with a typical value as the fallback."""
         offsets = np.full(self.sensor_count, 1080e-9)
         try:
-            timing = self.pool.calibrate_tx_rx_delay()
+            self.pool.calibrate(espargos.WiFiTxRxLink())
         except Exception as error:
             self.logger.warning(f"TX-RX delay calibration failed, using a typical delay: {error}")
         else:
             shape = self.receiver.shape
             for board_index, board in enumerate(self.pool.boards):
                 for sensor_index in range(espargos.constants.ANTENNAS_PER_BOARD):
-                    delay = timing.delays_s.get(espargos.Sensor(board.host, sensor_index))
-                    if delay is not None:
-                        position = (board_index, *board.revision.sensor_index_to_row_col(sensor_index))
-                        offsets[np.ravel_multi_index(position, shape)] = delay
+                    try:
+                        # The delay that remains from this sensor's transmitter to the calibrated receivers.
+                        delay = self.pool.calibrations.tx_rx_delay(espargos.Sensor(board.host, sensor_index), self.pool)
+                    except espargos.CalibrationError:
+                        continue
+                    position = (board_index, *board.revision.sensor_index_to_row_col(sensor_index))
+                    offsets[np.ravel_multi_index(position, shape)] = delay
         self._tx_offsets_s = offsets
 
     @PyQt6.QtCore.pyqtSlot()

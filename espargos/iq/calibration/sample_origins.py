@@ -10,6 +10,7 @@ import numpy as np
 
 from espargos.calibration import Sensor, CalibrationState
 from .capture import _Captures
+from .reference import _map
 from espargos.iq.tx.control import _rpc
 from espargos.iq.rx.packet import IQ_SYNC_INFO_GRID_SYNCED, IQ_SYNC_INFO_FIRE_TIME_VALID
 from espargos.iq import control as iq_control
@@ -18,8 +19,8 @@ from espargos.iq import control as iq_control
 def calibrate_sample_origins(owner, timeout):
     """Read sample start times and update the stored RX/TX corrections."""
     boards = owner.boards
-    configs = [iq_control.get_config(b) for b in boards]
-    before = [_rpc(b, "iq/tx") for b in boards]
+    configs = _map(iq_control.get_config, boards)
+    before = _map(lambda b: _rpc(b, "iq/tx"), boards)
     calibration = owner._phase_delay_calibration
     known = {(c.state.sensor, c.state.direction) for g in calibration.groups for c in g.corrections}
     receivers = [(bi, a) for bi, (b, config) in enumerate(zip(boards, configs)) for a, mode in enumerate(config["modes"]) if mode == "iq_rx" and (Sensor(b.host, a), "rx") in known]
@@ -28,13 +29,17 @@ def calibrate_sample_origins(owner, timeout):
     changed = []
     try:
         generations = {}
-        for bi in sorted({bi for bi, _ in receivers}):
+
+        def trigger(bi):
             changed.append(bi)
             iq_control.set_config(boards[bi], {"trigger": {"mode": "interval", "interval_chunks": 2048, "burst_chunks": 1}})
-            generation = iq_control.get_config(boards[bi])["config_generation"]
+            return iq_control.get_config(boards[bi])["config_generation"]
+
+        receiving = sorted({bi for bi, _ in receivers})
+        for bi, generation in zip(receiving, _map(trigger, receiving)):
             generations.update({8 * bi + a: generation for j, a in receivers if j == bi})
         packets = capture.collect(list(generations), 256, 1, timeout, generations)
-        after = [_rpc(b, "iq/tx") for b in boards]
+        after = _map(lambda b: _rpc(b, "iq/tx"), boards)
         rebooted = {Sensor(b.host, a) for bi, b in enumerate(boards) for a in range(8) if before[bi]["sensors"][a]["boot_id"] != after[bi]["sensors"][a]["boot_id"]}
         # A reboot invalidates both RX and TX calibration, even if one is inactive.
         for g in calibration.groups:
@@ -77,7 +82,7 @@ def calibrate_sample_origins(owner, timeout):
                     timeout,
                 )
         # Check for a restart while the TX corrections were being applied.
-        final = [_rpc(b, "iq/tx") for b in boards]
+        final = _map(lambda b: _rpc(b, "iq/tx"), boards)
         if any((x["boot_id"], x["origin_ns"]) != (y["boot_id"], y["origin_ns"]) for old, new in zip(after, final) for x, y in zip(old["sensors"], new["sensors"])):
             raise RuntimeError("Sensor restarted while transferring calibration")
 
@@ -116,11 +121,14 @@ def calibrate_sample_origins(owner, timeout):
         raise
     finally:
         errors = []
-        for bi in changed:
+
+        def restore(bi):
             try:
                 iq_control.set_config(boards[bi], {"trigger": configs[bi]["trigger"]})
             except Exception as error:
                 errors.append(error)
+
+        _map(restore, list(changed))
         try:
             capture.close()
         except Exception as error:

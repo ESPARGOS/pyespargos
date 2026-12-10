@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import numpy as np
 
+import espargos
 from espargos import (
     Board,
     BLEPacket,
@@ -442,7 +443,7 @@ class CalibrationTests(unittest.TestCase):
             phase = BLEPhase(np.exp(1j * ref_phase), np.ones(receiver.shape), np.ones(receiver.shape, bool))
             with patch("espargos.ble.calibration.align_packet_iq", return_value=SimpleNamespace(phase=lambda: phase)) as estimate, patch("espargos.ble.calibration.channel_response", return_value=reference_response(phase)):
                 producer.start()
-                calibration = pool.calibrate(ble=dict(samples=3, timeout=2))
+                calibration = pool.calibrate(espargos.BLEReference(samples=3, timeout=2))
                 producer.join()
             self.assertEqual(estimate.call_count, 3)
             self.assertTrue(calibrated(receiver))
@@ -512,10 +513,10 @@ class CalibrationTests(unittest.TestCase):
             receiver = pool.ble
             pool.start_processing()
             with self.assertRaisesRegex(ValueError, "exactly one clock source"):
-                pool.calibrate(ble=dict(timeout=0.01))
+                pool.calibrate(espargos.BLEReference(timeout=0.01))
             self.assertEqual(board.writes, [])
             with self.assertRaisesRegex(BLECalibrationError, "Insufficient BLE reference measurements"):
-                pool.calibrate(ble=dict(reference_address="AA:BB:CC:DD:EE:FF", timeout=0.01))
+                pool.calibrate(espargos.BLEReference(reference_address="AA:BB:CC:DD:EE:FF", timeout=0.01))
             self.assertEqual(board.config["rf_switch"], 2)
             self.assertFalse(calibrated(receiver))
 
@@ -527,7 +528,7 @@ class CalibrationTests(unittest.TestCase):
                 receiver = pool.ble
                 pool.start_processing()
                 with self.assertRaisesRegex(BLECalibrationError, "Insufficient BLE reference measurements"):
-                    pool.calibrate(ble=dict(timeout=0.01))
+                    pool.calibrate(espargos.BLEReference(timeout=0.01))
                 self.assertEqual(board.writes[0][1], {"rf_switch": 1, "gain_mode": reference_gain})
                 self.assertEqual(board.config["gain_mode"], user_gain)
                 self.assertEqual(board.config["rf_switch"], 2)
@@ -540,7 +541,7 @@ class CalibrationTests(unittest.TestCase):
             receiver = pool.ble
             pool.start_processing()
             with self.assertRaisesRegex(BLECalibrationError, board.host):
-                pool.calibrate(ble=dict(reference_address=board.config["reference_address"], timeout=0.01))
+                pool.calibrate(espargos.BLEReference(reference_address=board.config["reference_address"], timeout=0.01))
             self.assertEqual(board.writes[0][1], {"rf_switch": 1, "gain_mode": "manual", "rx_gain": 24})
             self.assertEqual((board.config["rx_gain"], board.config["gain_mode"], board.config["rf_switch"]), (53, "auto", 2))
 
@@ -570,7 +571,7 @@ class CalibrationTests(unittest.TestCase):
             producer = threading.Thread(target=reference)
             with patch("espargos.ble.calibration.align_packet_iq", side_effect=align), patch("espargos.ble.calibration.channel_response", side_effect=lambda iq: reference_response(iq.phase())):
                 producer.start()
-                result = pool.calibrate(ble=dict(samples=2, timeout=2))
+                result = pool.calibrate(espargos.BLEReference(samples=2, timeout=2))
                 producer.join()
             self.assertEqual(board.config["gain_mode"], "auto")
             self.assertEqual(dict(result.groups[0].corrections[0].state.settings)["settings"] >> 24, 1)
@@ -586,7 +587,7 @@ class CalibrationTests(unittest.TestCase):
             receiver = pool.ble
             pool.start_processing()
             with self.assertRaises(BLECalibrationError):
-                pool.calibrate(ble=dict(timeout=0.01))
+                pool.calibrate(espargos.BLEReference(timeout=0.01))
             self.assertEqual(board.config["rf_switch"], 2)
             self.assertEqual(board.controller_mode, "wifi_iq")
             self.assertFalse(calibrated(receiver))
@@ -606,7 +607,7 @@ class CalibrationTests(unittest.TestCase):
 
             board.control.post_json = post
             with self.assertRaisesRegex(RuntimeError, "restore failed"):
-                pool.calibrate(ble=dict(timeout=0.01))
+                pool.calibrate(espargos.BLEReference(timeout=0.01))
             self.assertFalse(calibrated(receiver))
             self.assertEqual(receiver._cluster_callbacks, [])
 
@@ -655,7 +656,7 @@ class HostDecodingTests(unittest.TestCase):
             pool.start_processing()
             try:
                 with self.assertRaisesRegex(BLECalibrationError, "Insufficient BLE reference measurements"):
-                    pool.calibrate(ble=dict(timeout=0.01))
+                    pool.calibrate(espargos.BLEReference(timeout=0.01))
                 self.assertTrue(any(value.get("rf_switch") == 1 for _, value in board.writes))
             finally:
                 pool.stop_processing()

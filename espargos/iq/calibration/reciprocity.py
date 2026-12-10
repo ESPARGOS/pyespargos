@@ -10,7 +10,7 @@ than the controller's monitor. REF signals travel between splitter outputs,
 so no reverse RF path through the amplifier to the controller is needed.
 The sensor links must provide sufficient reciprocal connectivity.
 
-Configure IQ TX roles and source waveforms before calling ``pool.calibrate(iq_tx={"method": "reciprocity"})``.
+Configure IQ TX roles and source waveforms before calling ``pool.calibrate(IQReciprocity())``.
 The boards must share their sample clock and REF source.
 """
 
@@ -29,7 +29,7 @@ from espargos.wifi.native import control as wifi_control
 from espargos.iq import control as iq_control
 
 
-def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=None, timeout=10.0, pilot_output="reference", scope=None):
+def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=None, timeout=10.0, pilot_output="reference", scope=None, validate=True, captures=8, amplitude=None, share_boards=True):
     """Calibrate the currently selected transmitters and restore RX/TX operation.
 
     Selected transmitters need a waveform with a common replay length and
@@ -61,7 +61,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
     if any(s.get("sample_rate_hz", 80000000) != 80000000 for s in source):
         # Half-rate replay starts have an unresolved sample ambiguity after
         # RX/TX transitions. A good reciprocal fit cannot detect the later jump.
-        raise ValueError('Reciprocity calibration requires 80 MSa/s. Use iq_tx={"method": "monitor"} at lower playback rates, including 16 MSa/s for TX streaming.')
+        raise ValueError("Reciprocity calibration requires 80 MSa/s. Use IQMonitor() at lower playback rates, including 16 MSa/s for TX streaming.")
     length = source[0]["samples"]
     center = source[0]["frequency_hz"]
     if not length or any(s["samples"] != length for s in source):
@@ -112,7 +112,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                 "gain_mode": "manual",
                 "rx_gain": rx_gain,
                 "rf_switch": routes[pilot_output],
-                "trigger": {"mode": "interval", "interval_chunks": 8192, "burst_chunks": 4},
+                "trigger": {"mode": "interval", "interval_chunks": 4096, "burst_chunks": 4},
             }
         )
         rx_cal = pool._sync(
@@ -144,57 +144,84 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
         if count > 1:
             hubs.append(next((i for i, (bi, _) in enumerate(targets) if bi != targets[0][0]), 1))
         groups = [[i] for i in hubs]
-        groups += [[i for i, (j, _) in enumerate(targets) if j == bi and i not in hubs] for bi in range(len(boards))]
-        groups = [g for g in groups if g]
+        # The other transmitters only exchange pilots with the hubs, so those of several boards
+        # can share a capture as long as each gets one of the eight combs. A hub cannot listen
+        # while its own board transmits at the level that reaches other boards, so the boards
+        # of the hubs keep their own captures: each is then heard by the other hub.
+        hub_boards = {targets[i][0] for i in hubs}
+        shared = None
+        for bi in range(len(boards)):
+            rest = [i for i, (j, _) in enumerate(targets) if j == bi and i not in hubs]
+            if not rest:
+                continue
+            if not share_boards or bi in hub_boards:
+                groups.append(rest)
+            elif shared is not None and len(shared) + len(rest) <= 8:
+                shared += rest
+            else:
+                shared = rest
+                groups.append(shared)
 
-        def prepare_group(group, dense):
-            bi = targets[group[0]][0]
-            ants = [targets[i][1] for i in group]
-            pilots.update((bi, a) for a in ants)
-            # Dense pilots spread their power over eight times as many tones.
-            amplitude = 0.1
-            if len(boards) > 1:
-                amplitude = 0.4 if pilot_output == "reference" else (0.2 if dense else 0.1)
-            _waveform(
-                boards[bi],
-                {"type": "calibration", "samples": period, "amplitude": amplitude, "pilot_mask": 255 if dense else 0, "antennas": ants},
-                timeout,
-                wait=capture.wait,
-            )
+        def prepare_group(group, dense, only=None):
+            members = sorted({targets[i][0] for i in group})
+            for bi in members:
+                if only is not None and bi != only:
+                    continue
+                ants = [targets[i][1] for i in group if targets[i][0] == bi]
+                pilots.update((bi, a) for a in ants)
+                # Dense pilots spread their power over eight times as many tones.
+                # Links between boards pass the reference distribution and are much weaker than links within a board.
+                level = 0.1
+                if len({board for board, _ in targets}) > 1:
+                    level = 0.4 if pilot_output == "reference" else (0.2 if dense else 0.1)
+                if amplitude is not None:
+                    level = amplitude
+                request = {"type": "calibration", "samples": period, "amplitude": level}
+                if len(members) == 1:
+                    # The comb of a transmitter follows its position in the list.
+                    _waveform(boards[bi], {**request, "pilot_mask": 255 if dense else 0, "antennas": ants}, timeout, wait=capture.wait)
+                    continue
+                # Combs are numbered across the boards, so each transmitter is given its own.
+                for slot, i in enumerate(group):
+                    if targets[i][0] == bi:
+                        _waveform(boards[bi], {**request, "pilot_mask": 1 << slot, "antennas": [targets[i][1]]}, timeout, wait=capture.wait)
 
         def prepare_pilots(bi):
             for group in groups:
-                if targets[group[0]][0] == bi:
-                    prepare_group(group, group[0] in hubs)
+                prepare_group(group, group[0] in hubs, only=bi)
 
         _map(prepare_pilots, range(len(boards)))
 
         def measure(group, dense):
-            bi = targets[group[0]][0]
-            board = boards[bi]
-            ants = [targets[i][1] for i in group]
+            members = sorted({targets[i][0] for i in group})
+            sending = {bi: [targets[i][1] for i in group if targets[i][0] == bi] for bi in members}
             receiving = [i for i in range(count) if i not in group]
-            pool._logger.info("TX calibration: simultaneous sensors %s/%s", board.host, ants)
-            _rpc(
-                board,
-                "iq/tx",
-                {
-                    "muted": False,
-                    "transmitters": [{"antid": a, "output": pilot_output, "amplitude": 1} for a in ants],
-                    "modes": ["iq_tx" if a in ants else mode for a, mode in enumerate(rx_modes[bi])],
-                },
-            )
-            # Mode/enable status can precede the first synchronized replay.
-            # Wait for the origin too instead of rejecting that transient state.
-            state = capture.wait(
-                board,
-                lambda s: all(s["sensors"][a]["enabled"] and s["sensors"][a]["applied_mode"] == "iq_tx" and s["sensors"][a].get("origin_ns", 0) for a in ants),
-                timeout,
-            )
-            origins = [state["sensors"][a].get("origin_ns", 0) for a in ants]
+            pool._logger.info("TX calibration: simultaneous sensors %s", {boards[bi].host: ants for bi, ants in sending.items()})
+
+            def start(bi):
+                ants = sending[bi]
+                _rpc(
+                    boards[bi],
+                    "iq/tx",
+                    {
+                        "muted": False,
+                        "transmitters": [{"antid": a, "output": pilot_output, "amplitude": 1} for a in ants],
+                        "modes": ["iq_tx" if a in ants else mode for a, mode in enumerate(rx_modes[bi])],
+                    },
+                )
+                # Mode/enable status can precede the first synchronized replay.
+                # Wait for the origin too instead of rejecting that transient state.
+                return capture.wait(
+                    boards[bi],
+                    lambda s: all(s["sensors"][a]["enabled"] and s["sensors"][a]["applied_mode"] == "iq_tx" and s["sensors"][a].get("origin_ns", 0) for a in ants),
+                    timeout,
+                )
+
+            started = dict(zip(members, _map(start, members)))
+            origins = [started[targets[i][0]]["sensors"][targets[i][1]].get("origin_ns", 0) for i in group]
             earliest = {target_ids[rx]: max(int(reference[rx]) + origin - int(reference[tx]) for tx, origin in zip(group, origins)) + period * 12.5 for rx in receiving}
-            repeats = 8
-            frames = capture.collect(list(earliest), period, 2 * repeats, timeout, not_before=earliest)
+            repeats = captures
+            frames = capture.collect(list(earliest), period, (2 if validate else 1) * repeats, timeout, not_before=earliest)
             # Disjoint captures fit and validate the same fixed corrections.
             # Keep rejected captures in their original split to avoid overlap.
             for rx in receiving:
@@ -210,7 +237,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                     delta = ((delta_ns + period * 6.25) % (period * 12.5) - period * 6.25) * 1e-9
                     rx_phase = phases[rx] + 2 * np.pi * frequencies * (-timing[rx] + delta) + 2 * np.pi * (center + frequencies) * paths[rx]
                     spectra[frame_index >= repeats].append(np.fft.fft(z)[bins % period] / period * np.exp(-1j * rx_phase))
-                for samples, output, accepted in zip(spectra, (response, validation), (valid, validation_valid)):
+                for samples, output, accepted in list(zip(spectra, (response, validation), (valid, validation_valid)))[: 2 if validate else 1]:
                     # A later dense pilot replaces earlier sparse observations.
                     for tx in group:
                         accepted[:, rx, tx] = False
@@ -224,11 +251,15 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                         latency = ((origin - int(reference[tx]) + period * 6.25) % (period * 12.5) - period * 6.25) * 1e-9
                         output[:, rx, tx] = mean * np.exp(2j * np.pi * frequencies * latency)
                         accepted[:, rx, tx] = selected & coherent
-            check = capture.wait(board, lambda s: True, timeout)
-            if [s["boot_id"] for s in check["sensors"]] != boot_ids[bi] or any(check["sensors"][a]["origin_ns"] != origin for a, origin in zip(ants, origins)):
-                raise RuntimeError("A transmitter restarted during calibration")
-            _rpc(board, "iq/tx", {"muted": True, "modes": rx_modes[bi]})
-            capture.wait(board, lambda s: all(s["sensors"][a]["applied_mode"] == "iq_rx" for a in scope.ids[bi]), timeout)
+
+            def stop(bi):
+                check = capture.wait(boards[bi], lambda s: True, timeout)
+                if [s["boot_id"] for s in check["sensors"]] != boot_ids[bi] or any(check["sensors"][a]["origin_ns"] != started[bi]["sensors"][a]["origin_ns"] for a in sending[bi]):
+                    raise RuntimeError("A transmitter restarted during calibration")
+                _rpc(boards[bi], "iq/tx", {"muted": True, "modes": rx_modes[bi]})
+                capture.wait(boards[bi], lambda s: all(s["sensors"][a]["applied_mode"] == "iq_rx" for a in scope.ids[bi]), timeout)
+
+            _map(stop, members)
 
         for group in groups:
             measure(group, group[0] in hubs)
@@ -236,12 +267,13 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
         while True:
             try:
                 phase, delay, quality = fit_links(frequencies, response, valid)
-                checked = validate_links(frequencies, validation, validation_valid, phase, delay)
+                # Without the validation captures, the fit is only checked against the captures it was made from.
+                checked = validate_links(frequencies, validation, validation_valid, phase, delay) if validate else validate_links(frequencies, response, valid, phase, delay)
                 break
             except DisconnectedLinks as error:
                 # Usually no extra measurements are needed. If a fixed pilot
                 # cannot reach a sensor, complete reciprocal links elsewhere.
-                candidate = additional_reference(error.components, hubs, valid & validation_valid)
+                candidate = additional_reference(error.components, hubs, valid & validation_valid if validate else valid)
                 if candidate is None or extra_references >= 2:
                     raise
                 pool._logger.info("TX calibration: adding reference sensor %s", targets[candidate])

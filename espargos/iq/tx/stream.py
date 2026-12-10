@@ -94,7 +94,7 @@ class IQTxStream:
         self.sensors = transmitter.signals._sensors(sensors)
         if isinstance(steering, Beamformer):
             states = [CalibrationState.from_tx_status(a.host, transmitter.states[bi]["sensors"][a.index]) for bi, b in enumerate(transmitter.boards) for a in self.sensors if a.host == b.host]
-            transmitter.owner.calibrations.require_coherent(states)
+            transmitter.owner.calibrations.require(states, "FT")
         try:
             for bi, board in enumerate(transmitter.boards):
                 ids = [a.index for a in self.sensors if a.host == board.host]
@@ -254,7 +254,7 @@ class IQTxStream:
         tx = self.transmitter
         if isinstance(direction, Beamformer):
             states = [CalibrationState.from_tx_status(b.host, tx.states[tx.boards.index(b)]["sensors"][a]) for b, ids, _ in self.targets for a in ids]
-            tx.owner.calibrations.require_coherent(states)
+            tx.owner.calibrations.require(states, "FT")
         headers = {}
         members = [(board, a) for board, ids, _ in self.targets for a in sorted(ids)]
         sensors = [Sensor(board.host, a) for board, a in members]
@@ -466,7 +466,7 @@ class IQTxStream:
             self.transmitter.signals._check_beam_calibration()
             if isinstance(self.steering, Beamformer):
                 states = [CalibrationState.from_tx_status(a.host, self.transmitter.states[bi]["sensors"][a.index]) for bi, b in enumerate(self.transmitter.boards) for a in self.sensors if a.host == b.host]
-                self.transmitter.owner.calibrations.require_coherent(states)
+                self.transmitter.owner.calibrations.require(states, "FT")
             if len(sequences) != 1:
                 raise ValueError("Selected sensors do not share a synchronization sequence. Calibrate the selected arrays together and retry.")
             # Each sensor needs 50 ms after ARM arrives to prepare its banks.

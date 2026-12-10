@@ -14,15 +14,16 @@ _WIFI_IQ_NATIVE = ("deadline_us", "ofdm_words", "dsss_words", "max_pps", "filter
 class WiFiIQMode(Mode):
     name = "wifi_iq"
     min_api = 5
-    calibration_options = {"wifi_iq": {"timeout": 10}}
 
     def open(self, pool):
         from .receiver import WiFiIQReceiver
 
         return WiFiIQReceiver(pool)
 
-    def plan_calibration(self, context, sensors):
-        return lambda: context.pool.wifi_iq._calibrate(sensors, **context.options["wifi_iq"])
+    def default_procedures(self, context, sensors):
+        from .procedures import WiFiIQReference
+
+        return (WiFiIQReference(),) if any(context.roles[a] == self.name for a in sensors) else ()
 
     def plan(self, ctx, options):
         check_names(options, ("channel", "frequency_hz", "sample_rate_hz", "rx_gain", "gain_mode", "feed", "boot_sync", *_WIFI_IQ_NATIVE), "wifi_iq")

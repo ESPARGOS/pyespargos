@@ -18,7 +18,13 @@ class TimingCaptureTests(TestCase):
         tx = CalibrationState(self.tx, "iq_tx", 2.4e9, 80e6, 1, 1000)
         rx = CalibrationState(self.rx, "iq_rx", 2.4e9, 10e6, 1, 1000, sample_origin_ns=1000)
         calibration = Calibration(tuple(CalibrationGroup((SensorCorrection(s, 0, 0),)) for s in (tx, rx)))
-        self.owner = SimpleNamespace(boards=[self.board], _calibrate_sample_origins=Mock(return_value=calibration))
+        self.owner = SimpleNamespace(boards=[self.board], _calibrate_sample_origins=Mock())
+        self.use(calibration)
+
+    def use(self, calibration):
+        """Make ``calibration`` the pool's stored calibration, with its states as the sensors' current ones."""
+        self.owner.calibrations = SimpleNamespace(snapshot=calibration)
+        self.owner._tracked_states = Mock(return_value={c.state.sensor: c.state for g in calibration.groups for c in g.corrections})
 
     def run_measurement(self, capture):
         return measure(self.owner, [self.tx, self.rx], "reference", {(self.tx, self.rx): 0}, 1)
@@ -36,7 +42,11 @@ class TimingCaptureTests(TestCase):
             "espargos.iq.calibration.delay._waveform"
         ) as waveform:
             timing = self.run_measurement(capture)
-        self.assertAlmostEqual(timing.delays_s[self.tx] * 1e9, 100, delta=0.1)
+        self.assertAlmostEqual(timing.diagnostics["delays_s"][self.tx] * 1e9, 100, delta=0.1)
+        (relation,) = timing.relations
+        self.assertEqual([state.sensor for state in relation.states], [self.tx, self.rx])
+        stored = self.owner.calibrations.snapshot.merge(timing)
+        self.assertAlmostEqual(stored.tx_rx_offset(relation.states[0], [relation.states[1]])[0] * 1e9, 100, delta=0.1)
         self.assertEqual([c.args[1]["samples"] for c in waveform.call_args_list], [2048, 2048])
         self.assertEqual([c.args[1] for c in capture.collect.call_args_list], [1024, 1024])
         self.assertEqual(self.board.iq.set_config.call_args_list[0].args[0]["adc_decimation"], 1)
@@ -70,10 +80,10 @@ class TimingCaptureTests(TestCase):
         self.config["modes"] = ["iq_tx"] * 5 + ["iq_rx"] * 3
         tx, rx = [Sensor("array", a) for a in range(5)], [Sensor("array", a) for a in range(5, 8)]
         groups = []
-        for group, antennas in zip(self.owner._calibrate_sample_origins.return_value.groups, (tx, rx)):
+        for group, antennas in zip(self.owner.calibrations.snapshot.groups, (tx, rx)):
             template = group.corrections[0]
             groups.append(CalibrationGroup(tuple(replace(template, state=replace(template.state, sensor=a)) for a in antennas)))
-        self.owner._calibrate_sample_origins.return_value = Calibration(tuple(groups))
+        self.use(Calibration(tuple(groups)))
         _, spectrum, _ = pilots(1024, peak=128, mask=255)[0]
         frequencies = np.fft.fftfreq(1024, 1 / 80e6)
         # One link clips, one is missing and one measures 120 ns including flight time.
@@ -86,8 +96,10 @@ class TimingCaptureTests(TestCase):
             "espargos.iq.calibration.delay._waveform"
         ) as waveform:
             result = measure(self.owner, tx + rx, "antenna_r", paths, 1, method="group")
-        self.assertEqual(set(result.delays_s), set(tx))
-        np.testing.assert_allclose(list(result.delays_s.values()), 100e-9, atol=0.1e-9)
+        delays = result.diagnostics["delays_s"]
+        self.assertEqual(set(delays), set(tx))
+        np.testing.assert_allclose(list(delays.values()), 100e-9, atol=0.1e-9)
+        self.assertEqual({relation.states[0].sensor for relation in result.relations}, set(tx))
         turns = [c.args[1]["antennas"][0] for c in waveform.call_args_list if c.args[1]["type"] == "calibration"]
         self.assertEqual(len(turns), 3)
         self.assertEqual(len(set(turns)), 3)
@@ -99,5 +111,7 @@ class TimingCaptureTests(TestCase):
         with patch("espargos.iq.calibration.delay._rpc", return_value=self.states) as rpc, patch("espargos.iq.calibration.delay._Captures", return_value=capture), patch("espargos.iq.calibration.delay._waveform") as waveform:
             with self.assertRaisesRegex(ValueError, "0 usable, 2 probed"):
                 measure(self.owner, tx + rx, "antenna_r", paths, 1, method="group")
-        self.assertEqual([call.args[1]["type"] for call in waveform.call_args_list], ["calibration", "calibration", "restore", "restore"])
+        # Both probed transmitters share a replay length and are restored in one request.
+        self.assertEqual([call.args[1]["type"] for call in waveform.call_args_list], ["calibration", "calibration", "restore"])
+        self.assertEqual(len(waveform.call_args_list[-1].args[1]["antennas"]), 2)
         self.assertTrue([call.args[2]["muted"] for call in rpc.call_args_list if len(call.args) > 2 and "muted" in call.args[2]][-1])

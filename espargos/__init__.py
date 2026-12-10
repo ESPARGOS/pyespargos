@@ -16,7 +16,7 @@ from .board import (
 from .pool import Pool, Aperture, SensorSelection
 from .clock_group import ClockGroup
 from .array_geometry import AperturePose, ArrayGeometry, AntennaOrientation
-from .calibration import Sensor, CalibrationState, SensorCorrection, CalibrationGroup, Calibration, CalibrationError, CalibrationStore, fit_phase_delay
+from .calibration import Sensor, CalibrationState, SensorCorrection, CalibrationGroup, Relation, Calibration, CalibrationError, CalibrationStore, CalibrationProcedure, fit_phase_delay
 from .delivery.assembler import ClusterAssembler
 from .sensor_calibration import ClockReferenceScope, SensorCalibration
 from .configuration import ConfigurationContext, ConfigurationUpdate
@@ -88,6 +88,10 @@ from .iq.mode import IQRxMode, IQTxMode
 from .wifi.mode import WiFiMode
 from .wifi.iq.mode import WiFiIQMode
 from .ble.mode import BLEMode
+from .iq.procedures import IQReference, IQMonitor, IQReciprocity, IQTxRxLink
+from .wifi.procedures import WiFiReference, WiFiTxRxLink
+from .wifi.iq.procedures import WiFiIQReference
+from .ble.procedures import BLEReference
 
 # Registration order is calibration order: IQ first (it re-locks its sensors), then the packet modes.
 for _mode in (IQRxMode(), IQTxMode(), WiFiMode(), BLEMode(), WiFiIQMode()):
@@ -135,8 +139,18 @@ __all__ = [
     "CalibrationGroup",
     "CalibrationState",
     "SensorCorrection",
+    "Relation",
     "CalibrationStore",
     "CalibrationError",
+    "CalibrationProcedure",
+    "IQReference",
+    "IQMonitor",
+    "IQReciprocity",
+    "IQTxRxLink",
+    "WiFiReference",
+    "WiFiTxRxLink",
+    "WiFiIQReference",
+    "BLEReference",
     "fit_phase_delay",
     "BLECalibrationError",
     "IQCalibrationError",

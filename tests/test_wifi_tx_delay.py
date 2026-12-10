@@ -1,8 +1,7 @@
 import numpy as np
 import pytest
 
-from espargos.calibration import Sensor, Calibration, CalibrationGroup, CalibrationState, SensorCorrection
-from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
+from espargos.calibration import Sensor, Calibration, CalibrationError, CalibrationGroup, CalibrationState, SensorCorrection
 from espargos.wifi.tx.delay import _circular_median, estimate_delay
 
 OFFSETS = (np.arange(53) - 26) * 312500.0
@@ -33,10 +32,12 @@ def test_circular_median_handles_values_around_the_period():
     assert _circular_median([3.19e-6, 0.01e-6, 0.02e-6], period) == pytest.approx(0.01e-6, abs=1e-12)
 
 
-def test_wifi_record_needs_only_the_receive_group():
-    sensors = [Sensor("board", i) for i in range(3)]
-    record = TxRxDelayCalibration(wifi_calibration(), {a: 1078e-9 for a in sensors[:2]})
-    assert len(record.reference_ids) == 1
-    assert record.correction(sensors[0], np.array([312500.0]))[0] == pytest.approx(np.exp(2j * np.pi * 312500 * 1078e-9))
-    with pytest.raises(ValueError):
-        TxRxDelayCalibration(wifi_calibration(), {Sensor("other", 0): 1e-9})
+def test_wifi_sensors_are_transmitter_and_receiver_of_one_relation():
+    cal = wifi_calibration()
+    states = [c.state for c in cal.groups[0].corrections]
+    linked = cal.merge(Calibration(relations=cal.tx_rx_relations({state: 1078e-9 for state in states[:2]}, states, period_s=3.2e-6)))
+    assert linked.tx_rx_offset(states[0], states[1:])[0] == pytest.approx(1078e-9)
+    assert linked.provides(states[:2]) == {"FR", "F-delay"}
+    # The third sensor never transmitted, so nothing is known about its transmit chain.
+    with pytest.raises(CalibrationError):
+        linked.tx_rx_offset(states[2], states[:2])

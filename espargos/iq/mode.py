@@ -52,8 +52,6 @@ class _IQMode(Mode):
 
 class IQRxMode(_IQMode):
     name = "iq_rx"
-    calibrates = _IQ_MODES
-    calibration_options = {"iq_rx": {}, "iq_tx": {"method": "reciprocity", "path": "reference"}}
 
     def open(self, pool):
         from .rx.receiver import IQReceiver
@@ -70,24 +68,21 @@ class IQRxMode(_IQMode):
         # so a stored IQ state is the sensor's current one.
         return {c.state.sensor: c.state for g in pool.calibrations.snapshot.groups if g.mode in _IQ_MODES for c in g.corrections}
 
-    def check_calibration_options(self, options):
-        from .calibration.orchestration import check_options
+    def default_procedures(self, context, sensors):
+        from .procedures import IQMonitor, IQReciprocity, IQReference, IQTxRxLink
 
-        check_options(options)
-
-    def plan_calibration(self, context, sensors):
-        from .calibration.orchestration import plan
-
-        return plan(context, sensors)
-
-    def measure_tx_rx_delay(self, pool, sensors, **options):
-        from .calibration.delay import measure
-
-        timeout = options.pop("timeout")
-        record = measure(pool, sensors, options.pop("path"), options.pop("reference_delays_s"), timeout, **options)
-        # Below 80 MSa/s the measurement receives at 80 MSa/s and then restores the rate, which restarts capture on another clock tick.
-        pool._calibrate_sample_origins(timeout)
-        return record
+        receivers = [a for a in sensors if context.roles[a] == "iq_rx"]
+        transmitters = [a for a in sensors if context.roles[a] == "iq_tx"]
+        if not transmitters:
+            return (IQReference(),) if receivers else ()
+        # The monitor needs a path back to the master controller: one board that is its own master has it.
+        # A splitter can distribute the reference to several boards without a return path.
+        pool, group = context.pool, context.clock_group
+        alone = len(pool.hosts) == 1 and group.master_host in (None, pool.hosts[0])
+        procedures = [IQMonitor() if alone else IQReciprocity()]
+        if receivers:
+            procedures.append(IQTxRxLink())
+        return tuple(procedures)
 
     def plan(self, ctx, options):
         check_names(options, ("frequency_hz", "sample_rate_hz", "rx_gain", "gain_mode", "feed", "capture_path", "bandwidth_hz", "bluetooth_filter_mode", "trigger", "expert_gain_words", *_IQ_RX_NATIVE), "iq_rx")

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 import numpy as np
-from espargos.calibration import Sensor
+from espargos.calibration import CalibrationError, Sensor
 from espargos.iq.tx.signals import TXSignals
 from espargos.iq.tx.stream import IQTxStream
 from espargos.iq.tx.control import TXStatus
@@ -810,7 +810,7 @@ class MultiArrayStreamTests(TestCase):
 
         corrections = self.tx.owner.calibrations.groups[0].corrections
         self.tx.owner.calibrations = Calibration(tuple(CalibrationGroup(tuple(c for c in corrections if c.state.sensor.host == d.board.host)) for d in self.devices))
-        with self.assertRaisesRegex(ValueError, "independent calibration references"):
+        with self.assertRaisesRegex(CalibrationError, "FT: the transmitting sensors have no common reference"):
             IQTxStream(self.tx, steering=Bartlett(Beamspace.from_coordinates(0, 0)))
         self.assertFalse(any(d.wire_frames for d in self.devices))
 

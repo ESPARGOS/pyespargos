@@ -90,7 +90,6 @@ def _wifi_schedule(ctx, schedule):
 
 class WiFiMode(Mode):
     name = "wifi"
-    calibration_options = {"wifi": {"duration": 2}}
     per_sensor_settings = {"schedule": ("mac", "offset_s")}
 
     def open(self, pool):
@@ -103,20 +102,23 @@ class WiFiMode(Mode):
         for board in pool.mode_state(self).get("transmitting", ()):
             wifi_tx_control.set_config(board, {"active_by_antid": [False] * 8})
 
-    def check_calibration_options(self, options):
-        from .native.scoped_calibration import check_options
+    def default_procedures(self, context, sensors):
+        from .procedures import WiFiReference, WiFiTxRxLink
 
-        check_options(options)
-
-    def plan_calibration(self, context, sensors):
-        from .native.scoped_calibration import plan
-
-        return plan(context, sensors)
-
-    def measure_tx_rx_delay(self, pool, sensors, **options):
-        from .tx.delay import measure
-
-        return measure(pool, sensors, options.pop("path"), options.pop("reference_delays_s"), options.pop("timeout"), **options)
+        members = [a for a in sensors if context.roles[a] == self.name]
+        if not members:
+            return ()
+        procedures = [WiFiReference()]
+        # The transmit delay is only measured for sensors that are transmitting their schedule, so that receive-only setups stay silent.
+        scheduled = set()
+        for board in context.pool.boards:
+            ids = [a.index for a in members if a.host == board.host]
+            if ids and board.transmit_authorized:
+                config = wifi_tx_control.get_config(board)
+                scheduled.update(a for a in members if a.host == board.host and config.get("active_by_antid", [False] * 8)[a.index])
+        if scheduled and len(members) >= 2:
+            procedures.append(WiFiTxRxLink(transmitters=tuple(a for a in members if a in scheduled)))
+        return tuple(procedures)
 
     transmits = True
 

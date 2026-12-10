@@ -174,12 +174,15 @@ def _reference_session(pool, center_hz=None, rx_gain=None, scope=None, keep_blue
     muted_by_session = []
     pool._calibrating = True
     try:
-        for bi in scope.active:
+
+        def silence(bi):
             board = pool.boards[bi]
             if "iq_tx" in saved[bi]["modes"] and not _rpc(board, "iq/tx")["muted"]:
                 _rpc(board, "iq/tx", {"muted": True})
                 muted_by_session.append(board)
             _wait(board, lambda state: all(not x["enabled"] or abs(x["applied_amplitude"]) < 1e-8 for x in state["sensors"]), 3)
+
+        _map(silence, scope.active)
         iq_control.set_reference(pool.master_board)
         if keep_bluetooth_epoch:
             # The independent pilot measurements below require synchronized
@@ -348,7 +351,7 @@ def _acquire_grid(pool, center, timeout=3.0, scope=None, *, threshold=REFERENCE_
                 raise RuntimeError(f"{pool.boards[i].host}: receiver changed during reference acquisition") from error
 
         _map(set_anchor, zip(scope.active, anchors))
-        scope.apply_rx({"trigger": {"mode": "interval", "interval_chunks": 8192, "burst_chunks": 4}})
+        scope.apply_rx({"trigger": {"mode": "interval", "interval_chunks": 4096, "burst_chunks": 4}})
         pool.clear_chunks()
         pool._logger.info("Broadband onset correlation min %.3f", min(scores))
         return [pool._reference_sequence] * count

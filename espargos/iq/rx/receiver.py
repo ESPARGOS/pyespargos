@@ -724,7 +724,7 @@ class IQReceiver(ClusterAssembler):
         from espargos.iq.calibration.scope import CalibrationScope
 
         scope = scope or CalibrationScope(self)
-        configs = [iq_control.get_config(b) for b in self.boards]
+        configs = iq_reference._map(iq_control.get_config, self.boards)
         preserve_grid = scope.check_sync(configs)
         # Separate boards can have independently established local grids.
         # Only reuse a local grid for a single board, or a required subgroup.
@@ -762,7 +762,7 @@ class IQReceiver(ClusterAssembler):
                         seqs = None
                     elif preserve_grid or (warm_grid and attempt == 0):
                         iq_control.set_reference(self.master_board, "iq", timing_center, iq_reference.REFERENCE_BACKOFF)
-                        scope.apply_rx({"trigger": {"mode": "interval", "interval_chunks": 8192, "burst_chunks": 4}})
+                        scope.apply_rx({"trigger": {"mode": "interval", "interval_chunks": 4096, "burst_chunks": 4}})
                         seqs = None
                     else:
                         seqs = iq_reference.acquire_grid(self, timing_center, timeout, scope)

@@ -146,7 +146,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                 # Resolve the wideband pilots above monitor quantization noise.
                 "gain": 32 if combined_live else 12,
                 "samples": 7680 if combined_live else max(4096, pilot_length * monitor_rate // rate),
-                "interval_us": 20000,
+                "interval_us": 8000,
                 "offset_us": 0,
             },
         )

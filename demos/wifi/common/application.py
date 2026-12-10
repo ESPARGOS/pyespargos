@@ -118,7 +118,7 @@ class ESPARGOSWiFiApplication(CSIApplication):
         self._measuring_reference = True
         self.progressChanged.emit()
         try:
-            self.pool.calibrate(wifi=settings)
+            self.pool.calibrate(espargos.WiFiReference(**settings))
         finally:
             self._measuring_reference = False
             self.progressChanged.emit()
