@@ -57,6 +57,7 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
         self.controller.operationStarted.connect(self._clear)
         self.controller.configChanged.connect(self._receiver_config_changed)
         self.controller.stateChanged.connect(self.progressChanged)
+        self.controller.stateChanged.connect(self._report_startup_failure)
         self.receiver = None
         self._worker = LatestWorker(self._process)
         extra_context = self._initialize_display()
@@ -175,6 +176,14 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
 
     def _startup_pending(self):
         return self.controller.busy and not self.controller.ready
+
+    def _report_startup_failure(self):
+        """Show the error of a connection attempt that ended without a receiver."""
+        controller = self.controller
+        if controller.ready or controller.busy or self._startup_error or controller.status in ("", "Not connected"):
+            return
+        self._startup_error = controller.status
+        self.startupErrorChanged.emit()
 
     def _calibration_message(self):
         return self.controller.status if self.controller.calibrating else ""

@@ -82,9 +82,8 @@ class WiFiIQControls(QtCore.QObject):
                     logging.getLogger(__name__).warning("The boards are on WiFi channels %s, using channel %d for all", sorted(set(channels)), channel)
                     settings = {**settings, "channel": channel}
             if settings:
-                if "rx_gain" in settings:
-                    # The gain slider reports a floating-point value.
-                    settings = {**settings, "rx_gain": round(settings["rx_gain"])}
+                # Sliders report floating-point values.
+                settings = {key: round(value) if key in ("rx_gain", "filter_bw_mhz") and isinstance(value, float) else value for key, value in settings.items()}
                 self.pool.configure(**settings)
             if calibrate:
                 self.pool.calibrate()

@@ -384,7 +384,9 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
                         continue
                     self._stream_epochs.append(epoch)
             elif isinstance(cluster, IQAccumCluster):
-                epoch = ("accum", tuple(cluster.config_generation[board].flat))
+                # Sensors that did not report hold no generation. They must not look like a new configuration.
+                generations = cluster.config_generation[board]
+                epoch = ("accum", tuple(sorted(set(generations[generations != 0].tolist()))))
             else:
                 present = cluster.completion
                 epoch = ("raw", int(cluster.sync_info[present][0]) & 0xFFFF, int(cluster.sample_rate_hz[present][0]), bool(cluster.flags[present][0] & 256))

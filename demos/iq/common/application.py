@@ -367,8 +367,18 @@ class IQController(PyQt6.QtCore.QObject):
             finally:
                 self.toneChanged.emit()
 
+    def _references(self):
+        """The reference radio of every clock group. The controls drive them together."""
+        groups = self.pool.clock_groups
+        if len(groups) == 1:
+            return [self.pool.reference]
+        return [self.pool.select(boards=list(group.hosts)).reference for group in groups]
+
     def _apply_tone_request(self, signal, freq_mhz, atten_db):
-        reference = self.pool.reference
+        for reference in self._references():
+            self._apply_tone(reference, signal, freq_mhz, atten_db)
+
+    def _apply_tone(self, reference, signal, freq_mhz, atten_db):
         if signal == "off":
             reference.configure("off")
             return
@@ -388,7 +398,7 @@ class IQController(PyQt6.QtCore.QObject):
     def tone_get_json(self):
         """The reference state under the names ``pool.reference.configure()`` accepts."""
         try:
-            return json.dumps(self.pool.reference.configuration())
+            return json.dumps(self._references()[0].configuration())
         except Exception as e:
             self.logger.error(f"Could not read the reference: {e}")
             return "{}"

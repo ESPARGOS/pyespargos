@@ -45,7 +45,7 @@ class BLEController(QtCore.QObject):
     def receiver_settings(cls, config):
         """The BLE settings of ``selection.configure()`` for a controller configuration."""
         settings = {key: config[key] for key in ("channel", "phy", "gain_mode", "expert_gain_words", "decimation") if key in config}
-        settings.update(rx_gain=config["gain"], feed=cls.FEEDS[config["polarization"]])
+        settings.update(rx_gain=round(config["gain"]), feed=cls.FEEDS[config["polarization"]])
         return settings
 
     def _selection(self, board_index=None):

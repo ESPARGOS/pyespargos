@@ -31,10 +31,10 @@ Open RX for receiver settings and App for the shared camera controls, including
 Camera or Beamspace display. Both drawers stay closed until opened.
 
 The receiver listens on one channel at a time. RX exposes all 40 channels,
-LE 1M and LE 2M, automatic or fixed gain, sample rate and capture size.
+LE 1M and LE 2M, automatic or fixed gain and sample rate.
 Settings apply immediately. Channel, PHY and expert gain changes
-invalidate calibration. Feed, ordinary gain, sample rate and capture length
-changes preserve it. After startup, the RX drawer shows **Trigger Calibration**
+invalidate calibration. Feed, ordinary gain and sample rate changes
+preserve it. After startup, the RX drawer shows **Trigger Calibration**
 in red whenever a fresh reference is needed. Press it to recalibrate.
 The camera starts on the first polarization. A single board uses automatic gain.
 A combined array uses fixed gain 45 so more antennas contribute usable phase

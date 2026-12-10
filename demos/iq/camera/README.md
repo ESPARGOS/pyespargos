@@ -101,7 +101,7 @@ A new arrival updates the overlay immediately after processing. With the default
 last detection stays bright for 0.5 s and fades over the next 0.2 s. This
 keeps short packet gaps from looking like transmitter movement. Video updates
 independently. During overload the camera processes the latest waiting capture.
-Marker width controls the size of the drawing.
+`-o app.visualization.flash_width_deg=…` sets the size of the drawing.
 
 The waterfall is on by default and shows the FFT rows from processed captures. At
 80 MS/s each row represents 3.2 µs. Time between captures is omitted.

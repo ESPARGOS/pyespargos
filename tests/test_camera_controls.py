@@ -20,7 +20,7 @@ def iq_calibration(sensors=SENSORS, frequency_hz=2457000000, sample_rate_hz=8000
 
 def iq_pool(receiver=None, calibrations=None, **members):
     receiver = receiver or SimpleNamespace(measurements=SimpleNamespace(subscribe=lambda _: None))
-    return SimpleNamespace(iq_rx=receiver, sensors=SENSORS, calibrations=calibrations or Calibration(), **members)
+    return SimpleNamespace(iq_rx=receiver, sensors=SENSORS, calibrations=calibrations or Calibration(), clock_groups=(None,), **members)
 
 
 def test_receiver_edits_coalesce_off_gui_and_replace_trigger_mode():
