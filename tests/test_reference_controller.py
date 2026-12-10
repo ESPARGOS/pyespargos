@@ -54,10 +54,65 @@ def test_packet_master_restored_when_acquisition_fails(mode):
         address = prepare_packet_reference(cleanup, board, mode, 6)
         assert board.control.post_json.call_args.args == ("set_controller_mode", {"mode": mode})
         if mode == "wifi":
-            assert state["channel-primary"] == 6 and state["calib-mode"] == 2
+            # The generator follows the channel. The configured policy stays.
+            assert state["channel-primary"] == 6 and state["calib-mode"] == 1
         else:
             assert state["channel"] == 6 and state["rf_switch"] == 1
             assert address == original["reference_address"]
         raise TimeoutError
     assert state == original
     board.control.post_json.assert_called_with("set_controller_mode", {"mode": "iq"})
+
+
+@pytest.mark.parametrize("mode", ["wifi", "wifi_iq", "ble"])
+def test_manual_policy_switches_the_generator_on_and_puts_it_back(mode):
+    from espargos.hardware.control_api import ControllerResources
+
+    board = Mock(host="master", api_version=(6, 3))
+    board.api = ControllerResources(board.control, minor=3)
+    radio = board.wifi_rx if mode == "wifi" else getattr(board, mode)
+    radio.get_config.return_value = {"calib-mode": 3} if mode == "wifi" else {"reference_mode": 3, "reference_address": "02:00:00:00:00:01"}
+    found = {"profile": "wifi", "policy": 3, "transmitting": False, "channel": 3, "secondary": 0, "phy_rate": 16, "power_dbm": 8.5, "gain_qdb": 34, "interval_ms": 10}
+    board.control.get_json.side_effect = lambda path: found if path.endswith("reference/packets") else {"mode": "wifi"}
+    board.control.post_json.return_value = "ok"
+    with ExitStack() as cleanup:
+        address = prepare_packet_reference(cleanup, board, mode, 6)
+        assert address == (None if mode == "wifi" else "02:00:00:00:00:01")
+        expected = {"profile": mode, "channel": 6, "transmitting": True}
+        if mode != "ble":
+            expected.update(secondary=0, phy_rate=16 if mode == "wifi" else 11)
+        assert board.control.post_json.call_args.args == ("api/v6/reference/packets", expected)
+    posts = [c.args for c in board.control.post_json.call_args_list]
+    # The generator goes off, the controller returns to its mode, and the generator gets back the settings it had there.
+    assert posts[-1] == ("api/v6/reference/packets", {"profile": "wifi", "channel": 3, "secondary": 0, "phy_rate": 16, "gain_qdb": 34, "interval_ms": 10, "transmitting": False})
+    assert ("api/v6/reference/packets", {"profile": mode, "transmitting": False}) in posts
+    # The policy is the user's setting. Nothing writes it.
+    radio.set_reference_config.assert_not_called()
+    assert all("calib-mode" not in c.args[1] and "reference_mode" not in c.args[1] for c in board.control.post_json.call_args_list)
+
+
+def test_policies_that_keep_the_generator_off_are_explained():
+    board = Mock(host="master", api_version=(6, 3))
+    board.wifi_rx.get_config.return_value = {"calib-mode": 0, "channel-primary": 1, "channel-secondary": 0}
+    with ExitStack() as cleanup, pytest.raises(ValueError, match='"Never" keeps the reference generator off'):
+        prepare_packet_reference(cleanup, board, "wifi", 6)
+    board.wifi_rx.get_config.return_value = {"calib-mode": 1, "channel-primary": 1, "channel-secondary": 0}
+    with ExitStack() as cleanup, pytest.raises(ValueError, match="for its own sensors only"):
+        prepare_packet_reference(cleanup, board, "wifi", 6, receives=False)
+    board.wifi_rx.set_reference_config.assert_not_called()
+
+
+def test_older_policies_are_advised_against_once(caplog):
+    import logging
+    from espargos.hardware import controller_reference
+
+    controller_reference._advised.clear()
+    old = Mock(host="old", api_version=(6, 2))
+    new = Mock(host="new", api_version=(6, 3))
+    for board in (old, new):
+        board.wifi_rx.get_config.return_value = {"calib-mode": 2}
+    with caplog.at_level(logging.WARNING, logger="pyespargos.reference"):
+        for board in (old, new, old, new):
+            assert controller_reference.reference_policy(board, "wifi") == 2
+    assert len(caplog.records) == 2
+    assert "Update the firmware" in caplog.records[0].message and 'Select "Manual"' in caplog.records[1].message

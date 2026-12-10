@@ -170,9 +170,9 @@ Use the mask to exclude sensors with insufficient or incoherent waveform
 data. With automatic gain, calibrated phase also needs a stable measured
 gain for each packet.
 
-To use the built-in LE 1M reference, choose **LE 1M / Coded** and set
-**Reference Generation** to **During Calibration** in **Bluetooth LE
-Settings**. Put the participating sensors in BLE mode, then calibrate them
+To use the built-in LE 1M reference, choose **LE 1M / Coded** and select
+the **Manual** :ref:`reference policy <reference-policy>` for Bluetooth LE.
+Put the participating sensors in BLE mode, then calibrate them
 through the pool or a selection::
 
    from espargos import BLEReference

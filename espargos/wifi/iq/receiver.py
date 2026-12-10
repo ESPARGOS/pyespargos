@@ -830,7 +830,7 @@ class WiFiIQReceiver(ClusterAssembler):
 
         ``selection`` maps board indices to sensor indices.
         """
-        from espargos.hardware.controller_reference import prepare_packet_reference, select_reference_mode
+        from espargos.hardware.controller_reference import MANUAL, prepare_packet_reference, reference_policy, select_reference_mode
 
         boards = sorted(selection)
         configs = {b: wifi_iq_control.get_config(self.boards[b]) for b in boards}
@@ -844,7 +844,9 @@ class WiFiIQReceiver(ClusterAssembler):
             if not ids or not self._normal_gain(configs[b], ids):
                 raise ValueError("WiFi IQ calibration requires active receivers in automatic or manual gain mode")
         controller = self._owner.master_for(clock)
-        if any(self.boards[b] is not controller for b in boards):
+        # With the manual policy the generator is switched on for the measurement. Otherwise a board
+        # that measures only its own sensors starts it by selecting the reference input.
+        if any(self.boards[b] is not controller for b in boards) or reference_policy(controller, "wifi_iq") == MANUAL:
             address = prepare_packet_reference(restore, controller, "wifi_iq", channels.pop())
         else:
             select_reference_mode(restore, controller, "wifi_iq")

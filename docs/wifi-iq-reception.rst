@@ -185,7 +185,7 @@ selected sensors of a :doc:`clock group <clock-groups>` receive the same
 reference packets from its master and form one calibration group, so a
 shared-clock kit is calibrated as one array. The boards of a clock group
 need the same channel for this.
-With reference generation enabled during calibration, run::
+With the **Manual** :ref:`reference policy <reference-policy>`, run::
 
    from espargos import WiFiIQReference
 

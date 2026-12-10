@@ -266,7 +266,7 @@ def calibrate(pool, *, sensors, duration=2, cable_lengths=None, cable_velocity_f
             restore.callback(wifi_control.set_mac_filter, b, wifi_control.get_mac_filter(b))
             wifi_control.clear_mac_filter(b)
         for (primary, secondary), members in groups.items():
-            prepare_packet_reference(restore, controller, "wifi", primary, 2 if secondary == -1 else secondary)
+            prepare_packet_reference(restore, controller, "wifi", primary, 2 if secondary == -1 else secondary, receives=controller in boards)
             for b in boards:
                 wifi_control.set_rf_switch(b, sensor.RFSwitchState.SENSOR_RFSWITCH_ISOLATION)
                 wifi_control.set_reference_config(b, {"channel-primary": primary, "channel-secondary": 2 if secondary == -1 else secondary})

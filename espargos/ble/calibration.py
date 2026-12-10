@@ -65,7 +65,7 @@ def calibrate(receiver, clock, selection, samples, timeout, reference_address):
     ``selection`` maps board indices to sensor indices. The result is one group.
     """
     from espargos.calibration import selected_receivers
-    from espargos.hardware.controller_reference import prepare_packet_reference, select_reference_mode
+    from espargos.hardware.controller_reference import MANUAL, prepare_packet_reference, reference_policy, select_reference_mode
     from .receiver import BLECalibrationError
 
     if not isinstance(samples, int) or samples < 2 or not np.isfinite(timeout) or timeout <= 0:
@@ -85,7 +85,9 @@ def calibrate(receiver, clock, selection, samples, timeout, reference_address):
             expected[b] = selected_receivers(receiver, b, selection[b])
         anchor = tuple(np.argwhere(expected)[0])
         controller = receiver._owner.master_for(clock) if reference_address is None else None
-        if controller is not None and any(board is not controller for board in boards.values()):
+        # With the manual policy the generator is switched on for the measurement. Otherwise a board
+        # that measures only its own sensors starts it by selecting the reference input.
+        if controller is not None and (any(board is not controller for board in boards.values()) or reference_policy(controller, "ble") == MANUAL):
             if phy != "LE1M":
                 raise BLECalibrationError("The controller reference transmitter uses LE1M")
             reference_address = prepare_packet_reference(restore, controller, "ble", channel)

@@ -22,6 +22,30 @@ never touch it. Drive it yourself when you want a known test signal, for
 example a tone to check the sensors' frequency response, or when you want
 to look at what the transmitters send.
 
+.. _reference-policy:
+
+The reference policy
+--------------------
+
+Each board has a saved reference policy for WiFi and one for Bluetooth LE.
+It says when the controller sends reference packets. Set it on the
+**Settings** page of the board, under the reference generator.
+
+* **Manual** leaves the generator to whoever controls the board. During a
+  measurement ``calibrate()`` tunes it, switches it on, and afterwards puts
+  it back as it was found. This is the recommended policy.
+* **Always** and **When a sensor selects Ref** let the controller decide.
+  They still work and are deprecated. ``calibrate()`` logs a warning when a
+  board uses one of them. Controllers older than API 6.3 have no manual
+  policy, and the warning then recommends a firmware update.
+* **Never** keeps the generator off, and ``calibrate()`` raises an error.
+
+``calibrate()`` never changes the policy. When the policy prevents a
+measurement, the error names the board and the setting to change. With
+**When a sensor selects Ref**, the generator only runs for the board's own
+sensors. A WiFi calibration of other boards in its clock group therefore
+needs **Manual** or **Always** on the master.
+
 Generate a reference signal
 ---------------------------
 
