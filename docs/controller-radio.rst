@@ -85,13 +85,19 @@ setting unchanged.
        ``"wifi_iq"``. Ends a tone or noise.
    * - ``"off"``
      - none
-     - Ends a tone or noise and lets reference packets resume.
+     - Ends a tone or noise.
+
+Who switches the packets depends on the :ref:`reference policy
+<reference-policy>`. With **Manual**, ``"packets"`` switches them on and
+``"off"`` leaves the reference path silent. With the other policies the
+controller decides when packets are sent, and ``"off"`` lets them resume.
 
 ``configuration()`` returns the state under the same names: ``signal``,
 ``mode``, and the settings that apply. For a high-band tone it reports the
 actual ``frequency_hz`` and ``approximate``. ``details`` holds the
 controller's own report. ``pool.reference.board`` is the controller board.
-Closing the pool ends a tone or noise that it started.
+Closing the pool ends a tone or noise that it started, and switches off
+packets that it switched on.
 
 .. _controller-monitor:
 

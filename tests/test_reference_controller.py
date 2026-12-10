@@ -116,3 +116,53 @@ def test_older_policies_are_advised_against_once(caplog):
             assert controller_reference.reference_policy(board, "wifi") == 2
     assert len(caplog.records) == 2
     assert "Update the firmware" in caplog.records[0].message and 'Select "Manual"' in caplog.records[1].message
+
+
+def manual_reference(policy=3, version=(6, 3)):
+    from espargos.hardware.control_api import ControllerResources
+    from espargos.reference import Reference
+
+    board = Mock(host="master", api_version=version)
+    board.api = ControllerResources(board.control, minor=version[1])
+    board.wifi_rx.get_config.return_value = {"calib-mode": policy, "channel-primary": 3, "channel-secondary": 0}
+    board.iq.get_reference.return_value = {"mode": "off"}
+    output = {"profile": "wifi", "policy": policy, "transmitting": False, "channel": 3, "secondary": 0, "phy_rate": 16, "power_dbm": 8.5, "gain_qdb": 34, "interval_ms": 10}
+    replies = {"api/v6/reference/packets": output, "api/v6/roles/controller": {"mode": "wifi"}, "api/v6/reference/iq": {"mode": "off"}}
+    board.control.get_json.side_effect = lambda path: replies[path]
+
+    def post(path, body):
+        if path == "api/v6/reference/packets":
+            output.update({key: value for key, value in body.items() if key != "profile"})
+        return "ok"
+
+    board.control.post_json.side_effect = post
+    pool = Mock(master_for=Mock(return_value=board))
+    pool._lock = ExitStack()
+    return Reference(pool, None), board, output
+
+
+def test_reference_object_switches_packets_under_the_manual_policy():
+    reference, board, output = manual_reference()
+    reference.configure("packets", channel=6, interval_s=0.02)
+    assert board.control.post_json.call_args.args == ("api/v6/reference/packets", {"profile": "wifi", "channel": 6, "interval_ms": 20, "transmitting": True})
+    state = reference.configuration()
+    assert (state["signal"], state["channel"], state["interval_s"], state["power"]) == ("packets", 6, 0.02, 34)
+    reference.configure(channel=11)
+    assert output["transmitting"] and output["channel"] == 11
+    reference.configure("off")
+    assert not output["transmitting"] and reference.configuration()["signal"] == "off"
+    board.wifi_rx.set_reference_config.assert_not_called()
+
+    # Closing ends packets that this object switched on.
+    reference.configure("packets")
+    reference._close()
+    assert not output["transmitting"]
+
+
+def test_reference_object_leaves_packets_to_the_controller_under_other_policies():
+    for version in ((6, 3), (6, 2)):
+        reference, board, output = manual_reference(policy=2, version=version)
+        reference.configure("packets", channel=6)
+        board.wifi_rx.set_reference_config.assert_called_once_with({"channel-primary": 6})
+        assert all("reference/packets" not in call.args[0] for call in board.control.post_json.call_args_list)
+        assert reference.configuration()["signal"] == "packets"
