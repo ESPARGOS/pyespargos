@@ -576,11 +576,13 @@ class Pool(SensorSelection):
     def _tracked_states(self):
         """Current state of each sensor as last observed by its mode, without hardware I/O."""
         states = {}
-        for mode in registered_modes():
-            states.update(mode.tracked_states(self))
-        # A sensor that left a mode can keep its calibration for a later return. It does not describe the sensor now.
         roles = getattr(self, "_sensor_roles", {})
-        return {sensor: state for sensor, state in states.items() if roles.get(sensor, state.mode) == state.mode}
+        for mode in registered_modes():
+            for sensor, state in mode.tracked_states(self).items():
+                # A sensor that left a mode can keep its calibration for a later return. It does not describe the sensor now.
+                if roles.get(sensor, state.mode) == state.mode:
+                    states[sensor] = state
+        return states
 
     def mode_state(self, mode):
         """A dict in which a :class:`Mode <espargos.modes.Mode>` keeps what it needs to remember about this pool."""
