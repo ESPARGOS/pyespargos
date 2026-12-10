@@ -135,14 +135,8 @@ def extract_lltf_subcarriers_from_ht40(csi_ht40: np.ndarray, secondary_channel_r
     :return: The extracted LLTF CSI data. Complex-valued NumPy array with shape (datapoints, arrays, rows, columns, subcarriers).
     """
     base_offset = (csi_packet.HT_COEFFICIENTS_PER_CHANNEL - csi_packet.LEGACY_COEFFICIENTS_PER_CHANNEL) // 2
-    if secondary_channel_relative == -1:
-        # Secondary channel is below primary channel
-        start_index = base_offset
-    else:
-        # Secondary channel is above primary channel
-        start_index = base_offset + csi_packet.HT_COEFFICIENTS_PER_CHANNEL + csi_packet.HT40_GAP_SUBCARRIERS
-
-    return csi_ht40[..., start_index : start_index + csi_packet.LEGACY_COEFFICIENTS_PER_CHANNEL]
+    primary = extract_ht20_subcarriers_from_ht40(csi_ht40, secondary_channel_relative)
+    return primary[..., base_offset : base_offset + csi_packet.LEGACY_COEFFICIENTS_PER_CHANNEL]
 
 
 def extract_ht20_subcarriers_from_ht40(csi_ht40: np.ndarray, secondary_channel_relative: int):
@@ -154,14 +148,18 @@ def extract_ht20_subcarriers_from_ht40(csi_ht40: np.ndarray, secondary_channel_r
 
     :return: The extracted HT20 CSI data. Complex-valued NumPy array with shape (datapoints, arrays, rows, columns, subcarriers).
     """
+    # The primary channel is centered 32 tones from the bonded LO. Its outer
+    # two tones lie beyond the measured HT40 range and stay zero.
+    csi_ht40 = np.asarray(csi_ht40)
+    count = csi_packet.HT_COEFFICIENTS_PER_CHANNEL
+    primary = np.zeros(csi_ht40.shape[:-1] + (count,), dtype=csi_ht40.dtype)
     if secondary_channel_relative == -1:
         # Secondary channel is below primary channel
-        start_index = 0
+        primary[..., :-2] = csi_ht40[..., -(count - 2) :]
     else:
         # Secondary channel is above primary channel
-        start_index = csi_packet.HT_COEFFICIENTS_PER_CHANNEL + csi_packet.HT40_GAP_SUBCARRIERS
-
-    return csi_ht40[..., start_index : start_index + csi_packet.HT_COEFFICIENTS_PER_CHANNEL]
+        primary[..., 2:] = csi_ht40[..., : count - 2]
+    return primary
 
 
 def extract_lltf_subcarriers_from_ht20(csi_ht20: np.ndarray):
@@ -202,7 +200,8 @@ def get_center_frequency(primary_channel: int, secondary_channel: int | None = N
     :return: Center frequency in Hz.
     """
     if secondary_channel is not None and secondary_channel != primary_channel:
-        return (get_center_frequency(primary_channel) + get_center_frequency(secondary_channel)) / 2
+        # The secondary channel lies 20 MHz from the primary. Channel 14 has no bonded neighbour, so the number only gives the side.
+        return get_center_frequency(primary_channel) + (10e6 if secondary_channel > primary_channel else -10e6)
     # Channel 14 is 12 MHz above channel 13.
     if primary_channel == 14:
         return 2484e6

@@ -300,7 +300,7 @@ class CSICluster(SensorCluster):
         self._foreach_complete_sensor(deserialize_lltf_packet)
 
         # Need to take timestamps into account to provide phase coherence across all sensors
-        delay = self.sensor_timestamps
+        delay = self._sampling_delay(3200)
         subcarrier_range = csi_packet.get_csi_format_subcarrier_indices("lltf").astype(np.float64)[np.newaxis, np.newaxis, np.newaxis, :]
 
         # Need to adjust range if using 40MHz wide channel since LO is either above or below the primary channel that L-LTF is on
@@ -342,7 +342,7 @@ class CSICluster(SensorCluster):
         self._foreach_complete_sensor(deserialize_ht20_packet)
 
         # Need to take timestamps into account to provide phase coherence across all sensors
-        delay = self.sensor_timestamps
+        delay = self._sampling_delay(3200)
         subcarrier_range = csi_packet.get_csi_format_subcarrier_indices("ht20").astype(np.float64)[np.newaxis, np.newaxis, np.newaxis, :]
 
         # Need to adjust range if using 40MHz wide channel since LO is either above or below the primary channel that HT20 is on
@@ -376,7 +376,7 @@ class CSICluster(SensorCluster):
         self._foreach_complete_sensor(deserialize_ht40_packet)
 
         # Need to take timestamps into account to provide phase coherence across all sensors
-        delay = self.sensor_timestamps
+        delay = self._sampling_delay(3200)
         subcarrier_range = csi_packet.get_csi_format_subcarrier_indices("ht40").astype(np.float64)[np.newaxis, np.newaxis, np.newaxis, :]
         sto_delay_correction = np.exp(-1.0j * 2 * np.pi * delay[:, :, :, np.newaxis] * constants.WIFI_SUBCARRIER_SPACING * subcarrier_range)
         csi_ht40 = np.einsum("bras,bras->bras", csi_ht40, sto_delay_correction)
@@ -406,7 +406,7 @@ class CSICluster(SensorCluster):
 
         self._foreach_complete_sensor(deserialize_he20_packet)
 
-        delay = self.sensor_timestamps
+        delay = self._sampling_delay(12800)
         # Use the same hardware sampling instant for raw and compressed CSI.
         # The modem's HE channel-derived delay is already present in the measured phase.
         subcarrier_range = csi_packet.get_csi_format_subcarrier_indices("he20").astype(np.float64)[np.newaxis, np.newaxis, np.newaxis, :]
@@ -442,7 +442,8 @@ class CSICluster(SensorCluster):
 
         :return: True if there is HT20 CSI data for all complete sensors, False otherwise
         """
-        have_ht20_all = True
+        # A cluster that so far only holds a transmit report has no CSI of any format.
+        have_ht20_all = self._first_complete_sensor() is not None
 
         def check_ht20(b, r, a, serialized_csi):
             nonlocal have_ht20_all
@@ -467,7 +468,8 @@ class CSICluster(SensorCluster):
 
         :return: True if there is HT40 CSI data for all complete sensors, False otherwise
         """
-        have_ht40_all = True
+        # A cluster that so far only holds a transmit report has no CSI of any format.
+        have_ht40_all = self._first_complete_sensor() is not None
 
         def check_ht40(b, r, a, serialized_csi):
             nonlocal have_ht40_all
@@ -495,7 +497,8 @@ class CSICluster(SensorCluster):
         """
         Check if HE20 HE-LTF channel estimates are available for all complete sensors.
         """
-        have_he20_all = True
+        # A cluster that so far only holds a transmit report has no CSI of any format.
+        have_he20_all = self._first_complete_sensor() is not None
 
         def check_he20(b, r, a, serialized_csi):
             nonlocal have_he20_all
@@ -557,7 +560,8 @@ class CSICluster(SensorCluster):
 
         :return: True if the packet is 802.11b, False otherwise
         """
-        return csi_packet.WiFiPacketRxControlV3(self._first_complete_sensor().rx_ctrl).cur_bb_format == csi_packet.WiFiRxBasebandFormat.RX_BB_FORMAT_11B
+        first = self._first_complete_sensor()
+        return first is not None and csi_packet.WiFiPacketRxControlV3(first.rx_ctrl).cur_bb_format == csi_packet.WiFiRxBasebandFormat.RX_BB_FORMAT_11B
 
     @property
     def secondary_channel(self) -> int:
@@ -589,6 +593,25 @@ class CSICluster(SensorCluster):
 
         self._foreach_complete_sensor(append_sensor_timestamp)
         return sensor_timestamps
+
+    def _sampling_delay(self, period_ns):
+        """Sampling start of each sensor in seconds, within one period of the subcarrier spacing.
+
+        The phase ramp that aligns the sensors only depends on the sampling
+        time within that period. Reducing the integer timestamp first keeps
+        the phase exact. The absolute time in floating point loses precision
+        as the uptime of the sensors grows.
+        """
+        delay = np.full(self.shape, np.nan, dtype=np.float64)
+
+        def reduce(b, r, a, serialized_csi):
+            cycles = int(csi_packet.WiFiPacketRxControlV3(serialized_csi.rx_ctrl).rxstart_time_cyc)
+            # Counted in half nanoseconds: one 80 MHz cycle is 12.5 ns.
+            half_ns = int(serialized_csi.global_timestamp_us) * 2000 - 41_600 + cycles * 25
+            delay[b, r, a] = (half_ns % (2 * period_ns)) / 2e9
+
+        self._foreach_complete_sensor(reduce)
+        return delay
 
     @property
     def host_timestamp(self):
