@@ -43,7 +43,11 @@ override them, and `--help` to list keys and defaults:
 
 Changing frequency, sample rate, or calibration method recalibrates the array.
 Integration time, TX amplitude, RX gain, and antenna feeds update without
-recalibration. Shorter integration times follow faster motion. Lower sample
+recalibration. With **Automatic RX gain**, the demo sets the receive gain so
+that the transmitters' direct signal just fills the converter range, which
+gives the lowest noise floor. It adjusts the gain again when the TX amplitude
+or a feed changes. Switch it off to set the gain yourself. The status line
+shows the gain in use and the remaining headroom. Shorter integration times follow faster motion. Lower sample
 rates extend the range at the cost of range resolution.
 
 See [IQ Radar](../../../docs/iq-radar.rst) for background and API documentation,

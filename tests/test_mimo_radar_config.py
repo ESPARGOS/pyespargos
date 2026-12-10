@@ -146,7 +146,7 @@ import main
 
 for running in (False, True):
     for key, value in [('integration_time', .2), ('range_maximum', 200), ('amplitude', .3), ('rx_gain', 30)]:
-        config = dict(main.MIMORadar.DEFAULT_CONFIG)
+        config = dict(main.MIMORadar.DEFAULT_CONFIG, automatic_gain=key != 'rx_gain')
         pool = Mock()
         signals = [SimpleNamespace(amplitude=.4), SimpleNamespace(amplitude=.4)]
         pool.iq_tx.signals = signals
@@ -160,9 +160,10 @@ for running in (False, True):
             _settings=config, _pool=pool, _capturing=running,
             _processor=previous, _frequency=2385e6, _history=20,
             _rx_antennas=['rx'], _transmitters=Mock(),
-            _capture_boundary=Mock(), _clear_history=Mock(), _check_transmitters=Mock(),
+            _capture_boundary=Mock(), _clear_history=Mock(), _check_transmitters=Mock(), _tune_gain=Mock(), _rx_gain=25,
         )
         radar._apply_radar_settings = lambda cfg: main.MIMORadar._apply_radar_settings(radar, cfg)
+        radar._set_gain = lambda gain: main.MIMORadar._set_gain(radar, gain)
         main.MIMORadar._update_live_settings(radar, dict(config, **{key:value}))
         assert radar._capturing == running
         pool.calibrate.assert_not_called()
@@ -176,6 +177,8 @@ for running in (False, True):
         elif key == 'amplitude':
             assert all(s.amplitude == .3 for s in signals)
             assert radar._transmitters.stop_transmission.call_count == (0 if running else 1)
+            # The level at the receivers changed, so the automatic gain follows while transmitting.
+            assert radar._tune_gain.call_count == (1 if running else 0)
         else:
             pool.select.assert_called_once_with(sensors=['rx'])
             pool.select.return_value.configure.assert_called_once_with(rx_gain=30)
@@ -183,7 +186,7 @@ for running in (False, True):
 
 radar._peak_dbfs = -6.0206
 text = main.MIMORadar._headroom_text(radar)
-assert '6.0 dB' in text and '-6.0 dBFS' in text
+assert '6.0 dB' in text and '-6.0 dBFS' in text and 'RX gain 30' in text and 'automatic' not in text
 radar._peak_dbfs = None
 assert '—' in main.MIMORadar._headroom_text(radar)
 """
@@ -194,4 +197,39 @@ assert '—' in main.MIMORadar._headroom_text(radar)
         text=True,
         timeout=15,
     )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_automatic_gain_settles_just_below_full_scale():
+    """The gain rises while there is headroom, backs off after clipping, and stops inside the target."""
+    script = r"""
+import queue
+from types import SimpleNamespace
+from unittest.mock import Mock
+import main
+
+for start, level_at_zero in ((25, -30.0), (40, -30.0), (25, -22.3)):
+    radar = SimpleNamespace(GAIN_TARGET_DBFS=main.MIMORadar.GAIN_TARGET_DBFS, _rx_gain=start, _captures=queue.Queue(), _capture_boundary=Mock(), logger=Mock(), _peak_hold=0)
+    radar._set_gain = lambda gain: setattr(radar, '_rx_gain', gain)
+
+    def clear():
+        # Each measurement sees the peak of the current gain, limited at full scale.
+        while not radar._captures.empty():
+            radar._captures.get_nowait()
+        for _ in range(24):
+            radar._captures.put(None)
+
+    radar._clear_history = clear
+    original_get = radar._captures.get
+
+    def get(timeout=None):
+        radar._peak_hold = min(0.0, level_at_zero + radar._rx_gain)
+        return original_get(timeout=timeout)
+
+    radar._captures.get = get
+    main.MIMORadar._tune_gain(radar)
+    peak = level_at_zero + radar._rx_gain
+    assert -1.8 <= peak <= -0.8, (start, level_at_zero, radar._rx_gain)
+"""
+    result = subprocess.run([sys.executable, "-c", script], cwd=DEMO, capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stdout + result.stderr

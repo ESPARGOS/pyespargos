@@ -96,6 +96,7 @@ class MIMORadar(ESPARGOSIQApplication):
         "sample_rate": 80.0,  # MSa/s
         "range_maximum": 0.0,  # metres; 0 selects the sample-rate default
         "rx_gain": 25,
+        "automatic_gain": True,
         "tx_feed": 1,
         "rx_feed": 1,
         "floor_db": 12.0,
@@ -113,9 +114,13 @@ class MIMORadar(ESPARGOSIQApplication):
         "sample_rate",
         "range_maximum",
         "rx_gain",
+        "automatic_gain",
         "tx_feed",
         "rx_feed",
     )
+    # The receivers see the transmitters' direct signal far above every echo. The noise floor is lowest
+    # when that signal fills the converter's range. It rises by a few dB with 6 dB less gain or with clear clipping.
+    GAIN_TARGET_DBFS = -0.8
 
     def _add_argparse_arguments(self, parser):
         # Use YAML and -o for radar settings.
@@ -148,7 +153,7 @@ class MIMORadar(ESPARGOSIQApplication):
             raise ValueError("app.tx_calibration must be auto, monitor, or reciprocity")
         if not 0 <= config["floor_db"] < config["ceiling_db"] <= 70:
             raise ValueError("Color limits must satisfy 0 ≤ floor_db < ceiling_db ≤ 70")
-        for key in ("linear_scale", "automatic_maximum", "full_velocity_range"):
+        for key in ("linear_scale", "automatic_maximum", "full_velocity_range", "automatic_gain"):
             if not isinstance(config[key], bool):
                 raise ValueError(f"app.{key} must be a boolean")
 
@@ -328,6 +333,8 @@ class MIMORadar(ESPARGOSIQApplication):
         self._frequency = self._settings["frequency"] * 1e6
         self._captures = queue.Queue(maxsize=256)
         self._peak_dbfs = None
+        self._peak_hold = -math.inf
+        self._rx_gain = int(self._settings["rx_gain"])
         self._coverage = 0
         self._capturing = False
         self._callback = None
@@ -489,6 +496,7 @@ class MIMORadar(ESPARGOSIQApplication):
 
         peak = float(np.max(cluster.adc_peak[idx]))
         self._peak_dbfs = 20 * math.log10(peak / 512) if peak > 0 else -math.inf
+        self._peak_hold = max(self._peak_hold, self._peak_dbfs)
         self._coverage = float(counts[0, 0]) / self._processor.interval_chunks
         try:
             self._captures.put_nowait((cluster.source_chunk_start, iq))
@@ -507,6 +515,33 @@ class MIMORadar(ESPARGOSIQApplication):
 
         self._clear_history()
         self._capturing = running
+        if running and self._settings["automatic_gain"]:
+            self._tune_gain()
+
+    def _set_gain(self, gain):
+        self._rx_gain = int(gain)
+        self._pool.select(sensors=self._rx_antennas).configure(rx_gain=self._rx_gain)
+
+    def _tune_gain(self, windows=24, timeout=3):
+        """Set the RX gain so that the strongest receiver's peak is just below full scale."""
+        for _ in range(6):
+            self._clear_history()
+            self._peak_hold = -math.inf
+            try:
+                for _ in range(windows):
+                    self._captures.get(timeout=timeout)
+            except queue.Empty as error:
+                raise RuntimeError("No coherent accumulated IQ while adjusting the RX gain. Check the array and recalibrate.") from error
+            peak = self._peak_hold
+            # A clipped peak says nothing about the level above full scale.
+            step = -4 if peak >= -0.3 else math.floor(self.GAIN_TARGET_DBFS - peak) if math.isfinite(peak) else 0
+            gain = min(max(self._rx_gain + step, 0), 76)
+            if gain == self._rx_gain:
+                break
+            self._set_gain(gain)
+            self._capture_boundary()
+        self._clear_history()
+        self.logger.info("RX gain %d, peak %.1f dBFS", self._rx_gain, self._peak_hold)
 
     def _clear_history(self):
         self._peak_dbfs = None
@@ -550,8 +585,8 @@ class MIMORadar(ESPARGOSIQApplication):
             if not running:
                 self._transmitters.stop_transmission()
             self._check_transmitters()
-        if "rx_gain" in changed:
-            self._pool.select(sensors=self._rx_antennas).configure(rx_gain=int(config["rx_gain"]))
+        if changed & {"rx_gain", "automatic_gain"} and not config["automatic_gain"]:
+            self._set_gain(config["rx_gain"])
         for direction in ("tx", "rx"):
             if direction + "_feed" in changed:
                 self._set_feed(direction, ("antenna_l", "antenna_r")[int(config[direction + "_feed"])])
@@ -570,11 +605,15 @@ class MIMORadar(ESPARGOSIQApplication):
             self._capture_boundary()
         self._clear_history()
         self._capturing = running
+        # The level at the receivers follows the transmit amplitude and the feeds.
+        if running and config["automatic_gain"] and changed & {"automatic_gain", "amplitude", "tx_feed", "rx_feed"}:
+            self._tune_gain()
 
     def _headroom_text(self):
         if self._peak_dbfs is None:
             return "Est. RX headroom: —"
-        return f"Est. RX headroom {-self._peak_dbfs:.1f} dB (peak {self._peak_dbfs:.1f} dBFS)"
+        gain = f"RX gain {self._rx_gain}{' (automatic)' if self._settings['automatic_gain'] else ''}"
+        return f"{gain} · Est. RX headroom {-self._peak_dbfs:.1f} dB (peak {self._peak_dbfs:.1f} dBFS)"
 
     def _next_frame(self, timeout=1):
         index, iq = self._captures.get(timeout=timeout)

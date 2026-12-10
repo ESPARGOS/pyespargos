@@ -148,11 +148,23 @@ Common.ESPARGOSApplication {
                     if (acceptableInput) settings.onControlChanged(this)
                 }
             }
+            Label { text: "Automatic RX gain" }
+            Switch {
+                id: automaticGain
+                objectName: "automatic_gainSwitch"
+                Layout.alignment: Qt.AlignLeft
+                enabled: !backend.busy
+                Accessible.name: "Automatic RX gain"
+                property string configKey: "automatic_gain"
+                property string configProp: "checked"
+                Component.onCompleted: settings.register(this)
+                onToggled: settings.onControlChanged(this)
+            }
             Label { text: "RX gain" }
             TextField {
                 objectName: "rx_gainInput"
                 Layout.fillWidth: true
-                enabled: !backend.busy
+                enabled: !backend.busy && !automaticGain.checked
                 selectByMouse: true
                 validator: DoubleValidator { bottom: 0; top: 76; decimals: 0; locale: "C"; notation: DoubleValidator.StandardNotation }
                 property string configKey: "rx_gain"

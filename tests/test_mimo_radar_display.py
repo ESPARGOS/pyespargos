@@ -253,6 +253,7 @@ def test_radar_rejects_buffered_pre_start_windows_across_boards():
     s = SimpleNamespace()
     s._processor = SimpleNamespace(sample_rate=radar.RATE, interval_chunks=1792)
     s._capturing = True
+    s._peak_hold = -np.inf
     s._frequency = 2385e6
     s._captures = queue.Queue()
     s._index = (np.array([0, 1]), np.array([0, 0]), np.array([0, 0]))
