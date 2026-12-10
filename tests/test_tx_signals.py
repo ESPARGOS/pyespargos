@@ -22,7 +22,8 @@ def transmitter(boards=1):
     from clock_group_helpers import connected_pool
 
     tx.owner = connected_pool(tx.boards)
-    tx.states = [dict(max_beams=4, modes=["iq_tx"] * 8, sensors=[dict(frequency_hz=2380e6, samples=1024, enabled=True, boot_id=1) for _ in range(8)], schedule_epoch=42) for _ in range(boards)]
+    tx.sensor_modes = [["iq_tx"] * 8 for _ in range(boards)]
+    tx.states = [dict(max_beams=4, sensors=[dict(frequency_hz=2380e6, samples=1024, enabled=True, boot_id=1) for _ in range(8)], schedule_epoch=42) for _ in range(boards)]
     tx.positions = np.zeros((boards, 8, 2))
     tx.positions[:, :, 0] = np.arange(8) * 0.06
     tx._apply_signals = Mock()
@@ -140,7 +141,7 @@ class SignalTests(unittest.TestCase):
 
     def test_rejects_unconfigured_sensor_and_missing_geometry(self):
         tx = transmitter()
-        tx.states[0]["modes"][2] = "wifi"
+        tx.sensor_modes[0][2] = "wifi"
         with self.assertRaisesRegex(ValueError, "IQ TX"):
             tx.signals.add(waveform=CW(), sensors=[Sensor("board0", 2)])
         tx.positions = None

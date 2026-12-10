@@ -132,7 +132,7 @@ class ReferenceSessionTests(unittest.TestCase):
         import threading
         from espargos.revisions import EspargosOne
 
-        writes = []
+        writes, self.mode_requests = [], []
         control = SimpleNamespace(
             get_json=lambda path: {"get_controller_mode": {"mode": "iq"}, "get_iq_tx": {"muted": True}, "get_iq_monitor": {"enabled": False}}[path],
             post_json=lambda path, payload: "ok",
@@ -142,9 +142,11 @@ class ReferenceSessionTests(unittest.TestCase):
             revision=EspargosOne(),
             control=control,
             api=LegacyControllerResources(control),
+            sensor_modes=lambda: ("iq_rx",) * 8,
+            set_sensor_modes=lambda modes, timeout=10.0: self.mode_requests.append(modes),
             wifi_rx=SimpleNamespace(get_config=lambda: {"calib-source": source}),
             iq=SimpleNamespace(
-                get_config=lambda: dict(config, modes=["iq_rx"] * 8),
+                get_config=lambda: dict(config),
                 get_reference=lambda: {"mode": "off"},
                 set_reference=lambda: writes.append("off"),
                 set_config=writes.append,
@@ -182,7 +184,9 @@ class ReferenceSessionTests(unittest.TestCase):
         pool, writes = self.reference_pool(saved)
         with reference_session(pool, keep_bluetooth_epoch=True) as state:
             self.assertEqual(state, (2440000000, 3200000))
-            self.assertEqual(writes[-1], {"modes": ["iq_rx"] * 8, "rf_switch": 1})
+            self.assertEqual(writes[-1], {"rf_switch": 1})
+            # The sensors are asked for their role separately, after the settings.
+            self.assertEqual(self.mode_requests, [dict.fromkeys(range(8), "iq_rx")])
         self.assertEqual(writes[-1]["receivers"], saved["receivers"])
 
     def test_reference_gain_follows_routing_and_allows_override(self):

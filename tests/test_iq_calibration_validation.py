@@ -42,7 +42,7 @@ def test_held_out_broadband_reference(phase_change):
     board.iq = Mock()
     receiver.boards = [board]
     receiver._logger = Mock()
-    scope = SimpleNamespace(mask=np.ones((1, 2, 4), bool), pairs=[(0, 0)], active=[0], check_sync=lambda configs: False, has_grid=lambda configs: False)
+    scope = SimpleNamespace(mask=np.ones((1, 2, 4), bool), pairs=[(0, 0)], active=[0], check_sync=lambda configs, roles: False, roles=lambda: [("iq_rx",) * 8], has_grid=lambda configs: False)
     with (
         patch.object(reference, "reference_session", return_value=nullcontext((center, rate))),
         patch.object(reference, "acquire_grid", return_value=[1]),

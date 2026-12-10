@@ -19,6 +19,7 @@ from .monitor_fit import measure
 from espargos.sensor_calibration import compute_reference_path_delays
 from .reference import _map
 from . import tx_settings
+from .scope import request_modes
 from .reference_monitor import ReferenceMonitor
 from espargos.iq import control as iq_control
 
@@ -37,8 +38,8 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
 
     scope = scope or CalibrationScope(pool)
     boards = pool.boards
-    saved_rx, saved_tx = tx_settings.snapshot(boards)
-    targets = [[a for a in scope.ids[bi] if c["modes"][a] == "iq_tx"] for bi, c in enumerate(saved_rx)]
+    saved_rx, saved_tx, roles = tx_settings.snapshot(boards)
+    targets = [[a for a in scope.ids[bi] if roles[bi][a] == "iq_tx"] for bi in range(len(boards))]
     selected = [(bi, a) for bi, ants in enumerate(targets) for a in ants]
     if not selected:
         raise ValueError("Select at least one IQ TX sensor")
@@ -64,7 +65,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
     pilot_length = 256 if combined_live else min(length, 1024)
     pilot_peak = 448 if combined_live else 192
     iterations = 5 if combined_live else 3
-    if any(r["rf_freq_hz"] != center for bi, c in enumerate(saved_rx) for a, r in enumerate(c["receivers"]) if a in scope.ids[bi] and c["modes"][a] == "iq_rx"):
+    if any(r["rf_freq_hz"] != center for bi, c in enumerate(saved_rx) for a, r in enumerate(c["receivers"]) if a in scope.ids[bi] and roles[bi][a] == "iq_rx"):
         raise ValueError("Active receivers must use the TX frequency")
     paths = compute_reference_path_delays(boards, cable_lengths, cable_velocity_factors)
 
@@ -103,7 +104,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
             b = boards[bi]
             # The pilots span ±3/8 of the replay rate.
             # A narrower TX filter bends their phase enough to hide the origin.
-            modes = scope.modes(bi, saved_rx[bi]["modes"])
+            modes = scope.modes(bi, roles[bi])
             tx_settings.prepare_board(b, modes, targets[bi], bandwidth_mhz=60)
             wait_modes(bi, modes)
 
@@ -122,13 +123,14 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                 "iq/tx",
                 {
                     "muted": True,
-                    "modes": saved_rx[bi]["modes"],
                     "calibration": corrections[bi],
                     "steering": steering[bi],
-                    "transmitters": [{"antid": a, "output": "reference", "amplitude": 1} for a in targets[bi]] + [{"antid": a, "amplitude": 0} for a, m in enumerate(saved_rx[bi]["modes"]) if m == "iq_tx" and a not in targets[bi]],
+                    "transmitters": [{"antid": a, "output": "reference", "amplitude": 1} for a in targets[bi]] + [{"antid": a, "amplitude": 0} for a, m in enumerate(roles[bi]) if m == "iq_tx" and a not in targets[bi]],
                 },
             )
-            wait_modes(bi, saved_rx[bi]["modes"])
+            # The transmitters return to their role with the reference output and their corrections in place.
+            request_modes(b, roles[bi])
+            wait_modes(bi, roles[bi])
             state = weights(bi)
             for a in targets[bi]:
                 if state["sensors"][a]["boot_id"] != saved_tx[bi]["sensors"][a]["boot_id"]:
@@ -234,7 +236,8 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                 if bi in prepared:
                     _waveform(b, {"type": "restore", "samples": length, "antennas": targets[bi]}, timeout, wait=status.wait)
                 tx_settings.restore_tx(b, saved_tx[bi], calibration=corrections[bi] if success else saved_tx[bi]["calibration"])
-                iq_control.set_config(b, {**{k: saved_rx[bi][k] for k in ("modes", "rf_switch", "adc_decimation", "trigger")}, "receivers": [saved_rx[bi]["receivers"][a] for a in scope.ids[bi]]})
+                request_modes(b, roles[bi])
+                iq_control.set_config(b, {**{k: saved_rx[bi][k] for k in ("rf_switch", "adc_decimation", "trigger")}, "receivers": [saved_rx[bi]["receivers"][a] for a in scope.ids[bi]]})
                 if success and targets[bi]:
                     restored = _rpc(b, "iq/tx")
                     if any(restored["sensors"][a]["epoch"] != epochs[bi, a] or restored["sensors"][a]["boot_id"] != saved_tx[bi]["sensors"][a]["boot_id"] for a in targets[bi]):

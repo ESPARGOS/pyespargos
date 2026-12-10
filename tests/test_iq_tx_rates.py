@@ -210,7 +210,7 @@ def test_half_rate_reciprocity_is_rejected_before_hardware_changes():
     from espargos.iq.calibration import reciprocity
 
     calls = []
-    board = SimpleNamespace(iq=SimpleNamespace(get_config=lambda: {"modes": ["iq_tx"] * 8}))
+    board = SimpleNamespace(iq=SimpleNamespace(get_config=lambda: {}), sensor_modes=lambda: ("iq_tx",) * 8)
     pool = SimpleNamespace(_calibrating=False, boards=[board])
     scope = SimpleNamespace(pairs=[(0, 0), (0, 1)])
 

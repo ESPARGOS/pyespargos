@@ -126,7 +126,7 @@ class TXSignals:
         tx = self.transmitter
         available = {Sensor(b.host, a) for b in tx.boards for a in range(8)}
         if sensors is None:
-            sensors = [Sensor(b.host, a) for i, b in enumerate(tx.boards) for a, mode in enumerate(tx.states[i]["modes"]) if mode == "iq_tx"]
+            sensors = [Sensor(b.host, a) for i, b in enumerate(tx.boards) for a, mode in enumerate(tx.sensor_modes[i]) if mode == "iq_tx"]
         elif hasattr(sensors, "sensors"):
             sensors = sensors.sensors
         result = tuple(dict.fromkeys(sensors))
@@ -280,7 +280,7 @@ class TXSignals:
                 assigned = self._assigned_to(antenna)
                 if not assigned and antenna not in self._targets:
                     continue
-                if tx.states[i]["modes"][a] != "iq_tx":
+                if tx.sensor_modes[i][a] != "iq_tx":
                     if assigned:
                         raise ValueError(f"{antenna}: sensor must be in IQ TX mode")
                     continue

@@ -102,7 +102,7 @@ class AcknowledgementTests(unittest.TestCase):
         session.uploaded = {"old": "source"}
         session.authorized = Mock(return_value=[True])
         session.mute = Mock()
-        session.read = Mock(return_value=[{"modes": ["wifi"] * 8}])
+        session.read = Mock(return_value=[{"muted": True}])
         session.parallel = lambda fn: [fn(0, board)]
         try:
             self.assertEqual(session.reconnect(), session.read.return_value)
@@ -159,7 +159,8 @@ class ReplayPreparationTests(unittest.TestCase):
             s.closed = False
             s.signals = TXSignals(s)
             s.owner = Mock(_lock=RLock(), calibrations=Calibration())
-            s.states = [{"max_beams": 4, "modes": ["iq_tx"] * 8, "sensors": [{"samples": samples, "enabled": enabled, "frequency_hz": 2.4e9} for _ in range(8)]}]
+            s.sensor_modes = [["iq_tx"] * 8]
+            s.states = [{"max_beams": 4, "sensors": [{"samples": samples, "enabled": enabled, "frequency_hz": 2.4e9} for _ in range(8)]}]
             s._parallel = lambda fn: [fn(0, b)]
             seen = []
 

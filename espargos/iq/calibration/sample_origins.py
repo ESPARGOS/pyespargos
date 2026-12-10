@@ -23,7 +23,7 @@ def calibrate_sample_origins(owner, timeout):
     before = _map(lambda b: _rpc(b, "iq/tx"), boards)
     calibration = owner._phase_delay_calibration
     known = {(c.state.sensor, c.state.direction) for g in calibration.groups for c in g.corrections}
-    receivers = [(bi, a) for bi, (b, config) in enumerate(zip(boards, configs)) for a, mode in enumerate(config["modes"]) if mode == "iq_rx" and (Sensor(b.host, a), "rx") in known]
+    receivers = [(bi, a) for bi, b in enumerate(boards) for a, mode in enumerate(b.sensor_modes()) if mode == "iq_rx" and (Sensor(b.host, a), "rx") in known]
     states = []
     capture = _Captures(boards)
     changed = []

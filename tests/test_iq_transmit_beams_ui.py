@@ -24,6 +24,7 @@ class TransmitBeamUITests(unittest.TestCase):
         self.control._apply_signals = Mock()
         self.control.pool._references[self.control.pool.clock_groups[0]] = Mock()
         self.control.session.states = []
+        self.control.session.sensor_modes = [["iq_tx"] * 8]
         self.control.session.authorized.return_value = [True]
         self.control.pool.calibrate = self.control.session.calibrate
         self.control.session.read.return_value = None
@@ -39,7 +40,8 @@ class TransmitBeamUITests(unittest.TestCase):
         c = self.control
         c.all_tx = True
         c._connected = Mock()
-        c.session.read.return_value = [{"modes": ["wifi"] * 8}]
+        c.session.read.return_value = [{}]
+        c.session.sensor_modes = [["wifi"] * 8]
         c.session.authorized.return_value = [False]
         with self.assertRaisesRegex(RuntimeError, "TX authorization"):
             c.connectPool()
@@ -56,7 +58,6 @@ class TransmitBeamUITests(unittest.TestCase):
         states = [
             {
                 "max_beams": 4,
-                "modes": ["iq_tx"] * 8,
                 "sensors": [{"frequency_hz": 2380000000, "rf_gain": {"a": 0, "b": 0}, "bandwidth_mhz": 40, "output": "reference", "samples": 1024}],
                 "calibration": {"phase_deg": [0] * 8, "delay_samples": [0] * 8},
             }
@@ -209,7 +210,7 @@ class AsyncTransmitTests(unittest.TestCase):
 
         c = IQTxController(Pool("localhost"))
         c.data.update(connected=True, authorized=True)
-        session = Mock(closed=False)
+        session = Mock(closed=False, sensor_modes=[["iq_tx"] * 8])
         c.session = session
         c._apply_signals = Mock()
         c.pool._endpoints["iq_tx"] = session
@@ -254,7 +255,7 @@ class AsyncTransmitTests(unittest.TestCase):
 
         c = IQTxController(Pool("localhost"))
         c.data.update(connected=True, authorized=True, playing=True)
-        c.session = Mock()
+        c.session = Mock(sensor_modes=[["iq_tx"] * 8])
         c._apply_signals = Mock()
         c.session.states = []
         c.steering_cleared = True

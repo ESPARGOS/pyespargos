@@ -107,6 +107,7 @@ class IQTransmitter:
 
     def read(self):
         self.states = self._parallel(lambda i, b: _rpc(b, "iq/tx"))
+        self.sensor_modes = self._parallel(lambda i, b: b.sensor_modes())
         if self._steering_uplink is not None:
             self._steering_uplink.refresh(self.boards, self.states)
         return self.states
@@ -420,7 +421,7 @@ class IQTransmitter:
 
             scheduled = []
             for sensors, sources in plans[i]:
-                modes = self.states[i]["modes"]
+                modes = self.sensor_modes[i]
                 resize = (i, tuple(sensors)) in resize_groups
                 with self._edit_replay(board, sensors, modes, resize):
                     payload = {"beams": []}

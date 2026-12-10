@@ -8,6 +8,13 @@ from espargos.calibration import Sensor
 from espargos.iq import control as iq_control
 
 
+def request_modes(board, modes):
+    """Request the given eight sensor modes on one board, without waiting for the sensors."""
+    current = board.sensor_modes()
+    # Unchanged sensors are left out, so their configuration is not issued anew.
+    board.set_sensor_modes({a: mode for a, mode in enumerate(modes) if mode != current[a]}, timeout=None)
+
+
 class CalibrationScope:
     def __init__(self, receiver, sensors=None):
         self.receiver = receiver
@@ -26,6 +33,11 @@ class CalibrationScope:
     def modes(self, bi, saved, mode="iq_rx"):
         return [mode if a in self.ids[bi] else m for a, m in enumerate(saved)]
 
+    def roles(self):
+        """The sensor modes of every board of the pool, one tuple of eight per board."""
+        with ThreadPoolExecutor(max_workers=max(1, len(self.boards))) as executor:
+            return list(executor.map(lambda board: board.sensor_modes(), self.boards))
+
     def apply_rx(self, config):
         """Apply receiver settings only to selected sensors on participating boards."""
         config = dict(config)
@@ -36,10 +48,11 @@ class CalibrationScope:
             payload = dict(config)
             if settings:
                 payload["receivers"] = [dict(antid=a, **settings) for a in self.ids[bi]]
+            if payload:
+                iq_control.set_config(self.boards[bi], payload)
             if mode is not None:
-                # The measurement enters its mode together with its tuning, so no sensor runs with the settings of another one.
-                payload["modes"] = self.modes(bi, iq_control.get_config(self.boards[bi])["modes"])
-            iq_control.set_config(self.boards[bi], payload)
+                # The tuning goes first, so a sensor enters the mode with the settings of this measurement.
+                self.boards[bi].set_sensor_modes(dict.fromkeys(self.ids[bi], "iq_rx"), timeout=None)
 
         # The boards are independent, so they are configured at the same time.
         with ThreadPoolExecutor(max_workers=max(1, len(self.active))) as executor:
@@ -49,13 +62,13 @@ class CalibrationScope:
         """Whether every selected receiver still has a boot-matched grid anchor."""
         return all(configs[bi].get("coarse_synced") or all(configs[bi].get("coarse_synced_mask", 0) & (1 << a) for a in self.ids[bi]) for bi in self.active)
 
-    def check_sync(self, configs):
+    def check_sync(self, configs, roles):
         """Reuse established grids when unrelated IQ sensors share a board.
 
         Firmware synchronization is board-wide and cannot run alongside TX.
         Do not silently recruit unselected sensors to acquire a new grid.
         """
-        outside = any(c["modes"][a] in ("iq_rx", "iq_tx") for bi, c in enumerate(configs) if bi in self.active for a in range(8) if a not in self.ids[bi])
+        outside = any(roles[bi][a] in ("iq_rx", "iq_tx") for bi in self.active for a in range(8) if a not in self.ids[bi])
         if outside:
             if not self.has_grid(configs):
                 raise ValueError("Subgroup calibration requires an existing synchronized grid. Calibrate all IQ sensors on the participating boards once first.")

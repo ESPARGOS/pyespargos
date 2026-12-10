@@ -100,31 +100,44 @@ class CalibrationTests(unittest.TestCase):
 class ScopeTests(unittest.TestCase):
     def setUp(self):
         self.writes = [[], []]
-        self.configs = [dict(modes=["iq_rx"] * 8, coarse_synced=True, adc_decimation=1) for _ in range(2)]
-        boards = [SimpleNamespace(host=f"board{i}", revision=SimpleNamespace(sensor_index_to_row_col=lambda a: divmod(a, 4)), iq=SimpleNamespace(get_config=lambda i=i: self.configs[i], set_config=self.writes[i].append)) for i in range(2)]
+        self.configs = [dict(coarse_synced=True, adc_decimation=1) for _ in range(2)]
+        self.roles = [["iq_rx"] * 8 for _ in range(2)]
+        self.mode_requests = [[], []]
+        boards = [
+            SimpleNamespace(
+                host=f"board{i}",
+                sensor_modes=lambda i=i: tuple(self.roles[i]),
+                set_sensor_modes=lambda modes, timeout=10.0, i=i: self.mode_requests[i].append(modes),
+                revision=SimpleNamespace(sensor_index_to_row_col=lambda a: divmod(a, 4)),
+                iq=SimpleNamespace(get_config=lambda i=i: self.configs[i], set_config=self.writes[i].append),
+            )
+            for i in range(2)
+        ]
         self.scope = CalibrationScope(SimpleNamespace(boards=boards), [Sensor("board1", a) for a in [2, 5]])
 
     def test_settings_and_modes_only_target_selected_sensors(self):
-        self.configs[1]["modes"][0] = "iq_tx"
+        self.roles[1][0] = "iq_tx"
         self.scope.apply_rx(dict(mode="iq", rf_freq_hz=2.4e9, rx_gain=30))
         self.assertEqual(self.writes[0], [])
         payload = self.writes[1][0]
         self.assertEqual([r["antid"] for r in payload["receivers"]], [2, 5])
-        self.assertEqual(payload["modes"][0], "iq_tx")
+        # Sensor modes do not travel with the IQ settings, and the other sensors keep theirs.
+        self.assertNotIn("modes", payload)
+        self.assertEqual(self.mode_requests, [[], [{2: "iq_rx", 5: "iq_rx"}]])
         self.assertEqual(self.scope.mask.sum(), 2)
 
     def test_subgroup_requires_existing_full_rate_grid(self):
-        self.assertTrue(self.scope.check_sync(self.configs))
+        self.assertTrue(self.scope.check_sync(self.configs, self.roles))
         self.configs[1]["coarse_synced"] = False
         with self.assertRaisesRegex(ValueError, "existing synchronized grid"):
-            self.scope.check_sync(self.configs)
+            self.scope.check_sync(self.configs, self.roles)
         self.configs[1]["coarse_synced_mask"] = (1 << 2) | (1 << 5)
-        self.assertTrue(self.scope.check_sync(self.configs))
+        self.assertTrue(self.scope.check_sync(self.configs, self.roles))
         self.configs[1]["coarse_synced_mask"] = 1 << 5
         self.assertFalse(self.scope.has_grid(self.configs))
         self.configs[1].update(coarse_synced=True, adc_decimation=2)
         with self.assertRaisesRegex(ValueError, "80 MSa/s"):
-            self.scope.check_sync(self.configs)
+            self.scope.check_sync(self.configs, self.roles)
         self.assertEqual(self.writes, [[], []])
 
 

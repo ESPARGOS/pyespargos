@@ -81,13 +81,14 @@ def _plan(owner, sensors, path, reference_delays_s, method):
     boards = owner.boards
     configs = _map(iq_control.get_config, boards)
     tx_states = _map(lambda b: _rpc(b, "iq/tx"), boards)
-    tx = [Sensor(b.host, a) for b, c in zip(boards, configs) for a, mode in enumerate(c["modes"]) if mode == "iq_tx" and Sensor(b.host, a) in sensors]
-    rx = [Sensor(b.host, a) for b, c in zip(boards, configs) for a, mode in enumerate(c["modes"]) if mode == "iq_rx" and Sensor(b.host, a) in sensors]
+    roles = _map(lambda b: b.sensor_modes(), boards)
+    tx = [Sensor(b.host, a) for b, modes in zip(boards, roles) for a, mode in enumerate(modes) if mode == "iq_tx" and Sensor(b.host, a) in sensors]
+    rx = [Sensor(b.host, a) for b, modes in zip(boards, roles) for a, mode in enumerate(modes) if mode == "iq_rx" and Sensor(b.host, a) in sensors]
     if not rx or not tx:
         raise ValueError("Timing calibration needs running IQ receivers and transmitters")
     board_index = {b.host: i for i, b in enumerate(boards)}
     for bi, b in enumerate(boards):
-        if any(a.host == b.host for a in rx) and configs[bi]["adc_decimation"] != 1 and any(mode == "iq_rx" and Sensor(b.host, a) not in rx for a, mode in enumerate(configs[bi]["modes"])):
+        if any(a.host == b.host for a in rx) and configs[bi]["adc_decimation"] != 1 and any(mode == "iq_rx" and Sensor(b.host, a) not in rx for a, mode in enumerate(roles[bi])):
             raise ValueError("Full-rate timing probes require all active receivers on each affected board")
     ids = [8 * board_index[a.host] + a.index for a in rx]
     paths = compute_reference_path_delays(boards, owner.reference_cables["cable_lengths"], owner.reference_cables["cable_velocity_factors"]) if reference_delays_s is None else None

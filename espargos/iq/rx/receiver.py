@@ -725,7 +725,7 @@ class IQReceiver(ClusterAssembler):
 
         scope = scope or CalibrationScope(self)
         configs = iq_reference._map(iq_control.get_config, self.boards)
-        preserve_grid = scope.check_sync(configs)
+        preserve_grid = scope.check_sync(configs, scope.roles())
         # Separate boards can have independently established local grids.
         # Only reuse a local grid for a single board, or a required subgroup.
         warm_grid = len(scope.active) == 1 and scope.has_grid(configs)

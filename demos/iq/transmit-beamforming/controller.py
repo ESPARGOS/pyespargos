@@ -133,7 +133,7 @@ class IQTxController(QObject):
             states = self.session.read()
             if self.all_tx and all(self.session.authorization):
                 modes = [["iq_tx"] * 8 for _ in self.pool.hosts]
-                if any(s["modes"] != m for s, m in zip(states, modes)):
+                if any(list(current) != m for current, m in zip(self.session.sensor_modes, modes)):
                     states = self.session.modes(modes)
             return states, self.session.authorization
 
@@ -157,7 +157,7 @@ class IQTxController(QObject):
             bandwidth=first["bandwidth_mhz"],
             output="antenna_r" if self.all_tx else first["output"],
             samples=first["samples"] or 1024,
-            modes=[s["modes"][:] for s in states],
+            modes=[list(modes) for modes in self.session.sensor_modes],
         )
         self._status(states)
         self._queue("monitor")
@@ -421,7 +421,7 @@ class IQTxController(QObject):
             try:
                 if "calibrate" in kinds:
                     self.session.mute(True)
-                if "modes" in kinds or any(s["modes"] != m for s, m in zip(self.session.states, modes)):
+                if "modes" in kinds or any(list(current) != m for current, m in zip(self.session.sensor_modes, modes)):
                     self.session.modes(modes)
                 if kinds & {"rf", "modes", "start", "calibrate"}:
                     self.session.settings(rf)

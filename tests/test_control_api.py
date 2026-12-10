@@ -17,7 +17,7 @@ class ControlResourcesTest(unittest.TestCase):
             "iq/rx",
             {
                 "rf_switch": {2: 1, 6: 3},
-                "receivers": [{"antid": 2, "rx_gain": 30}, {"antid": 4, "mode": "wifi_iq"}],
+                "receivers": [{"antid": 2, "rx_gain": 30}, {"antid": 4, "rx_gain": 20}],
             },
         )
         self.control.post_json.assert_called_once_with(
@@ -25,7 +25,7 @@ class ControlResourcesTest(unittest.TestCase):
             {
                 "sensors": [
                     {"antid": 2, "input": "reference", "rx_gain": 30},
-                    {"antid": 4, "mode": "wifi_iq"},
+                    {"antid": 4, "rx_gain": 20},
                     {"antid": 6, "input": "left"},
                 ]
             },
@@ -76,6 +76,25 @@ class SensorModeTableTest(unittest.TestCase):
         control.get_json.assert_called_once_with("api/v6/roles/sensors")
         api.set_sensor_modes({5: "ble", 1: "iq_tx"})
         control.post_json.assert_called_once_with("api/v6/roles/sensors", {"sensors": [{"antid": 1, "mode": "iq_tx"}, {"antid": 5, "mode": "ble"}]})
+
+    def test_radio_settings_neither_carry_nor_return_sensor_modes(self):
+        control = Mock()
+        api = ControllerResources(control)
+        for resource, settings in [
+            ("iq/rx", {"modes": ["iq_rx"] * 8}),
+            ("iq/rx", {"mode": "iq_rx"}),
+            ("iq/rx", {"receivers": [{"antid": 4, "mode": "iq_rx"}]}),
+        ]:
+            with self.subTest(settings=settings), self.assertRaisesRegex(ValueError, "set_sensor_modes"):
+                api.write_radio(resource, settings)
+        with self.assertRaisesRegex(ValueError, "set_sensor_modes"):
+            api.post("iq/tx", {"muted": True, "modes": ["iq_tx"] * 8})
+        control.post_json.assert_not_called()
+        for resource in ("iq/rx", "wifi_iq/rx", "ble/rx"):
+            control.get_json.return_value = {"mode": "iq", "modes": ["iq_rx"] * 8, "channel": 37}
+            self.assertNotIn("modes", api.read_radio(resource))
+        control.get_json.return_value = {"modes": ["iq_tx"] * 8, "muted": True}
+        self.assertEqual(api.read("iq/tx"), {"muted": True, "output": None})
 
     def test_older_controllers_keep_the_table_in_their_iq_state(self):
         control = Mock()

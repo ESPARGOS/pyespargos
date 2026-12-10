@@ -35,6 +35,18 @@ def _paths_payload(key, state):
     return {key: _input_name(state)}
 
 
+def reject_sensor_roles(settings, *, board_mode=False):
+    """Refuse IQ settings that carry sensor roles.
+
+    The controller still accepts roles with the IQ settings. They have their
+    own resource, ``roles/sensors``, and this SDK uses nothing else.
+    ``board_mode`` also refuses ``mode``, which sets one role for the board.
+    """
+    rows = [row for key in ("sensors", "receivers") for row in settings.get(key, ())]
+    if "modes" in settings or (board_mode and ("mode" in settings or any("mode" in row for row in rows))):
+        raise ValueError("Sensor modes are set with Board.set_sensor_modes(), not with radio settings")
+
+
 _TX_FIELDS = {"active_by_antid": "active", "start_by_antid": "start_us", "period_by_antid": "period_us", "mac_by_antid": "mac"}
 
 
@@ -103,10 +115,17 @@ class ControllerResources:
     per_sensor_paths = True
 
     def read_radio(self, resource):
-        return _decode_radio(resource, self.control.get_json("api/v6/" + resource))
+        result = _decode_radio(resource, self.control.get_json("api/v6/" + resource))
+        # The controller repeats the sensor roles here. They are read from roles/sensors.
+        result.pop("modes", None)
+        if resource == "iq/rx":
+            result.pop("mode", None)
+        return result
 
     def write_radio(self, resource, settings):
         changes = settings.copy()
+        if resource == "iq/rx":
+            reject_sensor_roles(changes, board_mode=True)
         key = "output" if resource == "wifi/tx" else "input"
         switch = "rfswitch_state" if key == "output" else "rf_switch"
         if switch in changes:
@@ -147,6 +166,8 @@ class ControllerResources:
 
     def decode(self, resource, state):
         if resource == "iq/tx":
+            # The controller repeats the sensor roles here. They are read from roles/sensors.
+            state.pop("modes", None)
             outlets = {wire: name for name, wire in self._tx_output.items()}
             state.setdefault("output", None)
             for entry in [state, *state.get("sensors", ())]:
@@ -156,11 +177,13 @@ class ControllerResources:
 
     def read(self, resource):
         if resource == "iq/tx/stream" and self.minor == 0:
+            # Controller API 6.0 has the stream format under this path only. Later controllers keep it as an alias.
             resource = "config/iq-tx-stream"
         return self.decode(resource, self.control.get_json("api/v6/" + resource))
 
     def post(self, resource, settings):
         if resource == "iq/tx":
+            reject_sensor_roles(settings)
 
             def output(entry):
                 if "output" not in entry:

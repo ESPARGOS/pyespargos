@@ -252,7 +252,8 @@ paths:
       summary: Assign roles to sensors
       operationId: postRolesSensors
       description: The modes array follows antenna ID order. A successful write accepts the requested
-        roles. Read sensors[].applied_mode to check what each available sensor has acknowledged.
+        roles. Read sensors[].applied_mode to check what each available sensor has acknowledged. A board
+        whose first IQ transmitter appears through this request is muted. Unmute it with iq/tx.
       requestBody:
         required: true
         content:
@@ -1059,8 +1060,9 @@ paths:
       - Streaming
       summary: Read the transmit stream profile
       operationId: getConfigIqTxStream
-      description: This resource accesses the same live profile as iq/tx/stream. It resets when the controller
-        restarts.
+      deprecated: true
+      description: Deprecated alias of GET /api/v6/iq/tx/stream. It accesses the same live profile, which resets
+        when the controller restarts.
       responses:
         '200':
           description: Successful response.
@@ -1072,8 +1074,9 @@ paths:
       - Streaming
       summary: Set the transmit stream profile
       operationId: postConfigIqTxStream
-      description: Use the same binary profile as POST /api/v6/iq/tx/stream. This config resource also
-        updates the live stream format and resets on reboot.
+      deprecated: true
+      description: Deprecated alias of POST /api/v6/iq/tx/stream. It takes the same binary profile and updates
+        the same live stream format.
       requestBody:
         required: true
         content:
@@ -1697,6 +1700,8 @@ components:
         shared_max_pps: {type: integer}
         local_max_pps: {type: integer}
         modes:
+          deprecated: true
+          description: Deprecated. Read sensor roles from roles/sensors.
           type: array
           items: {type: string}
         reference_address: {type: string}
@@ -1789,6 +1794,8 @@ components:
         input: {type: string, enum: [left, right, reference, isolation, random]}
         generation: {type: integer}
         modes:
+          deprecated: true
+          description: Deprecated. Read sensor roles from roles/sensors.
           type: array
           items: {type: string}
         sensors:
@@ -1867,9 +1874,12 @@ components:
         coarse_synced_mask: {type: integer}
         sync_seq: {type: integer}
         mode:
+          deprecated: true
           type: string
-          description: Overall capture mode. The modes array gives each sensor role.
+          description: Deprecated. Read sensor roles from roles/sensors.
         modes:
+          deprecated: true
+          description: Deprecated. Read sensor roles from roles/sensors.
           type: array
           items: {type: string}
         sensors:
@@ -1913,8 +1923,14 @@ components:
     IqRxRequest:
       type: object
       properties:
-        mode: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]}
+        mode:
+          type: string
+          enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]
+          deprecated: true
+          description: Deprecated. Assign sensor roles with roles/sensors.
         modes:
+          deprecated: true
+          description: Deprecated. Assign sensor roles with roles/sensors.
           type: array
           items: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]}
           minItems: 8
@@ -1934,7 +1950,11 @@ components:
                 type: array
                 items: {type: integer}
               input: {type: string, enum: [left, right, reference, isolation]}
-              mode: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]}
+              mode:
+                type: string
+                enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]
+                deprecated: true
+                description: Deprecated. Assign sensor roles with roles/sensors.
             required:
             - antid
         capture_path: {type: string}
@@ -2094,6 +2114,8 @@ components:
           type: array
           items: {type: boolean}
         modes:
+          deprecated: true
+          description: Deprecated. Read sensor roles from roles/sensors.
           type: array
           items: {type: string}
         sensors:
@@ -2204,9 +2226,12 @@ components:
       properties:
         muted: {type: boolean}
         enabled:
+          description: Which sensors transmit, in antenna ID order. A sensor that stops transmitting receives IQ. Combine with muted to start the transmitters and their signal in one step. For any other role change use roles/sensors.
           type: array
           items: {type: boolean}
         modes:
+          deprecated: true
+          description: Deprecated. Assign sensor roles with roles/sensors.
           type: array
           items: {type: string}
           minItems: 8

@@ -17,6 +17,7 @@ The boards must share their sample clock and REF source.
 import copy
 from .reference import _map
 from . import tx_settings
+from .scope import request_modes
 from .reciprocity_fit import DisconnectedLinks, additional_reference, fit_links, validate_links
 from espargos.iq.tx.control import TXStatus, _rpc, _wait, _waveform
 
@@ -53,8 +54,8 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
 
     scope = scope or CalibrationScope(pool)
     boards = pool.boards
-    saved_rx, saved_tx = tx_settings.snapshot(boards)
-    targets = [(bi, a) for bi, a in scope.pairs if saved_rx[bi]["modes"][a] == "iq_tx"]
+    saved_rx, saved_tx, roles = tx_settings.snapshot(boards)
+    targets = [(bi, a) for bi, a in scope.pairs if roles[bi][a] == "iq_tx"]
     if len(targets) < 2:
         raise ValueError("Reciprocity calibration requires at least two selected IQ transmitters")
     source = [saved_tx[bi]["sensors"][a] for bi, a in targets]
@@ -68,7 +69,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
         raise ValueError("Prepare TX waveforms with one common sample count before calibrating")
     if any(s["frequency_hz"] != center for s in source):
         raise ValueError("Selected transmitters must use one common frequency")
-    receivers = [(bi, a) for bi, a in scope.pairs if saved_rx[bi]["modes"][a] == "iq_rx"]
+    receivers = [(bi, a) for bi, a in scope.pairs if roles[bi][a] == "iq_rx"]
     if any(saved_rx[bi]["receivers"][a]["rf_freq_hz"] != center for bi, a in receivers):
         raise ValueError("Active receivers and transmitters must use one common frequency")
     if len({saved_rx[bi]["adc_decimation"] for bi, _ in receivers}) > 1:
@@ -88,7 +89,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
         for table in (initial_corrections[bi], steering[bi]):
             for values in table.values():
                 values[a] = 0
-    rx_modes = [scope.modes(bi, c["modes"]) for bi, c in enumerate(saved_rx)]
+    rx_modes = [scope.modes(bi, modes) for bi, modes in enumerate(roles)]
     pilots = set()
     monitors = _map(lambda b: _rpc(b, "iq/monitor"), boards)
     capture = _Captures(boards)
@@ -98,7 +99,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
         def prepare(bi):
             b = boards[bi]
             selected = [a for j, a in targets if j == bi]
-            silence = [a for a, mode in enumerate(saved_rx[bi]["modes"]) if mode == "iq_tx" and a not in scope.ids[bi]]
+            silence = [a for a, mode in enumerate(roles[bi]) if mode == "iq_tx" and a not in scope.ids[bi]]
             tx_settings.prepare_board(b, rx_modes[bi], selected, bandwidth_mhz=40, silence=silence, calibration=initial_corrections[bi], steering=steering[bi])
 
         _map(prepare, scope.active)
@@ -200,15 +201,11 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
 
             def start(bi):
                 ants = sending[bi]
-                _rpc(
-                    boards[bi],
-                    "iq/tx",
-                    {
-                        "muted": False,
-                        "transmitters": [{"antid": a, "output": pilot_output, "amplitude": 1} for a in ants],
-                        "modes": ["iq_tx" if a in ants else mode for a, mode in enumerate(rx_modes[bi])],
-                    },
-                )
+                # The pilots must start with the senders' replay, whose origin dates them. A role
+                # change through roles/sensors leaves the board muted, so the transmit settings
+                # enable the senders and unmute the board in one step.
+                enabled = [a in ants or mode == "iq_tx" for a, mode in enumerate(rx_modes[bi])]
+                _rpc(boards[bi], "iq/tx", {"muted": False, "enabled": enabled, "transmitters": [{"antid": a, "output": pilot_output, "amplitude": 1} for a in ants]})
                 # Mode/enable status can precede the first synchronized replay.
                 # Wait for the origin too instead of rejecting that transient state.
                 return capture.wait(
@@ -256,7 +253,8 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                 check = capture.wait(boards[bi], lambda s: True, timeout)
                 if [s["boot_id"] for s in check["sensors"]] != boot_ids[bi] or any(check["sensors"][a]["origin_ns"] != started[bi]["sensors"][a]["origin_ns"] for a in sending[bi]):
                     raise RuntimeError("A transmitter restarted during calibration")
-                _rpc(boards[bi], "iq/tx", {"muted": True, "modes": rx_modes[bi]})
+                _rpc(boards[bi], "iq/tx", {"muted": True})
+                request_modes(boards[bi], rx_modes[bi])
                 capture.wait(boards[bi], lambda s: all(s["sensors"][a]["applied_mode"] == "iq_rx" for a in scope.ids[bi]), timeout)
 
             _map(stop, members)
@@ -301,13 +299,13 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                 _waveform(b, {"type": "restore", "samples": length, "antennas": ants}, timeout, wait=capture.wait)
             tx_settings.restore_tx(b, saved_tx[bi])
             s = saved_rx[bi]
-            # Restore receiver preferences and roles atomically. Retuning a
+            # Restore the roles before the receiver preferences. Retuning a
             # still-receiving TX sensor to its saved RX frequency would lose
             # the PLL phase measured above.
+            request_modes(b, roles[bi])
             iq_control.set_config(
                 b,
                 {
-                    "modes": s["modes"],
                     "receivers": [s["receivers"][a] for a in scope.ids[bi]],
                     "rf_switch": s["rf_switch"],
                     "adc_decimation": s["adc_decimation"],
@@ -322,7 +320,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                 _map(
                     lambda pair: capture.wait(
                         pair[1],
-                        lambda s: all(x["applied_mode"] == saved_rx[pair[0]]["modes"][a] and (x["applied_mode"] != "iq_tx" or x["enabled"] and x.get("origin_ns")) for a, x in enumerate(s["sensors"])),
+                        lambda s: all(x["applied_mode"] == roles[pair[0]][a] and (x["applied_mode"] != "iq_tx" or x["enabled"] and x.get("origin_ns")) for a, x in enumerate(s["sensors"])),
                         timeout,
                     ),
                     [(bi, boards[bi]) for bi in scope.active],
@@ -392,11 +390,8 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
             for bi in scope.active:
                 b = boards[bi]
                 try:
-                    _rpc(
-                        b,
-                        "iq/tx",
-                        {"muted": True, "modes": rx_modes[bi]},
-                    )
+                    _rpc(b, "iq/tx", {"muted": True})
+                    request_modes(b, rx_modes[bi])
                     ants = [a for j, a in pilots if j == bi]
                     if ants:
                         _wait(b, lambda state: all(state["sensors"][a]["applied_mode"] == "iq_rx" for a in ants), timeout)

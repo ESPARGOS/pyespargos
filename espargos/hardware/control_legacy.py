@@ -3,7 +3,7 @@
 import json
 
 from espargos.board import EspargosAPIVersionError
-from .control_api import _sensor_inputs, _input_name
+from .control_api import _sensor_inputs, _input_name, reject_sensor_roles
 from .sensor import RFSwitchState
 
 
@@ -37,10 +37,16 @@ class LegacyControllerResources:
     _radio = {"iq/rx": "iq_control", "wifi_iq/rx": "wifi_iq", "ble/rx": "bluetooth", "wifi/tx": "tx_control"}
 
     def read_radio(self, resource):
-        return self.control.get_json("get_" + self._radio[resource])
+        result = self.control.get_json("get_" + self._radio[resource])
+        # Sensor roles are read with sensor_modes().
+        result.pop("modes", None)
+        if resource == "iq/rx":
+            result.pop("mode", None)
+        return result
 
     def write_radio(self, resource, settings):
         if resource == "iq/rx":
+            reject_sensor_roles(settings, board_mode=True)
             check_iq_rx_settings(self.api_major, settings)
         if resource == "wifi_iq/rx":
             for field in ("gain_mode", "rx_gain", "expert_gain_words"):
@@ -79,19 +85,23 @@ class LegacyControllerResources:
 
     @staticmethod
     def decode(resource, state):
+        if resource == "iq/tx":
+            state.pop("modes", None)
         return state
 
     def read(self, resource):
         from espargos.board import EspargosHTTPStatusError
 
         try:
-            return self.control.get_json(self._paths[resource][0])
+            return self.decode(resource, self.control.get_json(self._paths[resource][0]))
         except EspargosHTTPStatusError as exc:
             if resource != "reference/wifi" or exc.status != 404 or self.api_major >= 5:
                 raise
             return self.control.get_json("get_wificonf")
 
     def post(self, resource, settings):
+        if resource == "iq/tx":
+            reject_sensor_roles(settings)
         return self.control.post_json(self._paths[resource][1], settings)
 
     def command(self, resource, settings):

@@ -741,7 +741,7 @@ class WiFiIQReceiver(ClusterAssembler):
             if session is not None:
                 same_channel = before.get("channel") == after.get("channel")
                 same_gain = all(before.get(k) == after.get(k) for k in ("gain_mode", "rx_gain", "expert_gain_words"))
-                ids = [a for a, mode in enumerate(after.get("modes", ["wifi_iq"] * 8)) if mode == "wifi_iq"]
+                ids = [a for a, mode in enumerate(self.boards[board_index].sensor_modes()) if mode == "wifi_iq"]
                 compatible_gain = same_gain or (self._normal_gain(after, ids) and self._normal_gain(before, ids))
                 if session.generation == before["generation"] and same_channel and compatible_gain:
                     if after["generation"] != session.generation:

@@ -14,17 +14,18 @@ def snapshot(pool, tx_result=None, method="rx", scope=None):
 
     scope = scope or CalibrationScope(pool)
     configs = _map(lambda b: iq_control.get_config(b), pool.boards)
+    roles = scope.roles()
     states = _map(lambda b: _rpc(b, "iq/tx"), pool.boards)
     rx, tx, paths = [], [], {}
     if tx_result is not None:
-        selected = {(bi, a) for bi, c in enumerate(configs) for a, mode in enumerate(c["modes"]) if mode == "iq_tx" and a in scope.ids[bi]}
+        selected = {(bi, a) for bi, modes in enumerate(roles) for a, mode in enumerate(modes) if mode == "iq_tx" and a in scope.ids[bi]}
         if selected != set(tx_result["_tx_states"]):
             raise RuntimeError("Sensor roles changed while publishing calibration")
     fit = pool._fit()
     model = fit.model
     epochs = None if fit.epoch is None else np.frombuffer(fit.epoch, np.uint64).reshape((len(pool.boards), 2, 4))
     for bi, board in enumerate(pool.boards):
-        for a, mode in enumerate(configs[bi]["modes"]):
+        for a, mode in enumerate(roles[bi]):
             antenna = Sensor(board.host, a)
             if antenna not in scope.sensors:
                 continue
@@ -103,9 +104,10 @@ def plan(context, sensors, method=None, path="reference", **options):
     selected = set(sensors)
     tx_states = _map(lambda b: _rpc(b, "iq/tx"), owner.boards)
     configs = _map(iq_control.get_config, owner.boards)
+    modes = _map(lambda b: b.sensor_modes(), owner.boards)
     keys, rates = [], set()
     for bi, (board, config) in enumerate(zip(owner.boards, configs)):
-        if "iq_tx" in config["modes"] and any(a.host == board.host for a in selected) and any(s.get("stream_session") or s.get("steer_active_beams") for s in tx_states[bi]["sensors"]):
+        if "iq_tx" in modes[bi] and any(a.host == board.host for a in selected) and any(s.get("stream_session") or s.get("steer_active_beams") for s in tx_states[bi]["sensors"]):
             raise RuntimeError(f"{board.host}: close the TX stream writer and stop any steering sweep before calibrating")
         for a in range(8):
             sensor = Sensor(board.host, a)
@@ -129,7 +131,7 @@ def plan(context, sensors, method=None, path="reference", **options):
     def measure():
         receiver = owner.iq_rx
         scope = CalibrationScope(receiver, selected)
-        scope.check_sync(configs)
+        scope.check_sync(configs, modes)
         cables = owner.reference_cables
         try:
             if transmitters:

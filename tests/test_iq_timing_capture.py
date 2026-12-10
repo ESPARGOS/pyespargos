@@ -12,8 +12,9 @@ from espargos.iq.calibration.delay import measure
 class TimingCaptureTests(TestCase):
     def setUp(self):
         self.tx, self.rx = Sensor("array", 0), Sensor("array", 1)
-        self.config = dict(modes=["iq_tx", "iq_rx"] + ["off"] * 6, adc_decimation=6, rf_switch=3, receivers=[], trigger={"mode": "accumulate"}, config_generation=1)
-        self.board = SimpleNamespace(host="array", iq=SimpleNamespace(get_config=Mock(return_value=self.config), set_config=Mock()))
+        self.modes = ["iq_tx", "iq_rx"] + ["off"] * 6
+        self.config = dict(adc_decimation=6, rf_switch=3, receivers=[], trigger={"mode": "accumulate"}, config_generation=1)
+        self.board = SimpleNamespace(host="array", sensor_modes=lambda: tuple(self.modes), iq=SimpleNamespace(get_config=Mock(return_value=self.config), set_config=Mock()))
         self.states = dict(muted=True, steering={}, sensors=[dict(antid=a, boot_id=1, origin_ns=1000, samples=2048, output="antenna_l", amplitude=0.4, rf_gain={}) for a in range(8)])
         tx = CalibrationState(self.tx, "iq_tx", 2.4e9, 80e6, 1, 1000)
         rx = CalibrationState(self.rx, "iq_rx", 2.4e9, 10e6, 1, 1000, sample_origin_ns=1000)
@@ -66,7 +67,7 @@ class TimingCaptureTests(TestCase):
         capture.close.assert_called_once()
 
     def test_subgroup_rejected_before_changing_shared_adc_rate(self):
-        self.config["modes"][2] = "iq_rx"
+        self.modes[2] = "iq_rx"
         with patch("espargos.iq.calibration.delay._rpc", return_value=self.states) as rpc:
             with self.assertRaisesRegex(ValueError, "all active receivers"):
                 self.run_measurement(None)
@@ -77,7 +78,7 @@ class TimingCaptureTests(TestCase):
     def test_group_probes_only_three_transmitters_and_covers_all_five(self):
         from dataclasses import replace
 
-        self.config["modes"] = ["iq_tx"] * 5 + ["iq_rx"] * 3
+        self.modes = ["iq_tx"] * 5 + ["iq_rx"] * 3
         tx, rx = [Sensor("array", a) for a in range(5)], [Sensor("array", a) for a in range(5, 8)]
         groups = []
         for group, antennas in zip(self.owner.calibrations.snapshot.groups, (tx, rx)):

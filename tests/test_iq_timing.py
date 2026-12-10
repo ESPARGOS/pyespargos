@@ -111,7 +111,8 @@ def test_timing_without_both_roles_does_not_change_capture_settings():
     from espargos.iq.calibration.delay import measure
 
     board = Mock(host="board")
-    board.iq.get_config.return_value = {"modes": ["iq_rx"] * 8}
+    board.iq.get_config.return_value = {}
+    board.sensor_modes.return_value = ("iq_rx",) * 8
     owner = Mock(boards=[board])
     with patch("espargos.iq.calibration.delay._rpc", return_value={}):
         with pytest.raises(ValueError, match="needs running IQ receivers and transmitters"):
@@ -125,7 +126,8 @@ def test_invalid_timing_path_delay_does_not_change_capture_settings():
     from espargos.iq.calibration.delay import measure
 
     board = Mock(host="board")
-    board.iq.get_config.return_value = {"adc_decimation": 1, "modes": ["iq_tx", "iq_rx"] + ["wifi"] * 6}
+    board.iq.get_config.return_value = {"adc_decimation": 1}
+    board.sensor_modes.return_value = ("iq_tx", "iq_rx") + ("wifi",) * 6
     owner = Mock(boards=[board])
     tx, rx = Sensor("board", 0), Sensor("board", 1)
     with patch("espargos.iq.calibration.delay._rpc", return_value={"sensors": [{"samples": 256}] * 8}):
@@ -141,9 +143,11 @@ def test_timing_failure_restores_every_board_and_keeps_tx_muted(restore_failure)
     from espargos.iq.calibration.delay import measure
 
     boards = [Mock(host=host) for host in ("board", "other")]
-    config = {"adc_decimation": 1, "modes": ["iq_rx", "iq_tx"] + ["wifi"] * 6, "rf_switch": 2, "receivers": [], "trigger": {"mode": "off"}}
+    config = {"adc_decimation": 1, "rf_switch": 2, "receivers": [], "trigger": {"mode": "off"}}
     boards[0].iq.get_config.return_value = config
-    boards[1].iq.get_config.return_value = dict(config, modes=["wifi"] * 8)
+    boards[1].iq.get_config.return_value = dict(config)
+    boards[0].sensor_modes.return_value = ("iq_rx", "iq_tx") + ("wifi",) * 6
+    boards[1].sensor_modes.return_value = ("wifi",) * 8
     if restore_failure:
         boards[0].iq.set_config.side_effect = RuntimeError("restore failed")
     owner = Mock(boards=boards, reference_cables={"cable_lengths": None, "cable_velocity_factors": None})
@@ -241,11 +245,11 @@ def test_calibration_holds_an_interval_trigger_in_place_of_a_signal_trigger():
     from espargos.iq.calibration_procedures import IQMonitor, IQReference, IQTxRxLink, _steady_capture
 
     signal = {"mode": "signal", "threshold": 64, "antennas": [0], "capture_chunks": 56}
-    boards = [SimpleNamespace(host=name) for name in ("a", "b", "c")]
+    boards = [SimpleNamespace(host=name, sensor_modes=lambda: ("iq_rx",) * 8) for name in ("a", "b", "c")]
     configs = {
-        "a": {"modes": ["iq_rx"] * 8, "trigger": signal},
-        "b": {"modes": ["iq_rx"] * 8, "trigger": {"mode": "interval", "interval_chunks": 16384, "burst_chunks": 4}},
-        "c": {"modes": ["iq_rx"] * 8, "trigger": signal},
+        "a": {"trigger": signal},
+        "b": {"trigger": {"mode": "interval", "interval_chunks": 16384, "burst_chunks": 4}},
+        "c": {"trigger": signal},
     }
     context = SimpleNamespace(pool=SimpleNamespace(boards=boards))
     with patch("espargos.iq.control.get_config", side_effect=lambda b: configs[b.host]), patch("espargos.iq.control.set_config") as set_config:

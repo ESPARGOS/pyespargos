@@ -154,6 +154,7 @@ def _reference_session(pool, center_hz=None, rx_gain=None, scope=None, keep_blue
 
     scope = scope or CalibrationScope(pool)
     saved = _map(lambda b: iq_control.get_config(b), pool.boards)
+    roles = scope.roles()
     bi, a = scope.pairs[0]
     center = int(center_hz or saved[bi]["receivers"][a]["rf_freq_hz"])
     from espargos.iq.rx.stream import receive_sample_rate
@@ -177,7 +178,7 @@ def _reference_session(pool, center_hz=None, rx_gain=None, scope=None, keep_blue
 
         def silence(bi):
             board = pool.boards[bi]
-            if "iq_tx" in saved[bi]["modes"] and not _rpc(board, "iq/tx")["muted"]:
+            if "iq_tx" in roles[bi] and not _rpc(board, "iq/tx")["muted"]:
                 _rpc(board, "iq/tx", {"muted": True})
                 muted_by_session.append(board)
             _wait(board, lambda state: all(not x["enabled"] or abs(x["applied_amplitude"]) < 1e-8 for x in state["sensors"]), 3)

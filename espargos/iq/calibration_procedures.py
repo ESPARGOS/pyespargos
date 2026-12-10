@@ -23,7 +23,7 @@ def _steady_capture(context, sensors):
 
     boards = [b for b in context.pool.boards if any(a.host == b.host for a in sensors)]
     configs = _map(iq_control.get_config, boards)
-    changed = [(b, c["trigger"]) for b, c in zip(boards, configs) if "iq_rx" in c.get("modes", ()) and c.get("trigger", {}).get("mode") == "signal"]
+    changed = [(b, c["trigger"]) for b, c in zip(boards, configs) if "iq_rx" in b.sensor_modes() and c.get("trigger", {}).get("mode") == "signal"]
     _map(lambda pair: iq_control.set_config(pair[0], {"trigger": {"mode": "interval", "interval_chunks": 16384, "burst_chunks": 1}}), changed)
     try:
         yield
