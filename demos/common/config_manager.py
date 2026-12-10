@@ -99,7 +99,8 @@ class ConfigManager(PyQt6.QtCore.QObject):
 
     def _ack_timer(self, handled, name):
         timer = PyQt6.QtCore.QTimer(self)
-        timer.setInterval(5000)
+        # Only a handler that never acknowledges should run into this. Writing the settings of several boards can take many seconds.
+        timer.setInterval(30000)
 
         def expired():
             self.logger.warning("Timed out waiting for %s update to be handled", name)
