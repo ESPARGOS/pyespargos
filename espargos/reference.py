@@ -1,8 +1,3 @@
-from espargos.wifi.native import control as wifi_control
-from espargos.iq import control as iq_control
-from espargos.ble import control as ble_control
-from espargos.wifi.iq import control as wifi_iq_control
-
 """The reference radio of a clock group's controller.
 
 The controller that distributes the clock also generates the cabled reference
@@ -10,6 +5,11 @@ signal the sensors are calibrated against: a tone, broadband noise, or packets
 of one of the packet modes. ``calibrate()`` prepares and restores it on its
 own. Use this object to drive it explicitly, for example to look at the tone.
 """
+
+from espargos.wifi.native import control as wifi_control
+from espargos.iq import control as iq_control
+from espargos.ble import control as ble_control
+from espargos.wifi.iq import control as wifi_iq_control
 
 __all__ = ["Reference"]
 
