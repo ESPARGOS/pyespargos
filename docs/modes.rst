@@ -43,6 +43,8 @@ Sensor modes
    enters this mode muted. Both beamforming and streamed BLE transmission
    use IQ TX. See :doc:`iq-transmission` and :doc:`iq-transmit-streaming`.
 
+.. _controller-modes:
+
 Controller modes
 ----------------
 
@@ -74,8 +76,8 @@ The other values are ``wifi``, ``ble`` and ``iq``.
 
 A controller can supply the reference even if none of its sensors participate.
 See :ref:`choosing-the-clock-master` for the pool configuration and
-:doc:`reference-radio` for generating a tone, noise or reference packets
-from Python.
+:doc:`controller-radio` for generating a tone, noise or reference packets
+and for monitoring the reference path from Python.
 
 Sensor settings
 ---------------
@@ -235,7 +237,7 @@ Here ``handle_iq`` and ``handle_csi`` are your measurement callbacks. By
 default, each receiver waits for the sensors in its own mode. Results keep
 the pool's sensor layout, with gaps for sensors that did not contribute.
 To calibrate both groups across the kit, call ``pool.calibrate()``
-after assigning the modes. See :doc:`calibration` for how the pool calibrates each role.
+after assigning the modes. See :doc:`calibration-procedures` for how the pool calibrates each role.
 
 Each sensor has one role at a time. If two selections overlap, the later
 mode change takes effect on the shared sensors. With mixed roles,

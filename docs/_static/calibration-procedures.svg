@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="306" viewBox="0 0 1000 306" role="img" aria-labelledby="title desc">
+<title id="title">The four kinds of calibration measurement</title><desc id="desc">Reference: the controller sends a reference to the receivers. Controller monitor: the transmitters send pilots back to the monitor receiver of the controller. Reciprocity: the transmitters exchange pilots in both directions. TX–RX link: a transmitter sends to a receiver over a path of known delay.</desc>
+<defs><marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto-start-reverse"><path d="M0,0 L9,4 L0,8 L2,4 Z" fill="#293135"/></marker></defs>
+<rect width="1000" height="306" fill="white"/><g font-family="Carlito, Calibri, Arial, sans-serif" font-size="16" fill="#293135">
+<text x="125.0" y="30" text-anchor="middle" font-size="20" font-weight="700" fill="#293135">Reference</text>
+<text x="125.0" y="206" text-anchor="middle" font-size="16" font-weight="400" fill="#4a5550">gives FR</text>
+<text x="125.0" y="232" text-anchor="middle" font-size="13" font-weight="400" fill="#293135" font-family="DejaVu Sans Mono, Consolas, monospace">WiFiReference</text>
+<text x="125.0" y="251" text-anchor="middle" font-size="13" font-weight="400" fill="#293135" font-family="DejaVu Sans Mono, Consolas, monospace">WiFiIQReference</text>
+<text x="125.0" y="270" text-anchor="middle" font-size="13" font-weight="400" fill="#293135" font-family="DejaVu Sans Mono, Consolas, monospace">BLEReference</text>
+<text x="125.0" y="289" text-anchor="middle" font-size="13" font-weight="400" fill="#293135" font-family="DejaVu Sans Mono, Consolas, monospace">IQReference</text>
+<rect x="18" y="96" width="78" height="36" rx="4" fill="white" stroke="#293135" stroke-width="1.5"/>
+<text x="57" y="119" text-anchor="middle" font-size="16" font-weight="400" fill="#293135">Controller</text>
+<rect x="190" y="58" width="42" height="28" rx="4" fill="#d7f4e0" stroke="#227b3d" stroke-width="1.5"/>
+<text x="211" y="77" text-anchor="middle" font-size="16" font-weight="700" fill="#293135">RX</text>
+<path d="M98,114 L187,72" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="190" y="100" width="42" height="28" rx="4" fill="#d7f4e0" stroke="#227b3d" stroke-width="1.5"/>
+<text x="211" y="119" text-anchor="middle" font-size="16" font-weight="700" fill="#293135">RX</text>
+<path d="M98,114 L187,114" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="190" y="142" width="42" height="28" rx="4" fill="#d7f4e0" stroke="#227b3d" stroke-width="1.5"/>
+<text x="211" y="161" text-anchor="middle" font-size="16" font-weight="700" fill="#293135">RX</text>
+<path d="M98,114 L187,156" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M250,14 V292" stroke="#d0d8d4"/>
+<text x="375.0" y="30" text-anchor="middle" font-size="20" font-weight="700" fill="#293135">Controller monitor</text>
+<text x="375.0" y="206" text-anchor="middle" font-size="16" font-weight="400" fill="#4a5550">gives FT</text>
+<text x="375.0" y="232" text-anchor="middle" font-size="13" font-weight="400" fill="#293135" font-family="DejaVu Sans Mono, Consolas, monospace">IQMonitor</text>
+<rect x="268" y="96" width="78" height="36" rx="4" fill="white" stroke="#293135" stroke-width="1.5"/>
+<text x="307" y="119" text-anchor="middle" font-size="16" font-weight="400" fill="#293135">Monitor</text>
+<rect x="440" y="58" width="42" height="28" rx="4" fill="#dcefee" stroke="#007a7a" stroke-width="1.5"/>
+<text x="461" y="77" text-anchor="middle" font-size="16" font-weight="700" fill="#293135">TX</text>
+<path d="M438,72 L349,104" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="440" y="100" width="42" height="28" rx="4" fill="#dcefee" stroke="#007a7a" stroke-width="1.5"/>
+<text x="461" y="119" text-anchor="middle" font-size="16" font-weight="700" fill="#293135">TX</text>
+<path d="M438,114 L349,114" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="440" y="142" width="42" height="28" rx="4" fill="#dcefee" stroke="#007a7a" stroke-width="1.5"/>
+<text x="461" y="161" text-anchor="middle" font-size="16" font-weight="700" fill="#293135">TX</text>
+<path d="M438,156 L349,124" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M500,14 V292" stroke="#d0d8d4"/>
+<text x="625.0" y="30" text-anchor="middle" font-size="20" font-weight="700" fill="#293135">Reciprocity</text>
+<text x="625.0" y="206" text-anchor="middle" font-size="16" font-weight="400" fill="#4a5550">gives FT</text>
+<text x="625.0" y="232" text-anchor="middle" font-size="13" font-weight="400" fill="#293135" font-family="DejaVu Sans Mono, Consolas, monospace">IQReciprocity</text>
+<rect x="604" y="56" width="42" height="28" rx="4" fill="#dcefee" stroke="#007a7a" stroke-width="1.5"/>
+<text x="625" y="75" text-anchor="middle" font-size="16" font-weight="700" fill="#293135">TX</text>
+<rect x="528" y="142" width="42" height="28" rx="4" fill="#dcefee" stroke="#007a7a" stroke-width="1.5"/>
+<text x="549" y="161" text-anchor="middle" font-size="16" font-weight="700" fill="#293135">TX</text>
+<rect x="680" y="142" width="42" height="28" rx="4" fill="#dcefee" stroke="#007a7a" stroke-width="1.5"/>
+<text x="701" y="161" text-anchor="middle" font-size="16" font-weight="700" fill="#293135">TX</text>
+<path d="M608,88 L562,138" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<path d="M642,88 L688,138" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<path d="M574,156 L676,156" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<path d="M750,14 V292" stroke="#d0d8d4"/>
+<text x="875.0" y="30" text-anchor="middle" font-size="20" font-weight="700" fill="#293135">TX–RX link</text>
+<text x="875.0" y="206" text-anchor="middle" font-size="16" font-weight="400" fill="#4a5550">gives F-delay</text>
+<text x="875.0" y="232" text-anchor="middle" font-size="13" font-weight="400" fill="#293135" font-family="DejaVu Sans Mono, Consolas, monospace">IQTxRxLink</text>
+<text x="875.0" y="251" text-anchor="middle" font-size="13" font-weight="400" fill="#293135" font-family="DejaVu Sans Mono, Consolas, monospace">WiFiTxRxLink</text>
+<rect x="774" y="100" width="42" height="28" rx="4" fill="#dcefee" stroke="#007a7a" stroke-width="1.5"/>
+<text x="795" y="119" text-anchor="middle" font-size="16" font-weight="700" fill="#293135">TX</text>
+<rect x="934" y="100" width="42" height="28" rx="4" fill="#d7f4e0" stroke="#227b3d" stroke-width="1.5"/>
+<text x="955" y="119" text-anchor="middle" font-size="16" font-weight="700" fill="#293135">RX</text>
+<path d="M819,114 L931,114" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="875" y="102" text-anchor="middle" font-size="15" font-weight="400" fill="#4a5550">known delay</text>
+<path d="M822,130 V140 M928,130 V140 M822,135 H928" fill="none" stroke="#4a5550" stroke-width="1.2"/>
+</g></svg>

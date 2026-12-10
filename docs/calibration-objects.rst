@@ -6,7 +6,8 @@ its result as Python objects and also keeps them in the pool. Most programs
 only pass captures to ``receiver.apply_calibration()``, as described in
 :doc:`calibration`. Read this page when you want to inspect a calibration,
 evaluate the corrections yourself, watch the pool's store for changes or add
-a measurement of your own.
+a measurement of your own. :doc:`calibration-solver` explains how the stored
+measurements turn into corrections.
 
 .. _calibration-store:
 
@@ -219,7 +220,7 @@ drops it when one of them is measured again in a different state and moves
 it along when an IQ sensor restarts capture or replay at the same frequency.
 
 The chain delays and phases follow from all groups and relations together,
-as described in :ref:`calibration-joining`.
+as explained in :doc:`calibration-solver`.
 :meth:`result.provides(states) <espargos.calibration.Calibration.provides>`
 and :meth:`result.require(states, levels) <espargos.calibration.Calibration.require>`
 tell which :ref:`levels <calibration-levels>` hold for given states.
@@ -304,6 +305,11 @@ A measurement that the SDK does not provide is a subclass of
      - ``True`` for a procedure that relates already calibrated sensors, such
        as a TX–RX link. ``calibrate()`` checks it after the procedures before
        it have run.
+   * - ``session``
+     - Optional ``session(context, sensors)`` context manager that holds
+       settings for a whole ``calibrate()`` call. Procedures that share one
+       function run inside one session. The IQ procedures use it to capture
+       at fixed intervals while they measure.
 
 ``context`` has the ``pool``, the ``clock_group`` being measured and
 ``roles``, a mapping from every sensor to its mode. The following procedure

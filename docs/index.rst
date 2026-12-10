@@ -32,9 +32,12 @@ their phases can be compared.
 
    calibration-methods
    calibration
-   calibration-objects
-   reference-radio
+   calibration-procedures
+   calibration-groups
    iq-timing
+   calibration-solver
+   calibration-objects
+   controller-radio
 
 .. toctree::
    :caption: WiFi

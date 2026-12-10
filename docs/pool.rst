@@ -190,9 +190,11 @@ tells whether a measurement is running.
 
 :attr:`pool.reference <espargos.pool.SensorSelection.reference>` controls the reference signal that the
 clock master's controller generates. ``calibrate()`` prepares and restores it
-on its own. See :doc:`reference-radio`.
+on its own. See :doc:`controller-radio`.
 
-See :doc:`calibration` for sensor selection, measurement methods and when to recalibrate.
+See :doc:`calibration` for measuring, applying and when to recalibrate,
+:doc:`calibration-procedures` for the choice of measurements and
+:doc:`calibration-groups` for sensor subsets.
 
 Opening, closing and reconnecting
 ---------------------------------

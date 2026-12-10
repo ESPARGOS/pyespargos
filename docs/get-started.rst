@@ -88,7 +88,7 @@ Calibration and direction finding
 Two sensors can record the same signal with different phase and timing
 because of their radio circuits. Calibration measures those differences.
 Calibrate before using phase to find a direction or steering a transmit
-beam. Start with :doc:`calibration` to choose a method for your setup.
+beam. Start with :doc:`calibration` to measure and apply one.
 For a complete example that turns calibrated WiFi CSI or raw IQ samples
 into a bearing, see :doc:`beamforming`.
 

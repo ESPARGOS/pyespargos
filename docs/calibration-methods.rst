@@ -229,7 +229,8 @@ chains, either relative to a common reference or as a relation between
 particular sensors. The SDK stores the measurements and solves the chain
 values from all of them by weighted least squares. A level holds when the
 measurements determine the quantity it names. Measurements of different
-sensor selections therefore add up, see :ref:`calibration-joining`.
+sensor selections therefore add up. :doc:`calibration-solver` explains this
+with a worked example.
 
 .. list-table::
    :header-rows: 1

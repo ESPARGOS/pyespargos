@@ -101,8 +101,9 @@ Glossary
       pool keeps them in ``pool.calibrations``.
 
    Calibration group
-      The sensors that one calibration measurement covered. They share a
-      phase reference and can be compared with each other.
+      The sensors that one measurement against a common reference covered.
+      They share a phase reference and can be compared with each other.
+      See :doc:`calibration-groups`.
 
    Calibration level
       What a calibration tells about a set of sensors: ``FR`` (receivers
@@ -111,7 +112,25 @@ Glossary
 
    Calibration procedure
       One kind of calibration measurement with its options, such as
-      ``IQReference()``. Procedures are passed to ``calibrate()``.
+      ``IQReference()``. Procedures are passed to ``calibrate()``. See
+      :doc:`calibration-procedures`.
+
+   Calibration solver
+      The part of the SDK that computes corrections and calibration levels
+      from all stored measurements. See :doc:`calibration-solver`.
+
+   Calibration state
+      What a correction is valid for: the sensor, its mode, frequency and
+      sample rate, and the lock of its radio. A retune or reboot gives a
+      sensor a new state.
+
+   Calibration store
+      ``pool.calibrations``, where the pool keeps every measured group and
+      relation.
+
+   Chain
+      The receive or the transmit hardware of one sensor. Each chain adds a
+      delay and a phase, which calibration measures.
 
    Clock group
       Boards that share a reference clock. A single board is a clock group
@@ -129,6 +148,15 @@ Glossary
       The radio on a board that connects the sensors to the network and
       generates the reference.
 
+   Controller radio
+      The radio on the controller that is connected to the reference
+      network. It sends the reference and, as monitor, receives what the
+      sensors transmit there. See :doc:`controller-radio`.
+
+   Correction
+      The phase and delay that remove the offset of one sensor's chain,
+      valid for one calibration state.
+
    CSI
       Channel state information. One complex coefficient per subcarrier
       that describes how a WiFi packet arrived at a sensor.
@@ -144,9 +172,18 @@ Glossary
       What a sensor currently does: ``wifi``, ``wifi_iq``, ``ble``,
       ``iq_rx`` or ``iq_tx``.
 
+   Monitor
+      The controller radio while it receives on the reference path. The
+      ``IQMonitor`` procedure calibrates IQ transmitters with it.
+
    Pool
       The object that owns the connections to one or more boards,
       :class:`Pool <espargos.pool.Pool>`.
+
+   Range zero
+      The point on a radar's range axis that corresponds to the antennas.
+      It needs the delay between transmitters and receivers, which a TX–RX
+      link measures. See :doc:`iq-timing`.
 
    Receiver
       The part of the pool that collects the reports of one mode into
@@ -155,6 +192,10 @@ Glossary
    Reference
       The signal that the controller sends to all sensors over the
       reference network. Calibration compares how the sensors receive it.
+
+   Relation
+      A stored measurement between particular sensors, such as the delay
+      from a transmitter to a receiver. See :ref:`calibration-relations`.
 
    Selection
       A subset of the pool's sensors with the same methods as the pool.
@@ -166,3 +207,8 @@ Glossary
    Transmit authorization
       A setting in the controller's web interface that permits the board
       to transmit.
+
+   TX–RX link
+      A measurement in which a transmitter sends to a receiver over a path
+      of known delay. It relates the transmitters to the receivers in
+      delay, which is calibration level ``F-delay``.
