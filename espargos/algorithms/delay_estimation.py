@@ -54,7 +54,9 @@ def subband_covariance(response, runs, window, *, forward_backward=True):
         if block.shape[1] < window:
             continue
         windows = np.lib.stride_tricks.sliding_window_view(block, window, axis=1).reshape(-1, window)
-        windows = windows[np.isfinite(windows).all(axis=1)]
+        complete = np.isfinite(windows).all(axis=1)
+        if not complete.all():
+            windows = windows[complete]
         covariance += windows.T @ windows.conj()
         count += len(windows)
     if not count:
@@ -65,14 +67,16 @@ def subband_covariance(response, runs, window, *, forward_backward=True):
     return covariance, count
 
 
-def root_music_delays(covariance, spacing_hz, source_count):
+def root_music_delays(covariance, spacing_hz, source_count, *, noise=None):
     """Delays in seconds of ``source_count`` paths from a sub-band covariance, best fit first.
 
-    Delays are unambiguous within ``±1 / (2 * spacing_hz)``.
+    Delays are unambiguous within ``±1 / (2 * spacing_hz)``. ``noise`` passes
+    the noise eigenvectors as columns when the caller already has them.
     """
-    covariance = (covariance + covariance.conj().T) / 2
-    _, vectors = np.linalg.eigh(covariance)
-    noise = vectors[:, : len(covariance) - int(source_count)]
+    if noise is None:
+        covariance = (covariance + covariance.conj().T) / 2
+        _, vectors = np.linalg.eigh(covariance)
+        noise = vectors[:, : len(covariance) - int(source_count)]
     roots = _inside_roots(_noise_polynomial(noise @ noise.conj().T))[: int(source_count)]
     # A root z = exp(-2j pi spacing t) lies on the unit circle for a noise-free path.
     return -np.angle(roots) / (2 * np.pi * spacing_hz)

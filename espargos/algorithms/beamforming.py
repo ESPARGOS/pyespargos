@@ -243,7 +243,14 @@ def _loaded_inverse(covariance, diagonal_loading):
     covariance = (covariance + np.conj(covariance.T)) / 2
     n = covariance.shape[0]
     power = np.real(np.trace(covariance)) / n
-    return np.linalg.pinv(covariance + float(diagonal_loading) * (power if power > 0 else 1.0) * np.eye(n))
+    loaded = covariance + float(diagonal_loading) * (power if power > 0 else 1.0) * np.eye(n)
+    if diagonal_loading > 0:
+        # With loading the matrix is positive definite, and a plain inverse is several times faster.
+        try:
+            return np.linalg.inv(loaded)
+        except np.linalg.LinAlgError:
+            pass
+    return np.linalg.pinv(loaded)
 
 
 def mvdr_spectrum(covariance, steering_vectors, diagonal_loading=0.1):

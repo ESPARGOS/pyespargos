@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .algorithms.beamforming import TAPERS, mdl_source_count, music_spectrum, taper_window
+from .algorithms.beamforming import TAPERS, mdl_source_count, taper_window
 from .algorithms.delay_estimation import capon_spectrum, delay_steering, frequency_runs, path_powers, root_music_delays, subband_covariance
 
 __all__ = ["DelayEstimator", "DelayEstimate"]
@@ -110,16 +110,20 @@ class DelayEstimator:
             return DelayEstimate(spectrum=np.maximum(power, 0))
         if self._method == "MVDR":
             return DelayEstimate(spectrum=capon_spectrum(covariance, self._steering))
+        # One decomposition serves both the path count and the noise subspace.
+        values, vectors = np.linalg.eigh((covariance + covariance.conj().T) / 2)
         count = self._source_count
         if count is None:
-            count = int(mdl_source_count(np.linalg.eigvalsh(covariance), samples, dynamic_range_db=20))
+            count = int(mdl_source_count(values, samples, dynamic_range_db=20))
         count = min(count, size - 1)
         if count < 1:
             return DelayEstimate()
+        noise = vectors[:, : size - count]
         if self._method == "Root-MUSIC":
-            delays, spectrum = root_music_delays(covariance, self._spacing, count), None
+            delays, spectrum = root_music_delays(covariance, self._spacing, count, noise=noise), None
         else:
-            spectrum = music_spectrum(covariance, self._steering[:, :, None], source_count=count)[:, 0]
+            spectrum = 1 / np.maximum(np.linalg.norm(noise.conj().T @ self._steering, axis=0), 1e-12)
+            spectrum = spectrum - spectrum.min() + 1e-6
             spectrum = spectrum / spectrum.max()
             delays = self._peaks(spectrum, count)
         strengths = path_powers(response, self._frequencies, delays)
