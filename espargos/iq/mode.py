@@ -231,8 +231,15 @@ class IQTxMode(_IQMode):
         # An open transmitter mutes its boards when it closes. Without one, mute what this pool started.
         transmitter = pool.open_endpoint(self.name)
         if transmitter is None or transmitter.closed is True:
+            # A board that does not answer must not keep the others transmitting.
+            errors = []
             for board in pool.mode_state(self).get("transmitting", ()):
-                _rpc(board, "iq/tx", {"muted": True})
+                try:
+                    _rpc(board, "iq/tx", {"muted": True})
+                except Exception as error:
+                    errors.append(error)
+            if errors:
+                raise errors[0]
 
     def configure_failed(self, pool, board):
         if board.api_version[0] >= self.min_api:
@@ -283,11 +290,18 @@ class IQTxMode(_IQMode):
 
     def stop_transmission(self, pool, sensors):
         """Replay continues with silence."""
+        errors = []
         for board in pool.boards:
             changes = [{"antid": a.index, "amplitude": 0} for a in sensors if a.host == board.host]
             if changes:
-                _rpc(board, "iq/tx", {"transmitters": changes})
-                _wait(board, lambda s, changes=changes: all(not s["sensors"][v["antid"]]["enabled"] or abs(s["sensors"][v["antid"]]["applied_amplitude"]) < 1e-6 for v in changes), 10)
+                # A board that does not answer must not keep the others transmitting.
+                try:
+                    _rpc(board, "iq/tx", {"transmitters": changes})
+                    _wait(board, lambda s, changes=changes: all(not s["sensors"][v["antid"]]["enabled"] or abs(s["sensors"][v["antid"]]["applied_amplitude"]) < 1e-6 for v in changes), 10)
+                except Exception as error:
+                    errors.append(error)
+        if errors:
+            raise errors[0]
 
     def plan(self, ctx, options):
         check_names(options, ("frequency_hz", "sample_rate_hz", "rf_gain", "bandwidth_hz", "feed"), "iq_tx")

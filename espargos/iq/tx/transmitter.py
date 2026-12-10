@@ -265,10 +265,15 @@ class IQTransmitter:
         try:
 
             def apply(i, b):
-                if not getattr(self, "authorization", [True] * len(self.boards))[i]:
-                    if muted:
-                        return
-                    raise PermissionError(f"{b.host}: enable transmit authorization in controller Settings")
+                # Authorization can change in the web interface at any time. The
+                # value read at connection time must never keep a mute from a board.
+                known = getattr(self, "authorization", None)
+                if known is not None and not known[i]:
+                    known[i] = bool(_rpc(b, "config/transmit-authorization")["authorized"])
+                    if not known[i]:
+                        if muted:
+                            return
+                        raise PermissionError(f"{b.host}: enable transmit authorization in controller Settings")
                 settings = _rpc(b, "iq/tx", {"muted": muted})
                 if self.capture is None:
                     return
