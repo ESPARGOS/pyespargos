@@ -69,12 +69,13 @@ Item {
 							indicator.height: 18
 
 							onCheckedChanged: function() {
+								// The backend may rebuild the list while it applies the filter.
+								visibilityChecked = checked
 								if (checked) {
 									backend.setMacFilter(mac)
 								} else {
 									backend.clearMacFilter()
 								}
-								visibilityChecked = checked
 								updateTransmitterList()
 							}
 						}

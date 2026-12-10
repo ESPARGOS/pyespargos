@@ -260,6 +260,8 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
 
     @PyQt6.QtCore.pyqtSlot(list, list, PyQt6.QtCharts.QValueAxis)
     def updateCSI(self, powerSeries, phaseSeries, axis):
+        for clustered_csi in self._take_pending_csi():
+            self.onCSI(clustered_csi)
         with self._csi_data_lock:
             stable_power_minimum = self.stable_power_minimum
             stable_power_maximum = self.stable_power_maximum

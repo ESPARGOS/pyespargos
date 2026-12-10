@@ -139,7 +139,7 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
 
         # Calculate subcarrier range based on preamble format
         preamble_format = self._configured_preamble_format()
-        self._subcarrier_range = list(espargos.wifi.native.packet.get_csi_format_subcarrier_indices(preamble_format))
+        self._subcarrier_range = [int(i) for i in espargos.wifi.native.packet.get_csi_format_subcarrier_indices(preamble_format)]
         self.subcarrierRangeChanged.emit()
 
     def poll_csi(self):
@@ -194,7 +194,9 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
                 phase_series.replace([PyQt6.QtCore.QPointF(s, p) for s, p in zip(self._subcarrier_range, ant_phase)])
 
     def onAboutToQuit(self):
-        self.poll_timer.stop()
+        # The timer only exists once initialization has finished.
+        if hasattr(self, "poll_timer"):
+            self.poll_timer.stop()
         outfile = self.args.outfile
         if len(outfile) > 0 and self.calibration_values is not None:
             residual = installation_residual(self.calibration_values, self._frequency_hz, self._subcarrier_range, self.pool.names, self.pool.hosts, [b.revision for b in self.pool.boards], self.pool.installation_residual)

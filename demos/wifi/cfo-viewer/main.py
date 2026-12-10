@@ -47,6 +47,8 @@ class EspargosDemoCFOViewer(CSIBacklogMixin, ESPARGOSWiFiApplication):
 
         self.pooldrawer.configManager().updateAppState.connect(self._on_pool_config_changed)
         self._update_channel_config_from_pooldrawer()
+        # The drawer reads the boards' channel during startup.
+        self.initComplete.connect(self._update_channel_config_from_pooldrawer)
 
     def _on_update_app_state(self, newcfg):
         if "max_age" in newcfg:
