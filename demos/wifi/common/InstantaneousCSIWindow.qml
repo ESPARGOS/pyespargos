@@ -96,7 +96,7 @@ Common.ESPARGOSApplication {
 				checked: true
 			}
 
-			Label { text: "Align Clock Groups"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			Label { text: "Align Groups"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Switch {
 				id: alignClockGroupsSwitch
 				property string configKey: "align_clock_groups"
@@ -227,12 +227,12 @@ Common.ESPARGOSApplication {
 				ValueAxis {
 					id: csiAmplitudeSubcarrierAxis
 
-					min: (backend.timeDomain || backend.superResolution) ? -7 : -Math.floor(backend.subcarrierCount / 2)
-					max: (backend.timeDomain || backend.superResolution) ? 7 : Math.floor(backend.subcarrierCount / 2)
+					min: (backend.timeDomain || backend.superResolution) ? -backend.delayAxisLimit : -Math.floor(backend.subcarrierCount / 2)
+					max: (backend.timeDomain || backend.superResolution) ? backend.delayAxisLimit : Math.floor(backend.subcarrierCount / 2)
 					titleText: (backend.timeDomain || backend.superResolution) ? "<font color=\"#e0e0e0\">Delay [tap]</font>" : "<font color=\"#e0e0e0\">Subcarrier Index</font>"
 					titleFont.bold: false
 					gridLineColor: "#c0c0c0"
-					tickInterval: backend.superResolution ? 1 : 20
+					tickInterval: backend.superResolution ? (backend.delayAxisLimit > 7 ? 5 : 1) : 20
 					tickType: ValueAxis.TicksDynamic
 					labelsColor: "#e0e0e0"
 					labelFormat: "%d"
@@ -278,8 +278,8 @@ Common.ESPARGOSApplication {
 				ValueAxis {
 					id: csiPhaseSubcarrierAxis
 
-					min: (backend.timeDomain || backend.superResolution) ? -7 : -Math.floor(backend.subcarrierCount / 2)
-					max: (backend.timeDomain || backend.superResolution) ? 7 : Math.floor(backend.subcarrierCount / 2)
+					min: (backend.timeDomain || backend.superResolution) ? -backend.delayAxisLimit : -Math.floor(backend.subcarrierCount / 2)
+					max: (backend.timeDomain || backend.superResolution) ? backend.delayAxisLimit : Math.floor(backend.subcarrierCount / 2)
 					titleText: (backend.timeDomain || backend.superResolution) ? "<font color=\"#e0e0e0\">Delay [tap]</font>" : "<font color=\"#e0e0e0\">Subcarrier Index</font>"
 					titleFont.bold: false
 					gridLineColor: "#c0c0c0"

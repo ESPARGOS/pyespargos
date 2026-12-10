@@ -22,6 +22,7 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
     oversamplingChanged = PyQt6.QtCore.pyqtSignal()
     requiredAntennasChanged = PyQt6.QtCore.pyqtSignal()
     relativePhaseChanged = PyQt6.QtCore.pyqtSignal()
+    delayAxisLimitChanged = PyQt6.QtCore.pyqtSignal()
 
     DEFAULT_CONFIG = {
         "display_mode": "frequency",  # "frequency", "timedomain", "constellation", "music", "mvdr"
@@ -79,6 +80,9 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         if "relative_phase" in newcfg:
             self.relativePhaseChanged.emit()
 
+        if "align_clock_groups" in newcfg:
+            self.delayAxisLimitChanged.emit()
+
         super()._on_update_app_state(newcfg)
 
     def _finalize_pool_init(self, backlog_cb_predicate, calibrate):
@@ -94,6 +98,13 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
     def requiredAntennas(self):
         configured = self.appconfig.get("required_antennas")
         return int(self.sensorCount if configured is None else configured)
+
+    @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=delayAxisLimitChanged)
+    def delayAxisLimit(self):
+        """Half width of the delay axis in taps. Unaligned clock groups can be anywhere in the unambiguous range."""
+        if len(self.pool.clock_groups) > 1 and not self.appconfig.get("align_clock_groups"):
+            return self.subcarrierCount // 2
+        return 7
 
     def _reference_antennas(self, valid_antennas, board_groups):
         """For every antenna, the index of the antenna that its phase is shown against: the first one of its group with data."""
@@ -154,6 +165,7 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         if csi_key != self.last_preamble_format:
             self.last_preamble_format = csi_key
             self.preambleFormatChanged.emit()
+            self.delayAxisLimitChanged.emit()
 
         valid_samples = np.any(np.isfinite(csi_backlog), axis=-1)
         for level in levels:
@@ -243,11 +255,16 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
             if anchor is not None:
                 espargos.wifi.processing.apply_phase_slope(average, slopes[anchor : anchor + 1])
             csi_interp[rows] = average[0]
+        # Delay of every antenna's clock group against the common timing reference, in taps.
+        group_delays = np.zeros(csi_interp.shape[:3])
         if anchor is not None:
             # One common timing reference for all boards leaves the offsets between the groups in place.
             together = csi_interp[np.newaxis]
-            espargos.wifi.processing.remove_mean_sto(together)
+            common_slope = espargos.wifi.processing.remove_mean_sto(together)[0]
             csi_interp = together[0]
+            for rows, slopes in zip(board_rows, packet_slopes):
+                group_delays[rows] = -(slopes[anchor] - common_slope) * csi_interp.shape[-1] / (2 * np.pi)
+        group_delays = group_delays.reshape(-1)
         csi_flat = np.reshape(csi_interp, (-1, csi_interp.shape[-1]))
 
         oversampling = self.appconfig.get("oversampling")
@@ -275,9 +292,13 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
             self.stable_power_minimum = 0
             self.stable_power_maximum = 1.1
 
-            for is_valid, pwr_series, phase_series, mvdr_pdp in zip(valid_antennas, powerSeries, phaseSeries, superres_pdps_flat):
+            # The spectra are computed with the packet timing removed per clock group. Unaligned,
+            # every group is drawn at its delay against the common reference, within the unambiguous range.
+            for is_valid, pwr_series, phase_series, mvdr_pdp, group_delay in zip(valid_antennas, powerSeries, phaseSeries, superres_pdps_flat, group_delays):
                 if is_valid:
-                    pwr_series.replace([PyQt6.QtCore.QPointF(s, p) for s, p in zip(superres_delays, mvdr_pdp)])
+                    delays = (superres_delays + group_delay + subcarriers / 2) % subcarriers - subcarriers / 2
+                    order = np.argsort(delays)
+                    pwr_series.replace([PyQt6.QtCore.QPointF(s, p) for s, p in zip(delays[order], mvdr_pdp[order])])
                 else:
                     pwr_series.replace([])
                 phase_series.replace([])
