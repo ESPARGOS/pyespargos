@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 
-from espargos.calibration import Calibration, Sensor, fit_phase_delay
+from espargos.calibration import Calibration, CalibrationError, Sensor, fit_phase_delay
 from espargos.sensor_calibration import compute_reference_path_delays
 from espargos.wifi.processing import get_frequencies_lltf
 from .schedule import correct_csi_tx_timestamps
@@ -140,6 +140,7 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
                 owner.select(sensors=members).configure(feed=feed)
 
     estimates = {t: {} for t in transmitters}
+    baseband = None
     for c in clusters:
         offsets = c.clock_offsets
         if offsets is None:
@@ -154,6 +155,8 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
             row = csi[position[r]]
             if (t, r) in known and c.completion[position[r]] and np.isfinite(row).all():
                 estimates[t].setdefault(r, []).append(estimate_delay(row, baseband) - known[t, r])
+    if clusters and baseband is None:
+        raise CalibrationError("The packets carry no clock offsets. Calibrate the WiFi receivers of all sensors of the pool on one channel first")
     period = 1 / (baseband[1] - baseband[0]) if clusters else 0
     measured, spread = {}, {}
     for t, links in estimates.items():

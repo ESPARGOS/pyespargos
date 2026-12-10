@@ -39,6 +39,7 @@ WIFI_CONFIG_PER_BOARD_KEYS = {
 
 _CACHE_OTA = "ota"
 _CACHE_CALIBRATION = "calibration"
+_CALIBRATION_CACHE_CLUSTERS = 4096
 
 
 class WiFiTransceiver(ClusterAssembler):
@@ -536,4 +537,10 @@ class WiFiTransceiver(ClusterAssembler):
         # it with observations taken 41 s apart.
         if cache_name == _CACHE_OTA:
             self._try_callbacks(sensor_cluster, final=True, expired=True)
-        return cache_name == _CACHE_CALIBRATION and sensor_cluster.complete
+            return False
+        if not sensor_cluster.complete:
+            return False
+        # Sensors left on the reference feed outside calibrate() keep
+        # receiving. Hold one turn of the sequence counter, oldest out first.
+        with self._cluster_lock:
+            return len(self._cluster_caches.get(cache_name, ())) <= _CALIBRATION_CACHE_CLUSTERS
