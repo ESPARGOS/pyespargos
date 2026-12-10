@@ -129,9 +129,9 @@ For example, after measuring both directions for the selected transmitters::
 
 :meth:`timing.for_calibration() <espargos.iq.calibration.tx_rx_delay.TxRxDelayCalibration.for_calibration>`
 checks that the original measurement still covers these sensors.
-:meth:`pool.refresh_calibration() <espargos.pool.Pool.refresh_calibration>`
-reads the sample start times again explicitly. It briefly changes and
-restores the capture trigger, so call it outside capture callbacks. If
-another application changed settings in the meantime, recalibrate.
+``configure()`` reads the new sample start times when it switches the
+mode. It briefly changes and restores the capture trigger, so call it
+outside capture callbacks. If another application changed settings in the
+meantime, recalibrate.
 
 For a radar measurement that uses this correction, see :doc:`iq-radar`.

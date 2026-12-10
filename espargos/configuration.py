@@ -274,5 +274,5 @@ def configure(selection, mode=None, **options):
                         endpoint.modes_changed(bi, before, modes)
             owner._refresh_endpoints()
         if retained:
-            owner.refresh_calibration()
+            owner._calibrate_sample_origins()
     return selection

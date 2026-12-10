@@ -105,7 +105,7 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
         if len(probe_tx) < minimum_tx:
             raise ValueError(f"Group timing needs known paths from at least {minimum_tx} transmitters")
         random.shuffle(probe_tx)
-    calibration = owner.refresh_calibration(timeout)
+    calibration = owner._calibrate_sample_origins(timeout)
     scoped = calibration.select(sensors=rx, direction="rx").merge(calibration.select(sensors=tx, direction="tx"))
     corrections = {(c.state.sensor, c.state.direction): c for g in scoped.groups for c in g.corrections}
     if any((a, role) not in corrections for ants, role in [(rx, "rx"), (tx, "tx")] for a in ants):

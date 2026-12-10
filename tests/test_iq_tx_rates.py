@@ -103,8 +103,8 @@ def test_half_rate_calibration_requires_measurement_after_restart():
     cal = Calibration((CalibrationGroup((SensorCorrection(state, 0.4, 0),)),))
     # Even a whole-period restart cannot resolve the half-rate start ambiguity.
     moved = replace(state, epoch=26600)
-    assert not cal.retime([moved]).groups
-    assert cal.retime([state]).correction(state).phase_rad == 0.4
+    assert not cal.retime_to_sample_origins([moved]).groups
+    assert cal.retime_to_sample_origins([state]).correction(state).phase_rad == 0.4
 
 
 def test_tx_state_rejects_a_rate_change_in_progress():

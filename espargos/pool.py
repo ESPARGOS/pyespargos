@@ -657,24 +657,24 @@ class Pool(SensorSelection):
         """The :class:`IQTransmitter <espargos.iq.tx.transmitter.IQTransmitter>` of sensors in ``iq_tx`` mode. Creating it leaves transmission muted."""
         return self.get_endpoint("iq_tx")
 
-    def refresh_calibration(self, timeout=5.0):
-        """Retain calibration after sensors switched between modes that keep it.
+    def _calibrate_sample_origins(self, timeout=5.0):
+        """Move retained corrections to the clock ticks on which capture and replay now start.
 
         IQ sensors keep their calibration when they switch between receiving
-        and transmitting at the same frequency. This reads fresh sample
-        origins and applies the corresponding TX correction. RX capture
-        briefly uses interval mode, then restores its trigger.
-        ``configure()`` does this on its own. Changes from another client or
-        direct board calls require recalibration.
+        and transmitting at the same frequency, but capture or replay then
+        starts on another tick of the sample clock. Each mode reads the new
+        sample origins and shifts its stored delays by whole clock ticks.
+        Nothing is measured on the radio chain. ``configure()`` calls this
+        after such a switch.
         """
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be positive and finite")
         with self._lock:
             self.open()
             for mode in registered_modes():
-                # Modes that are calibrated together are refreshed once, by the mode that measures them.
+                # Modes that are calibrated together are handled once, by the mode that measures them.
                 if mode.calibrates:
-                    mode.refresh_calibration(self, timeout)
+                    mode.calibrate_sample_origins(self, timeout)
             return self.calibrations
 
     @property

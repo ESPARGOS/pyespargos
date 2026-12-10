@@ -517,11 +517,11 @@ class Calibration:
             groups.append(group)
         return self._with_groups(groups)
 
-    def retime(self, states):
+    def retime_to_sample_origins(self, states):
         """Transfer IQ corrections to new sample origins without remeasuring RF.
 
         The caller must retain the RF frequency, sample rate and PLL state.
-        Pool.refresh_calibration checks changes made through the pool. This
+        The pool does this for changes made through ``configure()``. This
         operation alone cannot detect a retune away and back by another client.
         Unmeasured directions are never inferred from the other direction.
         Groups of modes without sample origins are kept unchanged.

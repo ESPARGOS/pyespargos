@@ -114,7 +114,7 @@ def test_timing_without_both_roles_does_not_change_capture_settings():
     with patch("espargos.iq.calibration.delay._rpc", return_value={}):
         with pytest.raises(ValueError, match="needs running IQ receivers and transmitters"):
             measure(owner, [Sensor("board", 0)], "reference", None, 5)
-    owner.refresh_calibration.assert_not_called()
+    owner._calibrate_sample_origins.assert_not_called()
     board.iq.set_config.assert_not_called()
 
 
@@ -129,7 +129,7 @@ def test_invalid_timing_path_delay_does_not_change_capture_settings():
     with patch("espargos.iq.calibration.delay._rpc", return_value={"sensors": [{"samples": 256}] * 8}):
         with pytest.raises(ValueError, match="finite and nonnegative"):
             measure(owner, [tx, rx], "antenna_r", {(tx, rx): -1e-9}, 5)
-    owner.refresh_calibration.assert_not_called()
+    owner._calibrate_sample_origins.assert_not_called()
     board.iq.set_config.assert_not_called()
 
 
@@ -145,7 +145,7 @@ def test_timing_failure_restores_every_board_and_keeps_tx_muted(restore_failure)
     if restore_failure:
         boards[0].iq.set_config.side_effect = RuntimeError("restore failed")
     owner = Mock(boards=boards, reference_cables={"cable_lengths": None, "cable_velocity_factors": None})
-    owner.refresh_calibration.return_value = calibration()
+    owner._calibrate_sample_origins.return_value = calibration()
     state = {"muted": False, "steering": {}, "sensors": [dict(antid=i, samples=256, output="antenna_r", amplitude=1, rf_gain={"a": 0, "b": 0}) for i in range(8)]}
     calls = []
 

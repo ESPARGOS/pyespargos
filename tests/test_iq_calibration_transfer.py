@@ -16,7 +16,7 @@ def test_origin_transfer_cancels_measured_signal_change(direction):
     old = cal.groups[0].corrections[0]
     # A 37.5 ns physical change is truncated to a 37 ns timestamp difference.
     new = replace(old.state, epoch=1037, sample_origin_ns=137)
-    changed = cal.retime([new])
+    changed = cal.retime_to_sample_origins([new])
     c = changed.correction(new)
     sign = 1 if direction == "rx" else -1
     f = np.fft.fftfreq(256, 1 / 80e6)
@@ -30,29 +30,29 @@ def test_origin_transfer_cancels_measured_signal_change(direction):
 def test_incompatible_state_is_not_reused(field, value):
     cal = model()
     s = cal.groups[0].corrections[0].state
-    assert not cal.retime([replace(s, **{field: value})]).groups
+    assert not cal.retime_to_sample_origins([replace(s, **{field: value})]).groups
 
 
 def test_inactive_direction_kept_and_unknown_direction_not_invented():
     cal = model("rx")
     s = cal.groups[0].corrections[0].state
     tx = replace(s, mode="iq_tx", epoch=2000)
-    assert cal.retime([tx]) == cal
-    assert not cal.retime([tx]).covers([tx])
+    assert cal.retime_to_sample_origins([tx]) == cal
+    assert not cal.retime_to_sample_origins([tx]).covers([tx])
     assert not cal.without([s.sensor]).groups
 
 
 def test_rx_grid_wrap_does_not_add_fifty_seconds_of_delay():
     cal = model()
     s = cal.groups[0].corrections[0].state
-    c = cal.retime([replace(s, epoch=3000, sample_origin_ns=100 + 53687091200)]).groups[0].corrections[0]
+    c = cal.retime_to_sample_origins([replace(s, epoch=3000, sample_origin_ns=100 + 53687091200)]).groups[0].corrections[0]
     assert c.delay_s == 2e-9
 
 
 def test_tx_delay_reduced_modulo_replay_buffer():
     cal = model("tx")
     s = cal.groups[0].corrections[0].state
-    c = cal.retime([replace(s, epoch=s.epoch + 3200000000 + 25)]).groups[0].corrections[0]
+    c = cal.retime_to_sample_origins([replace(s, epoch=s.epoch + 3200000000 + 25)]).groups[0].corrections[0]
     assert c.delay_s == pytest.approx(2e-9 - 25e-9)
 
 
@@ -62,7 +62,7 @@ def test_timing_preserved_only_for_same_measured_groups():
     cal = rx.merge(tx)
     timing = TxRxDelayCalibration(cal, {Sensor("board", 0): 123e-9})
     states = [replace(c.state, epoch=1037, sample_origin_ns=137) for g in cal.groups for c in g.corrections]
-    updated = cal.retime(states)
+    updated = cal.retime_to_sample_origins(states)
     assert timing.for_calibration(updated).delays_s == timing.delays_s
     with pytest.raises(ValueError):
         timing.for_calibration(model().merge(model("tx")))
@@ -101,7 +101,7 @@ def test_pool_switch_keeps_active_frequency_and_both_directions():
         pool.boards[0].iq.config["modes"] = ["iq_rx"] * 8
         pool.boards[0].iq.config["receivers"][0]["rf_freq_hz"] = 2385e6
         pool._phase_delay_calibration = model().merge(model("tx"))
-        with patch.object(pool, "refresh_calibration") as refresh:
+        with patch.object(pool, "_calibrate_sample_origins") as refresh:
             pool.select(sensors=[0]).configure(mode="iq_tx")
             refresh.assert_called_once()
             change = next(c.args[2] for c in rpc.call_args_list if c.args[1] == "iq/tx" and len(c.args) > 2)

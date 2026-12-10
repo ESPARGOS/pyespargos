@@ -493,7 +493,7 @@ class MIMORadar(ESPARGOSIQApplication):
     def _set_running(self, running):
         self._capturing = False
         if running:
-            self._use_calibration(self._pool.refresh_calibration())
+            self._use_calibration(self._pool.calibrations.snapshot)
             self._transmitters.start_transmission()
             self._check_transmitters()
             self._capture_boundary()

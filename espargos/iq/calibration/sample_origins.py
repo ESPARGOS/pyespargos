@@ -15,7 +15,7 @@ from espargos.iq.rx.packet import IQ_SYNC_INFO_GRID_SYNCED, IQ_SYNC_INFO_FIRE_TI
 from espargos.iq import control as iq_control
 
 
-def refresh(owner, timeout):
+def calibrate_sample_origins(owner, timeout):
     """Read sample start times and update the stored RX/TX corrections."""
     boards = owner.boards
     configs = [iq_control.get_config(b) for b in boards]
@@ -53,7 +53,7 @@ def refresh(owner, timeout):
             for sensor in after[bi]["sensors"]:
                 if sensor["applied_mode"] == "iq_tx" and sensor["enabled"] and sensor.get("origin_ns"):
                     states.append(CalibrationState.from_tx_status(b.host, sensor))
-        updated = calibration.retime(states)
+        updated = calibration.retime_to_sample_origins(states)
         for bi, b in enumerate(boards):
             correction = {k: list(v) for k, v in after[bi]["calibration"].items()}
             touched = []

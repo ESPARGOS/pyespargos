@@ -18,7 +18,7 @@ class TimingCaptureTests(TestCase):
         tx = CalibrationState(self.tx, "iq_tx", 2.4e9, 80e6, 1, 1000)
         rx = CalibrationState(self.rx, "iq_rx", 2.4e9, 10e6, 1, 1000, sample_origin_ns=1000)
         calibration = Calibration(tuple(CalibrationGroup((SensorCorrection(s, 0, 0),)) for s in (tx, rx)))
-        self.owner = SimpleNamespace(boards=[self.board], refresh_calibration=Mock(return_value=calibration))
+        self.owner = SimpleNamespace(boards=[self.board], _calibrate_sample_origins=Mock(return_value=calibration))
 
     def run_measurement(self, capture):
         return measure(self.owner, [self.tx, self.rx], "reference", {(self.tx, self.rx): 0}, 1)
@@ -61,7 +61,7 @@ class TimingCaptureTests(TestCase):
             with self.assertRaisesRegex(ValueError, "all active receivers"):
                 self.run_measurement(None)
         self.board.iq.set_config.assert_not_called()
-        self.owner.refresh_calibration.assert_not_called()
+        self.owner._calibrate_sample_origins.assert_not_called()
         self.assertTrue(all(len(c.args) == 2 for c in rpc.call_args_list))
 
     def test_group_probes_only_three_transmitters_and_covers_all_five(self):
@@ -70,10 +70,10 @@ class TimingCaptureTests(TestCase):
         self.config["modes"] = ["iq_tx"] * 5 + ["iq_rx"] * 3
         tx, rx = [Sensor("array", a) for a in range(5)], [Sensor("array", a) for a in range(5, 8)]
         groups = []
-        for group, antennas in zip(self.owner.refresh_calibration.return_value.groups, (tx, rx)):
+        for group, antennas in zip(self.owner._calibrate_sample_origins.return_value.groups, (tx, rx)):
             template = group.corrections[0]
             groups.append(CalibrationGroup(tuple(replace(template, state=replace(template.state, sensor=a)) for a in antennas)))
-        self.owner.refresh_calibration.return_value = Calibration(tuple(groups))
+        self.owner._calibrate_sample_origins.return_value = Calibration(tuple(groups))
         _, spectrum, _ = pilots(1024, peak=128, mask=255)[0]
         frequencies = np.fft.fftfreq(1024, 1 / 80e6)
         # One link clips, one is missing and one measures 120 ns including flight time.

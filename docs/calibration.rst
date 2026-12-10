@@ -253,9 +253,8 @@ show a calibration indicator.
 Switching between IQ RX and TX restarts sample capture or waveform playback.
 The first sample may then occur at a different time. The pool reads that start
 time and adjusts the stored delay correction, without measuring the radio
-chain again. :meth:`pool.refresh_calibration() <espargos.pool.Pool.refresh_calibration>`
-performs this check explicitly. It cannot create a TX correction from RX
-calibration, or the reverse. See :ref:`calibration-range-zero` for keeping the same zero point
+chain again. This cannot create a TX correction from RX calibration, or the
+reverse. See :ref:`calibration-range-zero` for keeping the same zero point
 on a radar's range axis.
 
 A :class:`CalibrationState <espargos.calibration.CalibrationState>` describes

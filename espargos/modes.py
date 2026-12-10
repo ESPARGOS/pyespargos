@@ -106,8 +106,8 @@ class Mode:
         """Whether a sensor entering this mode from ``mode_name`` can keep its calibration."""
         return False
 
-    def refresh_calibration(self, pool, timeout):
-        """Update retained calibration after sensors switched between modes that keep it."""
+    def calibrate_sample_origins(self, pool, timeout):
+        """Shift retained corrections to the clock ticks on which capture and replay start after a switch between modes that keep calibration."""
 
     def tracked_states(self, pool):
         """Current ``{Sensor: CalibrationState}`` of this mode's sensors without hardware access."""

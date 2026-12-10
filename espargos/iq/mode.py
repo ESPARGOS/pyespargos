@@ -35,9 +35,9 @@ class _IQMode(Mode):
     def keeps_calibration_from(self, mode_name):
         return mode_name in _IQ_MODES
 
-    def refresh_calibration(self, pool, timeout):
+    def calibrate_sample_origins(self, pool, timeout):
         """Read fresh sample origins after same-frequency switches between receive and transmit."""
-        from .calibration.refresh import refresh
+        from .calibration.sample_origins import calibrate_sample_origins
 
         if not pool.calibrations.snapshot.groups:
             return
@@ -47,7 +47,7 @@ class _IQMode(Mode):
         for group in pool.calibrations.groups:
             if group.clock_group is not None:
                 pool.master_for(group.clock_group)
-        refresh(pool, timeout)
+        calibrate_sample_origins(pool, timeout)
 
 
 class IQRxMode(_IQMode):
@@ -83,7 +83,11 @@ class IQRxMode(_IQMode):
     def measure_tx_rx_delay(self, pool, sensors, **options):
         from .calibration.delay import measure
 
-        return measure(pool, sensors, options.pop("path"), options.pop("reference_delays_s"), options.pop("timeout"), **options)
+        timeout = options.pop("timeout")
+        record = measure(pool, sensors, options.pop("path"), options.pop("reference_delays_s"), timeout, **options)
+        # Below 80 MSa/s the measurement receives at 80 MSa/s and then restores the rate, which restarts capture on another clock tick.
+        pool._calibrate_sample_origins(timeout)
+        return record
 
     def plan(self, ctx, options):
         check_names(options, ("frequency_hz", "sample_rate_hz", "rx_gain", "gain_mode", "feed", "capture_path", "bandwidth_hz", "bluetooth_filter_mode", "trigger", "expert_gain_words", *_IQ_RX_NATIVE), "iq_rx")
