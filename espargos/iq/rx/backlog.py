@@ -76,7 +76,9 @@ class IQBacklog(SensorBacklog):
         if "iq" in fields:
             values["iq"] = iq_cluster.iq
         if "chunk_index" in fields:
-            values["chunk_index"] = iq_cluster.chunk_index
+            # Chunks of a Signal capture are associated by a wide synthetic key. Its low word is the chunk's offset in the capture.
+            index = iq_cluster.chunk_index
+            values["chunk_index"] = index if index < 1 << 63 else index & 0xFFFFFFFF
         if "host_timestamp" in fields:
             values["host_timestamp"] = iq_cluster.host_timestamp
         if "sample_rx_gain" in fields:

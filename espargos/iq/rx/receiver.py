@@ -197,7 +197,7 @@ class _BoardSignalTransport:
             try:
                 config = iq_control.get_config(self.board)
                 trigger = config.get("trigger", {})
-                if config.get("mode") != "iq" or trigger.get("mode") != "signal" or not trigger.get("antennas"):
+                if trigger.get("mode") != "signal" or not trigger.get("antennas"):
                     self._logger.info(
                         "Signal rearm (%s) skipped: array no longer in Signal mode",
                         context,
@@ -256,7 +256,7 @@ class _BoardSignalTransport:
         except Exception:
             return
         trigger = config.get("trigger", {})
-        if config.get("mode") != "iq" or trigger.get("mode") != "signal" or not trigger.get("antennas"):
+        if trigger.get("mode") != "signal" or not trigger.get("antennas"):
             # No longer in Signal mode: disarm until Signal traffic returns.
             self.last_chunk_at = None
             return

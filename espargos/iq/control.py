@@ -146,6 +146,8 @@ def set_reference(board, mode="off", freq_hz=None, backoff_qdb=30, cw_tuning=Non
     """
     payload = {"mode": mode}
     if mode != "off":
+        if freq_hz is None:
+            raise ValueError(f"Reference mode {mode!r} needs freq_hz")
         payload.update(freq_khz=round(freq_hz / 1000), backoff_qdb=backoff_qdb)
         if cw_tuning is not None:
             payload["cw_tuning"] = cw_tuning
