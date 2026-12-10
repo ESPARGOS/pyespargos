@@ -38,13 +38,13 @@ without a decoded transmitter address. The callback runs on the board's
 dispatch thread. Copy or queue the reports you want to process later::
 
    from queue import Empty, Queue
-   from espargos import Pool
+   from espargos import Pool, WiFiIQPacket
 
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="wifi_iq", channel=6)
        board = pool.boards[0]
        reports = Queue()
-       board.wifi_iq.subscribe_packets(reports.put)
+       board.subscribe(WiFiIQPacket, reports.put)
        try:
            report = reports.get(timeout=5)
        except Empty:

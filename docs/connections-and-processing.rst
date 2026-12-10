@@ -50,30 +50,43 @@ Messages from one board
 -----------------------
 
 A board delivers the reports of its sensors before the pool groups them
-into clusters. Each mode has a capability object on the board with its own
-subscribe method:
+into clusters. Pass the packet class you want and a callback to
+``board.subscribe()``:
 
 .. list-table::
    :header-rows: 1
-   :widths: 30 70
+   :widths: 35 65
 
-   * - Capability
-     - Subscribe methods
-   * - ``board.wifi_rx``
-     - ``subscribe_csi(callback)``
-   * - ``board.wifi_tx``
-     - ``subscribe_reports(callback)``
-   * - ``board.wifi_iq``, ``board.ble``
-     - ``subscribe_packets(callback)``
-   * - ``board.iq``
-     - ``subscribe_chunks(callback)``, ``subscribe_accumulations(callback)``,
-       ``subscribe_stream(callback)``
+   * - Packet class
+     - Report
+   * - ``CSIPacket``
+     - CSI of a received WiFi packet
+   * - ``WiFiTxReportPacket``
+     - Transmit time of a scheduled WiFi packet
+   * - ``WiFiIQPacket``
+     - Samples of a WiFi packet
+   * - ``BLEPacket``
+     - Samples of a BLE packet
+   * - ``IQChunkPacket``, ``IQAccumPacket``, ``IQStreamPacket``
+     - Raw IQ captures, accumulations and streamed blocks
 
-Each method returns a handle. Pass it to the capability's ``unsubscribe()``
-to stop. The callbacks run on the
-board's dispatch thread, so return quickly. Settings written through a
-capability bypass the pool's calibration tracking, so configure through
-the pool. ``board.is_stream_connected`` reports whether the stream is up::
+The call returns a handle::
+
+   handle = board.subscribe(BLEPacket, callback)
+   ...
+   board.unsubscribe(handle)
+
+Each message carries a ``sensor_index`` and the decoded packet as
+``payload``. The callbacks run on the board's dispatch thread, so return
+quickly.
+
+Each mode package also has a ``control`` module with functions that read
+and write that mode's settings on one board, for example
+``espargos.wifi.native.control.get_config(board)``. ``board.sensor_modes()``
+returns the mode of each sensor and ``board.set_sensor_modes()`` changes it.
+Settings written this way bypass the pool's calibration tracking, so
+configure through the pool whenever you can.
+``board.is_stream_connected`` reports whether the stream is up::
 
    for board in pool.boards:
        print(board.host, board.is_stream_connected, board.transmit_authorized)

@@ -164,10 +164,11 @@ defaults.
 
 ``configure()`` returns when the controllers accept the write. To wait until
 every IQ receiver of a board has applied a change, use the board-level
-``board.iq.set_config_and_wait(settings)`` on a board from ``pool.boards``.
+``espargos.iq.control.set_config_and_wait(board, settings)`` on a board from
+``pool.boards``.
 It returns the acknowledged generation, including for quiet triggers. A timeout
 identifies the unconfirmed sensors. For diagnostics,
-``board.iq.get_rx_status()`` reports the generation and age in milliseconds
+``espargos.iq.control.get_rx_status(board)`` reports the generation and age in milliseconds
 of each sensor's last acknowledgement, indexed by sensor index. An unreported
 generation is null. The status also includes per-sensor boot IDs. Settings
 written on a board directly bypass the pool's calibration tracking.

@@ -396,15 +396,15 @@ Reference monitor
 
 The reference monitor captures short bursts from the master board's controller
 (or the standalone board's controller), independently of sensor transmission.
-We configure it through the pool::
+We configure it through the pool's reference::
 
-   monitor = pool.configure_monitor({"enabled": True})
+   monitor = pool.reference.configure_monitor({"enabled": True})
    bursts = monitor.collect(count=3)
-   pool.configure_monitor({"enabled": False})
+   pool.reference.configure_monitor({"enabled": False})
 
 :meth:`collect() <espargos.iq.calibration.reference_monitor.ReferenceMonitor.collect>` returns fresh complex sample arrays. Closing the pool stops its
-monitor and releases the subscription. In a multi-clock pool, pass
-``clock_group=group`` when enabling or disabling a monitor to select its master.
+monitor and releases the subscription. In a multi-clock pool, select the
+boards of one clock group first, as in ``pool.select(boards=group.hosts).reference``.
 
 IQ transmit beamforming demo
 ----------------------------

@@ -144,12 +144,12 @@ For example, to send from one sensor of each board in turn, 10 ms apart::
 
 Sensors in one selection receive the same ``period_s`` and ``feed``. For
 different values, configure separate selections. For direct control of one
-board's schedule in controller units, use ``board.wifi_tx``.
+board's schedule in controller units, use the functions in ``espargos.wifi.tx.control``.
 
 Transmit reports
 ----------------
 
-:meth:`board.wifi_tx.subscribe_reports(callback) <espargos.wifi.tx.capability.WiFiTxCapability.subscribe_reports>` supplies decoded
+:meth:`board.subscribe(WiFiTxReportPacket, callback) <espargos.board.Board.subscribe>` supplies decoded
 :class:`WiFiTxReportPacket <espargos.wifi.tx.packet.WiFiTxReportPacket>` messages. When received CSI matches a transmission,
 :attr:`CSICluster.tx_report <espargos.wifi.native.cluster.CSICluster.tx_report>` contains the report and ``tx_index`` identifies the
 transmitting sensor. ``has_tx_report`` indicates whether a report is available.

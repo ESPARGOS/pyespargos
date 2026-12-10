@@ -8,7 +8,7 @@ callback. For direction finding, that grouping keeps a late report from
 one packet from being mistaken for part of the next.
 
 Subscribe on a board instead if you want to inspect one sensor's capture
-as soon as it arrives. For example, ``board.ble.subscribe_packets()`` gives
+as soon as it arrives. For example, ``board.subscribe(BLEPacket, callback)`` gives
 you each sensor's samples and metadata separately.
 
 .. figure:: _static/measurement-flow.svg

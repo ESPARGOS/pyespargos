@@ -109,6 +109,12 @@ espargos.configuration
 .. automodule:: espargos.configuration
    :members:
 
+espargos.modes
+~~~~~~~~~~~~~~
+
+.. automodule:: espargos.modes
+   :members:
+
 Measurement delivery
 --------------------
 
@@ -143,18 +149,18 @@ espargos.delivery.buffer
 WiFi
 ----
 
-espargos.wifi.native.capability
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+espargos.wifi.native.control
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. automodule:: espargos.wifi.native.capability
+.. automodule:: espargos.wifi.native.control
    :members:
    :undoc-members:
    :show-inheritance:
 
-espargos.wifi.tx.capability
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
+espargos.wifi.tx.control
+~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. automodule:: espargos.wifi.tx.capability
+.. automodule:: espargos.wifi.tx.control
    :members:
    :undoc-members:
    :show-inheritance:
@@ -239,10 +245,10 @@ espargos.wifi.processing
    :undoc-members:
    :show-inheritance:
 
-espargos.wifi.iq.capability
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
+espargos.wifi.iq.control
+~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. automodule:: espargos.wifi.iq.capability
+.. automodule:: espargos.wifi.iq.control
    :members:
 
 espargos.wifi.iq.receiver
@@ -260,10 +266,10 @@ espargos.wifi.iq.packet
 Bluetooth LE
 ------------
 
-espargos.ble.capability
-~~~~~~~~~~~~~~~~~~~~~~~
+espargos.ble.control
+~~~~~~~~~~~~~~~~~~~~
 
-.. automodule:: espargos.ble.capability
+.. automodule:: espargos.ble.control
    :members:
    :show-inheritance:
 
@@ -312,10 +318,10 @@ espargos.ble.calibration
 Raw IQ
 ------
 
-espargos.iq.capability
-~~~~~~~~~~~~~~~~~~~~~~
+espargos.iq.control
+~~~~~~~~~~~~~~~~~~~
 
-.. automodule:: espargos.iq.capability
+.. automodule:: espargos.iq.control
    :members:
    :undoc-members:
    :show-inheritance:

@@ -119,7 +119,7 @@ connections, and the pool manages their lifetime. Subscribe a callback to
 :doc:`receiving-measurements` describes subscriptions, partial results and
 backlogs. :doc:`wifi-reception`, :doc:`wifi-iq-reception`,
 :doc:`ble-reception` and :doc:`iq-reception` describe what each receiver
-delivers. ``pool.get_receiver("wifi")`` returns the same receiver by mode
+delivers. ``pool.get_endpoint("wifi")`` returns the same receiver by mode
 name.
 
 Transmitting

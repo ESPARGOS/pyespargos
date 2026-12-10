@@ -58,8 +58,8 @@ advertising address match.
 
 The sensor normally checks that the waveform looks like BLE before
 reporting its samples, timestamps and gain. The controller forwards those
-packet-sized reports to your computer. In Python, ``board.ble`` delivers
-each sensor's reports, and ``pool.ble`` groups matching packet fields and
+packet-sized reports to your computer. In Python, ``board.subscribe(BLEPacket, callback)``
+delivers each sensor's reports, and ``pool.ble`` groups matching packet fields and
 capture times into a ``BLECluster``. One qualified report can identify a
 packet. For direction finding, use the cluster to compare the same
 transmission across sensors.
@@ -118,10 +118,10 @@ Use ``packet.samples`` for the complex ADC samples in capture order.
   ``cluster.get_packet(cluster.board_index, sensor_index)`` returns that
   sensor's packet or ``None``. Two boards in one pool report events
   independently. BLE events and phase estimates are board-local.
-* ``board.ble.subscribe_packets(callback)`` delivers
+* ``ble_control.subscribe_packets(board, callback)`` delivers
   ``SensorMessage[BLEPacket]`` records, including received candidates that
   could not be decoded. Keep its handle and pass it to
-  ``board.ble.unsubscribe(handle)`` to detach.
+  ``ble_control.unsubscribe(board, handle)`` to detach.
 
 For a bounded recording, create a ``BLEBacklog`` before processing starts::
 

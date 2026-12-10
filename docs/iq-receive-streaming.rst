@@ -129,7 +129,7 @@ Missing samples are NaNs. Partial blocks may arrive after more recent
 complete blocks, so use the sample index when assembling a recording.
 
 For independently tuned sensors, or to inspect one sensor before array
-synchronization, use ``board.iq.subscribe_stream(callback)`` on a board from
+synchronization, use ``board.subscribe(IQStreamPacket, callback)`` on a board from
 ``pool.boards``. Each message carries a ``sensor_index`` and a ``payload``
 with the first sample index, sample rate and a ``decode_iq()`` method.
 Free-running sensors have independent sample indices. The pool groups

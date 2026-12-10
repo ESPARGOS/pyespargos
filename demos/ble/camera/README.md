@@ -103,7 +103,7 @@ On normal exit, the demo restores the previous controller role, per-sensor
 modes and BLE receiver settings, and releases its stream. An interrupted process
 cannot restore hardware settings.
 
-The demo uses the public `board.ble` and `pool.ble` APIs. Packet discovery, raw
+The demo uses the public `board.subscribe()` and `pool.ble` APIs. Packet discovery, raw
 captures, event association, phase estimation and reference calibration are
 available independently of Qt and this camera. See [BLE reception](../../../docs/ble-reception.rst)
 and [Boards and pools](../../../docs/pool.rst) for the Python interfaces.
