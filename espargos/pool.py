@@ -629,6 +629,11 @@ class Pool(SensorSelection):
         Getting it changes neither sensor modes nor radio settings. It is
         created on first use and lives until the pool closes.
         """
+        # An existing endpoint needs no lock. A measurement callback can then
+        # reach it while another thread holds the pool in calibrate().
+        endpoint = self._endpoints.get(name)
+        if endpoint is not None and self._opened and not self._closed and getattr(endpoint, "closed", False) is not True:
+            return endpoint
         with self._lock:
             try:
                 mode = get_mode(name)
