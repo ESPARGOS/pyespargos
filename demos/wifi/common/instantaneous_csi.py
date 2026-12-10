@@ -29,6 +29,9 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         "feed_filter": "all",
         "required_antennas": None,
         "relative_phase": True,
+        # Remove the packet timing and reference the phase separately in every clock group.
+        # Otherwise all boards share one timing and phase reference, which shows the drift between the groups.
+        "align_clock_groups": True,
     }
 
     level_fields = ()
@@ -92,6 +95,17 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         configured = self.appconfig.get("required_antennas")
         return int(self.sensorCount if configured is None else configured)
 
+    def _reference_antennas(self, valid_antennas, board_groups):
+        """For every antenna, the index of the antenna that its phase is shown against: the first one of its group with data."""
+        per_board = valid_antennas.size // len(self.pool.hosts)
+        references = np.arange(valid_antennas.size)
+        for boards in board_groups:
+            members = np.concatenate([np.arange(board * per_board, (board + 1) * per_board) for board in boards])
+            observed = members[valid_antennas[members]]
+            if observed.size:
+                references[members] = observed[0]
+        return references
+
     def _cluster_predicate(self, cluster):
         completion = cluster.completion
         return bool(np.sum(completion) >= self.requiredAntennas)
@@ -129,7 +143,8 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
     # list parameters contain PyQt6.QtCharts.QLineSeries / QScatterSeries
     @PyQt6.QtCore.pyqtSlot(list, list, PyQt6.QtCharts.QValueAxis, PyQt6.QtCharts.QValueAxis)
     def updateCSI(self, powerSeries, phaseSeries, subcarrierAxis, axis):
-        if (result := self.get_backlog_csi("rf_switch_state", *self.level_fields, allow_incomplete=True, return_format=True)) is None:
+        align = bool(self.appconfig.get("align_clock_groups"))
+        if (result := self.get_backlog_csi("rf_switch_state", *self.level_fields, allow_incomplete=True, remove_global_sto=False, return_format=True)) is None:
             for series in (*powerSeries, *phaseSeries):
                 if series.count():
                     series.clear()
@@ -164,7 +179,20 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         # the original antenna layout so existing chart series keep their identity.
         csi_backlog = np.where(valid_samples[..., np.newaxis], csi_backlog, np.nan + 1.0j * np.nan)
 
+        # Clock groups have no common phase or time base, so every group is averaged on its own.
+        # The timing of each packet is removed per group and remembered.
         board_rows = [[self.pool.hosts.index(host) for host in group.hosts] for group in self.pool.clock_groups]
+        packet_slopes = []
+        for rows in board_rows:
+            group = csi_backlog[:, rows]
+            packet_slopes.append(espargos.wifi.processing.remove_mean_sto(group))
+            csi_backlog[:, rows] = group
+
+        # Unaligned, the groups are shown as one array. Their averages are only comparable when
+        # each carries the timing and phase of the same packet: the newest one that all groups received.
+        received_by_all = np.all([valid_samples[:, rows].reshape(len(valid_samples), -1).any(axis=1) for rows in board_rows], axis=0)
+        anchor = int(np.flatnonzero(received_by_all)[-1]) if not align and len(board_rows) > 1 and received_by_all.any() else None
+        reference_antennas = self._reference_antennas(valid_antennas, board_rows if anchor is None else [list(range(len(self.pool.hosts)))])
 
         if display_mode == "constellation":
             axis_limit = self._constellation_axis_limit(csi_key, csi_backlog, levels)
@@ -210,8 +238,16 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         csi_backlog = self.scale_channel(csi_backlog, levels)
 
         csi_interp = np.empty_like(csi_backlog[0])
-        for rows in board_rows:
-            csi_interp[rows] = espargos.wifi.processing.coherent_average_csi(csi_backlog[:, rows], iterations=5)
+        for rows, slopes in zip(board_rows, packet_slopes):
+            average = espargos.wifi.processing.coherent_average_csi(csi_backlog[:, rows], iterations=5, reference=anchor)[np.newaxis]
+            if anchor is not None:
+                espargos.wifi.processing.apply_phase_slope(average, slopes[anchor : anchor + 1])
+            csi_interp[rows] = average[0]
+        if anchor is not None:
+            # One common timing reference for all boards leaves the offsets between the groups in place.
+            together = csi_interp[np.newaxis]
+            espargos.wifi.processing.remove_mean_sto(together)
+            csi_interp = together[0]
         csi_flat = np.reshape(csi_interp, (-1, csi_interp.shape[-1]))
 
         oversampling = self.appconfig.get("oversampling")
@@ -267,9 +303,8 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
             self.stable_power_maximum = self._interpolate_axis_range(self.stable_power_maximum, np.max(csi_power_active) * 1.1)
 
             if relative_phase:
-                reference_idx = int(np.flatnonzero(valid_antennas)[0])
-                csi_phase_reference = csi_flat_zeropadded[reference_idx, len(csi_flat_zeropadded[reference_idx]) // 2]
-                csi_phase = np.angle(csi_flat_zeropadded * np.exp(-1.0j * np.angle(csi_phase_reference)))
+                csi_phase_reference = csi_flat_zeropadded[reference_antennas, csi_flat_zeropadded.shape[-1] // 2]
+                csi_phase = np.angle(csi_flat_zeropadded * np.exp(-1.0j * np.angle(csi_phase_reference))[:, np.newaxis])
             else:
                 csi_phase = np.angle(csi_flat_zeropadded)
 
@@ -286,8 +321,8 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
             self.stable_power_minimum = self._interpolate_axis_range(self.stable_power_minimum, np.min(csi_power_active) - 3)
             self.stable_power_maximum = self._interpolate_axis_range(self.stable_power_maximum, np.max(csi_power_active) + 3)
             if relative_phase:
-                reference_idx = int(np.flatnonzero(valid_antennas)[0])
-                csi_phase = np.angle(csi_flat * np.exp(-1.0j * np.angle(csi_flat[reference_idx, csi_flat.shape[1] // 2])))
+                csi_phase_reference = csi_flat[reference_antennas, csi_flat.shape[1] // 2]
+                csi_phase = np.angle(csi_flat * np.exp(-1.0j * np.angle(csi_phase_reference))[:, np.newaxis])
             else:
                 csi_phase = np.angle(csi_flat)
 

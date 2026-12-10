@@ -96,6 +96,21 @@ Common.ESPARGOSApplication {
 				checked: true
 			}
 
+			Label { text: "Align Clock Groups"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			Switch {
+				id: alignClockGroupsSwitch
+				property string configKey: "align_clock_groups"
+				property string configProp: "checked"
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onCheckedChanged: appDrawer.configManager.onControlChanged(this)
+				implicitWidth: 210
+				checked: true
+				hoverEnabled: true
+				ToolTip.visible: hovered
+				ToolTip.delay: 400
+				ToolTip.text: "Clock groups have no common clock.\nOn: timing and phase are referenced separately in every clock group,\nso the antennas of a group stay stable against each other.\nOff: all boards share one timing and phase reference, which shows\nthe time and phase drift between the clock groups."
+			}
+
 			Loader {
                 active: window.selectablePreamble
                 visible: false
