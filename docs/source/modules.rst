@@ -464,6 +464,17 @@ espargos.beamforming
 .. automodule:: espargos.beamforming
    :members: DirectionEstimator, BeamformingHistory, SpatialMeasurement, MeasurementAxes, beamform, DirectionEstimate, fit_polarized_wave, PolarizedWaveFit, reconstruct_feeds, spectrum_peaks
 
+Delay estimation
+----------------
+
+espargos.delays
+~~~~~~~~~~~~~~~
+
+.. automodule:: espargos.delays
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 Numerical algorithms
 --------------------
 

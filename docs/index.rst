@@ -67,6 +67,7 @@ their phases can be compared.
    :maxdepth: 1
 
    beamforming
+   delay-estimation
    packet-decoders
 
 .. toctree::

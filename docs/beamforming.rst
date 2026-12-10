@@ -1,5 +1,5 @@
-Direction finding from received signals
-=======================================
+Direction finding
+=================
 
 A radio wave reaches the antennas of an array at slightly different times.
 The time differences depend on the direction the wave comes from, and they
@@ -282,8 +282,7 @@ accept the same ``taper`` arguments as the estimator.
 
 With ``frequency_hz``, the grid spans the visible directions in
 :class:`~espargos.steering.Beamspace` coordinates from −1 to 1, azimuth
-first. ``espargos.algorithms.delay_estimation`` has the matching functions
-for path delays, such as ``estimate_toas_rootmusic()``.
+first. Path delays are estimated with the same methods, see :doc:`delay-estimation`.
 
 For polarization, ``espargos.fit_polarized_wave(measurement, steering,
 response)`` scans a measurement with mixed feeds for one source and
