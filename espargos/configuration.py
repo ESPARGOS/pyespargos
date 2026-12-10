@@ -27,7 +27,7 @@ from .iq.rx.packet import DECIM_TO_FS
 from .iq.rx.stream import IQ_RX_STREAM_RATES, receive_sample_rate
 from .iq.tx.control import _rpc, _wait
 
-__all__ = ["ConfigurationContext", "ConfigurationUpdate", "configure", "configuration"]
+__all__ = ["ConfigurationContext", "ConfigurationUpdate", "configure", "configuration", "setting_differences"]
 
 _ROUTES = {"isolated": 0, "reference": 1, "antenna_r": 2, "antenna_l": 3, "random": 4}
 _PLANNERS = {}
@@ -606,8 +606,66 @@ def configuration(selection, *, per_sensor=False):
                     values = [{**v, setting: {**v[setting], name: entries}} for v in values]
     differing = sorted(k for k in set().union(*values) if any(k not in v or v[k] != values[0].get(k) for v in values))
     if differing:
-        raise ValueError(f"Selected sensors differ in {', '.join(differing)}. Select sensors with common settings or pass per_sensor=True")
+        distinct = {f"{setting}.{name}" for setting, names in _PER_SENSOR.items() for name in names}
+        details = "; ".join(f"{name}: {where}" for name, where in setting_differences(rows, differing).items() if name not in distinct)
+        raise ValueError(f"Selected sensors differ in {details}. Select sensors with common settings or pass per_sensor=True")
     return dict(values[0])
+
+
+_UNSET = object()
+
+
+def _flatten(value, prefix, out):
+    if isinstance(value, dict) and value and not any(isinstance(k, Sensor) for k in value):
+        for key, item in value.items():
+            _flatten(item, f"{prefix}.{key}", out)
+    else:
+        out[prefix] = value
+    return out
+
+
+def _sensor_names(sensors, everyone):
+    """Name whole boards by their address and parts of a board by address and sensor IDs."""
+    names = []
+    for host in dict.fromkeys(s.host for s in sensors):
+        ids = sorted(s.index for s in sensors if s.host == host)
+        whole = ids == sorted(s.index for s in everyone if s.host == host)
+        names.append(host if whole else f"{host} sensor{'s' if len(ids) > 1 else ''} {', '.join(map(str, ids))}")
+    return ", ".join(names)
+
+
+def setting_differences(rows, settings=None):
+    """Describe the settings that differ in a per-sensor configuration.
+
+    ``rows`` is the result of ``configuration(per_sensor=True)``. The result
+    maps each differing setting to a text that lists its values and where
+    they apply, such as ``{"channel": "5 on 192.168.1.2, 10 on 192.168.1.3"}``.
+    Entries of nested settings are named with dots, as in
+    ``"gain.rx_gain_value"``. A setting with more than four values is
+    summarized by their number. ``settings`` limits the comparison to the given
+    top-level settings.
+    """
+    flat = {sensor: {} for sensor in rows}
+    for sensor, row in rows.items():
+        for key, value in row.items():
+            if settings is None or key in settings:
+                _flatten(value, key, flat[sensor])
+    out = {}
+    for name in sorted(set().union(*flat.values())) if flat else ():
+        groups = []
+        for sensor, entries in flat.items():
+            value = entries.get(name, _UNSET)
+            for known, members in groups:
+                if known is value or (known is not _UNSET and value is not _UNSET and known == value):
+                    members.append(sensor)
+                    break
+            else:
+                groups.append((value, [sensor]))
+        if len(groups) > 4:
+            out[name] = f"{len(groups)} different values"
+        elif len(groups) > 1:
+            out[name] = ", ".join(f"{'not set' if value is _UNSET else repr(value)} on {_sensor_names(members, rows)}" for value, members in groups)
+    return out
 
 
 def configure(selection, mode=None, **options):
