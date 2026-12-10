@@ -200,15 +200,22 @@ class IQTxRxLink(CalibrationProcedure):
 
     def run(self, context, sensors):
         from .calibration.delay import measure
+        from .tx.control import _rpc
 
         pool = context.pool
         options = dict(method=self.method, captures=self.captures)
         # A shared capture that fails is usually a single disturbed capture, so it is tried twice.
         # Combs put less energy on each link. A weak path can need all tones of one transmitter at a time.
         attempts = [self.simultaneous] if self.simultaneous == 1 or self.method == "group" else [self.simultaneous, self.simultaneous, 1]
+        # A failed attempt leaves the transmitters muted. A later one that succeeds must not take that for the original state.
+        boards = pool.boards
+        muted = [_rpc(b, "iq/tx")["muted"] for b in boards]
         for index, simultaneous in enumerate(attempts):
             try:
                 measured = measure(pool, sensors, self.path, self.known_delays_s, self.timeout, simultaneous=simultaneous, **options)
+                if index:
+                    for b, state in zip(boards, muted):
+                        _rpc(b, "iq/tx", {"muted": state})
                 break
             except ValueError as error:
                 if index == len(attempts) - 1:

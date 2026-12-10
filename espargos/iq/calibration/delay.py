@@ -50,7 +50,7 @@ def _group_probe_delay(responses, capture_period, ambiguity):
     """Estimate each link independently, checking it against held-out frames."""
     links = []
     for h in responses:
-        first, second = h.reshape(2, 8, capture_period).mean(axis=1)
+        first, second = h.reshape(2, -1, capture_period).mean(axis=1)
         try:
             a, b = _delay(first, 80e6), _delay(second, 80e6)
         except ValueError:

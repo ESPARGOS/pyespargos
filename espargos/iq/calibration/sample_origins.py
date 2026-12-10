@@ -21,7 +21,7 @@ def calibrate_sample_origins(owner, timeout):
     boards = owner.boards
     configs = _map(iq_control.get_config, boards)
     before = _map(lambda b: _rpc(b, "iq/tx"), boards)
-    calibration = owner._phase_delay_calibration
+    calibration = snapshot = owner._phase_delay_calibration
     known = {(c.state.sensor, c.state.direction) for g in calibration.groups for c in g.corrections}
     receivers = [(bi, a) for bi, b in enumerate(boards) for a, mode in enumerate(b.sensor_modes()) if mode == "iq_rx" and (Sensor(b.host, a), "rx") in known]
     states = []
@@ -43,6 +43,8 @@ def calibrate_sample_origins(owner, timeout):
         rebooted = {Sensor(b.host, a) for bi, b in enumerate(boards) for a in range(8) if before[bi]["sensors"][a]["boot_id"] != after[bi]["sensors"][a]["boot_id"]}
         # A reboot invalidates both RX and TX calibration, even if one is inactive.
         for g in calibration.groups:
+            if g.mode not in ("iq_rx", "iq_tx"):
+                continue  # Only IQ states carry the sensor's boot ID.
             for c in g.corrections:
                 bi = owner.hosts.index(c.state.sensor.host)
                 if c.state.boot_id != after[bi]["sensors"][c.state.sensor.index]["boot_id"]:
@@ -87,7 +89,7 @@ def calibrate_sample_origins(owner, timeout):
             raise RuntimeError("Sensor restarted while transferring calibration")
 
         def swap(current):
-            if current is not calibration:
+            if current is not snapshot:
                 raise RuntimeError("A calibration was invalidated while transferring sample origins")
             return updated
 
