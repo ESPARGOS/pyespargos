@@ -522,6 +522,9 @@ class WiFiTransceiver(ClusterAssembler):
                 self._try_callbacks(sensor_cluster, final=self._complete(sensor_cluster))
             return False
 
+        if not sensor_cluster.completion.any():
+            # Only the transmit report of a scheduled packet has arrived. There is nothing to deliver yet.
+            return False
         expected = self._expected_for(sensor_cluster)
         complete = expected.any() and sensor_cluster.completion[expected].all() and (sensor_cluster.has_tx_report or not sensor_cluster.is_scheduled_tx)
         self._try_callbacks(sensor_cluster, final=complete)
@@ -536,7 +539,8 @@ class WiFiTransceiver(ClusterAssembler):
         # and the next reference packet with the same number would complete
         # it with observations taken 41 s apart.
         if cache_name == _CACHE_OTA:
-            self._try_callbacks(sensor_cluster, final=True, expired=True)
+            if sensor_cluster.completion.any():
+                self._try_callbacks(sensor_cluster, final=True, expired=True)
             return False
         if not sensor_cluster.complete:
             return False

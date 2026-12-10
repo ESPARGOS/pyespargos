@@ -325,13 +325,18 @@ class SensorBacklog:
         key: str,
         allow_incomplete: bool = False,
     ) -> int:
-        """Count datapoints with finite values for the requested field."""
+        """Count datapoints that hold values for the requested field: finite numbers, or anything but the field's fill value."""
 
         data = self.get(key)
         if data.size == 0:
             return 0
 
-        finite = np.isfinite(data.reshape(data.shape[0], -1))
+        flat = data.reshape(data.shape[0], -1)
+        if np.issubdtype(data.dtype, np.inexact):
+            finite = np.isfinite(flat)
+        else:
+            fill = self._field_specs[key].fill_value
+            finite = np.array([[value is not None for value in row] for row in flat]) if fill is None else flat != fill
         valid = np.any(finite, axis=1) if allow_incomplete else np.all(finite, axis=1)
         return int(np.count_nonzero(valid))
 

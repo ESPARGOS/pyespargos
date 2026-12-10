@@ -61,7 +61,7 @@ class Layout:
                 raise ValueError(f"{name}: an installation residual needs frequency_hz, phase_rad and delay_s for a board of the inventory")
             phases, delays, frequency = entry["phase_rad"], entry["delay_s"], entry["frequency_hz"]
             values = [frequency, *phases, *delays] if isinstance(phases, list) and isinstance(delays, list) else [float("nan")]
-            if len(values) != 17 or any(type(x) not in (int, float) or not np.isfinite(x) for x in values) or frequency <= 0:
+            if len(values) != 17 or len(phases) != 8 or any(type(x) not in (int, float) or not np.isfinite(x) for x in values) or frequency <= 0:
                 raise ValueError(f"{name}: installation residual needs a frequency and eight finite phases and delays in sensor-index order")
             self.installation_residual[self.hosts[indices[name]]] = (float(frequency), tuple(map(float, phases)), tuple(map(float, delays)))
         self.apertures = {}

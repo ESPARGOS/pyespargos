@@ -188,12 +188,15 @@ sensors that did not report hold NaN.
      - Stores only the clusters for which ``predicate(cluster)`` is true.
        ``remove_filter`` and ``clear_filters`` undo it.
    * - ``size``, ``fields``
-     - Assign to change the length or the stored fields. Both discard the
-       stored rows.
+     - Assign to change the length or the stored fields. The newest rows
+       are kept.
    * - ``clear()``, ``close()``
      - Discard the rows, or end the subscription.
 
-To process each row once, poll with a cursor::
+A row appears with the first sensor report of a cluster and fills in as the
+other sensors report. Create the backlog with ``delivery="final"`` to store
+each cluster once, when it is complete or expires. To process each row once,
+poll such a backlog with a cursor::
 
    cursor = backlog.total_appended
    while True:
