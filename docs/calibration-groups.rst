@@ -11,12 +11,10 @@ measurements combine into one coherent calibration.
 Sensor subsets and groups
 -------------------------
 
-**BLE calibrates each board on its own.** In BLE mode, ``calibrate()``
-measures the selected boards one after the other, and each board becomes a
-separate calibration group. The sensors of one board can be compared with
-each other. Sensors of different boards cannot, even in a shared-clock kit,
-so level ``FR`` holds within a board only. Native WiFi, WiFi IQ and IQ put
-all selected sensors of a clock group into one group.
+**One group per clock group.** In every mode, the selected receivers of a
+clock group are measured on the same reference signal and form one
+calibration group. A shared-clock kit is therefore calibrated as one array,
+and level ``FR`` holds across its boards.
 
 A later measurement of the same sensors replaces their corrections for
 future packets. Saved packets keep the calibration they were received with.
@@ -117,11 +115,6 @@ before starting any measurement. To handle groups independently, call
 ``pool.select(boards=group.hosts).calibrate()`` for each group in
 ``pool.clock_groups``. A lost timing reference invalidates measurements that
 depend on it. Calibrations in other clock groups remain usable.
-
-BLE measures a separate reference on each board. Two boards can receive
-reference packets from the same clock master and still have independent
-packet calibrations. The BLE receiver establishes relative sensor phase
-*within* each board. For details see :doc:`ble-reception`.
 
 For example, with sensors 0 and 1 already in WiFi mode and 2, 3 and 6
 in BLE mode, you can measure just those receivers::

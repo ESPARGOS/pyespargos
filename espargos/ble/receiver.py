@@ -6,10 +6,11 @@ import numpy as np
 
 from espargos.delivery.subscriptions import ClusterSource
 from espargos.delivery.assembler import ClusterAssembler
+from espargos.delivery.board_clocks import BoardClocks
 from espargos.calibration import Sensor, CalibrationError, Calibration
 from .cluster import BLECluster
 from .packet import BLEPacket
-from .association import packet_candidates
+from .association import board_time, packet_candidates
 from espargos.ble import control as ble_control
 
 __all__ = ["BLEReceiver", "BLECalibrationError"]
@@ -25,8 +26,8 @@ class BLEReceiver(ClusterAssembler):
     Construction subscribes without changing modes, tuning, gain or reference TX.
     All qualified packet types are assembled, including non-advertising PDUs.
     CRC validity remains separate from packet detection.
-    Events are currently assembled per board. A capture is pool-shaped and
-    lists the sensors that reported, so nothing in the API depends on that.
+    An event holds the captures of one transmission from every board that
+    received it.
 
     Consumers receive raw BLECluster objects. Phase estimation and calibration
     are explicit operations. Partial clusters and early discovery use ordinary
@@ -42,13 +43,15 @@ class BLEReceiver(ClusterAssembler):
         self.max_clusters = int(max_clusters)
         self._expected = np.ones(self.shape, bool)
         self._epochs = {}
-        self._board_clocks = {}
+        self._board_clocks_seen = {}
         self._generations = {}
         self._calibrated_epochs = {}
         self._last_states = {}
         self._measured_states = {}
         self._models = {}
         self._hosts = tuple(b.host for b in self.boards)
+        self._board_clocks = getattr(owner, "_board_clocks", None) or BoardClocks()
+        self._board_channel = {}
         self._state_lock = threading.RLock()
         self._control_lock = threading.Lock()
         self.dropped = 0
@@ -60,14 +63,17 @@ class BLEReceiver(ClusterAssembler):
             raise
 
     def _expected_for(self, cluster):
+        # Every BLE sensor that listens on the packet's channel can report it.
         mask = np.zeros(self.shape, bool)
-        mask[cluster.board_index] = self._expected[cluster.board_index]
+        channel = cluster.packet.channel
+        for b in range(len(self.boards)):
+            if self._board_channel.get(b, channel) == channel:
+                mask[b] = self._expected[b]
         return mask
 
     def _complete(self, cluster):
-        b = cluster.board_index
-        expected = self._expected[b]
-        return bool(np.any(expected) and np.all(cluster.completion[b][expected]))
+        expected = self._expected_for(cluster)
+        return bool(np.any(expected) and np.all(cluster.completion[expected]))
 
     def _get_cluster_cache_name(self, board_index, sensor_message):
         return "packets"
@@ -77,7 +83,7 @@ class BLEReceiver(ClusterAssembler):
         return board_index, p.clock_epoch, p.generation, p.settings, p.identity, p.time_us, p.sequence
 
     def _resolve_cluster_key(self, cache_name, proposed_key, cache, board_index, sensor_message):
-        candidates = packet_candidates(cache.values(), board_index, sensor_message)
+        candidates = packet_candidates(cache.values(), board_index, sensor_message, self._board_clocks)
         if len(candidates) > 1:
             self.dropped += 1
             return None
@@ -108,13 +114,14 @@ class BLEReceiver(ClusterAssembler):
         with self._state_lock:
             if not p.synchronized:
                 return None
-            clock, previous_clock = self._board_clocks.get(board_index, (None, None))
+            clock, previous_clock = self._board_clocks_seen.get(board_index, (None, None))
             if p.clock_epoch != clock:
                 if p.clock_epoch == previous_clock:
                     return None
-                self._board_clocks[board_index] = p.clock_epoch, clock
+                self._board_clocks_seen[board_index] = p.clock_epoch, clock
                 if clock is not None:
-                    # The controller starts its configuration counter again on boot.
+                    # The controller starts its configuration counter again on boot, and its timestamp counter too.
+                    self._board_clocks.forget(board_index)
                     self._invalidate_board(board_index)
                     self._generations.pop(board_index, None)
                     self._epochs = {k: v for k, v in self._epochs.items() if k[0] != board_index}
@@ -140,9 +147,19 @@ class BLEReceiver(ClusterAssembler):
             if previous is None or previous[0] != current:
                 self._last_states[key] = p
             self._epochs[key] = current, p.sequence
-            if p.qualified:
-                return super()._add_sensor_message(board_index, message)
-            return None
+            self._board_channel[board_index] = p.channel
+            if not p.qualified:
+                return None
+            updated = super()._add_sensor_message(board_index, message)
+            if updated is not None:
+                cluster = updated[2]
+                if len(cluster._contexts) > 1 and board_index not in cluster._clocked:
+                    # The counter offset placed this capture in the event. The event in turn keeps the offset current.
+                    cluster._clocked.add(board_index)
+                    for other in cluster._contexts:
+                        if other != board_index:
+                            self._board_clocks.observe(other, board_time(cluster, other), board_index, p.time_us)
+            return updated
 
     def _on_cluster_updated(self, cache_name, cluster_key, cluster):
         self._try_callbacks(cluster, final=self._complete(cluster))
@@ -167,7 +184,7 @@ class BLEReceiver(ClusterAssembler):
             self._owner.calibrations.forget(self._board_sensors(board_index), mode="ble")
         with self._cluster_lock:
             cache = self._cluster_caches.get("packets", {})
-            for key in [k for k, c in cache.items() if c.board_index == board_index]:
+            for key in [k for k, c in cache.items() if board_index in c._contexts]:
                 cache.pop(key)
 
     def modes_changed(self, board_index, before, after):
@@ -192,11 +209,21 @@ class BLEReceiver(ClusterAssembler):
         states.update({state.sensor: state for (b, a), p in packets.items() for state in [state_of(self._hosts[b], a, p)] if p.rf_switch_mode != 1})
         return states
 
-    def _published(self, board_index, group):
+    def _published(self, group):
+        """Remember the receiver epochs a published group was measured in, board by board."""
         with self._state_lock:
-            self._calibrated_epochs[board_index] = {c.state.sensor.index: c.state.session for c in group.corrections}
-            # A measurement is itself an observation of these sensors, until a packet shows otherwise.
-            self._measured_states[board_index] = {c.state.sensor: c.state for c in group.corrections}
+            for b, host in enumerate(self._hosts):
+                states = {c.state.sensor: c.state for c in group.corrections if c.state.sensor.host == host}
+                if states:
+                    self._calibrated_epochs[b] = {sensor.index: state.session for sensor, state in states.items()}
+                    # A measurement is itself an observation of these sensors, until a packet shows otherwise.
+                    self._measured_states[b] = states
+
+    def _drop_events(self, board_index):
+        with self._cluster_lock:
+            cache = self._cluster_caches.get("packets", {})
+            for key in [k for k, c in cache.items() if board_index in c._contexts]:
+                cache.pop(key)
 
     def _apply_settings(self, config, board_indices):
         """Write board-wide live BLE settings, keeping the reference where the change allows it.
@@ -215,22 +242,27 @@ class BLEReceiver(ClusterAssembler):
                     previous = ble_control.get_config(board)
                     store = self._owner.calibrations
                     retained = store.snapshot.select(sensors=self._board_sensors(b), mode="ble")
-                    self._invalidate_board(b)
-                    state = ble_control.set_config(board, config)
+                    self._drop_events(b)
+                    try:
+                        state = ble_control.set_config(board, config)
+                    except Exception:
+                        self._invalidate_board(b)
+                        raise
                     preserved = all(previous.get(k) == state.get(k) for k in ble_control.CONFIG_KEYS if k not in ("rf_switch", "rx_gain", "gain_mode", "decimation"))
                     if previous.get("gain_mode") != state.get("gain_mode") and "expert" in (previous.get("gain_mode"), state.get("gain_mode")):
                         preserved = False
                     if retained.groups and preserved:
+                        # Move the stored corrections to the new settings. They stay in their group, which can span boards.
                         settings = ble_control.packet_settings(state)
-                        groups = []
+                        moved = {}
                         for group in retained.groups:
-                            corrections = []
                             for c in group.corrections:
                                 word = settings[c.state.sensor.index] if isinstance(settings, tuple) else settings
-                                corrections.append(_replace(c, state=_replace(c.state, settings=(("generation", state["generation"]), ("settings", word)))))
-                            groups.append(_replace(group, corrections=tuple(corrections)))
-                            self._published(b, groups[-1])
-                        store.publish(Calibration(tuple(groups)))
+                                moved[c.state] = _replace(c.state, settings=(("generation", state["generation"]), ("settings", word)))
+                        store.update(lambda current: current.rebind(moved))
+                        self._measured_states[b] = {new.sensor: new for new in moved.values()}
+                    else:
+                        self._invalidate_board(b)
                     self._generations[b] = state["generation"]
                     self._epochs = {k: v for k, v in self._epochs.items() if k[0] != b}
                     self._last_states = {k: v for k, v in self._last_states.items() if k[0] != b}
@@ -248,6 +280,9 @@ class BLEReceiver(ClusterAssembler):
         try:
             group = calibration.resolve(cluster.states.values())
         except (KeyError, ValueError) as error:
+            references = len(calibration.partition(cluster.states.values()))
+            if references > 1:
+                raise BLECalibrationError(f"The reporting sensors use {references} separate phase references. Subscribe with sensors= for the sensors of one reference") from error
             raise BLECalibrationError("No matching BLE reference for this packet’s settings and receiver epochs") from error
         cached = self._models.get(id(group))
         if cached is None or cached[0] is not group:
@@ -291,7 +326,8 @@ class BLEReceiver(ClusterAssembler):
         configured rx_gain index. The previous gain mode and RF input are restored
         on success and failure. PCB reference propagation delays are
         removed using the board revision. No persistent settings or TX policy change.
-        Returns one group per board until events are associated across boards.
+        The selected sensors of a clock group receive the same advertisements
+        and form one group.
         """
         from .calibration import calibrate
 
@@ -299,11 +335,13 @@ class BLEReceiver(ClusterAssembler):
         with self._owner._lock:
             if reference_address is None:
                 self._owner._read_clocks()
+            selection = {}
             for b, board in enumerate(self.boards):
                 indices = [s.index for s in sensors if s.host == board.host]
-                if not indices:
-                    continue
-                group = self._owner._publish_calibration(calibrate(self, b, samples, timeout, reference_address, indices))
-                self._published(b, group)
+                if indices:
+                    selection.setdefault(self._owner._clock_by_host[board.host], {})[b] = indices
+            for clock, boards in selection.items():
+                group = self._owner._publish_calibration(calibrate(self, clock, boards, samples, timeout, reference_address))
+                self._published(group)
                 groups.append(group)
         return Calibration(tuple(groups), {"method": "ble-reference"})

@@ -26,7 +26,6 @@ class BLEPacketIQ:
     if_hz: float
     delays: np.ndarray
     coherence: np.ndarray
-    board_index: int
     reference_position: tuple
     bandwidth: float = 1e6
 
@@ -80,11 +79,14 @@ class BLEPacketIQ:
         return BLEPhase(vector, self.coherence, valid, amplitude)
 
     def covariance(self):
-        """Spatial second moments and sample counts, retaining every usable pair."""
-        samples = self.samples[self.board_index].reshape(np.prod(self.samples.shape[1:-1]), self.samples.shape[-1])
+        """Spatial second moments and sample counts, retaining every usable pair.
+
+        Rows and columns follow the sensors in board, row and column order.
+        """
+        samples = self.samples.reshape(np.prod(self.samples.shape[:-1]), self.samples.shape[-1])
         from espargos.beamforming import SpatialMeasurement, MeasurementAxes
 
-        axes = MeasurementAxes(range(len(samples)), (self.frequency,), self.board_index)
+        axes = MeasurementAxes(range(len(samples)), (self.frequency,), 0)
         estimate = SpatialMeasurement.from_samples(axes, samples[None])
         counts = estimate.pair_counts[0]
         return np.nan_to_num(estimate.covariance()[0]), counts.copy()
@@ -128,8 +130,8 @@ class BLEChannelResponse:
 
 def align_packet_iq(cluster):
     """Align each capture once and retain its full valid packet interval."""
-    b = cluster.board_index
-    anchors = [a for a in range(8) if (p := cluster.get_packet(b, a)) is not None and p.qualified and p.rx_gain is not None]
+    packets = {(b, a): p for b in range(cluster.shape[0]) for a in range(8) if (p := cluster.get_packet(b, a)) is not None}
+    anchors = sorted(key for key, p in packets.items() if p.qualified and p.rx_gain is not None)
     if not anchors:
         packet = cluster.packet
         return BLEPacketIQ(
@@ -139,17 +141,16 @@ def align_packet_iq(cluster):
             packet.if_hz,
             np.full(cluster.shape, np.nan),
             np.full(cluster.shape, np.nan),
-            b,
-            (b, 0, 0),
+            (0, 0, 0),
             2e6 if packet.phy == 1 else 1e6,
         )
-    anchor = min(anchors)
-    packet = cluster.get_packet(b, anchor)
+    anchor = anchors[0]
+    packet = packets[anchor]
     if packet.phy not in (0, 1, 2):
         raise ValueError("BLE packet IQ processing supports LE1M, LE2M and LE Coded")
     length = packet.prefix[1]
-    waves = {a: waveform(p, packet.phy, length, coding=getattr(packet, "coding", 0)) for a in range(8) if (p := cluster.get_packet(b, a)) is not None and p.rx_gain is not None}
-    usable = [a for a in anchors if waves[a].end > waves[a].begin]
+    waves = {key: waveform(p, packet.phy, length, coding=getattr(packet, "coding", 0)) for key, p in packets.items() if p.rx_gain is not None}
+    usable = [key for key in anchors if waves[key].end > waves[key].begin]
     if usable:
         anchor = usable[0]
     reference = waves[anchor]
@@ -161,28 +162,27 @@ def align_packet_iq(cluster):
             reference.if_hz,
             np.full(cluster.shape, np.nan),
             np.full(cluster.shape, np.nan),
-            b,
-            cluster.get_sensor_position(b, anchor),
+            cluster.get_sensor_position(*anchor),
             2e6 if packet.phy == 1 else 1e6,
         )
 
     def fit_to(anchor):
         reference = waves[anchor]
         fits = {anchor: (0.0, 1.0)}
-        for antenna, wave in waves.items():
-            if antenna != anchor:
-                fit = align_waveforms(reference, wave, recovery=not cluster.get_packet(b, antenna).crc_valid)
+        for key, wave in waves.items():
+            if key != anchor:
+                fit = align_waveforms(reference, wave, recovery=not packets[key].crc_valid)
                 if fit is not None:
-                    fits[antenna] = (fit.delay, fit.coherence)
+                    fits[key] = (fit.delay, fit.coherence)
         return fits
 
     fits = fit_to(anchor)
     if len(fits) == 1 and len(usable) >= 3:
         # Occasionally the first sensor captures an unrelated burst in its IQ
         # window. Try one qualified alternative near the typical packet end.
-        candidates = [a for a in usable if a != anchor]
-        median_end = np.median([waves[a].end for a in candidates])
-        backup = min(candidates, key=lambda a: abs(waves[a].end - median_end))
+        candidates = [key for key in usable if key != anchor]
+        median_end = np.median([waves[key].end for key in candidates])
+        backup = min(candidates, key=lambda key: abs(waves[key].end - median_end))
         alternative = fit_to(backup)
         if len(alternative) > 1:
             anchor, fits = backup, alternative
@@ -191,16 +191,16 @@ def align_packet_iq(cluster):
     coherence = np.full(cluster.shape, np.nan)
     # Union of usable intervals. Pairwise covariance uses each pair's actual
     # overlap, so a late trigger on one sensor does not trim every other sensor.
-    start = min(int(np.ceil(max(waves[a].begin, 8) - d)) for a, (d, _) in fits.items())
-    end = max(int(np.floor(min(waves[a].end, len(waves[a].samples) - 9) - d)) for a, (d, _) in fits.items())
+    start = min(int(np.ceil(max(waves[key].begin, 8) - d)) for key, (d, _) in fits.items())
+    end = max(int(np.floor(min(waves[key].end, len(waves[key].samples) - 9) - d)) for key, (d, _) in fits.items())
     grid = np.arange(start, end)
     samples = np.full((*cluster.shape, len(grid)), np.nan + 1j * np.nan, np.complex64)
     rate = reference.sps * 1e6
-    for a, (delay, quality) in fits.items():
-        position = cluster.get_sensor_position(b, a)
+    for key, (delay, quality) in fits.items():
+        position = cluster.get_sensor_position(*key)
         delays[position], coherence[position] = delay, quality
-        wave = waves[a]
-        p = cluster.get_packet(b, a)
+        wave = waves[key]
+        p = packets[key]
         t = grid + delay
         mask = (t >= max(wave.begin, 8)) & (t < min(wave.end, len(wave.samples) - 9))
         if not mask.any():
@@ -209,7 +209,7 @@ def align_packet_iq(cluster):
         aligned *= np.exp(2j * np.pi * wave.if_hz / rate * delay)
         aligned = gain_phase_calibration.apply(aligned.conj(), p.rx_gain) * 10 ** (-p.rx_gain / 20)
         samples[position][mask] = aligned
-    return BLEPacketIQ(samples, rate, channel_frequency(packet.channel), reference.if_hz, delays, coherence, b, cluster.get_sensor_position(b, anchor), 2e6 if packet.phy == 1 else 1e6)
+    return BLEPacketIQ(samples, rate, channel_frequency(packet.channel), reference.if_hz, delays, coherence, cluster.get_sensor_position(*anchor), 2e6 if packet.phy == 1 else 1e6)
 
 
 def channel_response(iq, nfft=128, *, correct_timing=True):

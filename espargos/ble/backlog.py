@@ -22,7 +22,6 @@ class BLEBacklog(SensorBacklog):
         "rf_switch_state": BacklogField((), np.uint8, per_sensor=True, fill_value=255),
         "time_us": BacklogField((), np.float64, per_sensor=True, fill_value=np.nan),
         "host_timestamp": BacklogField((), np.float64, per_sensor=False, fill_value=np.nan),
-        "board_index": BacklogField((), np.int64, per_sensor=False, fill_value=-1),
     }
 
     def __init__(self, source, fields=None, *, size=100, accept_when=None, sensors=None, delivery="updates"):
@@ -36,8 +35,8 @@ class BLEBacklog(SensorBacklog):
         values = {key: getattr(cluster, key) for key in fields if key != "packets"}
         if "packets" in fields:
             packets = np.full(cluster.shape, None, dtype=object)
-            for antenna in range(8):
-                position = cluster.get_sensor_position(cluster.board_index, antenna)
-                packets[position] = cluster.get_packet(cluster.board_index, antenna)
+            for board_index in cluster.boards:
+                for antenna in range(8):
+                    packets[cluster.get_sensor_position(board_index, antenna)] = cluster.get_packet(board_index, antenna)
             values["packets"] = packets
         self.append_datapoint(values, cluster=cluster)

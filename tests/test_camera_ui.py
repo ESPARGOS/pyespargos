@@ -228,21 +228,21 @@ def test_instantaneous_csi_rejects_reference_only_and_expires_curves():
     app = SimpleNamespace(controller=SimpleNamespace(receiver=Mock()), appconfig=ConfigManager(demo.DEFAULT_CONFIG), _valid_bins=demo._valid_bins, boardCount=2, _plot_references={}, _after=0, _received_at=time.monotonic())
     app.packet_iq = lambda cluster: demo.packet_iq(app, cluster)
     app.controller.receiver.apply_calibration.return_value.channel_response.return_value = response
-    cluster = SimpleNamespace(board_index=0, rf_switch_state=np.full((1, 2, 4), 2))
-    assert demo.process_cluster(app, cluster) is None
+    cluster = SimpleNamespace(rf_switch_state=np.full((1, 2, 4), 2))
+    assert demo.process_cluster(app, cluster, 0) is None
     app.appconfig.set({"min_antennas": 3})
     quality[0, 1, 1] = 1
     quality[0, 0, 2, 0] = 1
-    assert demo.process_cluster(app, cluster) is None
+    assert demo.process_cluster(app, cluster, 0) is None
     quality[0, 0, 2, 1] = 1
-    assert demo.process_cluster(app, cluster) is not None
+    assert demo.process_cluster(app, cluster, 0) is not None
     quality[0, 0, 2] = 0
     app.appconfig.set({"min_antennas": 2})
     from collections import deque
 
     app._history = deque()
     app._trim_history = lambda: demo._trim_history(app)
-    result = demo.process_cluster(app, cluster)
+    result = demo.process_cluster(app, cluster, 0)
     app._display_anchor = lambda *args: demo._display_anchor(app, *args)
     board, routes, frequencies, ratios = result
     second = ratios.copy()
@@ -297,7 +297,7 @@ def test_ble_chart_reference_survives_alignment_changes_and_temporary_loss():
             values[sensor] = np.nan
         response = values.reshape(1, 2, 4, 3)
         receiver.apply_calibration.return_value.channel_response.return_value = BLEChannelResponse(np.arange(3), response, np.ones(response.shape), np.ones((1, 2, 4)))
-        result = demo.process_cluster(app, SimpleNamespace(board_index=0, rf_switch_state=np.full((1, 2, 4), 2)))
+        result = demo.process_cluster(app, SimpleNamespace(rf_switch_state=np.full((1, 2, 4), 2)), 0)
         channels = result[-1]
         np.testing.assert_allclose(channels, values)
         # Re-referencing belongs to the plot. The retained channel measurement

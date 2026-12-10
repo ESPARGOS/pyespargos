@@ -114,10 +114,19 @@ Use ``packet.samples`` for the complex ADC samples in capture order.
 * ``packet.qualified`` means the receiver found a packet it could identify.
   Check ``packet.crc_valid`` separately to confirm its CRC. The record keeps up
   to 32 decoded bytes, so the advertising name may be absent or incomplete.
-* ``cluster.board_index`` identifies the board that saw the event.
-  ``cluster.get_packet(cluster.board_index, sensor_index)`` returns that
-  sensor's packet or ``None``. Two boards in one pool report events
-  independently. BLE events and phase estimates are board-local.
+* A cluster holds the captures of one transmission from every board that
+  received it. ``cluster.boards`` lists the indices of those boards, and
+  ``cluster.get_packet(board_index, sensor_index)`` returns one sensor's
+  packet or ``None``.
+* An advertiser repeats the same packet every advertising interval, and the
+  timestamp counters of two boards are unrelated. The SDK therefore learns
+  the offset between the counters before it joins the captures of two
+  boards. It takes the offset on which several packets agree. This needs a
+  few packets after the pool starts, and until then each board's captures
+  form a cluster of their own. Advertisers delay each advertisement by a
+  random time, which tells their repetitions apart. With a single
+  transmitter that repeats one packet at exactly constant intervals, the
+  offset stays undecided and the boards keep separate clusters.
 * ``ble_control.subscribe_packets(board, callback)`` delivers
   ``SensorMessage[BLEPacket]`` records, including received candidates that
   could not be decoded. Keep its handle and pass it to
@@ -172,9 +181,11 @@ through the pool or a selection::
    # One board, with explicit options:
    pool.select(boards=["192.168.1.2"]).calibrate(BLEReference(samples=8, timeout=8.0))
 
-The measurement covers one board at a time and yields one calibration group
-per board in :attr:`pool.calibrations <espargos.pool.Pool.calibrations>`. Its :doc:`clock group <clock-groups>`
-master supplies the built-in reference. The call uses the REF input, then restores the original input. Automatic gain switches
+The selected sensors of a :doc:`clock group <clock-groups>` receive the same
+reference advertisements from its master and form one calibration group in
+:attr:`pool.calibrations <espargos.pool.Pool.calibrations>`, so a shared-clock
+kit is calibrated as one array. The boards of a clock group need the same
+channel and PHY for this. The call uses the REF input, then restores the original input. Automatic gain switches
 to manual during the measurement. Expert gain keeps the selected gain words.
 Each sensor needs ``samples`` advertisements in common with the reference sensor
 within ``timeout`` seconds. Different sensors can use different advertisements.
@@ -231,7 +242,7 @@ covariances. Each packet can have a different common phase::
   reflections. See :doc:`beamforming` for the SDK interface.
 
 The BLE demos under ``demos/ble`` show discovery, phase by sensor and
-relative channel response. The camera locates each advertiser separately on
-each board, then combines their power maps. Boards mounted in the same
-plane can share a camera layout even when they have independent clocks.
-Calibrate each board using its own clock group's reference.
+relative channel response. The demos treat each board as an array of its
+own: the camera locates each advertiser separately on each board, then
+combines their power maps. Boards mounted in the same plane can therefore
+share a camera layout even when they have independent clocks.

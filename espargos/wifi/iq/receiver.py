@@ -443,7 +443,7 @@ class WiFiIQReceiver(ClusterAssembler):
         self._settings_lock = threading.Lock()
         self._shared = OrderedDict()
         self._window_timing = {}
-        self._board_clocks = BoardClocks()
+        self._board_clocks = getattr(owner, "_board_clocks", None) or BoardClocks()
         self._board_frequency = {}
         self._calibration_lock = threading.Lock()
         self._calibration_reference = None

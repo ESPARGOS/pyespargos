@@ -32,10 +32,9 @@ class BLEChannelApplication(ESPARGOSBluetoothApplication):
     def boardCount(self):
         return len(self.get_initial_config("pool", "hosts"))
 
-    def process_cluster(self, cluster):
+    def process_cluster(self, cluster, board):
         response = self.packet_iq(cluster).channel_response(correct_timing=self.appconfig.get("correct_timing"), nfft=int(self.appconfig.get("nfft")))
 
-        board = cluster.board_index
         valid = self._valid_bins(response)[board].reshape(8, -1)
         if np.count_nonzero(valid.sum(axis=1) >= 2) < self.appconfig.get("min_antennas"):
             return None

@@ -8,12 +8,13 @@ __all__ = ["BLEReference"]
 class BLEReference(CalibrationProcedure):
     """Calibrate Bluetooth LE sensors with advertisements from a reference transmitter.
 
-    The sensors receive the reference over the reference path. The result is
-    receive calibration (FR) per board.
+    The sensors receive the reference over the reference path. The selected
+    sensors of a clock group receive the same advertisements and form one
+    group. The result is receive calibration (FR).
 
     ``samples`` (default 8) is the number of advertisements each sensor must
-    measure. Fewer are faster and noisier. ``timeout`` bounds the wait on
-    each board. ``reference_address`` names an external reference generator.
+    measure. Fewer are faster and noisier. ``timeout`` bounds the wait in
+    each clock group. ``reference_address`` names an external reference generator.
     Without it the reference controller of the clock group transmits.
     """
 

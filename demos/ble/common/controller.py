@@ -176,8 +176,9 @@ class BLEController(QtCore.QObject):
             self._submit(self._calibrate, "Calibrating from reference packets", calibrating=True)
 
     def _calibrate(self):
-        for i in self._saved:
-            self._selection(i).calibrate(espargos.BLEReference(reference_address=self._config.get("reference_address")))
+        # One call covers the boards together: the boards of a clock group share a reference.
+        selection = self.pool.select(boards=[self.pool.hosts[i] for i in self._saved])
+        selection.calibrate(espargos.BLEReference(reference_address=self._config.get("reference_address")))
 
     def report_error(self, message):
         if not self._closed and message != self._status:

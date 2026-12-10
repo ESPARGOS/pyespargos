@@ -14,6 +14,19 @@ from espargos import BufferPolicy
 from espargos.ble.receiver import BLECalibrationError
 
 
+def board_views(cluster):
+    """One view of the packet per board that reported it, as ``(board index, view)``.
+
+    A packet's cluster spans every board that received it. These demos treat
+    each board as an array of its own and combine the results afterwards.
+    """
+    expected = getattr(cluster, "expected", np.ones(cluster.shape, bool))
+    for board in cluster.boards:
+        mask = np.zeros(cluster.shape, bool)
+        mask[board] = True
+        yield board, cluster.snapshot(mask, expected)
+
+
 class ESPARGOSBluetoothApplication(ESPARGOSApplication):
     CONTROLLER_MODE = SENSOR_MODE = "ble"
 
@@ -105,19 +118,20 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
         identity = packet.address_type + ":" + (packet.advertiser or "")
         if self.controller.busy or cluster.is_calibration or not packet.is_advertisement or self._selected not in (identity, packet.advertiser) or np.count_nonzero(np.isfinite(cluster.rx_gain)) < self.appconfig.get("min_antennas"):
             return
-        self._worker.submit((identity, cluster.board_index), (cluster, time.monotonic() - cluster.age))
+        self._worker.submit((identity, cluster.boards), (cluster, time.monotonic() - cluster.age))
 
     def _process(self, item):
         cluster, received = item
         if received < self._after or time.monotonic() - received >= self.appconfig.get("backlog", "max_age"):
             return
-        try:
-            response = self.process_cluster(cluster)
-        except (BLECalibrationError, ValueError) as error:
-            self.errorOccurred.emit(str(error), received)
-            return
-        if response is not None:
-            self.responseArrived.emit(response, received)
+        for board, view in board_views(cluster):
+            try:
+                response = self.process_cluster(view, board)
+            except (BLECalibrationError, ValueError) as error:
+                self.errorOccurred.emit(str(error), received)
+                continue
+            if response is not None:
+                self.responseArrived.emit(response, received)
 
     def _report_error(self, message, received):
         if received >= self._after and not self.controller.busy:
@@ -127,8 +141,8 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
         receiver = self.controller.receiver
         return receiver.apply_calibration(cluster) if self.appconfig.get("calibrated") else receiver.packet_iq(cluster)
 
-    def process_cluster(self, cluster):
-        """Compute one display result on the worker thread."""
+    def process_cluster(self, cluster, board):
+        """Compute the display result of one board's view of a packet on the worker thread."""
         raise NotImplementedError
 
     def _received(self, response, received):

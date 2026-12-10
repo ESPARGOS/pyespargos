@@ -20,7 +20,7 @@ class TimingTests(unittest.TestCase):
         noise = rng.normal(size=950) + 1j * rng.normal(size=950)
         waves = [Waveform(noise if a == 0 else shared * np.exp(-1j * 0.2 * a), 100, 800, 4, 0) for a in range(8)]
         packets = [SimpleNamespace(wave=w, crc_valid=True, qualified=True, rx_gain=0, phy=0, channel=37, prefix=bytes([0, 20])) for w in waves]
-        cluster = SimpleNamespace(board_index=0, shape=(1, 2, 4), get_packet=lambda b, a: packets[a], get_sensor_position=lambda b, a: (b, a // 4, a % 4))
+        cluster = SimpleNamespace(shape=(1, 2, 4), get_packet=lambda b, a: packets[a], get_sensor_position=lambda b, a: (b, a // 4, a % 4))
         with patch("espargos.ble.iq.waveform", side_effect=lambda packet, *a, **kw: packet.wave):
             iq = align_packet_iq(cluster)
         np.testing.assert_array_equal(iq.valid.ravel(), [False] + [True] * 7)
@@ -93,7 +93,7 @@ class TimingTests(unittest.TestCase):
                         signal = np.exp(2j * np.pi * t[:, None] * frequencies) @ coefficients
                         samples = signal * np.exp(1j * (2 * np.pi * 0.25 * t - phase)) * (t < duration_us * 8 - 300)
                         packets.append(SimpleNamespace(samples=samples, sample_rate=rate, if_hz=2_000_000, crc_valid=True, qualified=True, rx_gain=0, phy=0, channel=37, prefix=bytes([0, 37])))
-                    cluster = SimpleNamespace(board_index=0, shape=(1, 2, 4), get_packet=lambda b, a: packets[a], get_sensor_position=lambda b, a: (b, a // 4, a % 4))
+                    cluster = SimpleNamespace(shape=(1, 2, 4), get_packet=lambda b, a: packets[a], get_sensor_position=lambda b, a: (b, a // 4, a % 4))
                     iq = align_packet_iq(cluster)
                     self.assertTrue(iq.valid.all())
                     self.assertGreater(iq.samples.shape[-1], 800)
@@ -104,7 +104,7 @@ class TimingTests(unittest.TestCase):
 
 def iq_samples(samples, rate=4e6):
     shape = samples.shape[:-1]
-    return BLEPacketIQ(samples, rate, 2402e6, 2e6, np.zeros(shape), np.ones(shape), 0, (0, 0, 0))
+    return BLEPacketIQ(samples, rate, 2402e6, 2e6, np.zeros(shape), np.ones(shape), (0, 0, 0))
 
 
 class FullIQTests(unittest.TestCase):
@@ -176,7 +176,7 @@ class FullIQTests(unittest.TestCase):
         reference_paths = np.arange(8).reshape(shape) * 0.3e-9
         h = np.exp(1j * (phases[..., None] - 2 * np.pi * offsets * delays[..., None] - 2 * np.pi * (center + offsets) * reference_paths[..., None]))
         responses = [BLEChannelResponse(offsets, h * np.exp(1j * g), np.ones(h.shape), np.full(shape, 1000)) for g in (0.7, -0.3, 1.9)]
-        fitted_delay, fitted_phase = fit_reference_response(responses, 0)
+        fitted_delay, fitted_phase = fit_reference_response(responses)
         model = SensorCalibration(sensor_shape=shape, timing_offsets=fitted_delay, phase_offsets=fitted_phase, phase_reference_frequency=center, clock_scope=ClockReferenceScope.PER_BOARD, reference_path_delays=reference_paths)
         received = np.exp(1j * (phases[..., None] - 2 * np.pi * offsets * delays[..., None]))
         np.testing.assert_allclose(received * model.phase_time_correction(center + offsets), 1, atol=1e-6)

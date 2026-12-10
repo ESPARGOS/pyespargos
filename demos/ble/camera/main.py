@@ -12,7 +12,7 @@ from PyQt6 import QtCore
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from demos.common.application import CombinedArrayMixin
-from demos.ble.common.application import ESPARGOSBluetoothApplication
+from demos.ble.common.application import ESPARGOSBluetoothApplication, board_views
 from demos.common.camera.view import CameraView
 from demos.common.camera.video import CameraUnavailableError
 from demos.common.camera.paths import render_estimate
@@ -165,7 +165,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
             return
         if not packet.is_advertisement or np.count_nonzero(np.isfinite(cluster.rx_gain)) < 2:
             return
-        self._worker.submit((identity, cluster.board_index), (cluster, time.monotonic() - cluster.age), keep=int(self.appconfig.get("beamformer", "backlog_size")))
+        self._worker.submit((identity, cluster.boards), (cluster, time.monotonic() - cluster.age), keep=int(self.appconfig.get("beamformer", "backlog_size")))
 
     def _process(self, item):
         cluster, received = item
@@ -174,7 +174,10 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
         config = processing_config(self.appconfig.get("beamformer"))
         if self.controller.busy or identity not in self._selected or received < self._measurement_after or time.monotonic() - received >= config.history_age:
             return
-        b = cluster.board_index
+        for b, view in board_views(cluster):
+            self._process_board(b, view, identity, packet, config, received)
+
+    def _process_board(self, b, cluster, identity, packet, config, received):
         try:
             iq = self.receiver.apply_calibration(cluster)
             phase = iq.phase()
@@ -193,6 +196,8 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
                 return
             order, orientations, resolution = self._board_layouts[b]
             covariance, sample_counts = iq.covariance()
+            rows = slice(8 * b, 8 * b + 8)
+            covariance, sample_counts = covariance[rows, rows], sample_counts[rows, rows]
             if b not in self._beamformers:
                 self._beamformers[b] = AdvertiserBeamformer()
             result = self._beamformers[b].process(

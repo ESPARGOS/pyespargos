@@ -16,6 +16,7 @@ from .array_geometry import ArrayGeometry
 from .board import Board
 from . import board as board_module
 from .clock_group import ClockGroup
+from .delivery.board_clocks import BoardClocks
 from .calibration import Sensor, Calibration, CalibrationError, CalibrationProcedure, CalibrationStore
 from .modes import CalibrationContext, Mode, get_mode, registered_modes
 from espargos.wifi.native import control as wifi_control
@@ -360,6 +361,8 @@ class Pool(SensorSelection):
         self.boards = []
         self._opened = False
         self._endpoints = {}
+        # Offsets between the boards' timestamp counters, shared by the packet receivers.
+        self._board_clocks = BoardClocks()
         self._mode_state = {}
         self._references = {}
         self._closed = False

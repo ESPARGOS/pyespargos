@@ -73,7 +73,7 @@ class ControllerTests(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(len(board.writes), writes)
 
-    def test_aperture_requests_board_calibrations_and_restores_each_board(self):
+    def test_aperture_calibrates_its_boards_together_and_restores_each_board(self):
         master, follower = FakeBoard("master"), FakeBoard("follower")
         master.config["reference_source"] = 1
         follower.config.update(reference_source=2, rx_gain=27)
@@ -87,14 +87,13 @@ class ControllerTests(unittest.TestCase):
             def probe(sensors, *, reference_address, **options):
                 from espargos import Calibration
 
-                self.assertEqual(len({s.host for s in sensors}), 1)
-                probes.append((pool.hosts.index(sensors[0].host), reference_address, master.config["rf_switch"]))
+                probes.append((sorted({pool.hosts.index(s.host) for s in sensors}), reference_address, master.config["rf_switch"]))
                 return Calibration()
 
             with patch.object(pool.ble, "_calibrate", side_effect=probe):
                 controller.start(lambda: pool)
                 self.wait_idle(controller)
-            self.assertEqual(probes, [(0, None, 2), (1, None, 2)])
+            self.assertEqual(probes, [([0, 1], None, 2)])
             controller.configureReceiver({"channel": 38})
             self.wait_idle(controller)
             self.assertEqual([b.config["channel"] for b in (master, follower)], [38, 38])

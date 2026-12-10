@@ -49,7 +49,7 @@ def seed(receiver, board_index=0):
         state = CalibrationState(Sensor(board.host, a), "ble", channel_frequency(board.config["channel"]), 1e6, 1, 2, (("generation", board.config["generation"]), ("settings", word)))
         corrections.append(SensorCorrection(state, 0.0, 0.0))
     group = CalibrationGroup(tuple(corrections), clock_group=receiver._owner._clock_by_host[board.host])
-    receiver._published(board_index, group)
+    receiver._published(group)
     receiver._owner.calibrations.publish(group)
     return group
 
@@ -141,14 +141,16 @@ class ClusterTests(unittest.TestCase):
         self.assertFalse(cluster.completion[0].any())
         for a in range(1, 8):
             cluster.add_message(1, message(a, samples=np.ones(256)))
-        self.assertTrue(cluster.completion[cluster.board_index].all())
+        self.assertEqual(cluster.boards, (1,))
+        self.assertTrue(cluster.completion[1].all())
         self.assertFalse(cluster.complete)
         self.assertEqual(len(cluster.get_packet(1, 1).samples), 256)
         with self.assertRaises(ClusterCollisionError):
             cluster.add_message(1, message(0, sequence=2))
-        with self.assertRaises(ClusterCollisionError):
-            cluster.add_message(0, first)
         self.assertIs(cluster.get_packet(1, 0), first.payload)
+        # Another board can report the same transmission.
+        self.assertTrue(cluster.add_message(0, first))
+        self.assertEqual(cluster.boards, (0, 1))
 
     def test_unvalidated_peer_cannot_be_added(self):
         cluster = BLECluster("event", 0, message().payload, [EspargosOne()])
@@ -327,18 +329,51 @@ class ReceiverTests(unittest.TestCase):
         self.assertTrue(all(c.settled for c in partial))
         self.assertFalse(complete)
 
-    def test_boards_do_not_share_event_identity(self):
+    def test_boards_share_an_event_once_their_counter_offset_is_known(self):
         other = FakeBoard("other")
+        # The timestamp counters of two boards are unrelated.
+        offset = 2_000_000_000
         with Pool([self.board, other]) as pool:
             seen = []
             pool.ble.measurements.subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
-            for a in range(8):
-                self.board.emit(a)
-                other.emit(a)
-            pool.run(0)
-            self.assertEqual({c.board_index for c in seen}, {0, 1})
-            self.assertTrue(all(c.shape == (2, 2, 4) for c in seen))
-            self.assertTrue(all(c.expected_sensors_present and not c.complete and c.completion.sum() == 8 for c in seen))
+
+            # An advertiser repeats its packet unchanged and delays each advertising event by a random time.
+            jitter = [0, 3100, 7400, 1200, 5600]
+
+            def advertise(event):
+                for a in range(8):
+                    self.board.emit(a, sequence=event, time_us=100_000 + event * 50_000 + jitter[event] + a)
+                    other.emit(a, sequence=event, time_us=100_000 + event * 50_000 + jitter[event] + a + offset)
+                pool.run(0)
+
+            # Until the offset is known, each board keeps its own events.
+            for event in range(1, 4):
+                advertise(event)
+            self.assertFalse(seen)
+            events = pool.ble._get_cluster_cache_snapshot("packets")
+            self.assertTrue(all(len(c.boards) == 1 for c in events))
+            # Three events agreed on the offset, and no other pairing did as often.
+            advertise(4)
+            self.assertEqual(len(seen), 1)
+            self.assertEqual(seen[0].boards, (0, 1))
+            self.assertTrue(seen[0].complete and seen[0].completion.sum() == 16)
+            self.assertEqual({s.host for s in seen[0].states}, {self.board.host, "other"})
+
+    def test_strictly_periodic_repetitions_do_not_decide_the_counter_offset(self):
+        from espargos.delivery.board_clocks import BoardClocks
+
+        clocks = BoardClocks()
+        # Each packet of board 1 pairs with this transmission and with the previous one, 20 ms earlier.
+        for event in range(8):
+            clocks.observe(0, event * 20_000, 1, event * 20_000 + 5_000_000, certain=False, now=event * 0.02)
+            clocks.observe(0, (event - 1) * 20_000, 1, event * 20_000 + 5_000_000, certain=False, now=event * 0.02)
+        self.assertIsNone(clocks.difference(0, 0, 1, 5_000_000, now=0.2))
+        # A packet that names its transmission settles it.
+        for event in range(2):
+            clocks.observe(0, event * 20_000, 1, event * 20_000 + 5_000_000, now=0.2)
+        difference, window = clocks.difference(0, 0, 1, 5_000_000, now=0.2)
+        self.assertEqual(difference, 0)
+        self.assertLess(abs(clocks.difference(1, 5_020_000, 0, 0, now=0.2)[0] + 20_000), 1)
 
 
 class GainMetadataTests(unittest.TestCase):
@@ -457,7 +492,7 @@ class CalibrationTests(unittest.TestCase):
             measured = BLEPhase(np.exp(1j * (receiver_phase + arrival_phase)), np.ones(receiver.shape), np.ones(receiver.shape, bool))
             from espargos.ble.iq import BLEPacketIQ
 
-            iq = BLEPacketIQ(np.repeat(measured.relative_phasors[..., None], 128, axis=-1), 4e6, frequency, 2e6, np.zeros(receiver.shape), np.ones(receiver.shape), 0, (0, 0, 0))
+            iq = BLEPacketIQ(np.repeat(measured.relative_phasors[..., None], 128, axis=-1), 4e6, frequency, 2e6, np.zeros(receiver.shape), np.ones(receiver.shape), (0, 0, 0))
             with patch("espargos.ble.iq.align_packet_iq", return_value=iq):
                 corrected = receiver.apply_calibration(cluster).phase()
                 self.assertEqual(corrected.relative_phasors.shape, receiver.shape)

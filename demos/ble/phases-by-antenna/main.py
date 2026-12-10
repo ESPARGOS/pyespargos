@@ -27,12 +27,14 @@ class BLEPhaseApplication(CombinedArrayMixin, ESPARGOSBluetoothApplication):
         self.layoutChanged.emit()
         super()._connected()
 
-    def process_cluster(self, cluster):
+    def process_cluster(self, cluster, board):
         iq = self.packet_iq(cluster)
         covariance, counts = iq.covariance()
+        # The covariance covers every sensor of the pool. Keep this board's.
+        rows = slice(8 * board, 8 * board + 8)
+        covariance, counts = covariance[rows, rows], counts[rows, rows]
         if not np.any(np.triu(counts, k=1)):
             return None
-        board = cluster.board_index
         return board, covariance, counts, cluster.rf_switch_state[board].ravel()
 
     def _clear(self, *_):

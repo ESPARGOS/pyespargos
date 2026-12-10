@@ -95,7 +95,6 @@ class RawBacklogTests(unittest.TestCase):
             self.assertTrue(completion.all())
             self.assertEqual(packets[0, 0, 0, 0].sequence, 2)
             self.assertEqual(packets[1, 0, 0, 0].sequence, 3)
-            self.assertEqual(backlog.get("board_index").tolist(), [0, 0])
             self.assertEqual(board.writes, [])
             backlog.close()
             backlog.close()
@@ -132,23 +131,25 @@ class RawBacklogTests(unittest.TestCase):
             self.assertEqual([len(p.samples) for p in packets[:, 0, 0, 0]], [128, 256])
             backlog.close()
 
-    def test_multiple_boards_keep_independent_raw_events(self):
+    def test_events_of_several_boards_keep_every_boards_packets(self):
         from espargos import BLEBacklog, Pool
         from test_ble_api import FakeBoard
 
         boards = [FakeBoard("one"), FakeBoard("two")]
         with Pool(boards) as pool:
             backlog = BLEBacklog(pool.ble.measurements, delivery="first", accept_when=lambda c: c.expected_sensors_present, size=2)
-            for board in boards:
-                for antenna in range(8):
-                    board.emit(antenna)
+            # Board "two" counts time from another start. Events join once that offset is known.
+            # An advertiser delays each advertising event by a random time, which tells its repetitions apart.
+            jitter = [0, 3100, 7400, 1200, 5600, 9300]
+            for event in range(1, 6):
+                for index, board in enumerate(boards):
+                    for antenna in range(8):
+                        board.emit(antenna, sequence=event, time_us=100_000 + event * 50_000 + jitter[event] + index * 7_000_000)
                 pool.run(0)
-            packets, completion, indices = backlog.get_multiple(("packets", "completion", "board_index"))
-            self.assertEqual(indices.tolist(), [0, 1])
-            for index in range(2):
-                self.assertTrue(completion[index, index].all())
-                self.assertFalse(completion[index, 1 - index].any())
-                self.assertTrue(all(p is None for p in packets[index, 1 - index].flat))
+            packets, completion = backlog.get_multiple(("packets", "completion"))
+            self.assertEqual(packets.shape, (2, 2, 2, 4))
+            self.assertTrue(completion.all())
+            self.assertEqual({p.sequence for p in packets[1].ravel()}, {5})
             backlog.close()
 
 

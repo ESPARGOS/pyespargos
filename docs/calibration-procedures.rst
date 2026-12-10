@@ -75,7 +75,7 @@ four kinds of measurement:
      - Receive calibration with reference packets.
    * - :class:`BLEReference <espargos.ble.calibration_procedures.BLEReference>`
      - ``ble``
-     - Receive calibration with reference advertisements, one group per board.
+     - Receive calibration with reference advertisements.
    * - :class:`IQReference <espargos.iq.calibration_procedures.IQReference>`
      - ``iq_rx``
      - Receive calibration with the broadband reference signal.
@@ -129,7 +129,7 @@ against accuracy, and the defaults are tuned for normal use:
      - Reference advertisements required per sensor.
    * -
      - ``timeout`` (8.0)
-     - Seconds to wait for them on each board.
+     - Seconds to wait for them in each clock group.
    * -
      - ``reference_address`` (``None``)
      - Advertiser address of an external reference generator.
