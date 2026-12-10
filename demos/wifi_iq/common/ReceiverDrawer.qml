@@ -42,7 +42,7 @@ Drawer {
         feed.value = feeds.indexOf(cfg.feed)
         shared.checked = cfg.boot_sync
         triggers.mask = cfg.boot_trigger_mask ?? 255
-        rate.value = cfg.max_pps
+        if (typeof cfg.max_pps === "number") rate.value = cfg.max_pps
         const words = Math.max(cfg.ofdm_words, cfg.dsss_words)
         capture.model = [...new Set([1024, 1536, 2048, 3072, 4096, words])].sort((a,b) => a-b)
         capture.currentIndex = capture.model.indexOf(words)

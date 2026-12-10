@@ -74,6 +74,13 @@ class WiFiIQControls(QtCore.QObject):
     def _configure(self, settings, calibrate):
         actual, error = None, ""
         try:
+            if "channel" not in settings:
+                # Boards keep their own channel. The demos show one array, so boards that disagree move to the most common one.
+                channels = [s.get("channel") for s in self.pool.configuration(per_sensor=True).values()]
+                if len(set(channels)) > 1:
+                    channel = max(set(channels), key=channels.count)
+                    logging.getLogger(__name__).warning("The boards are on WiFi channels %s, using channel %d for all", sorted(set(channels)), channel)
+                    settings = {**settings, "channel": channel}
             if settings:
                 if "rx_gain" in settings:
                     # The gain slider reports a floating-point value.
