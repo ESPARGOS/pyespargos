@@ -289,6 +289,12 @@ firmware selects a common stride between repetitions so all sensors can drain
 their partial sums. Each packet reports the nominal and actual count per lane
 and a hash of the source chunks used.
 
+A sensor delivers up to 180 chunks of averaged vectors per second, which is
+180 vectors with ``vector_chunks`` of 1. With a shorter interval it delivers
+only some of the windows and the signal in the others is lost. For the lowest
+noise at a given output rate, make the interval as long as that rate allows
+instead of requesting short windows.
+
 Longer averaging reduces uncorrelated noise, but also reduces the output rate
 and can suppress signals whose phase changes during the window, including
 reflections from moving targets. Choose the interval for the motion you need
