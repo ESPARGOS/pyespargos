@@ -54,6 +54,8 @@ GridLayout {
         from: root.minimumAntennas; to: root.maximumAntennas
         property string configKey: root.antennaKey
         property string configProp: "value"
+        // The setting is unset until the demo knows its array, which then requires all antennas.
+        property var decode: function(v) { return v === null ? root.maximumAntennas : v }
         Component.onCompleted: if (configKey) root.configManager.register(this)
         onValueModified: root.configManager.onControlChanged(this)
     }
