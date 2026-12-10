@@ -116,8 +116,15 @@ a common timebase. This preserves differences in propagation delay between
 sensors. On devices that omit the sample positions, packet timestamps alone
 provide only microsecond resolution.
 
-The pool groups reports on each board by transmitter, frame identity and
-training time. A spatially multiplexed frame can have a valid PHY header
+The pool groups the reports of one packet into one cluster across all its
+boards, by transmitter, frame identity and training time. The timestamp
+counters of two boards are unrelated, so across boards the SDK goes by the
+transmitter address and sequence number. From packets that two boards both
+identified it learns the offset between their counters, which then confirms
+later matches. A packet that one board could not identify stays in a cluster
+of its own.
+
+A spatially multiplexed frame can have a valid PHY header
 even when the MAC address is unknown. With the shared trigger, the sensors
 have a common timing edge. With independent triggers, the SDK uses previously
 CRC-verified WiFi packets, including 802.11b, to learn the offset between
@@ -174,9 +181,10 @@ Phase calibration
 -----------------
 
 For direction finding, calibrate at the frequency you want to measure. The
-measurement covers one board at a time, even in a shared-clock kit, and
-yields one calibration group per board. Its
-:doc:`clock group <clock-groups>` master supplies the WiFi reference packets.
+selected sensors of a :doc:`clock group <clock-groups>` receive the same
+reference packets from its master and form one calibration group, so a
+shared-clock kit is calibrated as one array. The boards of a clock group
+need the same channel for this.
 With reference generation enabled during calibration, run::
 
    from espargos import WiFiIQReference
@@ -187,8 +195,8 @@ With reference generation enabled during calibration, run::
    log = CSIBacklog(pool.wifi_iq.measurements, fields=["lltf", "mac"])
    pool.start_processing()
 
-``timeout`` is the time in seconds to wait for reference packets on each
-board. To calibrate one board of a pool, call
+``timeout`` is the time in seconds to wait for reference packets in each
+clock group. To calibrate one board of a pool, call
 ``pool.select(boards=[host]).calibrate()``. The result is stored in
 :attr:`pool.calibrations <espargos.pool.Pool.calibrations>`, and
 ``pool.calibrations.covers(selection)`` tells whether the selected sensors
@@ -199,7 +207,7 @@ their relative phase at a fixed gain, then restores each sensor's feed and gain.
 During reception, the SDK uses the gain recorded during each packet's training
 field to correct for gain-dependent phase shifts. A sensor whose gain changed
 during training is left out of the calibrated estimate. Use ``selection.configure()`` to change settings during reception.
-Recalibrate after changing the channel. Analog bandwidth changes preserve calibration. Each board has its own phase reference.
+Recalibrate after changing the channel. Analog bandwidth changes preserve calibration. Each clock group has its own phase reference.
 
 ``pool.wifi_iq.apply_calibration(cluster)`` returns the corrected common
 training field. Pass ``"spatial"`` as the second argument for the spatial

@@ -1,4 +1,4 @@
-"""Board-local WiFi IQ measurements and reference-path phase calibration."""
+"""WiFi IQ measurements across the boards of a pool and reference-path phase calibration."""
 
 from collections import OrderedDict, deque
 from contextlib import ExitStack
@@ -19,15 +19,15 @@ from . import estimator
 from espargos.delivery.assembler import ClusterAssembler
 from espargos.delivery.cluster import SensorCluster
 from espargos.delivery.backlog import BacklogField
+from espargos.delivery.board_clocks import BoardClocks
 from espargos.wifi.iq import control as wifi_iq_control
 
 
 @dataclass(frozen=True)
 class _Frame:
-    board: int
-    clock_epoch: int
+    """What identifies a packet on air, the same for every board that receives it."""
+
     frequency: int
-    generation: int
     rf_switch: int
     source_mac: str | None
     sequence_control: int
@@ -51,13 +51,20 @@ _WINDOW_ROTATION = np.exp(-2j * np.pi / 64 * np.outer(np.arange(64), np.arange(-
 class _WindowTiming:
     """Relative ADC counter origins for the sensors that observed a common packet."""
 
-    def __init__(self, shape, period=64):
+    def __init__(self, shape, period=64, domains=None):
         self.period = period
         self.origins = np.full(shape, -1, dtype=int)
         self.groups = np.full(shape, -1, dtype=int)
-        self.epochs = np.zeros(shape, dtype=np.uint32)
+        self.epochs = np.zeros(shape, dtype=np.uint64)
+        # ADC counters only keep a fixed offset between sensors on one clock.
+        self.domains = np.zeros(shape, dtype=int) if domains is None else np.asarray(domains)
         self.next_group = 0
         self.packet_offsets = {}
+        self._relearn = None
+
+    def relearn(self, mask):
+        """Learn the origins of these sensors again from the next packet they share."""
+        self._relearn = mask.copy()
 
     def compare_packet(self, first, second, *, learn=False):
         """Compare two training positions in the sensors' 16K-sample ADC rings."""
@@ -65,7 +72,7 @@ class _WindowTiming:
             first, second = second, first
         a, epoch_a, index_a = first
         b, epoch_b, index_b = second
-        if a == b or index_a < 0 or index_b < 0:
+        if a == b or index_a < 0 or index_b < 0 or self.domains[a] != self.domains[b]:
             return None
         key = a, b
         epochs = epoch_a, epoch_b
@@ -97,13 +104,21 @@ class _WindowTiming:
 
     def shifts(self, positions, epochs, channels=None):
         present = positions >= 0
+        relearn, self._relearn = self._relearn, None
+        if relearn is not None:
+            self.groups[relearn] = -1
         # An individual sensor can leave WiFi IQ and rejoin while the other
         # ADC counters keep running. Its new ring has an unrelated origin.
         self.groups[present & (self.epochs != epochs)] = -1
         self.epochs[present] = epochs[present]
         shifts = np.zeros(positions.shape, dtype=int)
+        for domain in np.unique(self.domains[present]):
+            self._align(present & (self.domains == domain), positions, channels, shifts)
+        return shifts
+
+    def _align(self, present, positions, channels, shifts):
         if np.count_nonzero(present) < 2:
-            return shifts
+            return
         known = present & (self.groups >= 0)
         anchor = np.flatnonzero(known if known.any() else present)[0]
         if not known.any():
@@ -130,7 +145,6 @@ class _WindowTiming:
                 self.groups[members] = group
         linked = present & (self.groups == group)
         shifts[linked] = (positions[linked] - self.origins[linked] - packet_time) % self.period
-        return shifts
 
 
 class WiFiIQCluster(SensorCluster):
@@ -138,11 +152,13 @@ class WiFiIQCluster(SensorCluster):
 
     def __init__(self, key, revisions, timing, estimator="training"):
         super().__init__(revisions)
-        self.frame, self.training_time = key[:2]
+        self.frame, self.training_time = key[0], key[2]
         self.is_11b = self.frame.is_11b
         self.has_lltf = not self.is_11b
         self._barker_reference = None
-        self.board_index = self.frame.board
+        # Per board: (clock epoch, configuration counter, arrival time, trigger time), in that board's own counter.
+        self._contexts = {}
+        self._clocked = set()
         self.source_mac = self.frame.source_mac
         self.host_timestamp = time.time()
         self.sensor_timestamps = np.full(self.shape, np.nan)
@@ -150,6 +166,7 @@ class WiFiIQCluster(SensorCluster):
         self.cfo = np.full(self.shape, np.nan)
         self.rf_switch_state = np.full(self.shape, 255, dtype=np.uint8)
         self.epochs = np.zeros(self.shape, np.uint32)
+        self._tokens = np.zeros(self.shape, np.uint64)
         self.estimator = estimator
         self._packets = {}
         self._spatial = None
@@ -173,12 +190,12 @@ class WiFiIQCluster(SensorCluster):
     def states(self):
         """Calibration state of each reporting sensor: ``{Sensor: CalibrationState}``."""
         frame, result = self.frame, {}
-        for b in range(self.shape[0]):
+        for b, (clock_epoch, generation, _, _) in sorted(self._contexts.items()):
             revision = self.board_revisions[b]
             for a in range(8):
                 position = (b, *revision.sensor_index_to_row_col(a))
                 if self.completion[position]:
-                    state = _state(self._hosts[b], a, frame.frequency, frame.clock_epoch, int(self.epochs[position]), frame.generation)
+                    state = _state(self._hosts[b], a, frame.frequency, clock_epoch, int(self.epochs[position]), generation)
                     result[state.sensor] = state
         return result
 
@@ -195,6 +212,9 @@ class WiFiIQCluster(SensorCluster):
             return False
         p = message.payload
         start, cfo, gain, channel = p.training_measurement
+        if board_index not in self._contexts:
+            boot = p.boot_us if p.evidence & (1 << 18) else None
+            self._contexts[board_index] = p.clock_epoch, p.generation, p.time_us + (start - p.end) / 20, boot
         if self.is_11b:
             if self._barker_reference is None:
                 self._barker_reference = p.barker
@@ -209,15 +229,16 @@ class WiFiIQCluster(SensorCluster):
         if p.ring_start is not None:
             self.ring_positions[pos] = (p.ring_start + start) % 16384
         if self.source_mac and self.frame.timing_window_us == 250:
-            new = pos, p.receiver_epoch, self.ring_positions[pos]
+            new = pos, _token(p), self.ring_positions[pos]
             for other in self._packets:
-                self.timing.compare_packet(new, (other, self.epochs[other], self.ring_positions[other]), learn=True)
+                self.timing.compare_packet(new, (other, self._tokens[other], self.ring_positions[other]), learn=True)
         self._packets[pos] = p
         self._spatial = None
         self._refined = None
         self.sensor_timestamps[pos] = (p.time_us + (start - p.end) / 20) * 1e-6
         self.rx_gain[pos] = p.normal_table_gain(gain)
         self.epochs[pos] = p.receiver_epoch
+        self._tokens[pos] = _token(p)
         self.cfo[pos] = cfo
         self.rf_switch_state[pos] = p.rf_switch
         self._mark_sensor_position_complete(pos)
@@ -262,6 +283,11 @@ class WiFiIQCluster(SensorCluster):
             self._refined = estimator.refine_channels(self._packets, self.estimator, self._channel)
         channels = self._channel if self._refined is None else self._refined
         return channels * _WINDOW_ROTATION[self.window_shifts % 64]
+
+
+def _token(packet):
+    """One number that changes whenever a sensor's ADC counter restarts."""
+    return (int(packet.clock_epoch) & 0xFFFFFFFF) << 32 | (int(packet.receiver_epoch) & 0xFFFFFFFF)
 
 
 _STATES = {}
@@ -352,12 +378,11 @@ class _Session:
     generation: int
     clock_epoch: int
     frequency: int
-    timing: object
     reference_id: str
 
 
 class WiFiIQReceiver(ClusterAssembler):
-    """Associate identified WiFi packets by transmitter, frame and training time."""
+    """Associate the reports of one WiFi packet across the sensors and boards of the pool."""
 
     backlog_fields = ("lltf", "dsss", "rx_gain", "cfo", "rf_switch_state", "timestamp", "host_timestamp", "mac")
 
@@ -373,6 +398,10 @@ class WiFiIQReceiver(ClusterAssembler):
 
         correction = self._calibration_for(cluster, calibration)
         if correction is None:
+            snapshot = cluster.calibration if calibration is None else getattr(calibration, "snapshot", calibration)
+            references = 0 if snapshot is None else len(snapshot.partition(cluster.states.values()))
+            if references > 1 and cluster.frame.rf_switch != 1:
+                raise CalibrationError(f"The reporting sensors use {references} separate phase references. Subscribe with sensors= for the sensors of one reference")
             raise CalibrationError("No matching WiFi IQ reference for this packet")
         return correction.apply(cluster, csi_format)
 
@@ -413,7 +442,9 @@ class WiFiIQReceiver(ClusterAssembler):
         self._applied_settings = {}
         self._settings_lock = threading.Lock()
         self._shared = OrderedDict()
-        self._window_timing = OrderedDict()
+        self._window_timing = {}
+        self._board_clocks = BoardClocks()
+        self._board_frequency = {}
         self._calibration_lock = threading.Lock()
         self._calibration_reference = None
         try:
@@ -424,13 +455,26 @@ class WiFiIQReceiver(ClusterAssembler):
             raise
 
     def _expected_for(self, cluster):
+        # Every WiFi IQ sensor that listens on the packet's channel can report it.
         mask = np.zeros(self.shape, bool)
-        mask[cluster.board_index] = self._expected[cluster.board_index]
+        for b in range(len(self.boards)):
+            if self._board_frequency.get(b, cluster.frame.frequency) == cluster.frame.frequency:
+                mask[b] = self._expected[b]
         return mask
 
     def _complete(self, cluster):
-        expected = self._expected[cluster.board_index]
-        return expected.any() and cluster.completion[cluster.board_index][expected].all()
+        expected = self._expected_for(cluster)
+        return bool(expected.any() and cluster.completion[expected].all())
+
+    def _timing(self, frequency):
+        timing = self._window_timing.get(frequency)
+        if timing is None:
+            clocks = list(self._owner.clock_groups)
+            domains = np.zeros(self.shape, int)
+            for b, board in enumerate(self.boards):
+                domains[b] = clocks.index(self._owner._clock_by_host[board.host])
+            timing = self._window_timing[frequency] = _WindowTiming(self.shape, period=256, domains=domains)
+        return timing
 
     def _get_cluster_cache_name(self, board_index, message):
         return "packets"
@@ -452,6 +496,8 @@ class WiFiIQReceiver(ClusterAssembler):
             if (clock_epoch, generation) != (clock, current):
                 if clock_epoch != clock:
                     previous = clock
+                    # The board restarted, and its timestamp counter with it.
+                    self._board_clocks.forget(board_index)
                 self._applied_settings[board_index] = clock_epoch, generation, previous
             return True
 
@@ -467,6 +513,8 @@ class WiFiIQReceiver(ClusterAssembler):
         p = message.payload
         if p.flags & 2 and not self._observe_settings(board_index, p.clock_epoch, p.generation):
             return None
+        if p.flags & 2:
+            self._board_frequency[board_index] = p.frequency_hz
         if p.kind == b"WFM1" or p.kind.startswith(b"WFC"):
             key = board_index, message.sensor_index, p.clock_epoch, p.receiver_epoch, p.generation, p.boot_us
             other = self._shared.pop(key, None)
@@ -487,7 +535,18 @@ class WiFiIQReceiver(ClusterAssembler):
                 message = replace(message, payload=p)
             if p.kind.startswith(b"WFC") and not p.evidence & 1:
                 message = replace(message, payload=copy(p))
-        return super()._add_sensor_message(board_index, message)
+        updated = super()._add_sensor_message(board_index, message)
+        if updated is not None:
+            cluster = updated[2]
+            frame = cluster.frame
+            if len(cluster._contexts) > 1 and board_index not in cluster._clocked and frame.source_mac is not None and (frame.timing_window_us == 250 or frame.rf_switch == 1):
+                # A packet that several boards identified shows the offset between their timestamp counters.
+                cluster._clocked.add(board_index)
+                mine = cluster._contexts[board_index][2]
+                for other, context in cluster._contexts.items():
+                    if other != board_index:
+                        self._board_clocks.observe(other, context[2], board_index, mine)
+        return updated
 
     def _get_cluster_key(self, board_index, message):
         p = message.payload
@@ -526,10 +585,7 @@ class WiFiIQReceiver(ClusterAssembler):
             return None
         instant = p.time_us + (p.training_measurement[0] - p.end) / 20
         frame = _Frame(
-            board_index,
-            p.clock_epoch,
             p.frequency_hz,
-            p.generation,
             # R and L are simultaneous observations of the same over-air frame.
             2 if p.rf_switch in (2, 3) else p.rf_switch,
             p.source_mac if identified else None,
@@ -539,19 +595,34 @@ class WiFiIQReceiver(ClusterAssembler):
             p.phy == 1,
         )
         boot = p.boot_us if p.evidence & (1 << 18) else None
-        return frame, instant, boot, message.sensor_index
+        return frame, board_index, instant, boot, message.sensor_index
 
     def _resolve_cluster_key(self, name, key, cache, board_index, message):
-        frame, instant, boot, _ = key
+        frame, _, instant, boot, _ = key
+        p = message.payload
+        context = p.clock_epoch, p.generation
+        reference = self._calibration_reference
+        # The cabled generator increments the sequence number every
+        # transmission. Its identical CRC-checked MAC headers identify
+        # one packet even while the sensors' UART clocks are settling.
+        is_reference = frame.rf_switch == 1 and reference is not None and reference.get(board_index) == (p.generation, frame.source_mac)
+        unique = frame.source_mac is not None and frame.timing_window_us == 250
 
-        def same_packet(candidate):
-            other, when, trigger, _ = candidate
-            if other != frame:
+        def ring_agreement(cluster):
+            """Whether the ADC counters place this report in the cluster's packet, or None while they cannot tell."""
+            if p.ring_start is None:
+                return None
+            pos = cluster.get_sensor_position(board_index, message.sensor_index)
+            index = (p.ring_start + p.training_measurement[0]) % 16384
+            comparisons = [cluster.timing.compare_packet((pos, _token(p), index), (q, cluster._tokens[q], cluster.ring_positions[q])) for q in cluster._packets]
+            known = [v for v in comparisons if v is not None]
+            return all(known) if known else None
+
+        def same_board(cluster):
+            clock_epoch, generation, when, trigger = cluster._contexts[board_index]
+            if (clock_epoch, generation) != context:
                 return False
-            if frame.rf_switch == 1 and self._calibration_reference == (frame.board, frame.generation, frame.source_mac):
-                # The cabled generator increments the sequence number every
-                # transmission. Its identical CRC-checked MAC headers identify
-                # one packet even while the sensors' UART clocks are settling.
+            if is_reference:
                 return abs(when - instant) <= 5000
             if frame.source_mac is None and boot is not None and trigger is not None:
                 # The UART clock offset cancels when comparing the arrival
@@ -559,55 +630,62 @@ class WiFiIQReceiver(ClusterAssembler):
                 # contain two successive packets with identical PHY headers.
                 return abs(boot - trigger) <= 500 and abs((instant - boot) - (when - trigger)) <= 3
             if frame.source_mac is None and abs(when - instant) <= 250:
-                cluster = cache[candidate]
-                p = message.payload
-                if p.ring_start is not None:
-                    pos = cluster.get_sensor_position(board_index, message.sensor_index)
-                    index = (p.ring_start + p.training_measurement[0]) % 16384
-                    comparisons = [cluster.timing.compare_packet((pos, p.receiver_epoch, index), (q, cluster.epochs[q], cluster.ring_positions[q])) for q in cluster._packets]
-                    known = [v for v in comparisons if v is not None]
-                    if known:
-                        return all(known)
+                agreement = ring_agreement(cluster)
+                if agreement is not None:
+                    return agreement
             # A UART timestamp alone cannot identify a spatially multiplexed frame.
             return frame.source_mac is not None and abs(when - instant) <= frame.timing_window_us
 
-        matches = [k for k in cache if same_packet(k)]
+        def other_board(cluster):
+            """Whether a packet that only other boards reported so far is this one."""
+            apart = [d for b, c in cluster._contexts.items() if (d := self._board_clocks.difference(b, c[2], board_index, instant)) is not None]
+            margin = 5000 if is_reference else 250
+            if any(abs(difference) > window + margin for difference, window in apart):
+                return False
+            if is_reference or unique:
+                # The sequence number names the transmission. The timestamp counters of two boards only confirm it once their offset is known.
+                return True
+            # A frame that can repeat needs the counter offset and the ADC positions to agree.
+            return bool(apart) and ring_agreement(cluster) is True
+
+        candidates = [(k, c) for k, c in cache.items() if c.frame == frame]
+        matches = [k for k, c in candidates if board_index in c._contexts and same_board(c)]
         if len(matches) > 1:
             return None
-        return matches[0] if matches else key
+        if matches:
+            return matches[0]
+        matches = [k for k, c in candidates if board_index not in c._contexts and other_board(c)]
+        return matches[0] if len(matches) == 1 else key
 
     def _create_cluster(self, name, key, board_index, message):
         frame = key[0]
-        correction = self._sessions.get(board_index)
-        if correction is not None and (frame.generation, frame.clock_epoch, frame.frequency) == (correction.generation, correction.clock_epoch, correction.frequency):
-            timing = correction.timing
-        else:
-            session = board_index, frame.generation, frame.clock_epoch, frame.frequency
-            if session not in self._window_timing:
-                self._window_timing[session] = _WindowTiming(self.shape, period=256)
-                if len(self._window_timing) > 4 * len(self.boards):
-                    self._window_timing.popitem(last=False)
-            timing = self._window_timing[session]
-        cluster = WiFiIQCluster(key, self.board_revisions, timing, "training" if frame.rf_switch == 1 else self.estimator)
+        cluster = WiFiIQCluster(key, self.board_revisions, self._timing(frame.frequency), "training" if frame.rf_switch == 1 else self.estimator)
         cluster._hosts = self._hosts
         cluster.calibration = self._owner.calibrations.snapshot
         return cluster
 
+    def _stale(self, cluster):
+        return any(self._superseded(b, context[0], context[1]) for b, context in cluster._contexts.items())
+
     def _on_cluster_updated(self, name, key, cluster):
-        if self._superseded(cluster.board_index, cluster.frame.clock_epoch, cluster.frame.generation):
+        if self._stale(cluster):
             return True
         if cluster.frame.rf_switch != 1:
             # Track each sensor's current state for pool.calibrations.covers(), only when it changes.
-            key = cluster.frame.generation, cluster.frame.clock_epoch, cluster.frame.frequency, cluster.epochs[cluster.completion].tobytes(), cluster.completion.tobytes()
-            if self._tracked_key.get(cluster.board_index) != key:
-                self._tracked_key[cluster.board_index] = key
+            changed = False
+            for b, (clock_epoch, generation, _, _) in cluster._contexts.items():
+                key = generation, clock_epoch, cluster.frame.frequency, cluster.epochs[b][cluster.completion[b]].tobytes(), cluster.completion[b].tobytes()
+                if self._tracked_key.get(b) != key:
+                    self._tracked_key[b] = key
+                    changed = True
+            if changed:
                 self._tracked = {**self._tracked, **cluster.states}
-        cluster.window_shifts = cluster.timing.shifts(cluster.ring_positions, cluster.epochs, cluster._channel)
+        cluster.window_shifts = cluster.timing.shifts(cluster.ring_positions, cluster._tokens, cluster._channel)
         self._try_callbacks(cluster, final=self._complete(cluster))
         return False
 
     def _on_cluster_expired(self, name, key, cluster):
-        if not self._superseded(cluster.board_index, cluster.frame.clock_epoch, cluster.frame.generation):
+        if not self._stale(cluster):
             self._try_callbacks(cluster, final=True, expired=True)
         return False
 
@@ -690,7 +768,8 @@ class WiFiIQReceiver(ClusterAssembler):
     def _calibrate(self, sensors, *, timeout=10):
         """Measure relative L-LTF phase and delay using the dedicated or local WiFi IQ reference generator.
 
-        Returns one group per board until packets are associated across boards.
+        The selected sensors of a clock group receive the same reference
+        packets and form one group.
         """
         if not np.isfinite(timeout) or timeout <= 0:
             raise ValueError("Calibration timeout must be positive")
@@ -699,20 +778,23 @@ class WiFiIQReceiver(ClusterAssembler):
             self._owner._read_clocks()
             # Boards whose stored reference matches their configuration before this measurement.
             current = {b for b, session in self._sessions.items() if wifi_iq_control.get_config(self.boards[b])["generation"] == session.generation}
+            selection = {}
             for board_index, board in enumerate(self.boards):
                 indices = [s.index for s in sensors if s.host == board.host]
-                if not indices:
-                    continue
+                if indices:
+                    selection.setdefault(self._owner._clock_by_host[board.host], {})[board_index] = indices
+            for clock, boards in selection.items():
                 with ExitStack() as restore:
-                    measured = self._measure_reference(board_index, timeout, restore, indices)
-                group = self._owner._publish_calibration(self._reference_group(board_index, measured))
-                self._sessions[board_index] = _Session(measured["generation"], measured["clock_epoch"], measured["frequency"], measured["timing"], group.reference_id)
+                    measured = self._measure_reference(clock, boards, timeout, restore)
+                group = self._owner._publish_calibration(self._reference_group(clock, measured))
+                for board_index in boards:
+                    self._sessions[board_index] = _Session(measured["generations"][board_index], measured["clock_epochs"][board_index], measured["frequency"], group.reference_id)
                 # The measurement itself is the latest observation of these sensors.
                 self._tracked = {**self._tracked, **{c.state.sensor: c.state for c in group.corrections}}
                 groups.append(group)
-                calibrated.append(board_index)
-            # Generating the reference for another board advances the clock master's
-            # configuration counter. Its receivers and its own reference are unchanged.
+                calibrated.extend(boards)
+            # Generating the reference advances the clock master's configuration
+            # counter. Its receivers and its own reference are unchanged.
             for board_index in sorted(set(calibrated) | current):
                 state = wifi_iq_control.get_config(self.boards[board_index])
                 if state["generation"] != self._sessions[board_index].generation:
@@ -721,95 +803,104 @@ class WiFiIQReceiver(ClusterAssembler):
             groups = [next(g for g in self._owner.calibrations.snapshot.groups if g.reference_id == group.reference_id) for group in groups]
         return Calibration(tuple(groups), {"method": "wifi-iq-reference"})
 
-    def _reference_group(self, board_index, measured):
+    def _reference_group(self, clock, measured):
         from espargos.sensor_calibration import compute_reference_path_delays
 
-        board = self.boards[board_index]
         cables = self._owner.reference_cables
         paths = compute_reference_path_delays(self.boards, cables["cable_lengths"], cables["cable_velocity_factors"])
         frequency = float(measured["frequency"])
         corrections, gains, removed = [], {}, {}
-        for a in range(8):
-            position = (board_index, *board.revision.sensor_index_to_row_col(a))
-            if position not in measured["mean"]:
-                continue
-            phase, delay = fit_phase_delay(measured["mean"][position], _SUBCARRIERS)
-            path = float(paths[position])
-            state = _state(board.host, a, measured["frequency"], measured["clock_epoch"], int(measured["epochs"][position]), measured["generation"])
-            # Remove the measured response and the delay that exists only on the reference path.
-            corrections.append(SensorCorrection(state, -phase - 2 * np.pi * frequency * path, path - delay))
-            gains[state.sensor] = float(measured["gains"][position])
-            removed[state.sensor] = path
-        return CalibrationGroup(tuple(corrections), clock_group=self._owner._clock_by_host[board.host], method="wifi-iq-reference", details={"rx_gain": gains}, reference_path_s=removed)
+        for board_index in sorted(measured["generations"]):
+            board = self.boards[board_index]
+            for a in range(8):
+                position = (board_index, *board.revision.sensor_index_to_row_col(a))
+                if position not in measured["mean"]:
+                    continue
+                phase, delay = fit_phase_delay(measured["mean"][position], _SUBCARRIERS)
+                path = float(paths[position])
+                state = _state(board.host, a, measured["frequency"], measured["clock_epochs"][board_index], int(measured["epochs"][position]), measured["generations"][board_index])
+                # Remove the measured response and the delay that exists only on the reference path.
+                corrections.append(SensorCorrection(state, -phase - 2 * np.pi * frequency * path, path - delay))
+                gains[state.sensor] = float(measured["gains"][position])
+                removed[state.sensor] = path
+        return CalibrationGroup(tuple(corrections), clock_group=clock, method="wifi-iq-reference", details={"rx_gain": gains}, reference_path_s=removed)
 
-    def _measure_reference(self, board_index, timeout, restore, sensors):
-        board = self.boards[board_index]
-        config = wifi_iq_control.get_config(board)
-        expected = selected_receivers(self, board_index, sensors)
-        ids = [a for a in range(8) if expected[board.revision.sensor_index_to_row_col(a)]]
-        if not ids or not self._normal_gain(config, ids):
-            raise ValueError("WiFi IQ calibration requires active receivers in automatic or manual gain mode")
-        address = config["reference_address"].replace(":", "").lower()
-        self._invalidate_board(board_index)
+    def _measure_reference(self, clock, selection, timeout, restore):
+        """Measure the selected sensors of one clock group on the same reference packets.
+
+        ``selection`` maps board indices to sensor indices.
+        """
+        from espargos.hardware.controller_reference import prepare_packet_reference, select_reference_mode
+
+        boards = sorted(selection)
+        configs = {b: wifi_iq_control.get_config(self.boards[b]) for b in boards}
+        channels = {config["channel"] for config in configs.values()}
+        if len(channels) != 1:
+            raise ValueError(f"WiFi IQ calibration needs one channel within a clock group, the selected boards use {sorted(channels)}")
+        expected = np.zeros(self.shape, bool)
+        for b in boards:
+            expected[b] = selected_receivers(self, b, selection[b])
+            ids = [a for a in range(8) if expected[(b, *self.boards[b].revision.sensor_index_to_row_col(a))]]
+            if not ids or not self._normal_gain(configs[b], ids):
+                raise ValueError("WiFi IQ calibration requires active receivers in automatic or manual gain mode")
+        controller = self._owner.master_for(clock)
+        if any(self.boards[b] is not controller for b in boards):
+            address = prepare_packet_reference(restore, controller, "wifi_iq", channels.pop())
+        else:
+            select_reference_mode(restore, controller, "wifi_iq")
+            address = configs[boards[0]]["reference_address"]
+        address = address.replace(":", "").lower()
+        for b in boards:
+            self._invalidate_board(b)
         done = threading.Event()
         sensors = list(zip(*np.where(expected)))
-        anchor = (board_index, *sensors[0])
+        anchor = sensors[0]
         observations = [deque(maxlen=8) for _ in sensors]
         epochs = np.zeros(self.shape, dtype=np.uint32)
         gains = np.full(self.shape, np.nan)
-        reference_timing = None
         result = []
-        controller = self._owner.master_for(self._owner._clock_by_host[board.host])
-        if controller is not board:
-            from espargos.hardware.controller_reference import prepare_packet_reference
+        generations, references = {}, {}
 
-            address = prepare_packet_reference(restore, controller, "wifi_iq", config["channel"]).replace(":", "").lower()
-        else:
-            from espargos.hardware.controller_reference import select_reference_mode
+        def restore_input(b, settings):
+            generations[b] = self._apply_config(b, settings)["generation"]
 
-            select_reference_mode(restore, board, "wifi_iq")
-
-        # The cabled reference has its own signal level. Use a repeatable gain
-        # for the measurement, regardless of how the sensors receive packets.
-        # A short OFDM capture is sufficient for the reference packet. An
-        # antenna's longer capture or low reporting limit can otherwise leave
-        # the receivers reporting different packets from the same generator.
-        # The direct internal reference reaches the sensors at higher power
-        # than a reference distributed through the kit splitter.
-        gain = 15 if config["reference_source"] == 0 else 30
-        reference_config = dict(rf_switch=1, gain_mode="manual", rx_gain=gain, boot_sync=False, ofdm_words=1024, dsss_words=1024, max_pps=250)
-        if "reference_gains" in config:  # Older controllers apply their own overrides on REF.
-            reference_config["reference_gains"] = [None] * 8
-        antenna_config = {key: config[key] for key in reference_config}
-
-        def restore_input():
-            generation = self._apply_config(board_index, antenna_config)["generation"]
-            if result:
-                result[0]["generation"] = generation
-
-        restore.callback(restore_input)
-        reference = self._apply_config(board_index, reference_config)
-        self._calibration_reference = board_index, reference["generation"], address
         restore.callback(setattr, self, "_calibration_reference", None)
+        for b in boards:
+            config = configs[b]
+            # The cabled reference has its own signal level. Use a repeatable gain
+            # for the measurement, regardless of how the sensors receive packets.
+            # A short OFDM capture is sufficient for the reference packet. An
+            # antenna's longer capture or low reporting limit can otherwise leave
+            # the receivers reporting different packets from the same generator.
+            # The direct internal reference reaches the sensors at higher power
+            # than a reference distributed through the kit splitter.
+            gain = 15 if config["reference_source"] == 0 else 30
+            reference_config = dict(rf_switch=1, gain_mode="manual", rx_gain=gain, boot_sync=False, ofdm_words=1024, dsss_words=1024, max_pps=250)
+            if "reference_gains" in config:  # Older controllers apply their own overrides on REF.
+                reference_config["reference_gains"] = [None] * 8
+            restore.callback(restore_input, b, {key: config[key] for key in reference_config})
+            references[b] = self._apply_config(b, reference_config)["generation"]
+        # Sensors that met on antenna packets learn their sample origins again on the reference.
+        for timing in tuple(self._window_timing.values()):
+            timing.relearn(expected)
+        self._calibration_reference = {b: (generation, address) for b, generation in references.items()}
 
         def observe(cluster):
-            nonlocal reference_timing
-            if done.is_set() or not cluster.has_lltf or cluster.frame.generation != reference["generation"]:
+            if done.is_set() or not cluster.has_lltf or cluster.frame.rf_switch != 1 or cluster.source_mac != address:
                 return
-            if cluster.board_index != board_index or cluster.source_mac != address:
-                return
-            valid = cluster.completion & (cluster.rf_switch_state == 1) & np.isfinite(cluster.rx_gain)
+            measured = np.zeros(self.shape, bool)
+            for b, context in cluster._contexts.items():
+                measured[b] = references.get(b) == context[1]
+            valid = cluster.completion & expected & measured & (cluster.rf_switch_state == 1) & np.isfinite(cluster.rx_gain)
             if not valid[anchor]:
                 return
-            # All phases are relative to the same antenna, but different
+            # All phases are relative to the same sensor, but different
             # pairs can hear different transmissions of the reference packet.
-            if reference_timing is not cluster.timing or epochs[anchor] != cluster.epochs[anchor] or gains[anchor] != cluster.rx_gain[anchor]:
+            if epochs[anchor] != cluster.epochs[anchor] or gains[anchor] != cluster.rx_gain[anchor]:
                 for history in observations:
                     history.clear()
-                reference_timing = cluster.timing
             channels = cluster.deserialize_csi_lltf()
-            for antenna, history in zip(sensors, observations):
-                pos = (board_index, *antenna)
+            for pos, history in zip(sensors, observations):
                 if not valid[pos]:
                     continue
                 if epochs[pos] != cluster.epochs[pos] or gains[pos] != cluster.rx_gain[pos]:
@@ -822,9 +913,10 @@ class WiFiIQReceiver(ClusterAssembler):
             mean = np.array([np.mean(history, axis=0) for history in observations])
             if not np.all(np.median(np.abs(mean), axis=-1) >= 0.9):
                 return
-            result.append(
-                dict(mean={(board_index, *sensor): row for sensor, row in zip(sensors, mean)}, epochs=epochs.copy(), gains=gains.copy(), timing=cluster.timing, frequency=cluster.frame.frequency, clock_epoch=cluster.frame.clock_epoch, generation=None)
-            )
+            clock_epochs = {b: cluster._contexts[b][0] for b in boards if b in cluster._contexts}
+            if len(clock_epochs) != len(boards):
+                return
+            result.append(dict(mean=dict(zip(sensors, mean)), epochs=epochs.copy(), gains=gains.copy(), frequency=cluster.frame.frequency, clock_epochs=clock_epochs, generations=generations))
             done.set()
 
         handle = self.measurements.subscribe(observe)
@@ -832,7 +924,10 @@ class WiFiIQReceiver(ClusterAssembler):
         deadline = time.monotonic() + timeout
         while not done.is_set():
             if time.monotonic() >= deadline:
-                raise TimeoutError("No coherent WiFi IQ reference. Check reference generation, gain and signal level.")
+                index = {(b, *self.boards[b].revision.sensor_index_to_row_col(a)): a for b in boards for a in range(8)}
+                missing = [f"{self._hosts[pos[0]]} sensor {index[pos]}" for pos, history in zip(sensors, observations) if len(history) < 4]
+                detail = f" Missing: {', '.join(missing[:8])}." if missing else " The sensors disagree in phase from packet to packet."
+                raise TimeoutError("No coherent WiFi IQ reference. Check reference generation, gain and signal level." + detail)
             if self.processing:
                 done.wait(0.05)
             else:

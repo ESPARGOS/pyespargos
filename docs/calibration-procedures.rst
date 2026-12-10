@@ -72,7 +72,7 @@ four kinds of measurement:
      - Receive calibration with packets from the :doc:`controller radio <controller-radio>`.
    * - :class:`WiFiIQReference <espargos.wifi.iq.calibration_procedures.WiFiIQReference>`
      - ``wifi_iq``
-     - Receive calibration with reference packets, one group per board.
+     - Receive calibration with reference packets.
    * - :class:`BLEReference <espargos.ble.calibration_procedures.BLEReference>`
      - ``ble``
      - Receive calibration with reference advertisements, one group per board.
@@ -123,7 +123,7 @@ against accuracy, and the defaults are tuned for normal use:
        of the result by roughly a fifth and take a second longer.
    * - ``WiFiIQReference``
      - ``timeout`` (10.0)
-     - Seconds to wait for reference packets on each board.
+     - Seconds to wait for reference packets in each clock group.
    * - ``BLEReference``
      - ``samples`` (8)
      - Reference advertisements required per sensor.

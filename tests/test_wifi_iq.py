@@ -125,21 +125,76 @@ def test_stream_reports_invalidate_calibration(changed):
     assert not receiver._owner.calibrations.covers(changed_cluster.states.values())
 
 
-def test_reference_sequence_groups_reports_despite_uart_clock_offset():
-    from dataclasses import replace
-    from espargos.wifi.iq.receiver import _Frame
+def _two_boards(groups=None):
+    boards = [SimpleNamespace(host=host, revision=EspargosOne(), wifi_iq=Mock(), subscribe=Mock(), unsubscribe=Mock()) for host in ("first", "second")]
+    return WiFiIQReceiver(connected_pool(boards, groups))
 
+
+def _deliver(receiver, board_index, antenna, time_us, *, sequence=None, switch=None):
+    p = WiFiIQPacket(record(b"WFN2", time_us))
+    if sequence is not None:
+        p.sequence_control = sequence
+    if switch is not None:
+        p.rf_switch = switch
+    return receiver._add_sensor_message(board_index, SensorMessage(1, antenna, p))
+
+
+def test_reference_sequence_groups_reports_despite_uart_clock_offset():
     board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock(), subscribe=Mock(), unsubscribe=Mock())
     receiver = WiFiIQReceiver(connected_pool([board]))
-    frame = _Frame(0, 1, 2432000000, 4, 1, MAC.hex(), 32, 36, bytes(24))
-    first = frame, 10000, None, 0
-    later = frame, 10750, None, 7
-    resolve = lambda key: receiver._resolve_cluster_key("packets", key, {first: None}, 0, None)
-    assert resolve(later) == later
-    receiver._calibration_reference = 0, frame.generation, frame.source_mac
-    assert resolve(later) == first
-    next_packet = replace(frame, sequence_control=48), 10750, None, 7
-    assert resolve(next_packet) == next_packet
+    _, _, first = _deliver(receiver, 0, 0, 10000, switch=1)
+    # 750 us apart is a different packet for an ordinary transmitter.
+    assert _deliver(receiver, 0, 7, 10750, switch=1)[2] is not first
+    receiver._clear_cluster_cache("packets")
+    _, _, first = _deliver(receiver, 0, 0, 10000, switch=1)
+    receiver._calibration_reference = {0: (first._contexts[0][1], first.source_mac)}
+    assert _deliver(receiver, 0, 7, 10750, switch=1)[2] is first
+    assert _deliver(receiver, 0, 6, 10750, sequence=48, switch=1)[2] is not first
+
+
+def test_one_packet_on_two_boards_is_one_cluster():
+    receiver = _two_boards()
+    # The timestamp counters of the two boards are unrelated.
+    offset = 36_000_000_000
+    _, _, cluster = _deliver(receiver, 0, 0, 10000, sequence=16)
+    assert _deliver(receiver, 1, 0, 10000 + offset, sequence=16)[2] is cluster
+    assert _deliver(receiver, 1, 3, 10020 + offset, sequence=16)[2] is cluster
+    assert {s.host for s in cluster.states} == {"first", "second"}
+    assert cluster.completion.sum() == 3
+    # Another sequence number is another packet.
+    assert _deliver(receiver, 1, 0, 30000 + offset, sequence=32)[2] is not cluster
+
+
+def test_known_counter_offset_rejects_a_repeated_sequence_number():
+    receiver = _two_boards()
+    offset = 36_000_000_000
+    for i, time_us in enumerate((10000, 20000)):
+        _, _, cluster = _deliver(receiver, 0, 0, time_us, sequence=16 * (i + 1))
+        assert _deliver(receiver, 1, 0, time_us + offset, sequence=16 * (i + 1))[2] is cluster
+    # Two packets agreed on the offset. The same sequence number 100 ms later is a different transmission.
+    _, _, cluster = _deliver(receiver, 0, 0, 30000, sequence=48)
+    assert _deliver(receiver, 1, 0, 130000 + offset, sequence=48)[2] is not cluster
+    assert _deliver(receiver, 1, 1, 30040 + offset, sequence=48)[2] is cluster
+
+
+def test_expected_sensors_cover_the_boards_on_the_packets_channel():
+    receiver = _two_boards()
+    _, _, cluster = _deliver(receiver, 0, 0, 10000)
+    assert receiver._expected_for(cluster).all()
+    receiver._board_frequency[1] = cluster.frame.frequency + 5000000
+    expected = receiver._expected_for(cluster)
+    assert expected[0].all() and not expected[1].any()
+
+
+def test_window_timing_keeps_clock_groups_apart():
+    from espargos.wifi.iq.receiver import _WindowTiming
+
+    timing = _WindowTiming((4,), period=256, domains=[0, 0, 1, 1])
+    timing.shifts(np.array([100, 120, 140, 150]), np.ones(4))
+    # Sensors 2 and 3 share a clock with each other only: sensor 0 moving does not shift them.
+    shifts = timing.shifts(np.array([110, 131, 150, 162]), np.ones(4))
+    np.testing.assert_array_equal(shifts, [0, 1, 0, 2])
+    assert timing.compare_packet((0, 1, 100), (2, 1, 140)) is None
 
 
 def test_training_crossing_missing_chunk_is_excluded():
@@ -290,39 +345,36 @@ def test_first_preamble_can_already_have_different_fft_starts():
         assert (shifts[1] - shifts[0] - offset) % 256 == 0
 
 
-def test_reference_generation_for_another_board_keeps_the_clock_masters_calibration():
-    from espargos.calibration import CalibrationGroup, Sensor, SensorCorrection
-    from espargos.wifi.iq.receiver import _state
+def test_one_measurement_calibrates_the_boards_of_a_clock_group_together():
+    from espargos import ClockGroup
+    from espargos.calibration import Sensor
 
-    generations = {"master": 5, "other": 7}
+    generations = {"master": 5, "other": 7, "alone": 3}
     boards = [SimpleNamespace(host=host, revision=EspargosOne(), wifi_iq=Mock(), subscribe=Mock(), unsubscribe=Mock()) for host in generations]
     for board in boards:
         board.wifi_iq.get_config.side_effect = lambda host=board.host: {"generation": generations[host], "clock_epoch": 501}
-    receiver = WiFiIQReceiver(connected_pool(boards))
+    receiver = WiFiIQReceiver(connected_pool(boards, [ClockGroup(["master", "other"]), ClockGroup(["alone"])]))
     receiver._owner._read_clocks = Mock()
+    calls = []
 
-    def measure(board_index, timeout, restore, indices):
-        # The clock master generates the reference packets for the other board.
-        generations["master"] += 2 * board_index
-        return {"generation": generations[boards[board_index].host], "clock_epoch": 501, "frequency": 2437000000, "timing": None}
+    def measure(clock, selection, timeout, restore):
+        calls.append(sorted(selection))
+        mean = {(b, *boards[b].revision.sensor_index_to_row_col(a)): np.ones(53, complex) for b, indices in selection.items() for a in indices}
+        measured = {b: generations[boards[b].host] for b in selection}
+        # Generating the reference advances the clock master's counter once more.
+        generations[clock.hosts[0]] += 2
+        return dict(mean=mean, epochs=np.ones(receiver.shape, np.uint32), gains=np.full(receiver.shape, 30.0), frequency=2437000000, clock_epochs=dict.fromkeys(selection, 501), generations=measured)
 
-    def group(board_index, measured):
-        host = boards[board_index].host
-        return CalibrationGroup(tuple(SensorCorrection(_state(host, a, measured["frequency"], 501, 1, measured["generation"]), 0.0, 0.0) for a in range(8)))
-
-    receiver._measure_reference, receiver._reference_group = measure, group
+    receiver._measure_reference = measure
     sensors = [Sensor(board.host, a) for board in boards for a in range(8)]
-
-    def covered():
-        current = [_state(host, a, 2437000000, 501, 1, generation) for host, generation in generations.items() for a in range(8)]
-        return receiver._owner.calibrations.covers(current)
-
     result = receiver._calibrate(sensors)
-    assert generations == {"master": 7, "other": 7}
-    assert covered()
-    assert {dict(c.state.settings)["generation"] for g in result.groups for c in g.corrections} == {7}
-
-    # Calibrating only the other board advances the master's counter again.
-    receiver._calibrate(sensors[8:])
-    assert generations["master"] == 9
-    assert covered()
+    assert calls == [[0, 1], [2]]
+    assert sorted(len(group.corrections) for group in result.groups) == [8, 16]
+    shared = max(result.groups, key=lambda group: len(group.corrections))
+    assert {c.state.sensor.host for c in shared.corrections} == {"master", "other"}
+    # The stored states follow the configuration counters that the boards have now.
+    assert {(c.state.sensor.host, dict(c.state.settings)["generation"]) for g in result.groups for c in g.corrections} == set(generations.items())
+    states = [c.state for g in result.groups for c in g.corrections]
+    snapshot = receiver._owner.calibrations.snapshot
+    assert snapshot.provides([s for s in states if s.sensor.host != "alone"]) == {"FR"}
+    assert "FR" not in snapshot.provides(states)

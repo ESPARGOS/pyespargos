@@ -8,8 +8,9 @@ __all__ = ["WiFiIQReference"]
 class WiFiIQReference(CalibrationProcedure):
     """Calibrate WiFi IQ sensors with packets from the reference radio of their clock group.
 
-    The result is receive calibration (FR) per board. ``timeout`` bounds the
-    wait for reference packets on each board.
+    The selected sensors of a clock group receive the same packets and form
+    one group. The result is receive calibration (FR). ``timeout`` bounds the
+    wait for reference packets in each clock group.
     """
 
     modes = ("wifi_iq",)

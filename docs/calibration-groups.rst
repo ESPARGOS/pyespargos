@@ -11,12 +11,12 @@ measurements combine into one coherent calibration.
 Sensor subsets and groups
 -------------------------
 
-**BLE and WiFi IQ calibrate each board on its own.** In these two modes,
-``calibrate()`` measures the selected boards one after the other, and each
-board becomes a separate calibration group. The sensors of one board can be
-compared with each other. Sensors of different boards cannot, even in a
-shared-clock kit, so level ``FR`` holds within a board only. Native WiFi and
-IQ put all selected sensors of a clock group into one group.
+**BLE calibrates each board on its own.** In BLE mode, ``calibrate()``
+measures the selected boards one after the other, and each board becomes a
+separate calibration group. The sensors of one board can be compared with
+each other. Sensors of different boards cannot, even in a shared-clock kit,
+so level ``FR`` holds within a board only. Native WiFi, WiFi IQ and IQ put
+all selected sensors of a clock group into one group.
 
 A later measurement of the same sensors replaces their corrections for
 future packets. Saved packets keep the calibration they were received with.
@@ -118,11 +118,10 @@ before starting any measurement. To handle groups independently, call
 ``pool.clock_groups``. A lost timing reference invalidates measurements that
 depend on it. Calibrations in other clock groups remain usable.
 
-BLE and WiFi IQ measure a separate reference on each board. Two
-boards can receive reference packets from the same clock master and still
-have independent packet calibrations. Their packet receivers establish
-relative sensor phase *within* each board. For details see
-:doc:`wifi-iq-reception` and :doc:`ble-reception`.
+BLE measures a separate reference on each board. Two boards can receive
+reference packets from the same clock master and still have independent
+packet calibrations. The BLE receiver establishes relative sensor phase
+*within* each board. For details see :doc:`ble-reception`.
 
 For example, with sensors 0 and 1 already in WiFi mode and 2, 3 and 6
 in BLE mode, you can measure just those receivers::
