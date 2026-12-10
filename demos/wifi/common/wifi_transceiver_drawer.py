@@ -318,7 +318,11 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
         self._write_config_to_pool(reset_cfg)
 
     def _action_reload_config(self):
-        self.cfgman.set(self._read_config_from_pool())
+        # Boards that disagree or do not answer must not take the application down.
+        try:
+            self.cfgman.set(self._read_config_from_pool())
+        except Exception as error:
+            self.cfgman.emitShowError("Failed to read configuration", str(error))
 
     def _action_calibrate(self):
         if self.calibration_running:
