@@ -57,7 +57,7 @@ class SensorSelection:
                     raise ValueError("Requested sensors are outside this selection")
                 match = lambda a: a in requested
             else:
-                if any(type(a) is not int or not 0 <= a < 8 for a in requested):
+                if any(isinstance(a, bool) or not isinstance(a, (int, np.integer)) or not 0 <= a < 8 for a in requested):
                     raise ValueError("Use hardware sensor IDs 0–7 or Sensor identities")
                 match = lambda a: a.index in requested
         else:
@@ -430,7 +430,13 @@ class Pool(SensorSelection):
                 self._read_clocks()
                 self._transports = transports
                 self._opened = True
-            except Exception as error:
+            except BaseException as error:
+                if not isinstance(error, Exception):
+                    # Interrupted while connecting: release the boards that already run.
+                    try:
+                        self.close()
+                    finally:
+                        raise
                 try:
                     self.close()
                 except Exception as cleanup:
@@ -466,9 +472,13 @@ class Pool(SensorSelection):
         self._clock_errors, self._masters = errors, masters
         for group, previous in changed:
             self._invalidate_clock(group)
+        for group, previous in changed:
             if group in self._references:
-                # The monitor ran on the previous clock source.
-                self._references[group]._stop_monitor()
+                # The monitor ran on the previous clock source, which may no longer answer.
+                try:
+                    self._references[group]._stop_monitor()
+                except Exception as error:
+                    logging.getLogger(__name__).warning("Could not stop the reference monitor on %s: %s", previous.host, error)
 
     def _invalidate_clock(self, group):
         sensors = self.select(boards=group.hosts).sensors
@@ -724,9 +734,21 @@ class Pool(SensorSelection):
             thread.join()
 
     def _processing_loop(self):
+        logger = logging.getLogger("pyespargos.pool")
+        reported, suppressed = -math.inf, 0
         try:
             while not self._processing_stop.is_set():
-                if not self._process():
+                try:
+                    count = self._process()
+                except Exception:
+                    # An error in a subscriber's callback must not end delivery for everyone else.
+                    count = 1
+                    if time.monotonic() - reported >= 5:
+                        logger.exception("A measurement callback raised%s. Processing continues", f" ({suppressed} more errors since the last report)" if suppressed else "")
+                        reported, suppressed = time.monotonic(), 0
+                    else:
+                        suppressed += 1
+                if not count:
                     self._processing_stop.wait(0.005)
         finally:
             self._processing_stop.set()

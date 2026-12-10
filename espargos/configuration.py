@@ -17,6 +17,7 @@ and notifies the pool's endpoints. It names no mode.
 
 from dataclasses import dataclass, field
 from collections.abc import Callable
+import sys
 import math
 
 from .board import EspargosAPIVersionError
@@ -268,11 +269,18 @@ def configure(selection, mode=None, **options):
                         pass
             raise
         finally:
+            # Every endpoint must learn the new roles, also when one of them fails or a write above already did.
+            failures = []
             for bi, board, _, before, modes, _ in plans:
                 if before != modes:
                     for endpoint in tuple(owner._endpoints.values()):
-                        endpoint.modes_changed(bi, before, modes)
+                        try:
+                            endpoint.modes_changed(bi, before, modes)
+                        except Exception as error:
+                            failures.append(error)
             owner._refresh_endpoints()
+            if failures and sys.exc_info()[1] is None:
+                raise failures[0]
         if retained:
             owner._calibrate_sample_origins()
     return selection

@@ -340,7 +340,7 @@ class Board(object):
         :meth:`stop` tears the stream down for everyone and is reserved for
         the board's lifecycle owner (other consumers detach by closing their
         subscriptions). If the stream died on its
-        own (``stream_connected`` became False), calling :meth:`start` again
+        own (``is_stream_connected`` became False), calling :meth:`start` again
         reconnects cleanly.
 
         Supported transports:
@@ -742,6 +742,7 @@ class Board(object):
             return
         with self._sensor_message_subscriptions_lock:
             self._sensor_message_subscriptions.clear()
+            self._controller_message_subscriptions.clear()
         self.stop()
         with self._http_lock:
             if self._http_connection is not None:

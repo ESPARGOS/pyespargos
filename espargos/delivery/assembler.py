@@ -180,11 +180,21 @@ class ClusterAssembler(ABC):
                     cache_name, cluster_key, sensor_cluster = updated
                     updated_clusters[id(sensor_cluster)] = updated
 
+            # A callback that raises must not cost the other clusters of the
+            # batch their delivery. The first error is raised afterwards.
+            failure = None
             for cache_name, cluster_key, sensor_cluster in updated_clusters.values():
-                if self._on_cluster_updated(cache_name, cluster_key, sensor_cluster):
+                try:
+                    complete = self._on_cluster_updated(cache_name, cluster_key, sensor_cluster)
+                except Exception as error:
+                    failure = failure or error
+                    complete = sensor_cluster.complete
+                if complete:
                     self._remove_cluster_if_current(cache_name, cluster_key, sensor_cluster)
 
             self._expire_cluster_caches()
+            if failure is not None:
+                raise failure
             return len(messages)
         finally:
             self._run_lock.release()
