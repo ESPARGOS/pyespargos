@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="330" viewBox="0 0 1000 330" role="img" aria-labelledby="title desc">
+<title id="title">The two capture paths of a sensor</title><desc id="desc">The antenna feeds a WiFi receiver and a Bluetooth receiver. Each has a filter and a digitizer followed by a packet decoder. IQ RX mode takes the samples after the digitizer of one of the two receivers.</desc>
+<defs><marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto-start-reverse"><path d="M0,0 L9,4 L0,8 L2,4 Z" fill="#293135"/></marker>
+<marker id="tap" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto-start-reverse"><path d="M0,0 L9,4 L0,8 L2,4 Z" fill="#227b3d"/></marker></defs>
+<rect width="1000" height="330" fill="white"/><g font-family="Carlito, Calibri, Arial, sans-serif" font-size="16" fill="#293135">
+<path d="M40,102 L58,132 L76,102 Z M58,132 V181" fill="none" stroke="#293135" stroke-width="1.8"/>
+<text x="58" y="90" text-anchor="middle" font-size="15" font-weight="400" fill="#4a5550">Antenna</text>
+<path d="M58,181 H104 M104,104 V258" fill="none" stroke="#293135" stroke-width="1.8"/>
+<rect x="128" y="52" width="602" height="96" rx="6" fill="none" stroke="#d0d8d4" stroke-width="1.5"/>
+<text x="140" y="71" text-anchor="start" font-size="15" font-weight="400" fill="#4a5550">WiFi receiver</text>
+<path d="M104,104 H157" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="160" y="82" width="150" height="54" rx="4" fill="white" stroke="#293135" stroke-width="1.5"/>
+<text x="235.0" y="104.5" text-anchor="middle" font-size="16" font-weight="400" fill="#293135">Filter</text>
+<text x="235.0" y="123.5" text-anchor="middle" font-size="14" font-weight="400" fill="#4a5550">13 to 54 MHz</text>
+<path d="M310,109 H357" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="360" y="82" width="150" height="54" rx="4" fill="white" stroke="#293135" stroke-width="1.5"/>
+<text x="435.0" y="104.5" text-anchor="middle" font-size="16" font-weight="400" fill="#293135">Digitizer</text>
+<text x="435.0" y="123.5" text-anchor="middle" font-size="14" font-weight="400" fill="#4a5550">up to 80 MSa/s</text>
+<path d="M510,109 H557" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="560" y="82" width="150" height="54" rx="4" fill="white" stroke="#293135" stroke-width="1.5"/>
+<text x="635.0" y="114.0" text-anchor="middle" font-size="16" font-weight="400" fill="#293135">Packet decoder</text>
+<path d="M710,109 H787" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="796" y="114" text-anchor="start" font-size="16" font-weight="400" fill="#293135">WiFi packets, CSI</text>
+<circle cx="534" cy="109" r="4" fill="#227b3d"/>
+<rect x="128" y="206" width="602" height="96" rx="6" fill="none" stroke="#d0d8d4" stroke-width="1.5"/>
+<text x="140" y="225" text-anchor="start" font-size="15" font-weight="400" fill="#4a5550">Bluetooth receiver</text>
+<path d="M104,258 H157" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="160" y="236" width="150" height="54" rx="4" fill="white" stroke="#293135" stroke-width="1.5"/>
+<text x="235.0" y="258.5" text-anchor="middle" font-size="16" font-weight="400" fill="#293135">Filter</text>
+<text x="235.0" y="277.5" text-anchor="middle" font-size="14" font-weight="400" fill="#4a5550">1.2 to 8.3 MHz</text>
+<path d="M310,263 H357" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="360" y="236" width="150" height="54" rx="4" fill="white" stroke="#293135" stroke-width="1.5"/>
+<text x="435.0" y="258.5" text-anchor="middle" font-size="16" font-weight="400" fill="#293135">Digitizer</text>
+<text x="435.0" y="277.5" text-anchor="middle" font-size="14" font-weight="400" fill="#4a5550">up to 32 MSa/s</text>
+<path d="M510,263 H557" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="560" y="236" width="150" height="54" rx="4" fill="white" stroke="#293135" stroke-width="1.5"/>
+<text x="635.0" y="268.0" text-anchor="middle" font-size="16" font-weight="400" fill="#293135">Packet decoder</text>
+<path d="M710,263 H787" fill="none" stroke="#293135" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="796" y="268" text-anchor="start" font-size="16" font-weight="400" fill="#293135">Bluetooth LE packets</text>
+<circle cx="534" cy="263" r="4" fill="#227b3d"/>
+<path d="M534,109 V263" fill="none" stroke="#227b3d" stroke-width="1.8"/>
+<path d="M534,181 H777" fill="none" stroke="#227b3d" stroke-width="1.8" marker-end="url(#tap)"/>
+<rect x="780" y="156" width="200" height="50" rx="4" fill="#d7f4e0" stroke="#227b3d" stroke-width="1.5"/>
+<text x="880.0" y="186.0" text-anchor="middle" font-size="16" font-weight="400" fill="#293135">IQ samples (IQ RX mode)</text>
+<text x="544" y="166" text-anchor="start" font-size="13" font-weight="400" fill="#227b3d" font-family="DejaVu Sans Mono, Consolas, monospace">&quot;wifi&quot;</text>
+<text x="544" y="204" text-anchor="start" font-size="13" font-weight="400" fill="#227b3d" font-family="DejaVu Sans Mono, Consolas, monospace">&quot;bluetooth&quot;</text>
+<text x="700" y="172" text-anchor="middle" font-size="13" font-weight="400" fill="#227b3d" font-family="DejaVu Sans Mono, Consolas, monospace">capture_path</text>
+</g></svg>

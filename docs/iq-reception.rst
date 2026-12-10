@@ -96,9 +96,18 @@ at this intermediate stage of one of the two modems and skips the
 decoding. The ``capture_path`` setting chooses which modem supplies the
 samples, ``"wifi"`` or ``"bluetooth"``.
 
-In both cases you get raw IQ samples of whatever is on the air. The signal
-does not have to be WiFi or Bluetooth. The two paths differ in their
-filters and sample rates. The WiFi path is the default and suits wider
+.. figure:: _static/capture-paths.svg
+   :target: _static/capture-paths.svg
+   :alt: The antenna feeds a WiFi receiver and a Bluetooth receiver. Each has a filter and a digitizer followed by a packet decoder. IQ RX mode takes the samples after the digitizer of one of the two receivers.
+   :align: center
+
+   The two receivers of a sensor. IQ RX mode takes the samples behind the
+   digitizer of one of them, before any packet is decoded.
+
+The name of a capture path says which filter and digitizer are used, not
+which signals can be received. In both cases you get raw IQ samples of
+whatever is on the air. The two paths differ in their filters and sample
+rates. The WiFi path is the default and suits wider
 signals. The Bluetooth path offers narrower analog filters and sample rates
 down to 1.6 MSa/s.
 
