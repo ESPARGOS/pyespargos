@@ -158,12 +158,3 @@ projection/model sharing and calibration filter restoration.
 SciPy is optional (`pip install scipy`) and accelerates the short FFTs on
 installations where NumPy's single-precision FFT is slower. NumPy remains
 the fallback. Array algorithms are shared in `espargos.algorithms.beamforming`.
-Run the waveform-independent synthetic accuracy/timing experiment with:
-
-```sh
-OPENBLAS_NUM_THREADS=1 PYTHONPATH=. python tools/benchmark_array_processing.py --trials 100
-```
-
-The experiment covers independent sources at 0/10/20 dB SNR and reports
-coherent reflections separately. These ideal calibrated-array results do not
-establish accuracy in a room with multipath or antenna-model errors.

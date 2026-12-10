@@ -1,3 +1,4 @@
+import itertools
 import numpy as np
 from espargos.algorithms.beamforming import root_music_2d, bartlett_fft_2d, mdl_source_count, steering_vectors_2d
 
@@ -40,9 +41,35 @@ def test_bartlett_fft_matches_direct_quadratic_form():
         np.testing.assert_allclose(got, expected, atol=0.003 * expected.max())
 
 
-def test_finite_noisy_snapshots_and_azimuth_elevation_pairing():
-    from tools.benchmark_array_processing import recording, angular_error, FREQUENCY
+FREQUENCY = 2472e6
 
+
+def recording(rng, shape, directions, snr_db, snapshots=256, coherent=False):
+    """Noisy snapshots of plane waves from ``directions`` on an array with 6 cm element spacing."""
+    r, c = np.indices(shape)
+    directions = np.asarray(directions)
+    a = np.exp(2j * np.pi * 0.06 * FREQUENCY / 299792458 * (c.ravel()[:, None] * directions[:, 0] + r.ravel()[:, None] * directions[:, 1]))
+
+    def noise(shape):
+        return (rng.normal(size=shape) + 1j * rng.normal(size=shape)) / np.sqrt(2)
+
+    signals = noise((len(directions), snapshots))
+    if coherent:
+        signals[:] = signals[0]
+    return a @ signals + 10 ** (-snr_db / 20) * noise((a.shape[0], snapshots))
+
+
+def angular_error(estimated, expected):
+    """Largest angle in degrees between matched directions, for the best matching."""
+
+    def vectors(uv):
+        return np.column_stack((uv, np.sqrt(np.maximum(1 - np.sum(uv**2, axis=1), 0))))
+
+    a, b = vectors(estimated), vectors(expected)
+    return min(max(np.degrees(np.arccos(np.clip(np.dot(a[i], b[j]), -1, 1))) for i, j in enumerate(order)) for order in itertools.permutations(range(len(b))))
+
+
+def test_finite_noisy_snapshots_and_azimuth_elevation_pairing():
     rng = np.random.default_rng(2026)
     for shape in [(2, 4), (6, 4)]:
         for snr in [0, 10, 20]:
@@ -57,8 +84,6 @@ def test_finite_noisy_snapshots_and_azimuth_elevation_pairing():
 
 
 def test_coherent_paths_have_one_observable_mode():
-    from tools.benchmark_array_processing import recording, FREQUENCY
-
     rng = np.random.default_rng(7)
     x = recording(rng, (2, 4), [(-0.4, 0.2), (0.35, -0.25)], 20, coherent=True)
     covariance = x @ x.conj().T / x.shape[1]
