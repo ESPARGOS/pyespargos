@@ -1,5 +1,6 @@
 """Exercise the actual host protocol against two controllers with different beam assignments."""
 
+import time
 from types import SimpleNamespace
 import struct
 import zlib
@@ -347,3 +348,27 @@ def test_stream_restart_preserves_other_senders(scene):
     tx.steer({beam: Weights({})}).wait()
     assert l["steer_id"] != old_left and l["steer_last_ordinal"] == 0
     assert r["steer_id"] == old_right and r["steer_last_ordinal"] == 1
+
+
+def test_scene_is_rebuilt_after_a_calibration_change(scene):
+    tx, combined, right, a, b = scene
+    left = TXSignal(tx.signals, _SignalSettings(CW(), 0.1, (a,)))
+    tx.signals._items.append(left)
+    board = tx.boards[0]
+    state = CalibrationState.from_tx_status(board.host, board.state["sensors"][a.index])
+    tx.owner._phase_delay_calibration = Calibration((CalibrationGroup((SensorCorrection(state, 0, 0),)),))
+    direction = Bartlett(Beamspace.from_angles(azimuth_deg=20))
+    tx.steer({left: direction}).wait()
+    tx.owner._phase_delay_calibration = Calibration()
+    with pytest.raises(CalibrationError):
+        tx.steer({left: direction})
+
+
+def test_partly_superseded_run_does_not_block_steering(scene):
+    tx, beam, pilot, a, b = scene
+    first = tx.prepare_steering([(32, {beam: Weights({})})]).start(passes=1)
+    first._ends_at = time.monotonic() - 1
+    second = tx.prepare_steering([(32, {pilot: Weights({})})]).start(passes=1)
+    second._ends_at = time.monotonic() - 1
+    tx.steer({beam: Weights({})})
+    tx.steer({beam: Weights({})})

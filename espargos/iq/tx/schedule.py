@@ -77,7 +77,7 @@ class _Scene:
             raise ValueError("Select a configured cyclic beam")
         hosts = {a.host for signal in signals for a in signal.sensors}
         self.tx = tx
-        self.calibration = tx.owner.calibrations
+        self.calibration = tx.owner.calibrations.version
         self.beams = {}
         self.states = {}
         self.generations = {}
@@ -328,7 +328,7 @@ class SteeringRun:
                 if tx._steering_runs.get(key) is self:
                     del tx._steering_runs[key]
 
-    def _check(self, board, state, finished):
+    def _check(self, board, state, finished, owned_only=False):
         scene = self.program._scene
         complete = True
         for a in scene.beams[board]:
@@ -345,6 +345,8 @@ class SteeringRun:
             if s["steer_id"] == self.id and s["steer_error"]:
                 raise RuntimeError(f"{board.host} antenna {a}: steering error {s['steer_error']:#x}")
             if self._armed and s["steer_id"] != self.id:
+                if owned_only and scene.tx._steering_runs.get((board, a)) is not self:
+                    continue  # a newer run took this sensor over and answers for it
                 raise RuntimeError(f"{board.host} antenna {a}: steering run superseded")
             complete &= s["steer_id"] == self.id and not finished
         return complete
@@ -352,9 +354,9 @@ class SteeringRun:
     def require_finished(self):
         if self.passes is None or time.monotonic() < self._ends_at:
             raise ValueError("Stop the active sweep before changing its beams")
-        self.wait()
+        self.wait(_owned_only=True)
 
-    def wait(self, timeout=None):
+    def wait(self, timeout=None, *, _owned_only=False):
         """Wait through the final dwell. A finite table supplies its own default timeout."""
         if timeout is None:
             if self._ends_at is None:
@@ -371,7 +373,7 @@ class SteeringRun:
         # explicit short timeouts still receive a prompt completion receipt.
         remaining = timeout if self._ends_at is None else min(timeout, self._ends_at - time.monotonic())
         interval = max(0.03, min(1.0, remaining / 20))
-        scene.tx._parallel(lambda _, b: _wait(b, lambda s: self._check(b, s, True), timeout, poll_interval=interval), boards=scene.beams)
+        scene.tx._parallel(lambda _, b: _wait(b, lambda s: self._check(b, s, True, _owned_only), timeout, poll_interval=interval), boards=scene.beams)
         self.finished = True
         self._forget()
 
@@ -457,7 +459,7 @@ class SteeringUplink:
                 raise ValueError("at_sample must be a nonnegative DAC sample")
         if not isinstance(changes, Mapping) or not changes:
             raise ValueError("Map one or more configured signals to directions")
-        if self.scene is not None and self.scene.calibration is not tx.owner.calibrations:
+        if self.scene is not None and self.scene.calibration != tx.owner.calibrations.version:
             self.states.clear()
             self.scene = None
         if self.scene is None or self.scene.signal_states.keys() != changes.keys():
