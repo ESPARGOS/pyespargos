@@ -19,6 +19,7 @@ __all__ = [
     "csi_interp_eigenvec",
     "csi_interp_eigenvec_per_subcarrier",
     "coherent_average_csi",
+    "apply_phase_slope",
     "csi_interp_iterative_by_array",
     "estimate_phase_time_offsets",
     "extract_ht20_subcarriers_from_ht40",
@@ -373,7 +374,21 @@ def estimate_phase_time_offsets(
     return mean_rx_baseband_sto, antenna_phase_offsets
 
 
-def remove_mean_sto(csi_datapoints: np.ndarray):
+def apply_phase_slope(csi_datapoints: np.ndarray, phase_slope: np.ndarray):
+    """
+    Adds a linear phase over the subcarriers to every datapoint, in place. A slope of
+    ``-2π · subcarrier spacing · delay`` delays the datapoint, and the negated result of
+    :func:`remove_mean_sto` puts the removed timing offset back.
+
+    :param csi_datapoints: Frequency-domain CSI. The first dimension is the datapoint dimension and the last one the subcarrier dimension.
+    :param phase_slope: Phase change per subcarrier in radians, one value per datapoint. The phase at the center subcarrier stays as it is.
+    """
+    subcarrier_range = np.arange(-csi_datapoints.shape[-1] // 2, csi_datapoints.shape[-1] // 2) + 1
+    rotation = np.exp(1.0j * np.reshape(phase_slope, (-1, 1)) * subcarrier_range.reshape(1, -1))
+    csi_datapoints *= rotation.reshape((csi_datapoints.shape[0],) + (1,) * (csi_datapoints.ndim - 2) + (subcarrier_range.shape[0],))
+
+
+def remove_mean_sto(csi_datapoints: np.ndarray) -> np.ndarray:
     """
     Removes the mean symbol timing offset (STO) from the CSI data by estimating the STO from the phase slope across subcarriers.
     All datapoints are corrected separately.
@@ -381,6 +396,8 @@ def remove_mean_sto(csi_datapoints: np.ndarray):
     :param csi_datapoints: The CSI data (multiple datapoints) to remove the mean STO from, frequency-domain.
                            Complex-valued NumPy array with arbitrary shape as long as the first dimension
                            is the datapoint dimension and the last dimension is the subcarrier dimension.
+    :return: The removed phase slope of every datapoint in radians per subcarrier.
+             :func:`apply_phase_slope` with these values restores the timing.
     """
     # Sum over all axes except the first (datapoints) to get one phase slope per datapoint
     sum_axes = tuple(range(1, csi_datapoints.ndim))
@@ -390,13 +407,8 @@ def remove_mean_sto(csi_datapoints: np.ndarray):
             axis=sum_axes,
         )
     )
-    subcarrier_range = np.arange(-csi_datapoints.shape[-1] // 2, csi_datapoints.shape[-1] // 2) + 1
-
-    # Reshape for broadcasting: (datapoints, 1, 1, ..., 1, subcarriers)
-    correction_shape = (csi_datapoints.shape[0],) + (1,) * (csi_datapoints.ndim - 2) + (subcarrier_range.shape[0],)
-    mean_sto_correction = np.exp(-1.0j * phase_slope.reshape(-1, 1) * subcarrier_range.reshape(1, -1))
-
-    csi_datapoints *= mean_sto_correction.reshape(correction_shape)
+    apply_phase_slope(csi_datapoints, -phase_slope)
+    return phase_slope
 
 
 def shift_to_firstpeak_sync(
@@ -432,7 +444,7 @@ def shift_to_firstpeak_sync(
     return shift_to_firstpeak[:, np.newaxis, np.newaxis, np.newaxis, :] * csi_datapoints
 
 
-def coherent_average_csi(csi: np.ndarray, weights: np.ndarray = None, iterations=10):
+def coherent_average_csi(csi: np.ndarray, weights: np.ndarray = None, iterations=10, reference: int | None = None):
     """
     Coherently combines repeated CSI observations by iteratively phase-aligning them.
 
@@ -440,12 +452,19 @@ def coherent_average_csi(csi: np.ndarray, weights: np.ndarray = None, iterations
     global phase rotation. The algorithm alternates between two steps:
     estimating a combined CSI from the current phase offsets, and updating the
     phase offset of each snapshot to best match that combined CSI.
-    The result retains relative antenna and subcarrier phases. Its common
-    phase depends on the reference packet chosen within the window.
+    The result retains relative antenna and subcarrier phases. Without
+    ``reference``, its common phase depends on the packet that the algorithm
+    happens to start from.
+
+    Averages of sensors without a common clock, such as two clock groups, are
+    only comparable when they are taken separately with the same ``reference``
+    packet. Each result then carries the phase that its sensors measured for
+    that one packet.
 
     :param csi: Repeated CSI observations. Complex-valued NumPy array. Can be an array with arbitrary dimensions, but the first dimension must be the number of CSI datapoints.
     :param weights: The weights to use for each CSI datapoint. If None, all datapoints are weighted equally.
     :param iterations: The number of iterations to perform. Default is 10.
+    :param reference: Index of the datapoint whose common phase the result keeps. It must contain data.
 
     :return: A phase-aligned weighted average of the input CSI data, with the
              same shape as one CSI datapoint.
@@ -471,6 +490,11 @@ def coherent_average_csi(csi: np.ndarray, weights: np.ndarray = None, iterations
         overlap = np.einsum("nd,d->n", samples, field.conj())
         phases = np.where(overlap != 0, np.angle(overlap), local_phase)
         field = np.einsum("n,nd->d", weights * np.exp(-1j * phases), samples)
+    if reference is not None:
+        overlap = np.vdot(field, samples[reference])
+        if overlap == 0:
+            raise ValueError("The reference datapoint contains no data")
+        field = field * (overlap / abs(overlap))
     return field.reshape(csi.shape[1:])
 
 

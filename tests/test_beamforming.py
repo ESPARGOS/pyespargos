@@ -539,3 +539,34 @@ def test_music_source_count_is_independent_of_spatial_smoothing(source_count, sp
     result = estimator.estimate(measurement)
     assert isinstance(result, DirectionEstimate)
     assert len(result.directions) == (source_count or 2)
+
+
+def test_averages_with_a_reference_packet_stay_comparable():
+    """Two receivers without a common clock see every packet with unrelated phases. Averaged around the same packet, their relative phase is that of this packet."""
+    from espargos.wifi.processing import coherent_average_csi
+
+    rng = np.random.default_rng(4)
+    fields = [rng.normal(size=(2, 5)) + 1j * rng.normal(size=(2, 5)) for _ in range(2)]
+    phases = rng.uniform(-np.pi, np.pi, (2, 12))
+    packets = [np.exp(1j * phase)[:, None, None] * field + 0.01 * (rng.normal(size=(12, 2, 5)) + 1j * rng.normal(size=(12, 2, 5))) for field, phase in zip(fields, phases)]
+    for reference in (0, 7, -1):
+        averages = [coherent_average_csi(group, reference=reference) for group in packets]
+        for average, field, phase in zip(averages, fields, phases):
+            np.testing.assert_allclose(average, np.exp(1j * phase[reference]) * field, atol=0.02)
+    with pytest.raises(ValueError, match="no data"):
+        coherent_average_csi(np.stack([fields[0], 0 * fields[0]]), reference=1)
+
+
+def test_removed_timing_can_be_restored():
+    from espargos.wifi.processing import apply_phase_slope, remove_mean_sto
+
+    rng = np.random.default_rng(5)
+    flat = np.exp(1j * rng.uniform(-np.pi, np.pi, (3, 4, 1))) * np.ones((3, 4, 53))
+    original = flat.copy()
+    apply_phase_slope(original, [0.2, -0.1, 0.05])
+    shifted = original.copy()
+    slopes = remove_mean_sto(shifted)
+    np.testing.assert_allclose(slopes, [0.2, -0.1, 0.05], atol=1e-12)
+    np.testing.assert_allclose(shifted, flat, atol=1e-12)
+    apply_phase_slope(shifted, slopes)
+    np.testing.assert_allclose(shifted, original, atol=1e-12)
