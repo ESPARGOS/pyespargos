@@ -125,7 +125,7 @@ For an over-the-air test, select an antenna feed as described in
 
 .. code-block:: python
 
-   from espargos import Pool
+   from espargos import IQMonitor, Pool
    from espargos.iq.tx.sources import Stream
 
    with Pool("192.168.1.2").open(transports=["udp"]) as pool:
@@ -134,7 +134,7 @@ For an over-the-air test, select an antenna feed as described in
                       rf_gain={"a": 0, "b": 0})
        tx = pool.iq_tx
        beam = tx.configure_stream(Stream(sample_rate_hz=8000), amplitude=0.1)
-       pool.calibrate(iq_tx={"method": "monitor"})
+       pool.calibrate(IQMonitor())
 
        with open("samples.cs8", "rb") as source, beam.open_stream() as stream:
            stream.write(source.read(2048))  # Prefill with 1,024 complex samples.
@@ -172,13 +172,14 @@ Here the first 500 complex samples go to −20° and the next 400 go to +30°.
 Use a pool configured for 16 MSa/s IQ transmission and a NumPy array
 ``iq`` containing at least 900 complex samples::
 
+   from espargos import IQMonitor
    from espargos.iq.tx.sources import Stream
    from espargos.steering import Bartlett, Beamspace
 
    tx = pool.iq_tx
    beam = tx.configure_stream(Stream(sample_rate_hz=8_000), amplitude=0.05)
 
-   pool.calibrate(iq_tx={"method": "monitor", "path": "reference"})
+   pool.calibrate(IQMonitor())
    pool.start_transmission()
    try:
        with beam.open_stream() as stream:
@@ -384,7 +385,7 @@ When several boards form one array, their sensors have to play
 the same source samples at the same time. Connect them to the same clock,
 then calibrate them together at the transmit frequency and rate. The shared
 clock keeps their sample rates in step.
-``pool.calibrate(iq_tx={"method": "monitor"})`` measures the timing and RF phase
+``pool.calibrate(espargos.IQMonitor())`` measures the timing and RF phase
 differences across the selected boards. The master monitor needs an RF
 path back from every participating transmitter. The amplifier-splitter supplied
 with aperture kits passes REF in one direction and blocks that return path.

@@ -150,6 +150,16 @@ and III to distinguish the following calibration types:
    of the type it points to, for the same sensors and operating configuration.
    The reverse does not generally hold.
 
+The SDK uses these names for what a selection of sensors has reached:
+``"FR"``, ``"FT"``, ``"R"`` and ``"F"``. It adds ``"F-delay"``, which is F
+restricted to delay: the delay from every transmitter to every receiver is
+known, but the carrier phase between the two sides is not. That is enough to
+place zero on a radar's range axis.
+:meth:`selection.require_calibration("FR+FT") <espargos.pool.SensorSelection.require_calibration>`
+checks a level and
+:meth:`selection.calibration_provides() <espargos.pool.SensorSelection.calibration_provides>`
+lists the reached ones, see :ref:`calibration-levels`.
+
 How to measure calibration
 --------------------------
 
@@ -196,10 +206,48 @@ them. The procedure tries additional reference sensors if needed and validates
 the result with fresh captures.
 
 Both methods start with forward REF receive calibration and provide **FR + FT**.
-IQ synchronization also puts TX and RX on a common sample grid, but the common
-carrier-phase offset between TX and RX remains unknown. This is not full
-**F calibration**, though it is enough for receive processing and geometric
-transmit steering.
+That is enough for receive processing and geometric transmit steering.
+
+TX–RX calibration
+~~~~~~~~~~~~~~~~~
+
+FR and FT leave open how the transmitters relate to the receivers. To measure
+it, a transmitter sends a pilot to a receiver over a path whose delay is
+known. What the receiver measures, minus the path, is the delay of the
+transmit chain plus the receive chain. Together with FR and FT, one such
+measurement relates every transmitter to every receiver in delay. This is
+**F calibration in delay**. The carrier phase of the path is not known, so
+the common carrier-phase offset between TX and RX remains unknown and full
+**F calibration** is not reached. A path with known phase would provide it.
+
+From measurements to levels
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Every measurement above gives delays and phases of receive and transmit
+chains, either relative to a common reference or as a relation between
+particular sensors. The SDK stores the measurements and solves the chain
+values from all of them by weighted least squares. A level holds when the
+measurements determine the quantity it names. Measurements of different
+sensor selections therefore add up, see :ref:`calibration-joining`.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 66
+
+   * - Measurement
+     - :ref:`Procedure <calibration-procedures>` and level
+   * - Reference to the receivers
+     - ``WiFiReference``, ``WiFiIQReference``, ``BLEReference`` and
+       ``IQReference`` give FR.
+   * - Controller monitor
+     - ``IQMonitor`` gives FT, and FR for the selected receivers.
+   * - Reciprocal sensor links
+     - ``IQReciprocity`` gives FT, and FR for the selected receivers.
+   * - Transmitter to receiver over a known path
+     - ``IQTxRxLink`` and ``WiFiTxRxLink`` give F in delay.
+
+R on its own and the phase part of F have no built-in procedure. The stored
+records can express both, see :ref:`calibration-relations`.
 
 Accuracy depends on the reference-path model. A wrong cable delay becomes a
 calibration error, and differences between the REF and antenna routes can

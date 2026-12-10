@@ -179,9 +179,11 @@ yields one calibration group per board. Its
 :doc:`clock group <clock-groups>` master supplies the WiFi reference packets.
 With reference generation enabled during calibration, run::
 
+   from espargos import WiFiIQReference
+
    pool.configure(mode="wifi_iq", channel=6, rx_gain=30,
                   feed="antenna_r")
-   pool.calibrate(wifi_iq={"timeout": 10})
+   pool.calibrate(WiFiIQReference(timeout=10))
    log = CSIBacklog(pool.wifi_iq.measurements, fields=["lltf", "mac"])
    pool.start_processing()
 

@@ -166,9 +166,11 @@ To use the built-in LE 1M reference, choose **LE 1M / Coded** and set
 Settings**. Put the participating sensors in BLE mode, then calibrate them
 through the pool or a selection::
 
+   from espargos import BLEReference
+
    pool.calibrate()
    # One board, with explicit options:
-   pool.select(boards=["192.168.1.2"]).calibrate(ble={"samples": 8, "timeout": 8.0})
+   pool.select(boards=["192.168.1.2"]).calibrate(BLEReference(samples=8, timeout=8.0))
 
 The measurement covers one board at a time and yields one calibration group
 per board in :attr:`pool.calibrations <espargos.pool.Pool.calibrations>`. Its :doc:`clock group <clock-groups>`
@@ -181,7 +183,7 @@ A failed measurement raises ``espargos.BLECalibrationError``. If calibration tim
 
 For LE 2M calibration, feed an external LE 2M advertisement to the
 reference network on the selected channel. Pass its advertiser MAC as
-``pool.calibrate(ble={"reference_address": "aa:bb:cc:dd:ee:ff"})``.
+``pool.calibrate(BLEReference(reference_address="aa:bb:cc:dd:ee:ff"))``.
 See :doc:`combined-arrays` for reference cabling.
 
 ``pool.calibrations.covers(selection)`` tells whether the selected sensors

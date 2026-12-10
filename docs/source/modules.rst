@@ -172,6 +172,7 @@ espargos.wifi.transceiver
    :members:
    :undoc-members:
    :show-inheritance:
+   :exclude-members: CalibrationError
 
 espargos.wifi.backlog
 ~~~~~~~~~~~~~~~~~~~~~
@@ -179,6 +180,13 @@ espargos.wifi.backlog
 .. automodule:: espargos.wifi.backlog
    :members:
    :undoc-members:
+   :show-inheritance:
+
+espargos.wifi.procedures
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: espargos.wifi.procedures
+   :members:
    :show-inheritance:
 
 espargos.wifi.native.calibration
@@ -251,6 +259,13 @@ espargos.wifi.iq.control
 .. automodule:: espargos.wifi.iq.control
    :members:
 
+espargos.wifi.iq.procedures
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: espargos.wifi.iq.procedures
+   :members:
+   :show-inheritance:
+
 espargos.wifi.iq.receiver
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -305,6 +320,13 @@ espargos.ble.processing
 ~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: espargos.ble.processing
+   :members:
+   :show-inheritance:
+
+espargos.ble.procedures
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: espargos.ble.procedures
    :members:
    :show-inheritance:
 
@@ -430,10 +452,10 @@ espargos.iq.calibration.tone
    :undoc-members:
    :show-inheritance:
 
-espargos.iq.calibration.tx_rx_delay
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+espargos.iq.procedures
+~~~~~~~~~~~~~~~~~~~~~~
 
-.. automodule:: espargos.iq.calibration.tx_rx_delay
+.. automodule:: espargos.iq.procedures
    :members:
    :show-inheritance:
 

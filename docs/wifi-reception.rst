@@ -33,7 +33,7 @@ The following code example receives clustered CSI from one ESPARGOS device:
    with espargos.Pool("192.168.1.2") as pool:
        pool.configure(mode="wifi", csi_acquisition={"acquire_csi_force_lltf": True})
        receiver = pool.wifi
-       pool.calibrate(wifi={"duration": 2})
+       pool.calibrate(espargos.WiFiReference(duration=2))
 
        def handle_csi(cluster):
            calibrated = receiver.apply_calibration(cluster, "lltf")
@@ -209,7 +209,7 @@ packets given by ``size``.
   with espargos.Pool("192.168.1.2") as pool:
       pool.configure(mode="wifi", csi_acquisition={"acquire_csi_force_lltf": True})
       receiver = pool.wifi
-      pool.calibrate(wifi={"duration": 2})
+      pool.calibrate(espargos.WiFiReference(duration=2))
       backlog = espargos.CSIBacklog(
           receiver.measurements,
           fields=["lltf"],

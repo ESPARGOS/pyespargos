@@ -46,7 +46,7 @@ The tone is available at the Reference port.
 
 .. code-block:: python
 
-   from espargos import Pool
+   from espargos import IQReciprocity, Pool
    from espargos.iq.tx.waveforms import CW
 
    with Pool("192.168.1.2") as pool:
@@ -55,7 +55,7 @@ The tone is available at the Reference port.
                       rf_gain={"a": 0, "b": 0}, feed="reference")
        tx = pool.iq_tx
        tone = tx.signals.add(waveform=CW(offset_hz=1.25e6), amplitude=0.05)
-       pool.calibrate(iq_tx={"method": "reciprocity"})
+       pool.calibrate(IQReciprocity())
 
        pool.start_transmission()
        input("Transmitting. Press Enter to mute... ")
@@ -86,7 +86,7 @@ capture interval. At 8192 samples it is 102.4, 204.8, 256 or 512 µs at
 80, 40, 32 or 16 MSa/s respectively. Changing the length can also invalidate
 calibration. Waveform frequencies and durations retain their physical units at every
 rate. Raw IQ sample arrays are played at the selected rate without resampling.
-Below 80 MSa/s, use ``pool.calibrate(iq_tx={"method": "monitor"})``. Reciprocal
+Below 80 MSa/s, use ``pool.calibrate(espargos.IQMonitor())``. Reciprocal
 calibration and reuse of calibration across replay restarts require 80 MSa/s:
 the slower replay start has a sample ambiguity that its timestamp does not
 resolve. The monitor measures the final running transmitters directly.
@@ -94,7 +94,7 @@ resolve. The monitor measures the final running transmitters directly.
 To send a live waveform or a sequence of symbols from your computer, see
 :doc:`iq-transmit-streaming`.
 
-An individual array can also use ``iq_tx={"method": "monitor"}`` for calibration.
+An individual array can also use ``pool.calibrate(espargos.IQMonitor())`` for calibration.
 See :doc:`calibration-methods` for the two methods and their requirements.
 
 To transmit through an antenna feed, configure ``feed="antenna_r"`` or

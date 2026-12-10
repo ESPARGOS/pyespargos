@@ -30,7 +30,8 @@ so calibration can account for the reference cables.
 
 This page starts with measuring and applying a calibration for WiFi and IQ
 and with the changes that require a new measurement. The later sections
-cover sensor subsets and arrays with several clock groups.
+cover the choice of measurements, checking what a calibration provides,
+sensor subsets and arrays with several clock groups.
 :doc:`calibration-objects` describes the result objects and the store that
 holds them. For the delay between
 transmission and reception, see :doc:`iq-timing`. The reference signal
@@ -40,8 +41,10 @@ Measure and apply a WiFi calibration
 ------------------------------------
 
 For WiFi, :meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>` measures each
-configured channel without retuning the sensors. ``duration`` is the capture
-time per channel, counted from the first complete reference packet. Sensors
+configured channel without retuning the sensors. The measurement is the
+procedure :class:`WiFiReference <espargos.wifi.procedures.WiFiReference>`.
+Its ``duration`` is the capture time per channel in seconds, counted from the
+first complete reference packet. Sensors
 receive nothing for a few seconds after a channel change, so a calibration that
 follows ``configure(channel=...)`` waits up to ten seconds for reception to
 resume. CSI backlogs use the same packet correction as
@@ -52,14 +55,14 @@ separate groups.
 
 .. code-block:: python
 
-   from espargos import Pool
+   from espargos import Pool, WiFiReference
 
    with Pool("192.168.1.3") as pool:
        pool.configure(mode="wifi", channel=6, secondary_channel=0,
                       csi_acquisition={"acquire_csi_force_lltf": True})
        pool.select(sensors=[0, 1, 2, 3]).configure(channel=1)
        receiver = pool.wifi
-       result = pool.calibrate(wifi={"duration": 2})
+       result = pool.calibrate(WiFiReference(duration=2))
 
        def receive(cluster):
            calibrated = receiver.apply_calibration(cluster, "lltf")
@@ -155,19 +158,28 @@ band. Python does not import calibration from the
 web interface. See :doc:`iq-reception` for capture and trigger setup.
 
 For IQ transmission, we first configure sensor modes and source waveforms.
-The pool uses reciprocity by default, but we can select either method::
+``pool.calibrate()`` then also calibrates the transmitters. It measures them
+with the controller's monitor receiver on a single board that is its own
+clock master, and by exchanging pilots between the sensors otherwise. Pass a
+procedure to choose the method yourself::
 
-   result = pool.calibrate(iq_tx={"method": "monitor"})
+   from espargos import IQMonitor, IQReciprocity
+
+   result = pool.calibrate(IQMonitor())
    # Or exchange pilots between sensors:
-   result = pool.calibrate(iq_tx={"method": "reciprocity", "path": "reference"})
+   result = pool.calibrate(IQReciprocity(path="reference"))
 
-With reciprocity, choose ``"path": "antenna_l"`` or ``"antenna_r"`` for OTA
+With reciprocity, choose ``path="antenna_l"`` or ``"antenna_r"`` for OTA
 measurements. TX calibration applies the corrections on the sensors, so do
 not apply them again to uploaded waveforms. Within each clock group, transmitters need a common
 frequency and replay length. On an aperture kit with an amplifying splitter,
 use reciprocity. The amplifier only passes the reference in one direction.
 Calibrate multi-board transmitters from Python. The web interface supports
 TX calibration on standalone arrays.
+
+When calibrated transmitters and receivers share a clock group,
+``pool.calibrate()`` also measures the delay between them, which a radar
+needs for its range axis. See :doc:`iq-timing`.
 
 See :doc:`iq-transmission` for a complete :class:`Pool <espargos.pool.Pool>` example, waveform
 selection and steering for single and combined arrays.
@@ -246,9 +258,11 @@ and keeps the others.
    * - Return to an earlier frequency
      - No. The earlier RF phase is not restored.
 
-Use ``pool.calibrations.covers(selection)`` to check whether a selection can
-be corrected at the moment, for example before starting a measurement or to
-show a calibration indicator.
+Use ``pool.calibrations.covers(selection)`` to check whether every sensor of
+a selection can be corrected at the moment, for example to show a calibration
+indicator. To check that the sensors also share a reference, use
+:meth:`selection.require_calibration() <espargos.pool.SensorSelection.require_calibration>`,
+see :ref:`calibration-levels`.
 
 Switching between IQ RX and TX restarts sample capture or waveform playback.
 The first sample may then occur at a different time. The pool reads that start
@@ -280,41 +294,98 @@ before collecting new data.
 Choose what to calibrate
 ------------------------
 
-:meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>` calibrates the configured
-roles, including WiFi CSI, WiFi IQ, BLE and raw IQ reception, and IQ transmission.
-Use :meth:`pool.select(...).calibrate() <espargos.pool.SensorSelection.calibrate>`
+:meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>` is the
+one call that measures. Use
+:meth:`pool.select(...).calibrate() <espargos.pool.SensorSelection.calibrate>`
 for a selection. Both return a :class:`Calibration <espargos.calibration.Calibration>`
-and publish it to :attr:`pool.calibrations <espargos.pool.Pool.calibrations>`.
+with what was measured and store it in
+:attr:`pool.calibrations <espargos.pool.Pool.calibrations>`.
 Selecting sensors alone changes no settings.
 
-Options are keyword arguments named after the mode they apply to. Each takes
-a dictionary::
+Without arguments, every selected sensor gets the most complete calibration
+its setup allows, with default options:
+
+1. Receivers are calibrated among themselves. This covers WiFi CSI, WiFi IQ,
+   BLE and raw IQ reception.
+2. IQ transmitters are calibrated among themselves.
+3. Where calibrated transmitters and receivers share a clock group, the delay
+   between them is measured. This step only involves sensors that transmit:
+   IQ sensors in ``iq_tx`` mode and WiFi sensors whose schedule is running.
+   A setup that only receives therefore stays silent. The step is left out
+   where it cannot run.
+
+.. _calibration-procedures:
+
+Calibration procedures
+~~~~~~~~~~~~~~~~~~~~~~
+
+Each measurement is a **calibration procedure**, an object that holds the
+options of one measurement. Pass procedures to ``calibrate()`` to choose the
+measurements and their options yourself. They run in the order given, each on
+the selected sensors of the modes it measures::
+
+   from espargos import IQReciprocity, IQTxRxLink, WiFiReference
 
    pool.calibrate()
-   pool.calibrate(wifi={"duration": 4})
-   pool.calibrate(iq_tx={"method": "monitor", "path": "reference"})
-   pool.calibrate(ble={"samples": 8, "timeout": 8.0, "reference_address": None})
-   pool.calibrate(wifi_iq={"timeout": 10})
+   pool.calibrate(WiFiReference(duration=4))
+   pool.calibrate(IQReciprocity(validate=False), IQTxRxLink())
+
+All procedures are available from the ``espargos`` package:
 
 .. list-table::
    :header-rows: 1
-   :widths: 14 30 56
+   :widths: 24 16 60
 
-   * - Mode
+   * - Procedure
+     - Sensors in mode
+     - Measurement
+   * - :class:`WiFiReference <espargos.wifi.procedures.WiFiReference>`
+     - ``wifi``
+     - Receive calibration with packets from the reference radio.
+   * - :class:`WiFiIQReference <espargos.wifi.iq.procedures.WiFiIQReference>`
+     - ``wifi_iq``
+     - Receive calibration with reference packets, one group per board.
+   * - :class:`BLEReference <espargos.ble.procedures.BLEReference>`
+     - ``ble``
+     - Receive calibration with reference advertisements, one group per board.
+   * - :class:`IQReference <espargos.iq.procedures.IQReference>`
+     - ``iq_rx``
+     - Receive calibration with the broadband reference signal.
+   * - :class:`IQMonitor <espargos.iq.procedures.IQMonitor>`
+     - ``iq_rx``, ``iq_tx``
+     - Transmit calibration at the controller's monitor receiver. Selected
+       receivers are calibrated against the reference first.
+   * - :class:`IQReciprocity <espargos.iq.procedures.IQReciprocity>`
+     - ``iq_rx``, ``iq_tx``
+     - Transmit calibration by exchanging pilots between the sensors.
+       Selected receivers are calibrated against the reference first.
+   * - :class:`IQTxRxLink <espargos.iq.procedures.IQTxRxLink>`
+     - ``iq_rx``, ``iq_tx``
+     - The delay from calibrated transmitters to calibrated receivers over a
+       known path. See :doc:`iq-timing`.
+   * - :class:`WiFiTxRxLink <espargos.wifi.procedures.WiFiTxRxLink>`
+     - ``wifi``
+     - The delay from each sensor's transmitter to the other sensors'
+       receivers over a known path. See :doc:`iq-timing`.
+
+Options are keyword arguments of the procedure. Many of them trade speed
+against accuracy, and the defaults are tuned for normal use:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 30 50
+
+   * - Procedure
      - Option and default
      - Meaning
-   * - ``wifi``
-     - ``duration`` (2)
-     - Capture time per channel in seconds.
-   * - ``iq_tx``
-     - ``method`` (``"reciprocity"``)
-     - ``"reciprocity"`` exchanges pilots between sensors. ``"monitor"``
-       measures the transmitters at the controller.
-   * -
-     - ``path`` (``"reference"``)
-     - Signal path for reciprocity: ``"reference"``, ``"antenna_l"`` or
-       ``"antenna_r"``. Monitor calibration uses ``"reference"``.
-   * - ``ble``
+   * - ``WiFiReference``
+     - ``duration`` (1.0)
+     - Capture time per channel in seconds. Two seconds lower the phase noise
+       of the result by roughly a fifth and take a second longer.
+   * - ``WiFiIQReference``
+     - ``timeout`` (10.0)
+     - Seconds to wait for reference packets on each board.
+   * - ``BLEReference``
      - ``samples`` (8)
      - Reference advertisements required per sensor.
    * -
@@ -323,18 +394,68 @@ a dictionary::
    * -
      - ``reference_address`` (``None``)
      - Advertiser address of an external reference generator.
-   * - ``wifi_iq``
-     - ``timeout`` (10)
-     - Seconds to wait for reference packets on each board.
+   * - ``IQMonitor``
+     - ``timeout`` (10.0)
+     - Seconds allowed for each waveform upload and capture wait.
+   * - ``IQReciprocity``
+     - ``path`` (``"reference"``)
+     - Signal path of the pilots: ``"reference"``, ``"antenna_l"`` or
+       ``"antenna_r"``.
+   * -
+     - ``validate`` (``True``)
+     - Compare the fit with a second set of captures. This catches transient
+       errors and doubles the number of captures.
+   * -
+     - ``captures`` (8)
+     - Captures averaged per pilot group.
+   * -
+     - ``amplitude`` (``None``)
+     - Pilot level between 0 and 1. By default it is lower when all
+       transmitters are on one board and higher when the pilots cross
+       between boards.
+   * -
+     - ``share_boards`` (``True``)
+     - Let the transmitters of boards without a hub send their pilots in
+       one capture, each on its own tones. ``False`` gives every board its
+       own capture.
+   * -
+     - ``timeout`` (10.0)
+     - Seconds allowed for each waveform upload and capture wait.
+   * - ``IQTxRxLink``, ``WiFiTxRxLink``
+     - ``path``, ``known_delays_s``, ``method``
+     - The measured path and its known delays, see :doc:`iq-timing`.
+   * - ``IQTxRxLink``
+     - ``simultaneous`` (8)
+     - Transmitters that share a capture, also across boards.
+   * -
+     - ``captures`` (16)
+     - Captures averaged per measurement, an even number.
+   * -
+     - ``repair`` (``True``)
+     - Move the correction of a transmitter that is whole clock ticks off
+       the others, see :doc:`iq-timing`.
+   * - ``WiFiTxRxLink``
+     - ``transmitters`` (``None``)
+     - The selected sensors that transmit. By default all of them do.
+   * -
+     - ``packets`` (8)
+     - Packets timed per transmitting sensor.
 
-IQ RX has no options. An unknown mode or option name raises ``TypeError``
-and an invalid value raises ``ValueError``, both before any hardware changes.
+``IQReference`` has no options. A procedure checks its options when it is
+created and raises ``ValueError`` for an invalid value. ``calibrate()`` raises
+``TypeError`` for an argument that is not a procedure and ``ValueError`` for
+a procedure whose modes match none of the selected sensors. All of this
+happens before any hardware changes.
 :attr:`pool.calibrating <espargos.pool.Pool.calibrating>` is true while a
 measurement is in progress.
 
+A procedure that relates already calibrated sensors, such as
+``IQTxRxLink``, can follow the procedure that calibrates them in the same
+call. To add a measurement of your own, see :ref:`calibration-own-procedure`.
+
 When a measurement fails after others in the same call succeeded,
 ``calibrate()`` raises :class:`CalibrationError <espargos.calibration.CalibrationError>`. Its ``partial``
-attribute holds the ``Calibration`` that was measured and published, and
+attribute holds the ``Calibration`` that was measured and stored, and
 ``failed`` lists the selected sensors without a calibration from this call.
 The previous corrections of those sensors are gone::
 
@@ -350,6 +471,67 @@ The previous corrections of those sensors are gone::
 
 ``BLECalibrationError`` and ``IQCalibrationError`` are subclasses of
 ``CalibrationError``. An error note names the affected clock group.
+
+.. _calibration-levels:
+
+Check what a calibration provides
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Processing needs a certain level of calibration. Receive beamforming needs
+receivers with a common reference, transmit beamforming needs the same for
+the transmitters, and a radar also needs the delay between the two sides.
+:doc:`calibration-methods` names these levels. A selection tells which of
+them it reaches at the moment:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 14 86
+
+   * - Level
+     - Meaning for the selected sensors
+   * - ``"FR"``
+     - The receivers share a phase and delay reference.
+   * - ``"FT"``
+     - The transmitters share a phase and delay reference.
+   * - ``"R"``
+     - The relation between the transmit and the receive chain of each
+       sensor is known relative to the other sensors.
+   * - ``"F-delay"``
+     - The delay from every transmitter to every receiver is known.
+   * - ``"F"``
+     - FR, FT and the delay and phase from every transmitter to every receiver.
+
+:meth:`selection.calibration_provides() <espargos.pool.SensorSelection.calibration_provides>`
+returns the reached levels as a frozenset.
+:meth:`selection.require_calibration(levels) <espargos.pool.SensorSelection.require_calibration>`
+raises :class:`CalibrationError <espargos.calibration.CalibrationError>`
+unless all named levels are reached. Join several levels with ``+``::
+
+   pool.calibrate()
+   print(sorted(pool.calibration_provides()))
+   pool.require_calibration("FR")
+
+A radar with IQ transmitters and receivers asks for more::
+
+   pool.require_calibration("FR+FT+F-delay")
+
+The error names what is missing, for example the sensors without a
+correction or the sets of sensors that have separate references. A level that
+cannot apply to the selected sensors raises ``ValueError``, such as ``"FT"``
+for sensors that only receive. Neither call accesses the hardware.
+
+The selection need not be one that was calibrated together. The answer
+follows from all stored measurements that are valid for the sensors' current
+states, see :ref:`calibration-joining`. A sensor that switched to another
+mode counts with the mode it is in now.
+
+In WiFi mode, a sensor counts as a transmitter once its transmit delay has
+been measured. The built-in procedures reach ``"FR"``, ``"FT"`` and
+``"F-delay"``. They do not measure ``"R"`` on its own or the phase that
+``"F"`` needs.
+
+Sensor subsets and groups
+~~~~~~~~~~~~~~~~~~~~~~~~~
 
 BLE and WiFi IQ measure one group per board. A later measurement of the same
 sensors replaces their corrections for future packets. Saved packets keep
@@ -384,13 +566,16 @@ group in unchanged states replaces that group.
 WiFi calibration can visit several channels in one call. Within each clock group, selected IQ
 sensors need one center frequency and the receivers need one sample rate. TX sensors also need prepared
 waveforms of equal replay length and rate. Reciprocity requires at least two
-selected transmitters at 80 MSa/s. Below 80 MSa/s, use ``iq_tx={"method": "monitor"}``
+selected transmitters at 80 MSa/s. Below 80 MSa/s, use ``IQMonitor()``
 and recalibrate after any replay restart. Timestamps alone do not resolve
 the replay start ambiguity.
 
 IQ calibration changes modes and tuning only within the selection. Shared
 reference and capture controls briefly interrupt normal reception and pause
 transmission on participating boards. These settings are restored afterward.
+A signal trigger would fire on the calibration pilots, so boards that use one
+capture at fixed intervals for the whole ``calibrate()`` call and get their
+trigger back at the end.
 
 .. note::
 
@@ -467,13 +652,27 @@ can change briefly during acquisition.
 
 .. _calibration-joining:
 
-Join separately measured groups
--------------------------------
+Combine separate measurements
+-----------------------------
 
-Two groups that contain the same sensor in the same hardware state are
-connected through that sensor. A consumer that asks for sensors of both
-groups receives one coherent correction. No additional call is needed:
-measure a set of sensors that overlaps both groups, and the store joins them.
+The store keeps measurements, and corrections are solved from them when they
+are needed. There are two kinds of measurement. A **group** holds sensors
+measured against one common reference. A **relation** holds a measured
+relation between particular sensors, such as the delay from a transmitter to
+a receiver. Each measurement gives delays and phases, optionally with a
+standard deviation and, for a delay that is only known modulo a period, that
+period.
+
+Every sensor has a receive chain and a transmit chain, and each chain adds a
+delay and a phase. Each measurement is a linear equation in these values. The
+pool solves all equations that are valid for the sensors' current hardware
+states by weighted least squares. A more precise measurement counts more. The
+solver only works with delays and phases and knows nothing about WiFi or IQ.
+
+Measurements of different selections therefore combine when they share a
+sensor in the same hardware state. No additional call is needed: measure a
+set of sensors that overlaps both groups, and a consumer that asks for
+sensors of both receives one coherent correction.
 
 For example, on a single-board pool with WiFi reference generation
 enabled, calibrate the two halves separately and then measure one sensor of
@@ -486,6 +685,7 @@ each half together::
        pool.select(sensors=[0, 1, 2, 3]).calibrate()
        pool.select(sensors=[4, 5, 6, 7]).calibrate()
        pool.select(sensors=[3, 4]).calibrate()
+       pool.require_calibration("FR")
 
        def receive(packet):
            csi = pool.wifi.apply_calibration(packet, "lltf")
@@ -495,8 +695,12 @@ each half together::
        for _ in range(100):
            pool.run()
 
+After the first two measurements, ``pool.require_calibration("FR")`` would
+raise and name the two halves. The third measurement connects them. Sharing
+several sensors instead of one averages their measurement noise.
+
 All three groups stay in ``pool.calibrations``. The receivers resolve them
-when correcting a capture. To inspect the join yourself, call
+when correcting a capture. To inspect the result yourself, call
 :meth:`Calibration.resolve() <espargos.calibration.Calibration.resolve>` with the states
 of the sensors you want to use, for example ``capture.states.values()``::
 
@@ -506,14 +710,15 @@ of the sensors you want to use, for example ``capture.states.values()``::
 ``resolve()`` returns one ``CalibrationGroup`` covering these states.
 
 * The result is expressed in the reference of the oldest connected group and
-  keeps that group's ``reference_id``. The oldest group's corrections are
-  unchanged.
+  keeps that group's ``reference_id``.
 * When several measurements were combined, ``method`` is ``"joined"``,
-  ``sources`` lists the reference IDs of the combined groups, and ``residual``
-  reports the largest disagreement between the measurements at their shared
-  sensors as ``{"phase_rad": ..., "delay_s": ...}``. A large residual means
-  the shared sensors changed between the measurements.
-* Groups can chain: A joins B through one sensor and B joins C through another.
+  ``sources`` lists the reference IDs of the connected groups, and ``residual``
+  reports the largest deviation of a measurement from the solution as
+  ``{"phase_rad": ..., "delay_s": ...}``. A large residual means that the
+  measurements disagree, for example because the shared sensors changed
+  between them.
+* Measurements can chain: A connects to B through one sensor and B to C
+  through another.
 * A missing or stale state raises ``KeyError``. Sensors without a common
   reference raise ``ValueError``.
 
@@ -521,22 +726,28 @@ of the sensors you want to use, for example ``capture.states.values()``::
 returns one resolved group per independent reference and leaves out states
 without a current correction. Use it to process each coherent set separately.
 
-Joining needs the shared sensor in the same state in both groups. That means the same
-mode, frequency, sample rate, mode-specific settings, boot and lock of the
-radio, within one clock group. This holds for native WiFi, where a
-measurement does not relock the sensors. An IQ measurement relocks the
-sensors it measures, so IQ groups cannot be extended this way. See
-:ref:`calibration-sensor-selection`. An RX-to-TX delay measurement serves a
-different purpose and cannot connect two phase references.
+Connecting needs the shared sensor in the same state in both measurements.
+That means the same mode, frequency, sample rate, mode-specific settings,
+boot and lock of the radio, within one clock group. This holds for native
+WiFi, where a measurement does not relock the sensors. An IQ measurement
+relocks the sensors it measures, so IQ groups cannot be extended this way.
+See :ref:`calibration-sensor-selection`.
+
+The same solution relates the two directions. A chain of measurements can
+reach from one receive group over a shared sensor to a second receive group,
+and from there over a TX–RX link to a transmit group. ``"F-delay"`` then
+holds for the receivers of the first group and those transmitters, although
+they were never measured together.
 
 .. _calibration-files:
 
 Save calibrations and correct recordings
 ----------------------------------------
 
-``pool.calibrations.save(path)`` writes the stored groups to a JSON file and
+``pool.calibrations.save(path)`` writes the stored groups and relations with
+their standard deviations to a JSON file and
 :meth:`Calibration.load(path) <espargos.calibration.Calibration.load>` reads
-them back. TX–RX delay records and diagnostics are not stored::
+them back. Diagnostics are not stored::
 
    from espargos import Calibration
 

@@ -56,6 +56,7 @@ appears in the steering table, so the first beam holds its direction throughout.
 With an open pool configured for 80 MSa/s IQ transmission::
 
    from espargos.steering import Bartlett, Beamspace
+   from espargos import IQReciprocity
    from espargos.iq.tx.waveforms import LFM
 
    tx = pool.iq_tx
@@ -64,7 +65,7 @@ With an open pool configured for 80 MSa/s IQ transmission::
                       steering=Bartlett(Beamspace.from_angles(20, 10)))
        scanning = tx.signals.add(waveform=LFM(-35e6, 35e6, duration_s=0.2e-6, delay_s=1.6e-6),
                                  amplitude=0.05)
-   pool.calibrate(iq_tx={"method": "reciprocity", "path": "reference"})
+   pool.calibrate(IQReciprocity(path="reference"))
 
    azimuths = range(-60, 61, 5)
    sweep = []

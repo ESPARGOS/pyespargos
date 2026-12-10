@@ -177,11 +177,16 @@ Calibrating
 :meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>` calibrates every selected sensor in the mode it
 is in. That is reception for WiFi, WiFi IQ, BLE and IQ RX sensors and transmission for IQ TX sensors. It returns a
 :class:`Calibration <espargos.calibration.Calibration>`. :meth:`selection.calibrate() <espargos.pool.SensorSelection.calibrate>` returns only the requested sensor
-coverage. Options are keyed by mode, for example ``pool.calibrate(wifi={"duration": 4})``.
-Results are published to :attr:`pool.calibrations <espargos.pool.Pool.calibrations>`, the store for the
-calibrations of every mode. ``pool.calibrations.covers(selection)`` tells whether a selection
-can be corrected at the moment, and :attr:`pool.calibrating <espargos.pool.Pool.calibrating>`
-whether a measurement is running.
+coverage. To choose the measurements and their options, pass
+:ref:`calibration procedures <calibration-procedures>`, for example
+``pool.calibrate(espargos.WiFiReference(duration=4))``.
+Results are stored in :attr:`pool.calibrations <espargos.pool.Pool.calibrations>`, the store for the
+measurements of every mode.
+:meth:`selection.require_calibration("FR") <espargos.pool.SensorSelection.require_calibration>`
+raises unless the selected receivers share a reference at the moment, and
+:meth:`selection.calibration_provides() <espargos.pool.SensorSelection.calibration_provides>`
+returns the levels a selection reaches. :attr:`pool.calibrating <espargos.pool.Pool.calibrating>`
+tells whether a measurement is running.
 
 :attr:`pool.reference <espargos.pool.SensorSelection.reference>` controls the reference signal that the
 clock master's controller generates. ``calibrate()`` prepares and restores it

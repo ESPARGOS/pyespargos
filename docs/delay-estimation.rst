@@ -72,7 +72,7 @@ Replace the board address and choose a channel with activity at your site.
 .. code-block:: python
 
    from time import monotonic
-   from espargos import DelayEstimator, Pool
+   from espargos import DelayEstimator, Pool, WiFiReference
    from espargos.wifi.processing import get_frequencies_lltf, scale_csi_by_reported_gain
 
    channel = 5
@@ -80,7 +80,7 @@ Replace the board address and choose a channel with activity at your site.
        pool.configure(mode="wifi", channel=channel, secondary_channel=0, feed="antenna_r",
                       csi_acquisition={"acquire_csi_force_lltf": True})
        rx = pool.wifi
-       pool.calibrate(wifi={"duration": 2})
+       pool.calibrate(WiFiReference(duration=2))
        estimator = DelayEstimator(get_frequencies_lltf(channel), method="Root-MUSIC")
 
        def receive(packet):

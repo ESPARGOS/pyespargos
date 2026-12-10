@@ -102,9 +102,9 @@ Working with the library
 2. **Prepare the waveforms.** Add signals through :attr:`pool.iq_tx.signals <espargos.iq.tx.transmitter.IQTransmitter.signals>` and set
    the replay length before calibration. See :doc:`iq-transmission` for
    waveform generation and steering.
-3. **Calibrate.** Call :meth:`pool.calibrate() <espargos.pool.Pool.calibrate>` to align the sensors. Measure the
-   remaining TX–RX hardware delay with :meth:`pool.calibrate_tx_rx_delay() <espargos.pool.Pool.calibrate_tx_rx_delay>` if
-   you need a propagation delay or range measurement.
+3. **Calibrate.** Call :meth:`pool.calibrate() <espargos.pool.Pool.calibrate>` to align the sensors. With
+   transmitters and receivers in the pool it also measures the TX–RX hardware delay, which a propagation delay
+   or range measurement needs. ``pool.require_calibration("FR+FT+F-delay")`` confirms that. See :doc:`iq-timing`.
 4. **Capture.** Set the trigger with ``configure(trigger={...})``, register a callback on
    :attr:`pool.iq_rx <espargos.pool.Pool.iq_rx>`, and start transmission
    on the selected sensors with

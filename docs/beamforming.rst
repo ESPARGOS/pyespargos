@@ -94,7 +94,7 @@ removes their different receiver gains.
 .. code-block:: python
 
    from time import monotonic
-   from espargos import DirectionEstimator, Pool
+   from espargos import DirectionEstimator, Pool, WiFiReference
    from espargos.wifi.processing import get_frequencies_lltf, scale_csi_by_reported_gain
 
    channel = 5
@@ -102,7 +102,7 @@ removes their different receiver gains.
        pool.configure(mode="wifi", channel=channel, secondary_channel=0, feed="antenna_r",
                       csi_acquisition={"acquire_csi_force_lltf": True})
        rx = pool.wifi
-       pool.calibrate(wifi={"duration": 2})
+       pool.calibrate(WiFiReference(duration=2))
        estimator = DirectionEstimator(pool.geometry, method="MUSIC", spatial_smoothing=False)
        frequencies = get_frequencies_lltf(channel)
 
