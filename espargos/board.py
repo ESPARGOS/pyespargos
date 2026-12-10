@@ -420,6 +420,11 @@ class Board(object):
             return f"Host {self.host!r} is not a UART host"
 
         self._logger.info(f"Trying UART sensor stream for {self.name}")
+        try:
+            # Opens the link again after it was lost. A live link is left alone.
+            self._uart_client.connect()
+        except Exception as e:
+            return f"Could not connect to UART: {e}"
 
         def _callback(payload: bytes):
             if payload:  # An empty UART data frame is a keepalive.
@@ -458,11 +463,20 @@ class Board(object):
             return f"Could not create UDP socket: {e}"
         try:
             udp_sock.bind(("::" if udp_family == socket.AF_INET6 else "", 0))
-            udp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 16 * 1024 * 1024)
             local_port = udp_sock.getsockname()[1]
         except OSError as e:
             udp_sock.close()
             return f"Could not configure UDP socket: {e}"
+
+        # A large receive buffer rides out pauses of the reader. Some systems
+        # refuse sizes above their limit instead of clamping them.
+        size = 16 * 1024 * 1024
+        while size >= 256 * 1024:
+            try:
+                udp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, size)
+                break
+            except OSError:
+                size //= 2
 
         # Send an empty packet to the controller's source port to punch a hole
         # in the Windows firewall so that incoming UDP packets are allowed through
@@ -502,7 +516,7 @@ class Board(object):
         self._udp_remote_addr = udp_remote_addr
         self._stream_transport = "udp"
         self._stream_connected = True
-        self._stream_thread = threading.Thread(target=self._stream_loop_udp)
+        self._stream_thread = threading.Thread(target=self._stream_loop_udp, daemon=True)
         self._stream_thread.start()
 
         # Start keepalive thread that periodically sends empty packets to punch through the firewall
@@ -555,7 +569,7 @@ class Board(object):
         self._stream_websocket = websocket
         self._stream_transport = "websocket"
         self._stream_connected = True
-        self._stream_thread = threading.Thread(target=self._stream_loop_websocket, args=(websocket,))
+        self._stream_thread = threading.Thread(target=self._stream_loop_websocket, args=(websocket,), daemon=True)
         self._stream_thread.start()
 
         self._logger.info(f"Started WebSocket sensor stream for {self.name} via /{path}")
