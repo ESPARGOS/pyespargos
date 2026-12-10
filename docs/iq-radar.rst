@@ -195,7 +195,7 @@ sensor selections and processing through the same library APIs.
 Startup measures RX, TX and TX–RX delay through Reference. Single arrays use
 the controller monitor for TX calibration. Aperture kits use sensor
 reciprocity because their amplified splitter blocks the return path to the
-controller. Timing calibration uses coupling between sensor ports.
+controller. The TX–RX link measurement uses coupling between sensor ports.
 
 Stopping inserts silence without stopping replay. Resuming preserves timing.
 Because each transmitter uses every second subcarrier, delays separated by

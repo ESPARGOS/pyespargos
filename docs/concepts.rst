@@ -104,6 +104,15 @@ Glossary
       The sensors that one calibration measurement covered. They share a
       phase reference and can be compared with each other.
 
+   Calibration level
+      What a calibration tells about a set of sensors: ``FR`` (receivers
+      aligned), ``FT`` (transmitters aligned), ``R``, ``F-delay`` and ``F``
+      (transmitters related to receivers). See :ref:`calibration-levels`.
+
+   Calibration procedure
+      One kind of calibration measurement with its options, such as
+      ``IQReference()``. Procedures are passed to ``calibrate()``.
+
    Clock group
       Boards that share a reference clock. A single board is a clock group
       of its own.

@@ -429,4 +429,4 @@ by the beam count. The reference monitor has a separate start/stop control.
 Closing the demo mutes the transmitters.
 
 See :doc:`iq-radar` for simultaneous IQ reception, orthogonal pilots and
-TX–RX timing calibration.
+the TX–RX link measurement.

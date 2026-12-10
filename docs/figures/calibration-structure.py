@@ -39,7 +39,7 @@ class Diagram:
         (OUT / name).write_text("\n".join(self.parts + ["</g></svg>"]) + "\n")
 
 
-d = Diagram(520, "Relationships between calibration types", "F implies FR plus FT. FR plus FT implies FR, FT and R. The arrows indicate known information, not measurement steps.")
+d = Diagram(520, "Relationships between calibration levels", "F implies FR plus FT. FR plus FT implies FR, FT and R. The arrows indicate known information, not measurement steps.")
 d.heading(25, 35, "What does each calibration tell us?")
 d.box(300, 62, 400, "F", ["RX and TX phases, including", "their common TX–RX phase relation"])
 d.line("M500,168 V208", True)
@@ -50,7 +50,7 @@ d.line("M500,357 H820 V386", True)
 d.box(30, 398, 300, "FR", ["Relative RX phases", "Receive in known directions"])
 d.box(350, 398, 300, "R", ["Relative TX/RX combination", "Beamforming from RX pilots"], PALE)
 d.box(670, 398, 300, "FT", ["Relative TX phases", "Transmit in known directions"])
-d.save("calibration-types.svg")
+d.save("calibration-levels.svg")
 
 
 d = Diagram(

@@ -115,19 +115,20 @@ We correct both terms by multiplying by
 The gain :math:`g` remains. ESPARGOS corrects relative phase and delay. It
 does not equalize receiver gains, transmit power or antenna patterns.
 
-The calibration types
----------------------
+Calibration levels
+------------------
 
 The paper `Phase Calibration of Distributed Antenna Arrays
 <https://arxiv.org/html/2304.05144v1>`_ by Larsson and Vieira (2023) is a good
-first overview of array calibration. We use their terminology from Sections II
-and III to distinguish the following calibration types:
+first overview of array calibration. We use the names from its Sections II
+and III for what a calibration tells us about a set of sensors. This
+documentation calls them **calibration levels**:
 
 .. list-table::
    :header-rows: 1
    :widths: 12 46 42
 
-   * - Type
+   * - Level
      - What is known
      - What it enables
    * - FR
@@ -143,16 +144,16 @@ and III to distinguish the following calibration types:
      - FR and FT, plus the TX–RX phase relationship within each sensor
      - A common phase reference for reception and transmission
 
-.. figure:: _static/calibration-types.svg
+.. figure:: _static/calibration-levels.svg
    :alt: F implies FR plus FT, which in turn provides FR, FT and R. Arrows point from more information to less information.
 
-   An arrow means that the starting calibration also provides the information
-   of the type it points to, for the same sensors and operating configuration.
+   An arrow means that the level it starts from also provides the level it
+   points to, for the same sensors and operating configuration.
    The reverse does not generally hold.
 
-The SDK uses these names for what a selection of sensors has reached:
-``"FR"``, ``"FT"``, ``"R"`` and ``"F"``. It adds ``"F-delay"``, which is F
-restricted to delay: the delay from every transmitter to every receiver is
+The SDK uses these names for the levels a selection of sensors has reached:
+``"FR"``, ``"FT"``, ``"R"`` and ``"F"``. It adds the level ``"F-delay"``,
+which is F restricted to delay: the delay from every transmitter to every receiver is
 known, but the carrier phase between the two sides is not. That is enough to
 place zero on a radar's range axis.
 :meth:`selection.require_calibration("FR+FT") <espargos.pool.SensorSelection.require_calibration>`
@@ -205,20 +206,20 @@ relative TX response. The selected sensors need enough usable links to connect
 them. The procedure tries additional reference sensors if needed and validates
 the result with fresh captures.
 
-Both methods start with forward REF receive calibration and provide **FR + FT**.
+Both measurements start with forward REF receive calibration and provide **FR + FT**.
 That is enough for receive processing and geometric transmit steering.
 
-TX–RX calibration
-~~~~~~~~~~~~~~~~~
+TX–RX link
+~~~~~~~~~~
 
 FR and FT leave open how the transmitters relate to the receivers. To measure
 it, a transmitter sends a pilot to a receiver over a path whose delay is
 known. What the receiver measures, minus the path, is the delay of the
 transmit chain plus the receive chain. Together with FR and FT, one such
 measurement relates every transmitter to every receiver in delay. This is
-**F calibration in delay**. The carrier phase of the path is not known, so
-the common carrier-phase offset between TX and RX remains unknown and full
-**F calibration** is not reached. A path with known phase would provide it.
+level **F-delay**. The carrier phase of the path is not known, so the common
+carrier-phase offset between TX and RX remains unknown and level **F** is not
+reached. A path with known phase would provide it.
 
 From measurements to levels
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -244,7 +245,7 @@ sensor selections therefore add up, see :ref:`calibration-joining`.
    * - Reciprocal sensor links
      - ``IQReciprocity`` gives FT, and FR for the selected receivers.
    * - Transmitter to receiver over a known path
-     - ``IQTxRxLink`` and ``WiFiTxRxLink`` give F in delay.
+     - ``IQTxRxLink`` and ``WiFiTxRxLink`` give F-delay.
 
 R on its own and the phase part of F have no built-in procedure. The stored
 records can express both, see :ref:`calibration-relations`.
