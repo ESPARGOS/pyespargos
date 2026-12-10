@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ESPARGOS Controller REST API
-  version: '6.2'
+  version: '6.3'
   description: Control and inspect one ESPARGOS array over HTTP.
 servers:
 - url: http://{controller}
@@ -32,10 +32,10 @@ paths:
               example:
                 device: espargos
                 control_api: /api/v6
-                control_api_minor: 2
+                control_api_minor: 3
                 revision: densiflorus
                 api-major: 6
-                api-minor: 2
+                api-minor: 3
   /api/v6/device/firmware:
     get:
       tags:
@@ -582,6 +582,7 @@ paths:
       tags:
       - WiFi IQ and BLE
       summary: Start or stop the BLE reference transmitter
+      description: Requires the Manual reference policy.
       operationId: postReferenceBle
       requestBody:
         required: true
@@ -596,6 +597,75 @@ paths:
               schema: {$ref: '#/components/schemas/ReferenceBle'}
         '400':
           description: Invalid request fields or payload.
+        '409':
+          description: The reference policy is not Manual.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReferencePolicyConflict'}
+  /api/v6/reference/packets:
+    get:
+      tags:
+      - WiFi IQ and BLE
+      summary: Read the reference packet output
+      description: >-
+        Reports the packet generator of the current controller mode. In
+        controller mode iq there is no packet output and only profile is
+        returned.
+      operationId: getReferencePackets
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReferencePackets'}
+              example:
+                profile: wifi
+                policy: 3
+                packets_sent: 1827
+                transmitting: false
+                channel: 10
+                secondary: 0
+                phy_rate: 16
+                power_dbm: 8.5
+                gain_qdb: 34
+                interval_ms: 10
+    post:
+      tags:
+      - WiFi IQ and BLE
+      summary: Control the reference packet output
+      description: >-
+        Tunes the packet generator and switches it on or off. Requires the
+        Manual reference policy. The profile must name the current
+        controller mode, so select that mode through roles/controller first.
+        Fields that are left out keep their value.
+      operationId: postReferencePackets
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReferencePacketsRequest'}
+            example:
+              profile: wifi
+              channel: 6
+              transmitting: true
+      responses:
+        '200':
+          description: Request completed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReferencePackets'}
+        '400':
+          description: Invalid request fields or payload.
+        '409':
+          description: >-
+            The reference policy is not Manual (JSON body), the profile is
+            not the current controller mode, the board uses an external
+            reference input, or the controller radio is unavailable.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReferencePolicyConflict'}
+            text/plain:
+              schema: {type: string}
   /api/v6/config/ble:
     get:
       tags:
@@ -1665,7 +1735,11 @@ components:
     ReferenceWifi:
       type: object
       properties:
-        calib-mode: {type: integer, minimum: 0, maximum: 2}
+        calib-mode:
+          type: integer
+          minimum: 0
+          maximum: 3
+          description: When the controller sends reference packets. 0 Never, 1 When a sensor selects Ref, 2 Always, 3 Manual. With Manual the output is controlled through reference/packets.
         calib-source: {type: integer, minimum: 0, maximum: 2}
         channel-primary: {type: integer, minimum: 1, maximum: 13}
         channel-secondary: {type: integer, minimum: 0, maximum: 2}
@@ -1849,6 +1923,76 @@ components:
         interval_ms: {type: integer}
         payload_updates: {type: integer}
         errors: {type: integer}
+    ReferencePackets:
+      type: object
+      properties:
+        profile:
+          type: string
+          enum: [wifi, wifi_iq, ble, iq]
+          description: The current controller mode. The fields below are absent for iq.
+        policy:
+          type: integer
+          description: The reference policy of this profile. 0 Never, 1 When a sensor selects Ref, 2 Always, 3 Manual.
+        packets_sent: {type: integer}
+        transmitting: {type: boolean}
+        channel:
+          type: integer
+          description: WiFi channel 1 to 13, or BLE channel index 0 to 39.
+        secondary:
+          type: integer
+          description: WiFi only. Secondary channel, 0 none, 1 above, 2 below.
+        phy_rate:
+          type: integer
+          description: WiFi only. Rate code, 0 to 3 for 802.11b, 8 to 15 for 802.11g, 16 to 23 for 802.11n MCS 0 to 7.
+        power_dbm:
+          type: number
+          description: Output power in dBm, in steps of 0.25.
+        gain_qdb:
+          type: integer
+          description: WiFi only. The same power in quarter dB.
+        interval_ms: {type: integer}
+      required:
+      - profile
+    ReferencePacketsRequest:
+      type: object
+      description: The profile and at least one other field.
+      properties:
+        profile:
+          type: string
+          enum: [wifi, wifi_iq, ble]
+        transmitting: {type: boolean}
+        channel:
+          type: integer
+          description: WiFi channel 1 to 13, or BLE channel index 0 to 39.
+        secondary:
+          type: integer
+          minimum: 0
+          maximum: 2
+          description: WiFi only, and only with an 802.11n rate.
+        phy_rate:
+          type: integer
+          description: WiFi only.
+        power_dbm:
+          type: number
+          description: In steps of 0.25. BLE accepts -12 to 9. Not together with gain_qdb.
+        gain_qdb:
+          type: integer
+          description: WiFi only.
+        interval_ms:
+          type: integer
+          description: WiFi 1 to 1000000. BLE 100 to 10240 in multiples of 5.
+      required:
+      - profile
+    ReferencePolicyConflict:
+      type: object
+      properties:
+        error:
+          type: string
+          enum: [reference_policy]
+        policy:
+          type: integer
+          description: The configured policy.
+        message: {type: string}
     ReferenceBleRequest:
       type: object
       properties:
@@ -1860,7 +2004,11 @@ components:
       properties:
         default_channel: {type: integer}
         default_phy: {type: string}
-        reference_mode: {type: integer}
+        reference_mode:
+          type: integer
+          minimum: 0
+          maximum: 3
+          description: When the controller sends reference packets. 0 Never, 1 When a sensor selects Ref, 2 Always, 3 Manual. With Manual the output is controlled through reference/packets.
         reference_interval_ms: {type: integer}
         reference_power_dbm: {type: integer}
     IqRx:

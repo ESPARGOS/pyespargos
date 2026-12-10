@@ -13,7 +13,7 @@ and returns its API version::
 
    curl http://192.168.1.2/api/v6/device
 
-This reference describes controller API 6.2. Each operation lists the
+This reference describes controller API 6.3. Each operation lists the
 request format and the response. Radio settings generally accept partial
 updates. For example, to select the right antenna feed on all WiFi receivers
 except sensor 3::
