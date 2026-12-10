@@ -257,7 +257,15 @@ class SingleCSIFormatMixin:
 
         # Apply STO removal if requested
         if remove_global_sto:
-            espargos.wifi.processing.remove_mean_sto(csi_backlog)
+            groups = [[self.pool.hosts.index(host) for host in group.hosts] for group in self.pool.clock_groups]
+            if len(groups) == 1:
+                espargos.wifi.processing.remove_mean_sto(csi_backlog)
+            else:
+                # Independent clock groups detect a packet at different instants, so each has its own timing offset.
+                for boards in groups:
+                    part = csi_backlog[:, boards]
+                    espargos.wifi.processing.remove_mean_sto(part)
+                    csi_backlog[:, boards] = part
 
         # Interpolate DC subcarrier gap for HT formats
         if csi_key == "ht40":

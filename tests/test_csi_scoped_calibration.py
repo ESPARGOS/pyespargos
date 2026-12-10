@@ -84,6 +84,29 @@ class ScopedCSITests(unittest.TestCase):
         with self.assertRaises(KeyError):
             apply_csi(result, replace(state, epoch=5), np.ones(len(csi_processing.get_frequencies_lltf(6))))
 
+    def test_packet_heard_by_two_references(self):
+        """Independent boards keep their own reference, and one packet can be corrected group by group."""
+        from espargos.wifi.native.scoped_calibration import WiFiPacketCalibrations, frequencies
+
+        boards = [SimpleNamespace(host=host, revision=SimpleNamespace(sensor_index_to_row_col=lambda a: divmod(a, 4))) for host in "ab"]
+        states_ = {Sensor(host, a): CalibrationState(Sensor(host, a), "wifi", 2437e6, 20e6, 3, 4, (("primary", 6), ("secondary", 0))) for host in "ab" for a in range(8)}
+        corrections = {sensor: SensorCorrection(state, 0.1 * sensor.index + (1.0 if sensor.host == "b" else 0.0), 2e-9) for sensor, state in states_.items()}
+        calibration = Calibration(tuple(CalibrationGroup(tuple(c for s, c in corrections.items() if s.host == host)) for host in "ab"))
+        packets = WiFiPacketCalibrations(boards, calibration, states_)
+        both = SimpleNamespace(primary_channel=6, secondary_channel_relative=0, completion=np.ones((2, 2, 4), bool))
+        one = SimpleNamespace(primary_channel=6, secondary_channel_relative=0, completion=np.array([np.ones((2, 4), bool), np.zeros((2, 4), bool)]))
+        elsewhere = SimpleNamespace(primary_channel=1, secondary_channel_relative=0, completion=np.ones((2, 2, 4), bool))
+
+        self.assertIsNone(packets.for_cluster(both))
+        self.assertIs(packets.per_reference(one), packets.for_cluster(one))
+        self.assertIsNone(packets.per_reference(elsewhere))
+        joined = packets.per_reference(both)
+        self.assertIs(packets.per_reference(both), joined)
+        grid = frequencies(states_[Sensor("a", 0)], "lltf")
+        corrected = joined.apply_lltf(np.ones((2, 2, 4, len(grid))))
+        for sensor, correction in corrections.items():
+            np.testing.assert_allclose(corrected["ab".index(sensor.host)][divmod(sensor.index, 4)], correction.response(grid), atol=1e-6)
+
     def fake_pool(self):
         b = Mock()
         b._resources = LegacyControllerResources(b.control)

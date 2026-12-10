@@ -234,7 +234,13 @@ class CSIBacklog(SensorBacklog):
 
         calibration = None
         if self._apply_calibration:
-            if hasattr(self._receiver, "_calibration_for"):
+            if hasattr(self._receiver, "_calibration_per_reference"):
+                # Independent clock groups that hear the same packet each keep their own
+                # phase reference. Their sensors are stored side by side.
+                calibration = self._receiver._calibration_per_reference(clustered_csi)
+                if calibration is None:
+                    return
+            elif hasattr(self._receiver, "_calibration_for"):
                 calibration = self._receiver._calibration_for(clustered_csi)
                 if calibration is None:
                     return

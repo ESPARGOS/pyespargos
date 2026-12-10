@@ -161,6 +161,10 @@ class WiFiTransceiver(ClusterAssembler):
             return WiFiPacketCalibrations(self.boards, calibration, cluster._capture_states).for_cluster(cluster)
         return cluster._packet_calibrations.for_cluster(cluster) if cluster._packet_calibrations else None
 
+    def _calibration_per_reference(self, cluster):
+        """Like :meth:`_calibration_for`, but a packet received by several groups is corrected group by group."""
+        return cluster._packet_calibrations.per_reference(cluster) if cluster._packet_calibrations else None
+
     def reference_id(self, cluster, *, calibration=None):
         """The phase reference of this packet's correction, or None without a matching calibration.
 

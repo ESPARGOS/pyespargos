@@ -111,6 +111,16 @@ class _WiFiGroupResponse:
             self.members.append((pos, correction))
             self.mask[pos] = True
 
+    @classmethod
+    def joined(cls, responses):
+        """Corrections of several groups on one channel side by side, without a common reference."""
+        joined = cls.__new__(cls)
+        joined.group = None
+        joined.mask = np.any([response.mask for response in responses], axis=0)
+        joined.members = [member for response in responses for member in response.members]
+        joined.weights = {}
+        return joined
+
     def for_format(self, fmt):
         """Correction weights of shape ``(boards, rows, columns, subcarriers)``, NaN where unmeasured."""
         if fmt not in self.weights:
@@ -144,6 +154,7 @@ class WiFiPacketCalibrations:
 
     def __init__(self, boards, calibration, states):
         self.by_channel = {}
+        self._combined = {}
         for group in calibration.partition(s for s in states.values() if s.mode == "wifi"):
             settings = dict(group.corrections[0].state.settings)
             channel = settings["primary"], settings["secondary"]
@@ -156,6 +167,20 @@ class WiFiPacketCalibrations:
     def for_cluster(self, cluster):
         matches = self.matching(cluster)
         return matches[0] if len(matches) == 1 else None
+
+    def per_reference(self, cluster):
+        """Correct every reporting sensor against the reference of its own group.
+
+        Unlike :meth:`for_cluster`, this also covers a packet received by
+        several groups. The result is then only coherent within each group.
+        """
+        matches = self.matching(cluster)
+        if len(matches) < 2:
+            return matches[0] if matches else None
+        key = tuple(map(id, matches))
+        if key not in self._combined:
+            self._combined[key] = _WiFiGroupResponse.joined(matches)
+        return self._combined[key]
 
 
 def alignments(boards, calibration, states, paths):
