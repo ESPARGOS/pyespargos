@@ -102,7 +102,7 @@ class SampleRateTests(unittest.TestCase):
                 self.assertFalse(p.push(frame, p.last_index))
 
     def test_active_window_and_emitted_spacing_at_each_rate(self):
-        cases = [(80e6, 128, 1792), (40e6, 224, 896), (20e6, 224, 448), (10e6, 112, 224), (8e6, 90, 180), (4e6, 90, 90)]
+        cases = [(80e6, 1792, 1792), (40e6, 896, 896), (20e6, 448, 448), (10e6, 224, 224), (8e6, 180, 180), (4e6, 90, 90)]
         for rate, active, spacing in cases:
             with self.subTest(rate=rate):
                 sampling = radar.Sampling(rate)

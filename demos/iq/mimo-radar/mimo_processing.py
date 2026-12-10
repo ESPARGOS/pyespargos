@@ -27,9 +27,11 @@ C = 299792458.0
 DOPPLER_WINDOWS = 72
 DOPPLER_OVERSAMPLING = 4
 COUNTER_MODULUS = 1 << 24  # Counter units are 256 received samples.
-# Active window lengths tested on the 30-receiver array. Short windows let
-# the sensor finish the sums and send the record before the next exposure.
-ACCUMULATION_CHUNKS = {80e6: 128, 40e6: 224, 20e6: 224, 10e6: 112, 8e6: 90, 4e6: 90}
+# Accumulation windows per RX rate, in 256-sample chunks. A sensor delivers up
+# to 180 accumulated records per second, so each window is as long as that
+# allows (5.7 ms) and one window follows the next. The sensor averages as many
+# repetitions of a window as it can process, which sets the noise floor.
+ACCUMULATION_CHUNKS = {80e6: 1792, 40e6: 896, 20e6: 448, 10e6: 224, 8e6: 180, 4e6: 90}
 SAMPLE_RATES = tuple(ACCUMULATION_CHUNKS)
 
 
@@ -70,8 +72,8 @@ class Sampling:
 
     @property
     def interval_chunks(self):
-        # The sensor admits every Nth window to cap one-lane output at
-        # 180 records/s. Doppler uses the distance between admitted windows.
+        # Doppler uses the distance between delivered windows. A sensor would
+        # skip windows if more than 180 per second were requested.
         offered = int(self.rate) // SAMPLES // self.accumulation_chunks
         stride = max(1, math.ceil(offered / 180))
         return stride * self.accumulation_chunks
