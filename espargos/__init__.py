@@ -88,10 +88,10 @@ from .iq.mode import IQRxMode, IQTxMode
 from .wifi.mode import WiFiMode
 from .wifi.iq.mode import WiFiIQMode
 from .ble.mode import BLEMode
-from .iq.procedures import IQReference, IQMonitor, IQReciprocity, IQTxRxLink
-from .wifi.procedures import WiFiReference, WiFiTxRxLink
-from .wifi.iq.procedures import WiFiIQReference
-from .ble.procedures import BLEReference
+from .iq.calibration_procedures import IQReference, IQMonitor, IQReciprocity, IQTxRxLink
+from .wifi.calibration_procedures import WiFiReference, WiFiTxRxLink
+from .wifi.iq.calibration_procedures import WiFiIQReference
+from .ble.calibration_procedures import BLEReference
 
 # Registration order is calibration order: IQ first (it re-locks its sensors), then the packet modes.
 for _mode in (IQRxMode(), IQTxMode(), WiFiMode(), BLEMode(), WiFiIQMode()):

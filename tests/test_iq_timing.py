@@ -238,7 +238,7 @@ def test_calibration_holds_an_interval_trigger_in_place_of_a_signal_trigger():
     from unittest.mock import patch
 
     from espargos.calibration import Sensor
-    from espargos.iq.procedures import IQMonitor, IQReference, IQTxRxLink, _steady_capture
+    from espargos.iq.calibration_procedures import IQMonitor, IQReference, IQTxRxLink, _steady_capture
 
     signal = {"mode": "signal", "threshold": 64, "antennas": [0], "capture_chunks": 56}
     boards = [SimpleNamespace(host=name) for name in ("a", "b", "c")]

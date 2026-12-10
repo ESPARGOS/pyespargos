@@ -103,7 +103,7 @@ class WiFiMode(Mode):
             wifi_tx_control.set_config(board, {"active_by_antid": [False] * 8})
 
     def default_procedures(self, context, sensors):
-        from .procedures import WiFiReference, WiFiTxRxLink
+        from .calibration_procedures import WiFiReference, WiFiTxRxLink
 
         members = [a for a in sensors if context.roles[a] == self.name]
         if not members:

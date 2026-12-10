@@ -182,10 +182,10 @@ espargos.wifi.backlog
    :undoc-members:
    :show-inheritance:
 
-espargos.wifi.procedures
-~~~~~~~~~~~~~~~~~~~~~~~~
+espargos.wifi.calibration_procedures
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. automodule:: espargos.wifi.procedures
+.. automodule:: espargos.wifi.calibration_procedures
    :members:
    :show-inheritance:
 
@@ -259,10 +259,10 @@ espargos.wifi.iq.control
 .. automodule:: espargos.wifi.iq.control
    :members:
 
-espargos.wifi.iq.procedures
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
+espargos.wifi.iq.calibration_procedures
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. automodule:: espargos.wifi.iq.procedures
+.. automodule:: espargos.wifi.iq.calibration_procedures
    :members:
    :show-inheritance:
 
@@ -323,10 +323,10 @@ espargos.ble.processing
    :members:
    :show-inheritance:
 
-espargos.ble.procedures
-~~~~~~~~~~~~~~~~~~~~~~~
+espargos.ble.calibration_procedures
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. automodule:: espargos.ble.procedures
+.. automodule:: espargos.ble.calibration_procedures
    :members:
    :show-inheritance:
 
@@ -452,10 +452,10 @@ espargos.iq.calibration.tone
    :undoc-members:
    :show-inheritance:
 
-espargos.iq.procedures
-~~~~~~~~~~~~~~~~~~~~~~
+espargos.iq.calibration_procedures
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. automodule:: espargos.iq.procedures
+.. automodule:: espargos.iq.calibration_procedures
    :members:
    :show-inheritance:
 

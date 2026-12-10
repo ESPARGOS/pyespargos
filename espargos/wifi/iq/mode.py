@@ -21,7 +21,7 @@ class WiFiIQMode(Mode):
         return WiFiIQReceiver(pool)
 
     def default_procedures(self, context, sensors):
-        from .procedures import WiFiIQReference
+        from .calibration_procedures import WiFiIQReference
 
         return (WiFiIQReference(),) if any(context.roles[a] == self.name for a in sensors) else ()
 

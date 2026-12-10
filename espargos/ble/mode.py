@@ -21,7 +21,7 @@ class BLEMode(Mode):
         return BLEReceiver(pool)
 
     def default_procedures(self, context, sensors):
-        from .procedures import BLEReference
+        from .calibration_procedures import BLEReference
 
         return (BLEReference(),) if any(context.roles[a] == self.name for a in sensors) else ()
 

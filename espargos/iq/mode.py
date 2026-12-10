@@ -69,7 +69,7 @@ class IQRxMode(_IQMode):
         return {c.state.sensor: c.state for g in pool.calibrations.snapshot.groups if g.mode in _IQ_MODES for c in g.corrections}
 
     def default_procedures(self, context, sensors):
-        from .procedures import IQMonitor, IQReciprocity, IQReference, IQTxRxLink
+        from .calibration_procedures import IQMonitor, IQReciprocity, IQReference, IQTxRxLink
 
         receivers = [a for a in sensors if context.roles[a] == "iq_rx"]
         transmitters = [a for a in sensors if context.roles[a] == "iq_tx"]

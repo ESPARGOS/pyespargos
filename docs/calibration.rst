@@ -42,7 +42,7 @@ Measure and apply a WiFi calibration
 
 For WiFi, :meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>` measures each
 configured channel without retuning the sensors. The measurement is the
-procedure :class:`WiFiReference <espargos.wifi.procedures.WiFiReference>`.
+procedure :class:`WiFiReference <espargos.wifi.calibration_procedures.WiFiReference>`.
 Its ``duration`` is the capture time per channel in seconds, counted from the
 first complete reference packet. Sensors
 receive nothing for a few seconds after a channel change, so a calibration that
@@ -339,31 +339,31 @@ All procedures are available from the ``espargos`` package:
    * - Procedure
      - Sensors in mode
      - Measurement
-   * - :class:`WiFiReference <espargos.wifi.procedures.WiFiReference>`
+   * - :class:`WiFiReference <espargos.wifi.calibration_procedures.WiFiReference>`
      - ``wifi``
      - Receive calibration with packets from the reference radio.
-   * - :class:`WiFiIQReference <espargos.wifi.iq.procedures.WiFiIQReference>`
+   * - :class:`WiFiIQReference <espargos.wifi.iq.calibration_procedures.WiFiIQReference>`
      - ``wifi_iq``
      - Receive calibration with reference packets, one group per board.
-   * - :class:`BLEReference <espargos.ble.procedures.BLEReference>`
+   * - :class:`BLEReference <espargos.ble.calibration_procedures.BLEReference>`
      - ``ble``
      - Receive calibration with reference advertisements, one group per board.
-   * - :class:`IQReference <espargos.iq.procedures.IQReference>`
+   * - :class:`IQReference <espargos.iq.calibration_procedures.IQReference>`
      - ``iq_rx``
      - Receive calibration with the broadband reference signal.
-   * - :class:`IQMonitor <espargos.iq.procedures.IQMonitor>`
+   * - :class:`IQMonitor <espargos.iq.calibration_procedures.IQMonitor>`
      - ``iq_rx``, ``iq_tx``
      - Transmit calibration at the controller's monitor receiver. Selected
        receivers are calibrated against the reference first.
-   * - :class:`IQReciprocity <espargos.iq.procedures.IQReciprocity>`
+   * - :class:`IQReciprocity <espargos.iq.calibration_procedures.IQReciprocity>`
      - ``iq_rx``, ``iq_tx``
      - Transmit calibration by exchanging pilots between the sensors.
        Selected receivers are calibrated against the reference first.
-   * - :class:`IQTxRxLink <espargos.iq.procedures.IQTxRxLink>`
+   * - :class:`IQTxRxLink <espargos.iq.calibration_procedures.IQTxRxLink>`
      - ``iq_rx``, ``iq_tx``
      - The delay from calibrated transmitters to calibrated receivers over a
        known path. See :doc:`iq-timing`.
-   * - :class:`WiFiTxRxLink <espargos.wifi.procedures.WiFiTxRxLink>`
+   * - :class:`WiFiTxRxLink <espargos.wifi.calibration_procedures.WiFiTxRxLink>`
      - ``wifi``
      - The delay from each sensor's transmitter to the other sensors'
        receivers over a known path. See :doc:`iq-timing`.

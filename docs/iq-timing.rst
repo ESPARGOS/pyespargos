@@ -14,8 +14,8 @@ does the same for the transmitters. Neither tells how late a transmitter
 is relative to the receivers. A **TX–RX link** measurement does. The
 transmitting sensors send probes over a path of known length, and the
 known travel time is subtracted from the measured one. It exists for IQ
-sensors as :class:`IQTxRxLink <espargos.iq.procedures.IQTxRxLink>` and
-for WiFi sensors as :class:`WiFiTxRxLink <espargos.wifi.procedures.WiFiTxRxLink>`.
+sensors as :class:`IQTxRxLink <espargos.iq.calibration_procedures.IQTxRxLink>` and
+for WiFi sensors as :class:`WiFiTxRxLink <espargos.wifi.calibration_procedures.WiFiTxRxLink>`.
 Both restore all settings and waveforms afterwards.
 
 :meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>` runs
@@ -127,7 +127,7 @@ switch restarts the replay and can introduce such a tick again, so repeat
 ``calibrate(IQTxRxLink())`` after switching transmitters when 12.5 ns
 matter.
 
-In group mode, the routine probes transmitters in random order until three
+In group mode, the procedure probes transmitters in random order until three
 of them agree to within a quarter of a sample, about 3.1 ns. Each
 transmitter has one vote, so a strong reflection on one link cannot
 dominate. Only the links listed in ``known_delays_s`` are probed.
