@@ -4,7 +4,8 @@ from unittest.mock import Mock
 
 from espargos.hardware.control_legacy import LegacyControllerResources
 from espargos.wifi.cfo import correction_hz_to_raw, correction_raw_to_hz
-from espargos.wifi.native.capability import WiFiRxCapability
+from espargos.wifi.native import control as wifi_control
+from conftest import bound_controls
 from espargos.wifi.transceiver import WiFiTransceiver
 
 
@@ -30,16 +31,16 @@ class CFOCorrectionTest(unittest.TestCase):
 
     def test_board_uses_existing_wire_api(self):
         control = Mock()
-        rx = WiFiRxCapability(SimpleNamespace(control=control, _resources=LegacyControllerResources(control)))
+        rx = bound_controls(wifi_control, SimpleNamespace(control=control, api=LegacyControllerResources(control)))
         rx.set_cfo_correction_hz(False, 10000)
-        rx._board.control.command.assert_called_once_with("set_cfo_correction", {"auto": False, "value": -131})
-        rx._board.control.get_json.return_value = {"auto": False, "value": -131}
+        control.command.assert_called_once_with("set_cfo_correction", {"auto": False, "value": -131})
+        control.get_json.return_value = {"auto": False, "value": -131}
         self.assertEqual(rx.get_cfo_correction_hz(), {"auto": False, "value_hz": 9994.5068359375})
         rx.set_cfo_correction_hz(**rx.get_cfo_correction_hz())
-        rx._board.control.command.reset_mock()
+        control.command.reset_mock()
         with self.assertRaises(ValueError):
             rx.set_cfo_correction_hz(False, float("nan"))
-        rx._board.control.command.assert_not_called()
+        control.command.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -11,7 +11,6 @@ import numpy as np
 
 from espargos import (
     Board,
-    BLECapability,
     BLEPacket,
     BLECluster,
     BLEReceiver,
@@ -22,6 +21,8 @@ from espargos import (
     BLECalibrationError,
 )
 from espargos.delivery.assembler import ClusterAssembler
+from espargos.ble import control as ble_control
+from conftest import bound_controls, make_mode
 from espargos.ble.processing import BLEPhase, Waveform, WaveformAlignment, estimate_phase
 from test_ble_camera import record
 
@@ -79,13 +80,21 @@ class FakeBoard(Board):
         self.controller_mode = "ble"
         self.modes = ["ble"] * 8
         self.wifi_rx = SimpleNamespace(get_config=lambda: {"calib-source": self.config["reference_source"]})
-        self.ble = BLECapability(self)
+        self.ble = bound_controls(ble_control, self)
         self.iq = SimpleNamespace(get_config=lambda: {"modes": self.modes})
         self.control = SimpleNamespace(get_json=lambda path: {"mode": self.controller_mode} if path == "get_controller_mode" else dict(self.config), post_json=self.post)
         from espargos.hardware.control_legacy import LegacyControllerResources
 
-        self._resources = LegacyControllerResources(self.control)
+        self.api = LegacyControllerResources(self.control)
         self.closed = False
+
+    def sensor_modes(self):
+        return tuple(self.modes)
+
+    def set_sensor_modes(self, modes):
+        if isinstance(modes, str):
+            modes = dict.fromkeys(range(8), modes)
+        self.modes = [modes.get(a, mode) for a, mode in enumerate(self.modes)]
 
     def post(self, path, value):
         self.writes.append((path, value))
@@ -171,7 +180,7 @@ class ReceiverTests(unittest.TestCase):
         self.addCleanup(self.pool.close)
 
     def test_lazy_pool_ownership_and_no_radio_changes(self):
-        self.assertIs(self.pool.get_receiver("ble"), self.receiver)
+        self.assertIs(self.pool.get_endpoint("ble"), self.receiver)
         self.assertIsInstance(self.receiver, ClusterAssembler)
         self.assertEqual(self.board.writes, [])
         self.assertEqual(len(self.board.callbacks), 1)
@@ -182,12 +191,12 @@ class ReceiverTests(unittest.TestCase):
 
     def test_raw_subscription_preserves_message_metadata(self):
         seen = []
-        handle = self.board.ble.subscribe_packets(seen.append)
+        handle = self.board.subscribe(BLEPacket, seen.append)
         self.board.emit(5, crc=False)
         self.assertIsInstance(seen[0].payload, BLEPacket)
         self.assertEqual(seen[0].sensor_index, 5)
         self.assertFalse(seen[0].payload.crc_valid)
-        self.board.ble.unsubscribe(handle)
+        self.board.unsubscribe(handle)
 
     def test_independent_discovery_complete_partial_and_duplicate_callbacks(self):
         early, complete, partial = [], [], []
@@ -384,14 +393,14 @@ class PoolExtensionTests(unittest.TestCase):
     def test_additional_receiver_uses_shared_processing_and_cleanup(self):
         from espargos import Mode, register_mode
 
-        register_mode(Mode("test_packet_capture", receiver=BLEReceiver, sensor_mode="ble"))
+        register_mode(make_mode("test_packet_capture", open=BLEReceiver, sensor_mode="ble"))
         board = FakeBoard()
         with Pool([board]) as pool:
             ordinary, extra = [], []
             pool.ble.measurements.subscribe(on_first=ordinary.append, accept_when=lambda c: c.expected_sensors_present)
-            extension = pool.get_receiver("test_packet_capture")
+            extension = pool.get_endpoint("test_packet_capture")
             extension.measurements.subscribe(on_first=extra.append, accept_when=lambda c: c.expected_sensors_present)
-            self.assertIs(pool.get_receiver("test_packet_capture"), extension)
+            self.assertIs(pool.get_endpoint("test_packet_capture"), extension)
             for a in range(8):
                 board.emit(a)
             pool.run(0)
@@ -494,7 +503,7 @@ class CalibrationTests(unittest.TestCase):
         config = FakeBoard().config
         for mode, value in (("manual", 0), ("auto", 1), ("expert", 2)):
             config["gain_mode"] = mode
-            self.assertEqual(BLECapability.packet_settings(config), 37 | 2 << 8 | 40 << 16 | value << 24)
+            self.assertEqual(ble_control.packet_settings(config), 37 | 2 << 8 | 40 << 16 | value << 24)
 
     def test_external_reference_requires_explicit_identity(self):
         board = FakeBoard()
@@ -626,7 +635,7 @@ class HostDecodingTests(unittest.TestCase):
 
         board = FakeBoard()
         received = []
-        board.ble.subscribe_packets(received.append)
+        board.subscribe(BLEPacket, received.append)
         data = bytearray(record())
         struct.pack_into("<I", data, 88, 16 | 3 | 32)
         board.callbacks[0](SensorMessage(1, 0, bytes(data)))

@@ -15,7 +15,7 @@ class TXControlTests(TestCase):
                 control = Mock()
                 control.post_json.side_effect = EspargosHTTPStatusError(503, "set_iq_tx", message)
                 control.get_json.return_value = {"muted": True}
-                self.assertEqual(_rpc(SimpleNamespace(_resources=LegacyControllerResources(control)), "iq/tx", {"muted": True}), {"muted": True})
+                self.assertEqual(_rpc(SimpleNamespace(api=LegacyControllerResources(control)), "iq/tx", {"muted": True}), {"muted": True})
                 control.post_json.assert_called_once_with("set_iq_tx", {"muted": True})
                 control.get_json.assert_called_once_with("get_iq_tx")
 
@@ -25,6 +25,6 @@ class TXControlTests(TestCase):
                 control = Mock()
                 control.post_json.side_effect = EspargosHTTPStatusError(status, path, message)
                 with self.assertRaises(EspargosHTTPStatusError):
-                    _rpc(SimpleNamespace(_resources=LegacyControllerResources(control)), path, {})
+                    _rpc(SimpleNamespace(api=LegacyControllerResources(control)), path, {})
                 control.get_json.assert_not_called()
                 control.post_json.assert_called_once()

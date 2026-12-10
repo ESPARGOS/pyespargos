@@ -18,8 +18,8 @@ from espargos.revisions import EspargosOne
 def test_scoped_reference_restores_board_and_master(fail, other_role, initially_muted):
     boards = [Mock(host=host, revision=EspargosOne()) for host in ("master", "array")]
     master, array = boards
-    array._resources = LegacyControllerResources(array.control)
-    master._resources = LegacyControllerResources(master.control)
+    array.api = LegacyControllerResources(array.control)
+    master.api = LegacyControllerResources(master.control)
     master.control.get_json.return_value = {"mode": "wifi"}
     master.wifi_rx.get_config.return_value = {"calib-source": 1}
     selected = dict(antid=3, rf_freq_hz=2437000000, gain_mode="auto", rx_gain=54)
@@ -28,6 +28,7 @@ def test_scoped_reference_restores_board_and_master(fail, other_role, initially_
     modes[3] = "iq_rx"
     config = dict(adc_decimation=2, rf_switch=3, trigger={"mode": "signal"}, receivers=[dict(selected, antid=a) for a in range(8)], modes=modes)
     array.iq.get_config.return_value = config
+    array.sensor_modes.return_value = tuple(modes)
     tx = {"muted": initially_muted, "sensors": [dict(enabled=mode == "iq_tx", applied_mode=mode, applied_amplitude=0.25 if mode == "iq_tx" and not initially_muted else 0) for mode in modes]}
     array.control.get_json.return_value = tx
 
@@ -79,7 +80,7 @@ def test_existing_reference_or_monitor_resumes_after_failed_acquisition(referenc
     from unittest.mock import patch
 
     board = Mock()
-    board._resources = LegacyControllerResources(board.control)
+    board.api = LegacyControllerResources(board.control)
     monitor_enabled = reference["mode"] == "off"
     board.iq.get_reference.return_value = reference
     board.control.get_json.side_effect = lambda path: ({"mode": "iq"} if path == "get_controller_mode" else {"enabled": monitor_enabled})

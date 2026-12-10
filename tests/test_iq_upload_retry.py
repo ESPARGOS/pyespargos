@@ -12,7 +12,7 @@ class UploadTests(unittest.TestCase):
     def setUp(self):
         self.tx = object.__new__(IQTransmitter)
         self.board = Mock(host="array")
-        self.board._resources = LegacyControllerResources(self.board.control)
+        self.board.api = LegacyControllerResources(self.board.control)
         self.tx.boards = [self.board]
         self.tx.states = [{"sensors": [{"boot_id": 42}] * 8}]
         self.tx.uploaded = {}

@@ -17,9 +17,8 @@ from .board import Board
 from . import board as board_module
 from .clock_group import ClockGroup
 from .calibration import Sensor, Calibration, CalibrationError, CalibrationStore
-from .iq.rx.stream import receive_sample_rate
-from .iq.tx.transmitter import IQTransmitter
-from .iq.tx.control import _rpc, _wait
+from .modes import CalibrationContext, Mode, get_mode, registered_modes
+from espargos.wifi.native import control as wifi_control
 
 __all__ = ["Pool", "SensorSelection"]
 
@@ -138,60 +137,39 @@ class SensorSelection:
         owner = self._pool
         with owner._lock:
             owner.open()
-            modes = {}
-            for board in owner.boards:
-                ids = [a for a in self.sensors if a.host == board.host]
-                if ids:
-                    reported = board.iq.get_config()["modes"] if board.api_version[0] >= 4 else ["wifi"] * 8
-                    modes.update({a: reported[a.index] for a in ids})
-            iq = {m for m in modes.values() if m in ("iq_rx", "iq_tx")}
-            wifi = [a for a in self.sensors if modes[a] == "wifi"]
-            if iq and wifi:
-                raise ValueError("Select either IQ sensors or WiFi sensors for timing calibration")
-            if wifi:
-                from .wifi.tx.delay import measure
-
-                sensors = wifi
-            else:
-                from .iq.calibration.delay import measure
-
-                sensors = self.sensors
+            # Modes that are calibrated together are also timed together.
+            members = {}
+            for mode, sensors in self._by_mode().items():
+                family = owner._calibrating_mode(mode.name)
+                if family is not None and type(family).measure_tx_rx_delay is not Mode.measure_tx_rx_delay:
+                    members.setdefault(family, []).extend(sensors)
+            if not members:
+                raise ValueError("The selected sensors are in modes without a TX–RX delay measurement")
+            if len(members) > 1:
+                raise ValueError("Select sensors of one kind for timing calibration, not " + " and ".join(m.name for m in members))
+            ((family, sensors),) = members.items()
+            sensors = [a for a in self.sensors if a in set(sensors)]
             group = owner._selected_clock(sensors)
             owner.master_for(group)
             with owner._using_clock(group):
-                record = measure(owner, sensors, path, reference_delays_s, timeout, method=method)
+                record = family.measure_tx_rx_delay(owner, sensors, path=path, reference_delays_s=reference_delays_s, timeout=timeout, method=method)
             owner.calibrations.add_link(record)
             return record
 
-    def _transmitters(self):
-        """Selected sensors by transmitting mode: ``{"iq_tx": [...], "wifi": [...]}``."""
+    def _by_mode(self):
+        """The selected sensors by the mode they are in, as ``{Mode: [Sensor, ...]}`` in registration order."""
         owner = self._pool
-        roles = {"iq_tx": [], "wifi": []}
+        names = {}
         for board in owner.boards:
-            ids = [a.index for a in self.sensors if a.host == board.host]
-            if not ids:
-                continue
-            modes = board.iq.get_config()["modes"] if board.api_version[0] >= 4 else ["wifi"] * 8
-            for a in ids:
-                if modes[a] not in roles:
-                    raise ValueError(f"{board.host} sensor {a} is in {modes[a]} mode, which does not transmit")
-                roles[modes[a]].append(Sensor(board.host, a))
-        return roles
-
-    def _set_wifi_transmission(self, sensors, active):
-        owner = self._pool
-        for board in owner.boards:
-            ids = {a.index for a in sensors if a.host == board.host}
-            if not ids:
-                continue
-            current = board.wifi_tx.get_config()
-            if active:
-                if not _rpc(board, "config/transmit-authorization")["authorized"]:
-                    raise PermissionError(f"{board.host}: transmission is not authorized")
-                if any(current["period_by_antid"][a] <= 0 for a in ids):
-                    raise ValueError("Prepare a WiFi schedule with configure(schedule={...}) before starting transmission")
-                owner._wifi_tx_boards.add(board)
-            board.wifi_tx.set_config({"active_by_antid": [active if a in ids else bool(v) for a, v in enumerate(current["active_by_antid"])]})
+            ids = [a for a in self.sensors if a.host == board.host]
+            if ids:
+                table = board.sensor_modes()
+                for a in ids:
+                    names.setdefault(table[a.index], []).append(a)
+        unknown = [name for name in names if name not in {m.name for m in registered_modes()}]
+        if unknown:
+            raise ValueError(f"Unknown sensor mode {unknown[0]!r}")
+        return {mode: names[mode.name] for mode in registered_modes() if mode.name in names}
 
     def start_transmission(self, *, amplitude=1.0):
         """Start transmitting what is prepared on the selected sensors.
@@ -207,39 +185,19 @@ class SensorSelection:
         owner = self._pool
         with owner._lock:
             owner.open()
-            roles = self._transmitters()
-            iq = roles["iq_tx"]
-            if owner._tx is not None and not owner._tx.closed and iq:
-                owner._tx.read()
-                owner._tx.signals._check_beam_calibration(iq)
-            plans = []
-            for board in owner.boards:
-                ids = {a.index for a in iq if a.host == board.host}
-                if not ids:
-                    continue
-                state = _rpc(board, "iq/tx")
-                if any(state["sensors"][a]["applied_mode"] != "iq_tx" or not state["sensors"][a]["samples"] for a in ids):
-                    raise ValueError("Prepare a waveform and select IQ TX before starting transmission")
-                if not _rpc(board, "config/transmit-authorization")["authorized"]:
-                    raise PermissionError(f"{board.host}: transmission is not authorized")
-                changes = [{"antid": a, "amplitude": amplitude if a in ids else 0} for a in range(8) if a in ids or state["muted"]]
-                expected = {v["antid"]: v["amplitude"] for v in changes if state["sensors"][v["antid"]]["applied_mode"] == "iq_tx"}
-                plans.append((board, changes, expected))
+            selected = self._by_mode()
+            for mode, sensors in selected.items():
+                if not mode.transmits:
+                    raise ValueError(f"{sensors[0].host} sensor {sensors[0].index} is in {mode.name} mode, which does not transmit")
+            started = []
             try:
-                for board, changes, expected in plans:
-                    owner._iq_tx_boards.add(board)
-                    _rpc(board, "iq/tx", {"transmitters": changes, "muted": False})
-
-                    def applied(state):
-                        return all(state["sensors"][a].get("applied_mode") == "iq_tx" and abs(state["sensors"][a]["applied_amplitude"] - level) < 1e-6 for a, level in expected.items())
-
-                    _wait(board, applied, 10)
-                if roles["wifi"]:
-                    self._set_wifi_transmission(roles["wifi"], True)
+                for mode, sensors in selected.items():
+                    mode.start_transmission(owner, sensors, amplitude=amplitude)
+                    started.append((mode, sensors))
             except Exception:
-                for board, _, _ in plans:
+                for mode, sensors in started:
                     try:
-                        _rpc(board, "iq/tx", {"muted": True})
+                        mode.stop_transmission(owner, sensors)
                     except Exception:
                         pass
                 raise
@@ -249,15 +207,9 @@ class SensorSelection:
         owner = self._pool
         with owner._lock:
             owner.open()
-            modes = [b.iq.get_config()["modes"] if b.api_version[0] >= 4 else ["wifi"] * 8 for b in owner.boards]
-            for board, roles in zip(owner.boards, modes):
-                changes = [{"antid": a.index, "amplitude": 0} for a in self.sensors if a.host == board.host and roles[a.index] == "iq_tx"]
-                if changes:
-                    _rpc(board, "iq/tx", {"transmitters": changes})
-                    _wait(board, lambda s, changes=changes: all(not s["sensors"][v["antid"]]["enabled"] or abs(s["sensors"][v["antid"]]["applied_amplitude"]) < 1e-6 for v in changes), 10)
-            wifi = [a for a in self.sensors if modes[owner.hosts.index(a.host)][a.index] == "wifi"]
-            if wifi:
-                self._set_wifi_transmission(wifi, False)
+            for mode, sensors in self._by_mode().items():
+                if mode.transmits:
+                    mode.stop_transmission(owner, sensors)
 
     def calibrate(self, **options):
         """Measure selected sensors together within each declared clock group.
@@ -278,8 +230,6 @@ class SensorSelection:
         carries what was measured in ``partial`` and the sensors without a
         new calibration in ``failed``. Their previous corrections are gone.
         """
-        from .modes import registered_modes
-
         modes = registered_modes()
         settings = {name: dict(defaults) for mode in modes for name, defaults in mode.calibration_options.items()}
         for name, values in options.items():
@@ -290,21 +240,23 @@ class SensorSelection:
                 raise TypeError(f"Unknown {name} calibration option(s): {', '.join(sorted(unknown))}")
             settings[name].update(values)
         for mode in modes:
-            if mode.check_calibration_options is not None:
-                mode.check_calibration_options(settings)
+            mode.check_calibration_options(settings)
         owner = self._pool
         with owner._lock:
             owner.open()
             owner._read_clocks()
             selected = {a.host for a in self.sensors}
             groups = [g for g in owner.clock_groups if selected.intersection(g.hosts)]
+            # Every clock group is checked before the first one is measured.
+            tables = [b.sensor_modes() for b in owner.boards]
+            roles = {Sensor(b.host, a): table[a] for b, table in zip(owner.boards, tables) for a in range(8)}
+            unsupported = sorted({roles[a] for a in self.sensors if owner._calibrating_mode(roles[a]) is None})
+            if unsupported:
+                raise ValueError(f"No calibration for sensor modes {unsupported}")
             for group in groups:
-                try:
+                if any(owner._calibrating_mode(roles[a]).needs_reference(settings) for a in self.sensors if a.host in group.hosts):
                     owner.master_for(group)
-                except ValueError:
-                    # An external BLE reference generator needs no controller reference. Other modes do.
-                    if settings.get("ble", {}).get("reference_address") is None:
-                        raise
+            owner._refresh_endpoints(tables)
             result = Calibration()
             owner._calibrating += 1
             try:
@@ -313,7 +265,7 @@ class SensorSelection:
                     progress = []
                     try:
                         with owner._using_clock(group):
-                            selection._calibrate_group(group, modes, settings, progress)
+                            selection._calibrate_group(CalibrationContext(owner, roles, group, settings), progress)
                     except Exception as error:
                         error.add_note("Clock group: " + ", ".join(group.hosts))
                         for measured in progress:
@@ -329,32 +281,20 @@ class SensorSelection:
                 owner._calibrating -= 1
             return result
 
-    def _calibrate_group(self, group, modes, settings, progress):
-        from .modes import CalibrationContext
-
+    def _calibrate_group(self, context, progress):
         owner = self._pool
-        configs = [b.iq.get_config() if b.api_version[0] >= 4 else {"modes": ["wifi"] * 8} for b in owner.boards]
-        owner._refresh_receivers(configs)
-        roles = {Sensor(b.host, a): c["modes"][a] for b, c in zip(owner.boards, configs) for a in range(8)}
-        if group in owner._clock_errors and any(roles[a] != "ble" for a in self.sensors):
-            raise ValueError(owner._clock_errors[group])
-        unsupported = {roles[a] for a in self.sensors} - {name for mode in modes for name in mode.calibrates}
-        if unsupported:
-            raise ValueError(f"No calibration for sensor modes {sorted(unsupported)}")
-        context = CalibrationContext(owner, tuple(configs), roles, group, settings)
         # Every mode validates before the first one changes hardware.
         plans = []
-        for mode in modes:
-            members = tuple(a for a in self.sensors if roles[a] in mode.calibrates)
+        for mode in registered_modes():
+            members = tuple(a for a in self.sensors if context.roles[a] in mode.calibrates)
             if members:
                 plans.append(mode.plan_calibration(context, members))
         try:
             for measure in plans:
                 progress.append(measure())
         finally:
-            # A measurement switches sensor roles, also when it fails. Show the transmitter what they are.
-            if owner._tx is not None and not owner._tx.closed:
-                owner._tx.read()
+            # A measurement switches sensor modes, also when it fails.
+            owner._refresh_endpoints()
 
 
 class Aperture(SensorSelection):
@@ -370,9 +310,9 @@ class Pool(SensorSelection):
 
     Construction and from_config() perform no hardware I/O. Use as a context
     manager or call open()/close(). Selection views never close the owner.
-    Receivers are reached as ``pool.wifi``, ``pool.wifi_iq``, ``pool.ble`` and
-    ``pool.iq_rx``. ``pool.iq_tx`` controls IQ transmission. Creating it leaves
-    transmission muted. Operations are blocking.
+    Each sensor mode has an endpoint on the pool under the mode's name:
+    ``pool.wifi``, ``pool.wifi_iq``, ``pool.ble``, ``pool.iq_rx`` and
+    ``pool.iq_tx``. Creating one changes no hardware. Operations are blocking.
     """
 
     def __init__(self, boards=None, *, clock_groups=None):
@@ -410,13 +350,9 @@ class Pool(SensorSelection):
             raise ValueError("Clock groups must cover every measurement board exactly once")
         self.boards = []
         self._opened = False
-        self._receivers = {}
-        self._tx = None
-        self._monitors = {}
-        self._iq_tx_boards = set()
+        self._endpoints = {}
+        self._mode_state = {}
         self._references = {}
-        self._wifi_tx_boards = set()
-        self._reference_boards = set()
         self._closed = False
         self._lock = RLock()
         self._run_lock = Lock()
@@ -503,7 +439,7 @@ class Pool(SensorSelection):
         boards = {b.host: b for b in self.boards}
         for host, board in boards.items():
             try:
-                sources[host] = board.wifi_rx.get_config()["calib-source"]
+                sources[host] = wifi_control.get_config(board)["calib-source"]
             except (KeyError, OSError, board_module.EspargosHTTPStatusError, board_module.EspargosUnexpectedResponseError) as error:
                 logging.getLogger(__name__).debug("Cannot read clock source on %s: %s", host, error)
                 sources[host] = None
@@ -518,17 +454,14 @@ class Pool(SensorSelection):
         self._clock_errors, self._masters = errors, masters
         for group, previous in changed:
             self._invalidate_clock(group)
-            if previous in self._monitors:
-                monitor = self._monitors.pop(previous)
-                try:
-                    _rpc(previous, "iq/monitor", {"enabled": False})
-                finally:
-                    monitor.close()
+            if group in self._references:
+                # The monitor ran on the previous clock source.
+                self._references[group]._stop_monitor()
 
     def _invalidate_clock(self, group):
         sensors = self.select(boards=group.hosts).sensors
         self._forget_calibration(sensors)
-        for receiver in tuple(self._receivers.values()):
+        for receiver in tuple(self._endpoints.values()):
             invalidate = getattr(receiver, "_invalidate", None)
             if invalidate is not None:
                 invalidate(sensors)
@@ -629,144 +562,120 @@ class Pool(SensorSelection):
         return self._calibrating > 0
 
     def _tracked_states(self):
-        """Current state of each sensor as last observed by its receiver, without hardware I/O."""
-        # IQ corrections are forgotten by the pool as soon as a setting or relock ends their validity,
-        # so a stored IQ state is the sensor's current one.
-        states = {c.state.sensor: c.state for g in self._calibrations.snapshot.groups if g.mode in ("iq_rx", "iq_tx") for c in g.corrections}
-        for receiver in tuple(self._receivers.values()):
-            tracked = getattr(receiver, "_tracked_states", None)
-            if tracked is not None:
-                states.update(tracked())
+        """Current state of each sensor as last observed by its mode, without hardware I/O."""
+        states = {}
+        for mode in registered_modes():
+            states.update(mode.tracked_states(self))
         return states
 
-    def _refresh_receivers(self, configs=None):
-        """Snapshot operating roles outside the callback thread."""
-        if not self._receivers:
-            return
-        from .modes import get_mode
+    def mode_state(self, mode):
+        """A dict in which a :class:`Mode <espargos.modes.Mode>` keeps what it needs to remember about this pool."""
+        return self._mode_state.setdefault(mode.name, {})
 
-        if configs is None:
-            configs = [b.iq.get_config() if b.api_version[0] >= 4 else {"modes": ["wifi"] * 8} for b in self.boards]
-        for name, receiver in tuple(self._receivers.items()):
-            mode = get_mode(name).sensor_mode
-            expected = np.zeros((len(self.boards), 2, 4), dtype=bool)
-            for i, (board, config) in enumerate(zip(self.boards, configs)):
-                for antenna, role in enumerate(config["modes"]):
-                    expected[i, *board.revision.sensor_index_to_row_col(antenna)] = role == mode
-            receiver._expected = expected
+    def _calibrating_mode(self, name):
+        """The mode whose calibration covers sensors in mode ``name``, or None."""
+        return next((mode for mode in registered_modes() if name in mode.calibrates), None)
+
+    def _refresh_endpoints(self, tables=None):
+        """Tell every open endpoint which sensors are in its mode. Called outside the callback thread."""
+        endpoints = [(name, e) for name, e in self._endpoints.items() if getattr(e, "closed", False) is not True]
+        if not endpoints:
+            return
+        if tables is None:
+            tables = [b.sensor_modes() for b in self.boards]
+        for name, endpoint in endpoints:
+            endpoint._sensor_modes_read(get_mode(name).sensor_mode, tables)
 
     def __getattr__(self, name):
-        # A registered mode's receiver is reachable under the mode's name.
+        # A registered mode's endpoint is reachable under the mode's name.
         if not name.startswith("_"):
-            from .modes import get_mode
+            try:
+                get_mode(name)
+            except KeyError:
+                pass
+            else:
+                return self.get_endpoint(name)
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
 
+    def open_endpoint(self, name):
+        """The endpoint of mode ``name`` if it has been used already, otherwise ``None``. Creates nothing."""
+        return self._endpoints.get(name)
+
+    def get_endpoint(self, name):
+        """The object through which sensors in mode ``name`` are used, such as ``pool.wifi``.
+
+        Getting it changes neither sensor modes nor radio settings. It is
+        created on first use and lives until the pool closes.
+        """
+        with self._lock:
             try:
                 mode = get_mode(name)
             except KeyError:
-                mode = None
-            if mode is not None and mode.receiver is not None:
-                return self.get_receiver(name)
-        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
-
-    def get_receiver(self, name):
-        """Get a receiver without changing sensor modes or radio configuration."""
-        with self._lock:
-            from .modes import get_mode
-
-            try:
-                factory = get_mode(name).receiver
-            except KeyError:
-                factory = None
-            if factory is None:
-                raise KeyError(f"Unknown receiver {name!r}")
+                raise KeyError(f"Unknown sensor mode {name!r}") from None
             self.open()
-            if name not in self._receivers:
-                receiver = factory(self)
-                self._receivers[name] = receiver
+            endpoint = self._endpoints.get(name)
+            # An endpoint that its user closed, such as the transmitter, is opened again.
+            if endpoint is None or getattr(endpoint, "closed", False) is True:
+                for board in self.boards:
+                    if board.api_version[0] < mode.min_api:
+                        raise board_module.EspargosAPIVersionError(f"{board.host}: {name} mode requires controller API {mode.min_api} or later and matching sensor firmware")
+                endpoint = mode.open(self)
+                if endpoint is None:
+                    raise KeyError(f"Sensor mode {name!r} has no endpoint")
+                self._endpoints[name] = endpoint
                 try:
-                    self._refresh_receivers()
+                    self._refresh_endpoints()
                 except Exception:
-                    self._receivers.pop(name)
-                    receiver._close()
+                    self._endpoints.pop(name)
+                    endpoint._close()
                     raise
-            return self._receivers[name]
+            return endpoint
 
-    @property
-    def iq_rx(self):
-        return self.get_receiver("iq_rx")
-
+    # The built-in modes are spelled out for editors and documentation. Other modes are reached by __getattr__.
     @property
     def wifi(self):
-        return self.get_receiver("wifi")
+        """The :class:`WiFiTransceiver <espargos.wifi.transceiver.WiFiTransceiver>` of sensors in ``wifi`` mode."""
+        return self.get_endpoint("wifi")
 
     @property
     def wifi_iq(self):
-        return self.get_receiver("wifi_iq")
+        """The :class:`WiFiIQReceiver <espargos.wifi.iq.receiver.WiFiIQReceiver>` of sensors in ``wifi_iq`` mode."""
+        return self.get_endpoint("wifi_iq")
 
     @property
     def ble(self):
-        return self.get_receiver("ble")
+        """The :class:`BLEReceiver <espargos.ble.receiver.BLEReceiver>` of sensors in ``ble`` mode."""
+        return self.get_endpoint("ble")
+
+    @property
+    def iq_rx(self):
+        """The :class:`IQReceiver <espargos.iq.rx.receiver.IQReceiver>` of sensors in ``iq_rx`` mode."""
+        return self.get_endpoint("iq_rx")
 
     @property
     def iq_tx(self):
-        with self._lock:
-            self.open()
-            if self._tx is None or self._tx.closed:
-                self._tx = IQTransmitter(self)
-            return self._tx
+        """The :class:`IQTransmitter <espargos.iq.tx.transmitter.IQTransmitter>` of sensors in ``iq_tx`` mode. Creating it leaves transmission muted."""
+        return self.get_endpoint("iq_tx")
 
     def refresh_calibration(self, timeout=5.0):
-        """Retain IQ calibration after same-frequency RX/TX mode switches.
+        """Retain calibration after sensors switched between modes that keep it.
 
-        Read fresh sample origins and apply the corresponding TX correction.
-        RX capture briefly uses interval mode, then restores its trigger.
-        Configure radios through this pool while using retained calibration.
-        Changes from another client or direct board calls require recalibration.
+        IQ sensors keep their calibration when they switch between receiving
+        and transmitting at the same frequency. This reads fresh sample
+        origins and applies the corresponding TX correction. RX capture
+        briefly uses interval mode, then restores its trigger.
+        ``configure()`` does this on its own. Changes from another client or
+        direct board calls require recalibration.
         """
-        from .iq.calibration.refresh import refresh
-
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be positive and finite")
         with self._lock:
             self.open()
-            if not self._phase_delay_calibration.groups:
-                return self.calibrations
-            self._read_clocks()
-            if not self._phase_delay_calibration.groups:
-                return self.calibrations
-            for group in self.calibrations.groups:
-                if group.clock_group is not None:
-                    self.master_for(group.clock_group)
-            return refresh(self, timeout)
-
-    def _open_monitor(self, board):
-        from .iq.calibration.reference_monitor import ReferenceMonitor
-
-        return ReferenceMonitor(board)
-
-    def configure_monitor(self, config, *, clock_group=None):
-        """Configure a master's reference monitor. Specify its clock group in a multi-clock pool."""
-
-        with self._lock:
-            self.open()
-            group = clock_group or self._operation_clock()
-            board = self.master_for(group)
-            current = self._monitors.get(board)
-            if not config.get("enabled", True):
-                _rpc(board, "iq/monitor", {"enabled": False})
-                if current is not None:
-                    current.close()
-                    del self._monitors[board]
-                return None
-            monitor = current or self._open_monitor(board)
-            try:
-                _rpc(board, "iq/monitor", {**config, "enabled": True})
-            except Exception:
-                if current is None:
-                    monitor.close()
-                raise
-            self._monitors[board] = monitor
-            return monitor
+            for mode in registered_modes():
+                # Modes that are calibrated together are refreshed once, by the mode that measures them.
+                if mode.calibrates:
+                    mode.refresh_calibration(self, timeout)
+            return self.calibrations
 
     @property
     def processing(self):
@@ -809,11 +718,10 @@ class Pool(SensorSelection):
 
     def _process(self):
         count = 0
-        for receiver in tuple(self._receivers.values()):
+        for endpoint in tuple(self._endpoints.values()):
             if self._closed:
                 break
-            if receiver is not None:
-                count += receiver._run(timeout=0)
+            count += endpoint._run(timeout=0)
         return count
 
     def run(self, timeout=0.005):
@@ -855,23 +763,13 @@ class Pool(SensorSelection):
             except Exception as e:
                 errors.append(e)
 
-        for board, monitor in self._monitors.items():
-            attempt(lambda b=board: _rpc(b, "iq/monitor", {"enabled": False}))
-            attempt(monitor.close)
-        self._monitors.clear()
-        if self._tx is not None and not self._tx.closed:
-            attempt(self._tx.close)
-        else:
-            for b in self._iq_tx_boards:
-                attempt(lambda b=b: _rpc(b, "iq/tx", {"muted": True}))
-        # Receive-only pools must not change unrelated transmitters or REF sources.
-        for b in self._wifi_tx_boards:
-            attempt(lambda b=b: b.wifi_tx.set_config({"active_by_antid": [False] * 8}))
-        for b in self._reference_boards:
-            attempt(b.iq.set_reference)
-        for pool in tuple(self._receivers.values()):
-            if pool is not None:
-                attempt(pool._close)
+        for reference in self._references.values():
+            attempt(reference._close)
+        # A pool only silences what it started itself.
+        for mode in registered_modes():
+            attempt(lambda mode=mode: mode.close(self))
+        for endpoint in tuple(self._endpoints.values()):
+            attempt(endpoint._close)
         for b in self.boards:
             attempt(b.close)
         for b in self._provided.values():

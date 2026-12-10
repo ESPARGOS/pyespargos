@@ -25,6 +25,8 @@ import numpy as np
 
 
 from .capture import _Captures, _grid_origin
+from espargos.wifi.native import control as wifi_control
+from espargos.iq import control as iq_control
 
 
 def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=None, timeout=10.0, pilot_output="reference", scope=None):
@@ -101,7 +103,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
 
         _map(prepare, scope.active)
         if rx_gain is None:
-            rx_gain = 42 if pilot_output != "reference" or pool.master_board.wifi_rx.get_config()["calib-source"] else 30
+            rx_gain = 42 if pilot_output != "reference" or wifi_control.get_config(pool.master_board)["calib-source"] else 30
         scope.apply_rx(
             {
                 "mode": "iq",
@@ -270,14 +272,15 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
             # Restore receiver preferences and roles atomically. Retuning a
             # still-receiving TX sensor to its saved RX frequency would lose
             # the PLL phase measured above.
-            b.iq.set_config(
+            iq_control.set_config(
+                b,
                 {
                     "modes": s["modes"],
                     "receivers": [s["receivers"][a] for a in scope.ids[bi]],
                     "rf_switch": s["rf_switch"],
                     "adc_decimation": s["adc_decimation"],
                     "trigger": {"mode": "interval", "interval_chunks": 8192, "burst_chunks": 1},
-                }
+                },
             )
 
         _map(restore, [(bi, boards[bi]) for bi in scope.active])
@@ -319,7 +322,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
 
         _map(apply, [(bi, boards[bi]) for bi in scope.active])
         # Retain valid RX calibration when restoring a lower receive sample rate.
-        generations = _map(lambda b: b.iq.get_config()["config_generation"], boards)
+        generations = _map(lambda b: iq_control.get_config(b)["config_generation"], boards)
         packets = capture.collect([8 * bi + a for bi, a in receivers], 256, 1, timeout, {8 * bi + a: generations[bi] for bi, a in receivers})
         epoch = np.zeros(rx_cal.sensor_shape, np.uint64)
         grid = np.zeros(rx_cal.sensor_shape, np.int64)
@@ -336,7 +339,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
 
         def resume(pair):
             bi, b = pair
-            b.iq.set_config({"trigger": saved_rx[bi]["trigger"]})
+            iq_control.set_config(b, {"trigger": saved_rx[bi]["trigger"]})
             _rpc(b, "iq/tx", {"muted": saved_tx[bi]["muted"]})
 
         _map(resume, [(bi, boards[bi]) for bi in scope.active])
@@ -367,11 +370,11 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                         _wait(b, lambda state: all(state["sensors"][a]["applied_mode"] == "iq_rx" for a in ants), timeout)
                         _waveform(b, {"type": "restore", "samples": length, "antennas": ants}, timeout)
                     tx_settings.restore_tx(b, saved_tx[bi])
-                    b.iq.set_config({**{k: saved_rx[bi][k] for k in ("rf_switch", "adc_decimation", "trigger")}, "receivers": [saved_rx[bi]["receivers"][a] for a in scope.ids[bi]]})
+                    iq_control.set_config(b, {**{k: saved_rx[bi][k] for k in ("rf_switch", "adc_decimation", "trigger")}, "receivers": [saved_rx[bi]["receivers"][a] for a in scope.ids[bi]]})
                 except Exception as error:
                     errors.append(f"{b.host}: {error}")
         try:
-            pool.master_board.iq.set_reference()
+            iq_control.set_reference(pool.master_board)
         except Exception as error:
             errors.append(str(error))
         for bi in scope.active:

@@ -11,6 +11,7 @@ from demos.common.config_manager import ConfigManager, deep_update
 from demos.wifi.common.csi_backlog_settings import CSIBacklogSettings
 from demos.wifi.common.wifi_transceiver_drawer import WiFiTransceiverDrawer
 from demos.common.application import ESPARGOSApplication
+from espargos.wifi.native import control as wifi_control
 
 
 class CSIApplication(ESPARGOSApplication):
@@ -83,9 +84,9 @@ class ESPARGOSWiFiApplication(CSIApplication):
                 # These demos use one channel per board. Clear overrides left
                 # by an application using independently tuned sensors. A common
                 # channel is kept: it is what the receiver drawer last selected.
-                channels = board.wifi_rx.get_channel_overrides()
+                channels = wifi_control.get_channel_overrides(board)
                 if channels["override_active"] and len(set(zip(channels["channel-primary"], channels["channel-secondary"]))) > 1:
-                    board.wifi_rx.set_channel_overrides({"override_active": False})
+                    wifi_control.set_channel_overrides(board, {"override_active": False})
         pool = owner.wifi
         pool.gain_phase_compensation = bool(self.get_initial_config("pool", "gain_phase_compensation", default=True))
         return pool

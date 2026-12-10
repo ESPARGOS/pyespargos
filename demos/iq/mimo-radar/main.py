@@ -23,6 +23,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
 from demos.iq.common.application import ESPARGOSIQApplication
 from espargos.calibration import CalibrationState
 from mimo_processing import MIMOProcessor, pilots, C, RATE, SAMPLES, INTERVAL, DOPPLER_WINDOWS, DOPPLER_OVERSAMPLING, SAMPLE_RATES, Sampling, render_maps
+from espargos.iq import control as iq_control
 
 
 class RadarImages(QtQuick.QQuickImageProvider):
@@ -511,8 +512,8 @@ class MIMORadar(ESPARGOSIQApplication):
     def _capture_boundary(self):
         # Advance the generation so buffered captures can be rejected. An empty write changes no setting.
         for board in self._pool.boards:
-            board.iq.set_config({})
-        generations = {b.host: b.iq.get_config()["config_generation"] for b in self._pool.boards}
+            iq_control.set_config(board, {})
+        generations = {b.host: iq_control.get_config(b)["config_generation"] for b in self._pool.boards}
         self._generations = np.array([generations[a.host] for a in self._rx_antennas], np.uint32)
         self._pool.iq_rx.clear_chunks()
 

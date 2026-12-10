@@ -21,7 +21,7 @@ class NativeIQIntegrationTests(unittest.TestCase):
                     "-I",
                     "-c",
                     "import sys; sys.path.insert(0, sys.argv[1]); import espargos; "
-                    "assert espargos.Board._capability_factories['iq'] is espargos.IQCapability; "
+                    "assert [m.name for m in espargos.registered_modes()] == ['iq_rx', 'iq_tx', 'wifi', 'ble', 'wifi_iq']; "
                     "assert espargos.IQReceiver and espargos.IQBacklog and espargos.IQSignalCluster and espargos.IQAccumPacket; "
                     "assert 'espargos_iqsampling' not in sys.modules; "
                     "assert not any(name.startswith('PyQt6') for name in sys.modules)",
@@ -38,7 +38,7 @@ class NativeIQIntegrationTests(unittest.TestCase):
             espargos._load_addons()
         legacy.load.assert_not_called()
         other.load.assert_called_once_with()
-        self.assertIs(espargos.Board._capability_factories["iq"], espargos.IQCapability)
+        self.assertEqual(espargos.get_mode("iq_rx").name, "iq_rx")
 
     def test_old_iq_checkout_is_skipped(self):
         # Simulate discovery even on a checkout without the obsolete addon.

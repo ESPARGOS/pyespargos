@@ -24,6 +24,8 @@ class BLEPacket:
     can be incomplete. IQ samples keep the native tap's I+jQ convention here.
     """
 
+    TYPE_HEADER = BLE_PACKET_TYPE_HEADER
+
     def __init__(self, payload):
         self._data = bytes(payload)
         data = memoryview(self._data)

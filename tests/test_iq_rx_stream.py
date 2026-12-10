@@ -176,20 +176,21 @@ def test_raw_bluetooth_noise_fit_uses_the_analog_bandwidth():
 
 def test_applied_generation_waits_for_each_selected_receiver():
     from unittest.mock import Mock, patch
-    from espargos.iq.capability import IQCapability
+    from espargos.iq import control as iq_control
+    from conftest import bound_controls
 
     board = Mock(api_version=(5, 0))
     from espargos.hardware.control_legacy import LegacyControllerResources
 
-    board._resources = LegacyControllerResources(board.control)
-    iq = IQCapability(board)
+    board.api = LegacyControllerResources(board.control)
+    iq = board.iq = bound_controls(iq_control, board)
     board.control.post_json.return_value = '{"config_generation":12}'
 
     def state(last):
         return dict(config_generation=12, receiver_mask=5, applied_generations=[12, None, last])
 
     board.control.get_json.side_effect = [state(11), state(12)]
-    with patch("espargos.iq.capability.time.sleep") as sleep:
+    with patch("espargos.iq.control.time.sleep") as sleep:
         assert iq.set_config_and_wait({"dc_tracking": False}) == 12
         sleep.assert_called_once()
     board.control.post_json.assert_called_once_with("set_iq_control", {"dc_tracking": False, "return_generation": True})
@@ -197,7 +198,7 @@ def test_applied_generation_waits_for_each_selected_receiver():
     with pytest.raises(RuntimeError, match="superseded"):
         iq.set_config_and_wait({})
     board.control.get_json.side_effect = [state(None)]
-    with patch("espargos.iq.capability.time.monotonic", side_effect=[0, 2]):
+    with patch("espargos.iq.control.time.monotonic", side_effect=[0, 2]):
         with pytest.raises(TimeoutError, match=r"sensors \[2\]"):
             iq.set_config_and_wait({}, timeout=1)
     board.control.post_json.return_value = "ok"

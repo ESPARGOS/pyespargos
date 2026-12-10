@@ -11,6 +11,7 @@ from espargos.calibration import Sensor, SensorCorrection, Calibration, Calibrat
 from espargos.wifi import processing as csi_processing
 from espargos.hardware import sensor
 from espargos.sensor_calibration import compute_reference_path_delays
+from espargos.wifi.native import control as wifi_control
 
 
 @dataclass(frozen=True)
@@ -35,10 +36,10 @@ def states(pool):
     """
     result = {}
     for b in pool.boards:
-        config = b.wifi_rx.get_config()
+        config = wifi_control.get_config(b)
         if b.api_version[0] >= 4:
-            pairs = channels(config, b.wifi_rx.get_channel_overrides())
-            status = b._resources.read("iq/tx")
+            pairs = channels(config, wifi_control.get_channel_overrides(b))
+            status = b.api.read("iq/tx")
         else:
             # API 3 has board-wide WiFi settings and no hardware boot IDs.
             # Its receive-stream clock checks maintain the pool-local epoch.
@@ -259,23 +260,23 @@ def calibrate(pool, *, sensors, duration=2, cable_lengths=None, cable_velocity_f
     controller = pool._owner.master_for(clock)
     with ExitStack() as restore:
         for b in boards:
-            config = b.wifi_rx.get_config()
-            restore.callback(b.wifi_rx.set_reference_config, {"channel-primary": config["channel-primary"], "channel-secondary": config["channel-secondary"]})
-            restore.callback(b.wifi_rx.set_rf_switch, b.wifi_rx.get_rf_switch())
-            restore.callback(b.wifi_rx.set_mac_filter, b.wifi_rx.get_mac_filter())
-            b.wifi_rx.clear_mac_filter()
+            config = wifi_control.get_config(b)
+            restore.callback(wifi_control.set_reference_config, b, {"channel-primary": config["channel-primary"], "channel-secondary": config["channel-secondary"]})
+            restore.callback(wifi_control.set_rf_switch, b, wifi_control.get_rf_switch(b))
+            restore.callback(wifi_control.set_mac_filter, b, wifi_control.get_mac_filter(b))
+            wifi_control.clear_mac_filter(b)
         for (primary, secondary), members in groups.items():
             prepare_packet_reference(restore, controller, "wifi", primary, 2 if secondary == -1 else secondary)
             for b in boards:
-                b.wifi_rx.set_rf_switch(sensor.RFSwitchState.SENSOR_RFSWITCH_ISOLATION)
-                b.wifi_rx.set_reference_config({"channel-primary": primary, "channel-secondary": 2 if secondary == -1 else secondary})
+                wifi_control.set_rf_switch(b, sensor.RFSwitchState.SENSOR_RFSWITCH_ISOLATION)
+                wifi_control.set_reference_config(b, {"channel-primary": primary, "channel-secondary": 2 if secondary == -1 else secondary})
             if run_in_thread:
                 # Process the old channel's backlog before starting the capture
                 # timer. A slow consumer must still get a full fresh capture.
                 pool._run(timeout=0)
             pool._clear_cluster_cache("calibration")
             for b in boards:
-                b.wifi_rx.set_rf_switch(sensor.RFSwitchState.SENSOR_RFSWITCH_REFERENCE)
+                wifi_control.set_rf_switch(b, sensor.RFSwitchState.SENSOR_RFSWITCH_REFERENCE)
             # Sensors receive nothing for a few seconds after a retune. The
             # capture time counts from the first complete reference packet.
             where = [positions[a] for a in members]
@@ -294,7 +295,7 @@ def calibrate(pool, *, sensors, duration=2, cable_lengths=None, cable_velocity_f
                 else:
                     time.sleep(0.01)
             for b in boards:
-                b.wifi_rx.set_rf_switch(sensor.RFSwitchState.SENSOR_RFSWITCH_ISOLATION)
+                wifi_control.set_rf_switch(b, sensor.RFSwitchState.SENSOR_RFSWITCH_ISOLATION)
             clusters = pool._get_cluster_cache_snapshot("calibration")
             delay, phase = estimate(clusters, [positions[a] for a in members], primary, secondary)
             corrections = []

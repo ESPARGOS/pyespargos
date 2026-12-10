@@ -6,15 +6,16 @@ import pytest
 
 from espargos.iq.calibration import tone as iq_tone
 from espargos.hardware.control_legacy import LegacyControllerResources
-from espargos.iq.capability import IQCapability
+from espargos.iq import control as iq_control
+from conftest import bound_controls
 
 
 @pytest.fixture
 def reference():
     master = Mock()
     master.api_version = (4, 4)
-    master._resources = LegacyControllerResources(master.control)
-    master.iq = IQCapability(master)
+    master.api = LegacyControllerResources(master.control)
+    master.iq = bound_controls(iq_control, master)
     from clock_group_helpers import connected_pool
 
     master.host = "master"

@@ -61,9 +61,10 @@ class IQChunkPacket:
     snapshot sample and ``producer_wake_write_ptr`` for its onset offset.
     Four records, indexed by ``capture_chunk_offset``, form one snapshot.
     Flag 12 acknowledges that the reference detector has observed quiet.
-    Both special record types are excluded from ordinary IQ subscriptions.
+    The IQ receiver delivers neither of these special records.
     """
 
+    TYPE_HEADER = IQ_CHUNK_TYPE_HEADER
     _HEADER = struct.Struct("<18I")
 
     def __init__(self, pktbuf):
@@ -156,6 +157,7 @@ class IQAccumPacket:
     :attr:`i_sum` and :attr:`q_sum` expose the lossless integer components.
     """
 
+    TYPE_HEADER = IQ_ACCUM_TYPE_HEADER
     _HEADER = struct.Struct("<22I")
     HEADER_BYTES = _HEADER.size
     PAYLOAD_BYTES = 8 * IQ_CHUNK_SAMPLE_WORDS

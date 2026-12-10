@@ -52,7 +52,7 @@ class Board:
         }
         self.control = SimpleNamespace(fetch=self.control_frame, get_json=lambda _: self.state)
         self.api_version = (6, 2)
-        self._resources = ControllerResources(self.control, minor=2)
+        self.api = ControllerResources(self.control, minor=2)
         self.tables = {}
         self.arms = []
         self.points = []

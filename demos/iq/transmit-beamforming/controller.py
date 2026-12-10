@@ -519,7 +519,7 @@ class IQTxController(QObject):
             self.monitor = monitor
             self.data["monitor"] = monitor is not None
 
-        self._run(lambda: self.pool.configure_monitor(config), finished)
+        self._run(lambda: self.pool.reference.configure_monitor(config), finished)
 
     def _monitor_frame(self):
         if self.monitor and self.monitor.latest is not None:

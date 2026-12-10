@@ -7,6 +7,7 @@ from espargos.board import EspargosAPIVersionError
 from espargos.hardware.control_legacy import LegacyControllerResources
 from espargos import ClockGroup, Mode, Pool, Sensor
 import espargos.pool as api
+from conftest import make_mode
 
 
 class FakeIQ:
@@ -33,7 +34,7 @@ class FakeBoard(api.board_module.Board):
         self.api_version = (5, 0)
         self.iq = FakeIQ()
         self.control = Mock()
-        self._resources = LegacyControllerResources(self.control)
+        self.api = LegacyControllerResources(self.control)
 
         def get_json(path):
             if path == "get_iq_tx":
@@ -56,6 +57,31 @@ class FakeBoard(api.board_module.Board):
         self.wifi_rx.get_config.return_value = {"channel-primary": 6, "channel-secondary": 0, "calib-source": 2 if host == "b" else 1}
 
 
+def _fake_sensor_modes(self):
+    return tuple(self.iq.config["modes"])
+
+
+def _fake_set_sensor_modes(self, modes):
+    if isinstance(modes, str):
+        modes = dict.fromkeys(range(8), modes)
+    self.mode_writes.append(dict(modes))
+    for a, mode in modes.items():
+        self.iq.config["modes"][a] = mode
+
+
+def _fake_transmit_authorized(self):
+    return self.authorized() if callable(self.authorized) else self.authorized
+
+
+FakeBoard.authorized = True
+FakeBoard.transmit_authorized = property(_fake_transmit_authorized)
+FakeBoard.subscribe = lambda self, packet_type, callback: object()
+FakeBoard.unsubscribe = lambda self, subscription: True
+FakeBoard.sensor_modes = _fake_sensor_modes
+FakeBoard.set_sensor_modes = _fake_set_sensor_modes
+FakeBoard.mode_writes = property(lambda self: self.__dict__.setdefault("_mode_writes", []))
+
+
 def iq_tx_pool(hosts):
     pool = Pool(hosts).open()
     for board in pool.boards:
@@ -66,11 +92,9 @@ def iq_tx_pool(hosts):
 class PoolTests(unittest.TestCase):
     def setUp(self):
         self.boards = patch.object(api, "Board", side_effect=FakeBoard).start()
-        self.rpc = patch.object(api, "_rpc", return_value={"sensors": [{"frequency_hz": 2437000000}] * 8}).start()
+        self.rpc = patch("espargos.iq.mode._rpc", return_value={"sensors": [{"frequency_hz": 2437000000}] * 8}).start()
         patch("espargos.iq.calibration.orchestration._rpc", self.rpc).start()
-        self.wait = patch.object(api, "_wait").start()
-        patch("espargos.configuration._rpc", self.rpc).start()
-        patch("espargos.configuration._wait", self.wait).start()
+        self.wait = patch("espargos.iq.mode._wait").start()
         self.addCleanup(patch.stopall)
 
     def test_rx_sample_rate_selects_capture_path(self):
@@ -91,7 +115,7 @@ class PoolTests(unittest.TestCase):
         with Pool(["new", "stable"]) as pool:
             stable = pool.boards[1]
             stable.api_version = (4, 4)
-            stable._resources = LegacyControllerResources(stable.control, api_major=4)
+            stable.api = LegacyControllerResources(stable.control, api_major=4)
             for options in ({"mode": "iq_rx", "capture_path": "bluetooth"}, {"mode": "iq_rx", "sample_rate_hz": 16000}, {"mode": "iq_tx", "sample_rate_hz": 40e6}):
                 with self.subTest(options=options), self.assertRaises(EspargosAPIVersionError):
                     pool.configure(**options)
@@ -225,7 +249,7 @@ class PoolTests(unittest.TestCase):
 
     def test_receive_pools_share_connections_and_are_closed(self):
         iq, csi = Mock(), Mock()
-        with patch.dict("espargos.modes._MODES", iq_rx=Mode("iq_rx", receiver=iq), wifi=Mode("wifi", receiver=csi)):
+        with patch.dict("espargos.modes._MODES", iq_rx=make_mode("iq_rx", open=iq), wifi=make_mode("wifi", open=csi)):
             with Pool("a") as a:
                 self.assertIs(a.iq_rx, a.iq_rx)
                 self.assertIs(a.wifi, a.wifi)
@@ -256,13 +280,13 @@ class PoolTests(unittest.TestCase):
 
     def test_closed_tx_controls_do_not_interfere_with_configuration_or_shutdown(self):
         owner = Pool("a").open()
-        tx = owner._tx = Mock(closed=True)
+        tx = owner._endpoints["iq_tx"] = Mock(closed=True)
         owner.configure(mode="iq_rx")
         tx.read.assert_not_called()
         self.rpc.reset_mock()
         owner.close()
         self.rpc.assert_not_called()
-        tx.close.assert_not_called()
+        tx._close.assert_called_once()  # Closing a closed transmitter does nothing.
 
     def test_receive_only_shutdown_does_not_touch_transmitters_or_reference(self):
         owner = Pool(["a", "b"]).open()
@@ -276,7 +300,7 @@ class PoolTests(unittest.TestCase):
 
     def test_shutdown_mutes_only_boards_started_by_selection(self):
         state = {"muted": True, "sensors": [{"applied_mode": "iq_tx", "samples": 1024} for _ in range(8)]}
-        self.rpc.side_effect = lambda b, command, *args: ({"authorized": True} if command == "config/transmit-authorization" else state)
+        self.rpc.side_effect = lambda b, command, *args: state
         owner = iq_tx_pool(["a", "b"])
         owner.select(boards="b").start_transmission()
         self.rpc.reset_mock()
@@ -285,9 +309,9 @@ class PoolTests(unittest.TestCase):
 
     def test_shutdown_closes_owned_iq_transmitter(self):
         owner = Pool("a").open()
-        tx = owner._tx = Mock(closed=False)
+        tx = owner._endpoints["iq_tx"] = Mock(closed=False)
         owner.close()
-        tx.close.assert_called_once()
+        tx._close.assert_called_once()
 
     def test_shutdown_stops_only_explicitly_started_reference(self):
         owner = Pool(["a", "b"]).open()
@@ -303,7 +327,6 @@ class PoolTests(unittest.TestCase):
 
     def test_shutdown_stops_configured_wifi_transmitters(self):
         owner = Pool(["a", "b"]).open()
-        self.rpc.side_effect = lambda b, command, *args: {"authorized": True}
         for board in owner.boards:
             board.wifi_tx.get_config.return_value = {"active_by_antid": [False] * 8, "period_by_antid": [80000] * 8}
         owner.select(boards="b", sensors=[2, 3]).start_transmission()
@@ -320,7 +343,6 @@ class PoolTests(unittest.TestCase):
 
     def test_wifi_start_needs_a_schedule_and_other_modes_do_not_transmit(self):
         owner = Pool("a").open()
-        self.rpc.side_effect = lambda b, command, *args: {"authorized": True}
         owner.boards[0].wifi_tx.get_config.return_value = {"active_by_antid": [False] * 8, "period_by_antid": [0] * 8}
         with self.assertRaisesRegex(ValueError, "schedule"):
             owner.start_transmission()
@@ -345,7 +367,7 @@ class PoolTests(unittest.TestCase):
         a.boards[1].iq.config["receivers"][2]["rf_freq_hz"] = 2412000000
         with self.assertRaisesRegex(ValueError, "one frequency"):
             a.calibrate()
-        self.assertNotIn("iq", a._receivers)
+        self.assertNotIn("iq", a._endpoints)
         self.assertFalse(any(b.iq.writes for b in a.boards))
 
     def test_calibration_preserves_active_tx_playback(self):
@@ -364,20 +386,15 @@ class PoolTests(unittest.TestCase):
 
     def test_subset_start_keeps_other_transmitters_silent(self):
         state = {"muted": True, "sensors": [{"applied_mode": "iq_tx", "samples": 1024} for _ in range(8)]}
-        self.rpc.side_effect = lambda b, command, *args: ({"authorized": True} if command == "config/transmit-authorization" else state)
+        self.rpc.side_effect = lambda b, command, *args: state
         a = iq_tx_pool("a")
         a.select(sensors=[1, 5]).start_transmission(amplitude=0.2)
         writes = [c.args[2] for c in self.rpc.call_args_list if c.args[1] == "iq/tx" and len(c.args) > 2]
         self.assertEqual(writes, [{"muted": False, "transmitters": [{"antid": i, "amplitude": 0.2 if i in (1, 5) else 0} for i in range(8)]}])
 
     def test_start_preflights_all_boards_before_unmuting(self):
-        def rpc(board, command, *args):
-            if command == "config/transmit-authorization":
-                return {"authorized": board.host == "a"}
-            return {"muted": True, "sensors": [{"applied_mode": "iq_tx", "samples": 1024} for _ in range(8)]}
-
-        self.rpc.side_effect = rpc
-        with self.assertRaises(PermissionError):
+        self.rpc.side_effect = lambda board, command, *args: {"muted": True, "sensors": [{"applied_mode": "iq_tx", "samples": 1024} for _ in range(8)]}
+        with patch.object(FakeBoard, "authorized", lambda board: board.host == "a"), self.assertRaises(PermissionError):
             iq_tx_pool(["a", "b"]).start_transmission()
         self.assertFalse(any(c.args[1] == "iq/tx" and len(c.args) > 2 for c in self.rpc.call_args_list))
 
@@ -421,7 +438,7 @@ class ProcessingTests(unittest.TestCase):
 
         csi_seen, iq_seen = threading.Event(), threading.Event()
         iq, csi = Mock(), Mock()
-        with patch.dict("espargos.modes._MODES", iq_rx=Mode("iq_rx", receiver=iq), wifi=Mode("wifi", receiver=csi)):
+        with patch.dict("espargos.modes._MODES", iq_rx=make_mode("iq_rx", open=iq), wifi=make_mode("wifi", open=csi)):
             csi.return_value._run.side_effect = lambda **k: (csi_seen.set(), 0)[1]
             iq.return_value._run.side_effect = lambda **k: (iq_seen.set(), 0)[1]
             with Pool("a") as owner:
@@ -445,7 +462,7 @@ class ProcessingTests(unittest.TestCase):
 
         stopped = threading.Event()
         with Pool("a") as owner:
-            receiver = owner._receivers["wifi"] = Mock()
+            receiver = owner._endpoints["wifi"] = Mock()
 
             def callback(**kwargs):
                 owner.stop_processing()
@@ -462,21 +479,25 @@ class ProcessingTests(unittest.TestCase):
         import numpy as np
 
         with Pool("a") as owner:
-            owner._receivers["wifi"] = Mock()
-            owner._receivers["iq_rx"] = Mock()
+            from types import MethodType
+            from espargos import ClusterAssembler
+
+            for name in ("wifi", "iq_rx"):
+                endpoint = owner._endpoints[name] = Mock(boards=owner.boards)
+                endpoint._sensor_modes_read = MethodType(ClusterAssembler._sensor_modes_read, endpoint)
             a, b = owner.select(sensors=[0, 1]), owner.select(sensors=[1, 2])
             a.configure(mode="wifi")
             b.configure(mode="iq_tx")
             self.assertEqual(owner.boards[0].iq.config["modes"][:3], ["wifi", "iq_tx", "iq_tx"])
-            self.assertEqual(owner._receivers["wifi"]._expected.reshape(-1).tolist(), [True, False, False, True, True, True, True, True])
-            self.assertFalse(np.any(owner._receivers["iq_rx"]._expected))
+            self.assertEqual(owner._endpoints["wifi"]._expected.reshape(-1).tolist(), [True, False, False, True, True, True, True, True])
+            self.assertFalse(np.any(owner._endpoints["iq_rx"]._expected))
 
     def test_mixed_roles_dispatch_wifi_and_tx_calibration(self):
         from espargos import Calibration
 
         with Pool(["a", "b"]) as owner:
             owner.boards[1].iq.config["modes"][1] = "iq_tx"
-            owner._receivers["iq_rx"] = Mock(boards=owner.boards)
+            owner._endpoints["iq_rx"] = Mock(boards=owner.boards)
             with patch("espargos.iq.calibration.orchestration.calibrate", return_value=Calibration()) as iq, patch("espargos.wifi.native.scoped_calibration.calibrate", return_value=Calibration()) as wifi:
                 owner.select(sensors=[Sensor("a", 0), Sensor("b", 1)]).calibrate(iq_tx={"method": "monitor"})
                 self.assertEqual(iq.call_args.kwargs["scope"].sensors, {Sensor("b", 1)})
@@ -487,7 +508,7 @@ class ProcessingTests(unittest.TestCase):
 
         with Pool("a") as owner:
             owner.boards[0].iq.config["modes"][0] = "iq_rx"
-            iq = owner._receivers["iq_rx"] = Mock(boards=owner.boards)
+            iq = owner._endpoints["iq_rx"] = Mock(boards=owner.boards)
             with patch("espargos.wifi.native.scoped_calibration.calibrate", return_value=Calibration()) as wifi, patch("espargos.iq.calibration.orchestration.snapshot", return_value=Calibration()):
                 owner.calibrate()
             self.assertEqual(iq._sync.call_args.kwargs["scope"].sensors, {Sensor("a", 0)})
@@ -498,7 +519,7 @@ class ProcessingTests(unittest.TestCase):
 
         with Pool(["a", "b"]) as owner:
             owner.boards[1].iq.config["modes"] = ["iq_rx"] * 8
-            iq = owner._receivers["iq_rx"] = Mock(boards=owner.boards)
+            iq = owner._endpoints["iq_rx"] = Mock(boards=owner.boards)
 
             def wifi(receiver, **kwargs):
                 self.assertEqual(iq._sync.call_args.kwargs["scope"].active, [1])
@@ -526,3 +547,16 @@ class ProcessingTests(unittest.TestCase):
             receiver._expected[:] = False
             self.assertFalse(receiver._complete(cluster))
             receiver._close()
+
+
+class ModeWriteTest(unittest.TestCase):
+    def test_modes_are_written_to_the_board_and_not_with_the_iq_settings(self):
+        with patch("espargos.pool.Board", FakeBoard), Pool(["a"]) as pool:
+            board = pool.boards[0]
+            pool.select(sensors=[1, 5]).configure(mode="iq_rx", frequency_hz=2.44e9)
+            self.assertEqual(board.mode_writes, [{1: "iq_rx", 5: "iq_rx"}])
+            for write in board.iq.writes:
+                self.assertNotIn("modes", write)
+                self.assertFalse(any("mode" in row for row in write.get("receivers", ())))
+            # The receivers are tuned before their sensors enter the mode.
+            self.assertEqual([row["antid"] for row in board.iq.writes[0]["receivers"]], [1, 5])

@@ -141,7 +141,7 @@ class ReferenceSessionTests(unittest.TestCase):
             host="test",
             revision=EspargosOne(),
             control=control,
-            _resources=LegacyControllerResources(control),
+            api=LegacyControllerResources(control),
             wifi_rx=SimpleNamespace(get_config=lambda: {"calib-source": source}),
             iq=SimpleNamespace(
                 get_config=lambda: dict(config, modes=["iq_rx"] * 8),
@@ -249,15 +249,20 @@ class ReferenceSessionTests(unittest.TestCase):
         self.assertEqual(observe(0, IQ_SYNC_INFO_GRID_SYNCED | 2), 0)
 
     def test_iq_api_version_compatibility(self):
+        from espargos import Pool, get_mode
         from espargos.board import EspargosAPIVersionError
-        from espargos.iq.capability import IQCapability
 
-        for major in (4, 5, 6):
-            IQCapability(SimpleNamespace(api_version=(major, 0)))
+        self.assertEqual((get_mode("iq_rx").min_api, get_mode("iq_tx").min_api, get_mode("ble").min_api), (4, 4, 5))
         for major in (2, 3):
             with self.subTest(major=major):
+                board = SimpleNamespace(host="old", api_version=(major, 0), sensor_modes=lambda: ("wifi",) * 8)
+                pool = Pool(["old"])
+                pool.boards, pool._opened = [board], True
+                # Neither the endpoint nor a switch to the mode reaches the board.
                 with self.assertRaisesRegex(EspargosAPIVersionError, "API 4 or later"):
-                    IQCapability(SimpleNamespace(api_version=(major, 0)))
+                    pool.iq_rx
+                with self.assertRaisesRegex(EspargosAPIVersionError, "API 4 or later"):
+                    pool.configure(mode="iq_rx")
 
 
 if __name__ == "__main__":

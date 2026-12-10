@@ -69,7 +69,7 @@ class CalibrationTests(unittest.TestCase):
         from espargos.pool import SensorSelection
 
         config = dict(modes=["iq_rx"] * 8, adc_decimation=1, receivers=[dict(rf_freq_hz=2.4e9)] * 8)
-        board = SimpleNamespace(host="array", api_version=(4, 4), iq=SimpleNamespace(get_config=lambda: config))
+        board = SimpleNamespace(host="array", api_version=(4, 4), iq=SimpleNamespace(get_config=lambda: config), sensor_modes=lambda: tuple(config["modes"]))
         owner = connected_pool([board])
         owner._read_clocks = Mock()
         owner._phase_delay_calibration = self.result

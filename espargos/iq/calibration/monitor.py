@@ -19,6 +19,8 @@ from .monitor_fit import measure
 from espargos.sensor_calibration import compute_reference_path_delays
 from .reference import _map
 from . import tx_settings
+from .reference_monitor import ReferenceMonitor
+from espargos.iq import control as iq_control
 
 
 def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=None, timeout=10.0, scope=None):
@@ -78,7 +80,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
     monitored_boards = list(dict.fromkeys([boards[i] for i in scope.active] + [pool.master_board]))
     monitors = {b: _rpc(b, "iq/monitor") for b in monitored_boards}
     status = TXStatus(boards)
-    monitor = pool._owner._open_monitor(pool.master_board)
+    monitor = ReferenceMonitor(pool.master_board)
     prepared = set()
     success = False
     phase_error = delay_error = 0.0
@@ -232,7 +234,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
                 if bi in prepared:
                     _waveform(b, {"type": "restore", "samples": length, "antennas": targets[bi]}, timeout, wait=status.wait)
                 tx_settings.restore_tx(b, saved_tx[bi], calibration=corrections[bi] if success else saved_tx[bi]["calibration"])
-                b.iq.set_config({**{k: saved_rx[bi][k] for k in ("modes", "rf_switch", "adc_decimation", "trigger")}, "receivers": [saved_rx[bi]["receivers"][a] for a in scope.ids[bi]]})
+                iq_control.set_config(b, {**{k: saved_rx[bi][k] for k in ("modes", "rf_switch", "adc_decimation", "trigger")}, "receivers": [saved_rx[bi]["receivers"][a] for a in scope.ids[bi]]})
                 if success and targets[bi]:
                     restored = _rpc(b, "iq/tx")
                     if any(restored["sensors"][a]["epoch"] != epochs[bi, a] or restored["sensors"][a]["boot_id"] != saved_tx[bi]["sensors"][a]["boot_id"] for a in targets[bi]):
@@ -240,7 +242,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
             except Exception as error:
                 errors.append(f"{b.host}: {error}")
         try:
-            pool.master_board.iq.set_reference()
+            iq_control.set_reference(pool.master_board)
         except Exception as error:
             errors.append(str(error))
         for b, c in monitors.items():

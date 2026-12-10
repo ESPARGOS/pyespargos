@@ -197,7 +197,7 @@ class SignalTests(unittest.TestCase):
         tx = transmitter()
         tx.uploaded = {}
         tx.boards[0].control = Mock()
-        tx.boards[0]._resources = LegacyControllerResources(tx.boards[0].control)
+        tx.boards[0].api = LegacyControllerResources(tx.boards[0].control)
         tx._wait_generation = Mock()
         first = IQSamples(np.ones(1024, complex) * 0.25)._words
         second = IQSamples(np.ones(1024, complex) * 0.5j)._words

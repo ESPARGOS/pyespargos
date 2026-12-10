@@ -13,6 +13,8 @@ import logging
 import threading
 import time
 
+import numpy as np
+
 from espargos import board
 from .buffer import ReceiverBuffer, BufferPolicy
 from espargos import constants
@@ -44,7 +46,7 @@ class ClusterAssembler(ABC):
         self._run_lock = threading.Lock()
         self._cluster_lock = threading.Lock()
         self._cluster_caches: dict[str, dict[Hashable, SensorCluster]] = {}
-        self._sensor_message_subscriptions: list[tuple[board.BoardCapability, board.SensorMessageSubscription]] = []
+        self._sensor_message_subscriptions: list[tuple[board.Board, board.SensorMessageSubscription]] = []
         self._cluster_collisions_since_warning = 0
         self._last_cluster_collision_warning: float | None = None
         self._cluster_callbacks: list[Subscription] = []
@@ -54,16 +56,18 @@ class ClusterAssembler(ABC):
     def _subscribe_sensor_messages(
         self,
         board_index: int,
-        capability: board.BoardCapability,
-        subscribe: Callable[[Callable[[sensor.SensorMessage], None]], board.SensorMessageSubscription],
+        packet_type,
+        *,
+        accept: Callable[[sensor.SensorMessage], bool] | None = None,
     ) -> None:
-        """Subscribe one decoded message type and enqueue it for this pool."""
+        """Queue one board's messages of a packet class for processing, optionally only those that ``accept`` passes."""
 
         def enqueue(sensor_message: sensor.SensorMessage):
-            self._input_queue.put_nowait((board_index, sensor_message))
+            if accept is None or accept(sensor_message):
+                self._input_queue.put_nowait((board_index, sensor_message))
 
-        subscription = subscribe(enqueue)
-        self._sensor_message_subscriptions.append((capability, subscription))
+        source = self.boards[board_index]
+        self._sensor_message_subscriptions.append((source, source.subscribe(packet_type, enqueue)))
 
     def _close(self):
         """Detach this receiver from its boards without stopping the boards."""
@@ -73,8 +77,8 @@ class ClusterAssembler(ABC):
             self._cluster_callbacks.clear()
         subscriptions = self._sensor_message_subscriptions
         self._sensor_message_subscriptions = []
-        for capability, subscription in subscriptions:
-            capability.unsubscribe(subscription)
+        for source, subscription in subscriptions:
+            source.unsubscribe(subscription)
 
     def configure_buffering(self, policy: BufferPolicy):
         """Set pending-report retention without changing hardware or callbacks."""
@@ -88,6 +92,14 @@ class ClusterAssembler(ABC):
     def buffer_stats(self):
         """Snapshot pending reports, overflow loss, age expiry and high watermark."""
         return self._input_queue.stats
+
+    def _sensor_modes_read(self, sensor_mode, tables):
+        """Record which sensors are in this endpoint's mode, from each board's mode table."""
+        expected = np.zeros((len(self.boards), 2, 4), dtype=bool)
+        for i, (board_obj, table) in enumerate(zip(self.boards, tables)):
+            for sensor_index, mode in enumerate(table):
+                expected[i, *board_obj.revision.sensor_index_to_row_col(sensor_index)] = mode == sensor_mode
+        self._expected = expected
 
     def modes_changed(self, board_index, before, after):
         """Notify a receiver after an attempted sensor-role change.

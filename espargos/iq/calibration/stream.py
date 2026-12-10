@@ -8,6 +8,7 @@ import numpy as np
 from espargos.iq.rx.packet import IQ_CHUNK_SAMPLE_WORDS, IQ_SYNC_INFO_GRID_SYNCED, IQ_SYNC_INFO_FIRE_TIME_VALID, IQ_SYNC_INFO_SEQ_MASK
 from espargos.iq.rx.stream import IQStreamCluster, IQStreamPacket
 from .tone import TONE_MAX_HZ, TONE_MIN_HZ
+from espargos.iq import control as iq_control
 
 
 def _reference_index(receiver, scope):
@@ -17,7 +18,7 @@ def _reference_index(receiver, scope):
 
 
 def _observe(receiver, scope, center, rate, timeout, count, extract, description):
-    configs = {i: receiver.boards[i].iq.get_config() for i in scope.active}
+    configs = {i: iq_control.get_config(receiver.boards[i]) for i in scope.active}
     frames = []
     wake = threading.Event()
     epoch = origin = None
@@ -67,7 +68,7 @@ def _observe(receiver, scope, center, rate, timeout, count, extract, description
 
 
 def _tone(receiver, scope, center, offset, rate, backoff, timeout):
-    receiver.master_board.iq.set_reference("cw", center + offset, backoff)
+    iq_control.set_reference(receiver.master_board, "cw", center + offset, backoff)
     reference = _reference_index(receiver, scope)
     n = IQStreamPacket.SAMPLE_COUNT if rate <= 100000 else IQ_CHUNK_SAMPLE_WORDS
     bins = np.fft.fftfreq(n, 1 / rate)
@@ -157,7 +158,7 @@ def _measure_noise(receiver, scope, center, rate, timeout, bandwidth_fraction=1.
     reference = _reference_index(receiver, scope)
     trials = []
     for offset in offsets:
-        receiver.master_board.iq.set_reference("iq", int(center + offset), backoff)
+        iq_control.set_reference(receiver.master_board, "iq", int(center + offset), backoff)
         frames, epoch, origin = _observe(receiver, scope, center, rate, timeout, 200, lambda x: x, "noise reference")
         # Discard the reference transition and any buffered samples preceding it.
         try:
@@ -198,7 +199,7 @@ def measure_bluetooth(receiver, scope, configs, center, rate, timeout, attempt, 
                 selected.update(gain_mode="manual", rx_gain=gain_override)
             receivers.append(selected)
             prefer_noise |= selected["gain_mode"] == "expert" or (selected["gain_mode"] == "manual" and selected["rx_gain"] >= 30)
-        receiver.boards[board].iq.set_config({"receivers": receivers})
+        iq_control.set_config(receiver.boards[board], {"receivers": receivers})
 
     # A raw capture covers the analog passband. Independent broadband probes
     # avoid the compression seen with a CW even at modest receiver gains.

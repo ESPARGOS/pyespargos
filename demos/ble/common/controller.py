@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import logging
 from PyQt6 import QtCore
+from espargos.ble import control as ble_control
 
 
 class BLEController(QtCore.QObject):
@@ -118,7 +119,7 @@ class BLEController(QtCore.QObject):
             indices = range(len(self.pool.boards)) if self.board_index is None else [self.board_index]
             for i in indices:
                 board = self.pool.boards[i]
-                self._saved[i] = (board.get_controller_mode(), board.iq.get_config()["modes"], board.ble.get_config())
+                self._saved[i] = (board.get_controller_mode(), board.sensor_modes(), ble_control.get_config(board))
             ESPARGOSBluetoothApplication.request_mode(self.pool, boards=[self.pool.boards[i] for i in indices])
             self.receiver = self.pool.ble
             if self.buffering is not None:
@@ -225,7 +226,7 @@ class BLEController(QtCore.QObject):
                 errors.append(error)
         for i, (controller, modes, config) in self._saved.items():
             board = self.pool.boards[i]
-            for restore in (lambda: board.ble.set_config({k: config[k] for k in board.ble.CONFIG_KEYS if k in config}), lambda: board.iq.set_config({"modes": modes}), lambda: board.set_controller_mode(controller)):
+            for restore in (lambda: ble_control.set_config(board, {k: config[k] for k in ble_control.CONFIG_KEYS if k in config}), lambda: board.set_sensor_modes(dict(enumerate(modes))), lambda: board.set_controller_mode(controller)):
                 try:
                     restore()
                 except Exception as error:
@@ -235,7 +236,7 @@ class BLEController(QtCore.QObject):
         if self._saved:
             self._saved.clear()
             try:
-                self.pool._refresh_receivers()
+                self.pool._refresh_endpoints()
             except Exception as error:
                 errors.append(error)
         if self._saved_buffer_policy is not None:

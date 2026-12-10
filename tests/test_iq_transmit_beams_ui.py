@@ -21,7 +21,7 @@ class TransmitBeamUITests(unittest.TestCase):
         self.control.data.update(connected=True, authorized=True)
         self.control.session = Mock()
         self.control._apply_signals = Mock()
-        self.control.pool.configure_monitor = Mock()
+        self.control.pool._references[self.control.pool.clock_groups[0]] = Mock()
         self.control.session.states = []
         self.control.session.authorized.return_value = [True]
         self.control.pool.calibrate = self.control.session.calibrate
@@ -211,7 +211,7 @@ class AsyncTransmitTests(unittest.TestCase):
         session = Mock(closed=False)
         c.session = session
         c._apply_signals = Mock()
-        c.pool._tx = session
+        c.pool._endpoints["iq_tx"] = session
         session.states = []
         c.steering_cleared = True
         dispatched = []
@@ -240,7 +240,7 @@ class AsyncTransmitTests(unittest.TestCase):
             while not closed and time.monotonic() < deadline:
                 QTest.qWait(10)
             self.assertTrue(closed)
-            session.close.assert_called_once()
+            session._close.assert_called_once()
         finally:
             c.timer.stop()
             c.poll.stop()

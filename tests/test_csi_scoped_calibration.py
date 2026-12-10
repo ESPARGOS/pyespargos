@@ -109,7 +109,7 @@ class ScopedCSITests(unittest.TestCase):
 
     def fake_pool(self):
         b = Mock()
-        b._resources = LegacyControllerResources(b.control)
+        b.api = LegacyControllerResources(b.control)
         b.host = "a"
         b.api_version = (5, 0)
         b.revision.sensor_index_to_row_col = lambda a: divmod(a, 4)

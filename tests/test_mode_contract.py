@@ -8,9 +8,11 @@ import espargos
 from espargos import Mode, register_mode, registered_modes, get_mode
 from espargos.delivery.cluster import SensorCluster
 from espargos.delivery.subscriptions import ClusterSource
+from conftest import make_mode
 
 BUILT_IN = ("iq_rx", "iq_tx", "wifi", "ble", "wifi_iq")
 RECEIVING = ("iq_rx", "wifi", "ble", "wifi_iq")
+ENDPOINTS = {"iq_rx": espargos.IQReceiver, "wifi": espargos.WiFiTransceiver, "ble": espargos.BLEReceiver, "wifi_iq": espargos.WiFiIQReceiver}
 FREE_FUNCTIONS = {"iq_rx": "espargos.iq", "wifi": "espargos.wifi", "ble": "espargos.ble", "wifi_iq": "espargos.wifi.iq"}
 
 
@@ -20,8 +22,8 @@ def test_built_in_modes_are_registered_in_calibration_order():
 
 @pytest.mark.parametrize("name", BUILT_IN)
 def test_mode_has_settings_in_both_directions(name):
-    mode = get_mode(name)
-    assert callable(mode.configure) and callable(mode.configuration)
+    mode = type(get_mode(name))
+    assert mode.plan is not Mode.plan and mode.read is not Mode.read
 
 
 @pytest.mark.parametrize("name", BUILT_IN)
@@ -33,7 +35,7 @@ def test_every_built_in_mode_is_calibrated_by_one_planner(name):
 
 @pytest.mark.parametrize("name", RECEIVING)
 def test_receiver_surface(name):
-    receiver = get_mode(name).receiver
+    receiver = ENDPOINTS[name]
     assert hasattr(espargos.Pool, name), "the handle is named after the mode"
     for method in ("apply_calibration", "reference_id"):
         parameters = inspect.signature(getattr(receiver, method)).parameters
@@ -60,13 +62,13 @@ def test_captures_share_identity_attributes():
 
 
 def test_registration_is_idempotent_and_exclusive():
-    mode = Mode("test_contract_mode", configure=lambda context, settings: None)
+    mode = make_mode("test_contract_mode")
     assert register_mode(mode) is mode
     assert register_mode(mode) is mode
     with pytest.raises(ValueError, match="already registered"):
-        register_mode(Mode("test_contract_mode", configure=lambda context, settings: None))
+        register_mode(make_mode("test_contract_mode"))
     with pytest.raises(ValueError):
-        Mode("_private")
+        make_mode("_private")
     with pytest.raises(TypeError):
         register_mode("wifi")
 

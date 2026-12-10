@@ -107,6 +107,19 @@ class LegacyControllerResources:
     def upload(self, data):
         return self.control.fetch("upload_iq_tx_waveform", data)
 
+    # These controllers keep the sensor modes in their IQ control state.
+    def sensor_modes(self):
+        return tuple(self.control.get_json("get_iq_control")["modes"])
+
+    def set_sensor_modes(self, modes):
+        table = list(self.sensor_modes())
+        for a, mode in modes.items():
+            table[a] = mode
+        self.control.post_json("set_iq_control", {"modes": table})
+
+    def applied_sensor_modes(self):
+        return tuple(row.get("applied_mode") for row in self.control.get_json("get_iq_tx")["sensors"])
+
     def wifi_field(self, field):
         value = self.control.get_json("get_" + self._wifi_fields[field])
         if field == "csi" and "lltf_8bit_mode" not in value and "lltf_bit_mode" in value:

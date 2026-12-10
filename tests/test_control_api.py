@@ -62,3 +62,39 @@ class ControlResourcesTest(unittest.TestCase):
         self.control.post_json.assert_not_called()
         legacy.write_radio("iq/rx", {"adc_decimation": 2})
         self.control.post_json.assert_called_once_with("set_iq_control", {"adc_decimation": 2})
+
+
+class SensorModeTableTest(unittest.TestCase):
+    """The sensor modes have their own controller resource and do not travel with the IQ settings."""
+
+    def test_current_controllers_use_the_roles_resource(self):
+        control = Mock()
+        control.get_json.return_value = {"modes": ["wifi"] * 7 + ["iq_rx"], "sensors": []}
+        control.post_json.return_value = "ok"
+        api = ControllerResources(control)
+        self.assertEqual(api.sensor_modes(), ("wifi",) * 7 + ("iq_rx",))
+        control.get_json.assert_called_once_with("api/v6/roles/sensors")
+        api.set_sensor_modes({5: "ble", 1: "iq_tx"})
+        control.post_json.assert_called_once_with("api/v6/roles/sensors", {"sensors": [{"antid": 1, "mode": "iq_tx"}, {"antid": 5, "mode": "ble"}]})
+
+    def test_older_controllers_keep_the_table_in_their_iq_state(self):
+        control = Mock()
+        control.get_json.return_value = {"modes": ["wifi"] * 8}
+        api = LegacyControllerResources(control)
+        api.set_sensor_modes({3: "iq_rx"})
+        control.post_json.assert_called_once_with("set_iq_control", {"modes": ["wifi"] * 3 + ["iq_rx"] + ["wifi"] * 4})
+
+    def test_board_accepts_one_mode_for_all_sensors_and_guards_old_firmware(self):
+        from espargos.board import Board, EspargosAPIVersionError
+
+        board = Board.__new__(Board)
+        board.api_version = (6, 0)
+        board.api = Mock()
+        board.set_sensor_modes("ble", timeout=None)
+        board.api.set_sensor_modes.assert_called_once_with(dict.fromkeys(range(8), "ble"))
+        with self.assertRaises(ValueError):
+            board.set_sensor_modes({8: "wifi"})
+        board.api_version = (3, 0)
+        self.assertEqual(board.sensor_modes(), ("wifi",) * 8)
+        with self.assertRaises(EspargosAPIVersionError):
+            board.set_sensor_modes({0: "iq_rx"})

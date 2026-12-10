@@ -263,6 +263,8 @@ assert ctypes.sizeof(WiFiPacketRxControlV3) == 64
 
 
 class CSIPacket:
+    TYPE_HEADER = CSI_TYPE_HEADER
+
     def __init__(self, buf=None):
         # Imported lazily to keep packet framing independent while avoiding a
         # module cycle: compression reconstruction uses the structures and

@@ -3,6 +3,7 @@
 import numpy as np
 
 from espargos.calibration import Sensor
+from espargos.iq import control as iq_control
 
 
 class CalibrationScope:
@@ -33,9 +34,9 @@ class CalibrationScope:
             if settings:
                 payload["receivers"] = [dict(antid=a, **settings) for a in self.ids[bi]]
             if mode is not None:
-                modes = self.boards[bi].iq.get_config()["modes"]
-                payload["modes"] = self.modes(bi, modes)
-            self.boards[bi].iq.set_config(payload)
+                # The measurement enters its mode together with its tuning, so no sensor runs with the settings of another one.
+                payload["modes"] = self.modes(bi, iq_control.get_config(self.boards[bi])["modes"])
+            iq_control.set_config(self.boards[bi], payload)
 
     def has_grid(self, configs):
         """Whether every selected receiver still has a boot-matched grid anchor."""

@@ -52,7 +52,7 @@ def record(kind, time_us=10000, *, missing=0):
 
 @pytest.mark.parametrize("split", ["native", "metadata first", "waveform first"])
 def test_csi_backlog_from_two_receivers(split):
-    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock())
+    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock(), subscribe=Mock(), unsubscribe=Mock())
     receiver = WiFiIQReceiver(connected_pool([board]))
     expected = receiver._expected[0]
     expected[:] = False
@@ -81,7 +81,7 @@ def test_csi_backlog_from_two_receivers(split):
 
 
 def test_delayed_datagram_after_reboot_and_generation_wrap():
-    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock())
+    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock(), subscribe=Mock(), unsubscribe=Mock())
     receiver = WiFiIQReceiver(connected_pool([board]))
 
     def deliver(clock, generation, time_us):
@@ -110,7 +110,7 @@ def _publish_reference(receiver, cluster, gain=30.0):
 
 @pytest.mark.parametrize("changed", ["generation", "clock_epoch", "receiver_epoch"])
 def test_stream_reports_invalidate_calibration(changed):
-    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock())
+    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock(), subscribe=Mock(), unsubscribe=Mock())
     receiver = WiFiIQReceiver(connected_pool([board]))
     first = WiFiIQPacket(record(b"WFN2"))
     _, _, cluster = receiver._add_sensor_message(0, SensorMessage(1, 0, first))
@@ -129,7 +129,7 @@ def test_reference_sequence_groups_reports_despite_uart_clock_offset():
     from dataclasses import replace
     from espargos.wifi.iq.receiver import _Frame
 
-    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock())
+    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock(), subscribe=Mock(), unsubscribe=Mock())
     receiver = WiFiIQReceiver(connected_pool([board]))
     frame = _Frame(0, 1, 2432000000, 4, 1, MAC.hex(), 32, 36, bytes(24))
     first = frame, 10000, None, 0
@@ -244,7 +244,7 @@ def test_barker_channel_and_symbols_from_recorded_cck_packet():
     with np.load(FIXTURE.with_name("wifi_cck_iq.npz")) as fixture:
         raw = fixture["native_rate7"]
     decoded = wifi(raw)
-    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock())
+    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock(), subscribe=Mock(), unsubscribe=Mock())
     rx = WiFiIQReceiver(connected_pool([board]))
     backlog = CSIBacklog(rx.measurements, delivery="first", fields=["lltf", "dsss", "iq_packets"], apply_calibration=False, accept_when=lambda c: c.completion.sum() == 2)
     # Remove one SYNC symbol from the second antenna's training window and
@@ -295,7 +295,7 @@ def test_reference_generation_for_another_board_keeps_the_clock_masters_calibrat
     from espargos.wifi.iq.receiver import _state
 
     generations = {"master": 5, "other": 7}
-    boards = [SimpleNamespace(host=host, revision=EspargosOne(), wifi_iq=Mock()) for host in generations]
+    boards = [SimpleNamespace(host=host, revision=EspargosOne(), wifi_iq=Mock(), subscribe=Mock(), unsubscribe=Mock()) for host in generations]
     for board in boards:
         board.wifi_iq.get_config.side_effect = lambda host=board.host: {"generation": generations[host], "clock_epoch": 501}
     receiver = WiFiIQReceiver(connected_pool(boards))

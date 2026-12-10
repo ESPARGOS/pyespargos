@@ -8,7 +8,9 @@ from espargos.delivery.subscriptions import ClusterSource
 from espargos.delivery.assembler import ClusterAssembler
 from espargos.calibration import Sensor, CalibrationError, Calibration
 from .cluster import BLECluster
+from .packet import BLEPacket
 from .association import packet_candidates
+from espargos.ble import control as ble_control
 
 __all__ = ["BLEReceiver", "BLECalibrationError"]
 
@@ -52,8 +54,7 @@ class BLEReceiver(ClusterAssembler):
         self.dropped = 0
         try:
             for b, board in enumerate(self.boards):
-                capability = board.ble
-                self._subscribe_sensor_messages(b, capability, capability.subscribe_packets)
+                self._subscribe_sensor_messages(b, BLEPacket)
         except Exception:
             self._close()
             raise
@@ -211,16 +212,16 @@ class BLEReceiver(ClusterAssembler):
             for b in board_indices:
                 with self._state_lock:
                     board = self.boards[b]
-                    previous = board.ble.get_config()
+                    previous = ble_control.get_config(board)
                     store = self._owner.calibrations
                     retained = store.snapshot.select(sensors=self._board_sensors(b), mode="ble")
                     self._invalidate_board(b)
-                    state = board.ble.set_config(config)
-                    preserved = all(previous.get(k) == state.get(k) for k in board.ble.CONFIG_KEYS if k not in ("rf_switch", "rx_gain", "gain_mode", "decimation"))
+                    state = ble_control.set_config(board, config)
+                    preserved = all(previous.get(k) == state.get(k) for k in ble_control.CONFIG_KEYS if k not in ("rf_switch", "rx_gain", "gain_mode", "decimation"))
                     if previous.get("gain_mode") != state.get("gain_mode") and "expert" in (previous.get("gain_mode"), state.get("gain_mode")):
                         preserved = False
                     if retained.groups and preserved:
-                        settings = board.ble.packet_settings(state)
+                        settings = ble_control.packet_settings(state)
                         groups = []
                         for group in retained.groups:
                             corrections = []

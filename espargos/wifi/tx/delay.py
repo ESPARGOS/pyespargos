@@ -9,6 +9,7 @@ from espargos.iq.calibration.tx_rx_delay import TxRxDelayCalibration
 from espargos.sensor_calibration import compute_reference_path_delays
 from espargos.wifi.processing import get_frequencies_lltf
 from .schedule import correct_csi_tx_timestamps
+from espargos.wifi.tx import control as wifi_tx_control
 
 _PACKETS = 8
 _SLOT_S = 0.004
@@ -78,7 +79,7 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
     selection = owner.select(sensors=sensors)
     previous = selection.configuration(per_sensor=True)
     involved = [b for b in boards if any(a.host == b.host for a in sensors)]
-    saved_tx = {b: b.wifi_tx.get_config() for b in involved}
+    saved_tx = {b: wifi_tx_control.get_config(b) for b in involved}
     period_s = max(0.1, _SLOT_S * len(transmitters) + 0.02)
     clusters = []
     subscription = receiver.measurements.subscribe(
@@ -113,7 +114,7 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
             owner.select(sensors=transmitters).stop_transmission()
         finally:
             for b, config in saved_tx.items():
-                b.wifi_tx.set_config({k: config[k] for k in ("active_by_antid", "start_by_antid", "period_by_antid", "mac_by_antid", "rfswitch_state", "tx_power", "tx_phymode", "tx_rate") if k in config})
+                wifi_tx_control.set_config(b, {k: config[k] for k in ("active_by_antid", "start_by_antid", "period_by_antid", "mac_by_antid", "rfswitch_state", "tx_power", "tx_phymode", "tx_rate") if k in config})
             feeds = {}
             for a, settings in previous.items():
                 feeds.setdefault(settings["feed"], []).append(a)

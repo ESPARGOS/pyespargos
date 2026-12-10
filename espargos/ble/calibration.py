@@ -10,6 +10,7 @@ from .packet import channel_frequency
 from .iq import align_packet_iq, channel_response
 from espargos.calibration import CalibrationGroup, CalibrationState, Sensor, SensorCorrection
 from espargos.sensor_calibration import compute_reference_path_delays
+from espargos.ble import control as ble_control
 
 _STATES = {}
 
@@ -66,7 +67,7 @@ def calibrate(receiver, board_index, samples, timeout, reference_address, sensor
         raise ValueError("Calibration requires at least two samples and a positive timeout")
     board = receiver.boards[board_index]
     with receiver._control_lock, ExitStack() as restore:
-        config = board.ble.get_config()
+        config = ble_control.get_config(board)
         if config["phy"] not in ("LE1M", "LE2M"):
             raise BLECalibrationError("BLE phase calibration requires LE1M or LE2M")
         expected = selected_receivers(receiver, board_index, sensors)
@@ -141,7 +142,7 @@ def calibrate(receiver, board_index, samples, timeout, reference_address, sensor
         try:
             with receiver._state_lock:
                 receiver._invalidate_board(board_index)
-                state = board.ble.set_config(probe)
+                state = ble_control.set_config(board, probe)
                 generation = state["generation"]
                 receiver._generations[board_index] = generation
                 receiver._epochs = {k: v for k, v in receiver._epochs.items() if k[0] != board_index}
@@ -164,13 +165,13 @@ def calibrate(receiver, board_index, samples, timeout, reference_address, sensor
             handle.close()
             with receiver._state_lock:
                 receiver._invalidate_board(board_index)
-                restored = board.ble.set_config({key: config[key] for key in probe})
+                restored = ble_control.set_config(board, {key: config[key] for key in probe})
                 receiver._generations[board_index] = restored["generation"]
                 receiver._epochs = {k: v for k, v in receiver._epochs.items() if k[0] != board_index}
         if (restored["channel"], restored["phy"]) != (state["channel"], state["phy"]):
             raise BLECalibrationError("BLE receiver tuning changed during calibration")
         restore.close()
-        settings = board.ble.packet_settings(restored)
+        settings = ble_control.packet_settings(restored)
         frequency = channel_frequency(config["channel"])
         paths = compute_reference_path_delays(receiver.boards)
         clock = receiver._owner._clock_by_host[board.host]

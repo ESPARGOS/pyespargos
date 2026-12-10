@@ -95,18 +95,8 @@ class WiFiTransceiver(ClusterAssembler):
         }
 
         for board_index, board_obj in enumerate(self.boards):
-            wifi_rx = board_obj.wifi_rx
-            wifi_tx = board_obj.wifi_tx
-            self._subscribe_sensor_messages(
-                board_index,
-                wifi_rx,
-                wifi_rx.subscribe_csi,
-            )
-            self._subscribe_sensor_messages(
-                board_index,
-                wifi_tx,
-                wifi_tx.subscribe_reports,
-            )
+            self._subscribe_sensor_messages(board_index, csi_packet.CSIPacket)
+            self._subscribe_sensor_messages(board_index, wifi_tx_packet.WiFiTxReportPacket)
 
         self._calibration: csi_calibration.CSICalibration | None = None
         self._sensor_identities = [[Sensor(b.host, a) for a in range(8)] for b in self.boards]

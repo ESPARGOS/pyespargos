@@ -31,8 +31,9 @@ from espargos.iq.calibration import tone as iq_tone
 from .accum_cluster import IQAccumCluster
 from .stream import IQ_RX_STREAM_RATES, IQStreamCluster, IQStreamPacket, receive_sample_rate
 from .cluster import CHUNK_SAMPLES, IQCluster
-from .packet import DECIM_TO_FS, IQ_SYNC_INFO_GRID_SYNCED, IQAccumPacket
+from .packet import DECIM_TO_FS, IQ_CHUNK_FLAG_REFERENCE, IQ_CHUNK_FLAG_REFERENCE_READY, IQ_SYNC_INFO_GRID_SYNCED, IQAccumPacket, IQChunkPacket
 from .signal_capture import IQSignalAssembler, IQSignalCluster
+from espargos.iq import control as iq_control
 
 __all__ = ["DECIM_TO_FS", "IQCalibrationError", "IQReceiver", "SENSOR_COUNT", "iq_receiver_config"]
 
@@ -99,7 +100,7 @@ class _BoardSignalTransport:
 
         for attempt in range(3):
             try:
-                self.board.iq.acknowledge_signal_capture(int(generation), int(capture_id))
+                iq_control.acknowledge_signal_capture(self.board, int(generation), int(capture_id))
                 self._signal_pending_ack = None
                 return True
             except Exception as error:
@@ -192,20 +193,17 @@ class _BoardSignalTransport:
         genuinely wedged barrier stalled forever.
         """
 
-        board_iq = self.board.iq
-        get_config = getattr(board_iq, "get_config", None)
         for attempt in range(3):
             try:
-                if get_config is not None:
-                    config = get_config()
-                    trigger = config.get("trigger", {})
-                    if config.get("mode") != "iq" or trigger.get("mode") != "signal" or not trigger.get("antennas"):
-                        self._logger.info(
-                            "Signal rearm (%s) skipped: array no longer in Signal mode",
-                            context,
-                        )
-                        return False
-                board_iq.rearm_signal_capture()
+                config = iq_control.get_config(self.board)
+                trigger = config.get("trigger", {})
+                if config.get("mode") != "iq" or trigger.get("mode") != "signal" or not trigger.get("antennas"):
+                    self._logger.info(
+                        "Signal rearm (%s) skipped: array no longer in Signal mode",
+                        context,
+                    )
+                    return False
+                iq_control.rearm_signal_capture(self.board)
                 return True
             except Exception as error:
                 if attempt == 2:
@@ -254,7 +252,7 @@ class _BoardSignalTransport:
 
     def _signal_watchdog_check(self, quiet):
         try:
-            config = self.board.iq.get_config()
+            config = iq_control.get_config(self.board)
         except Exception:
             return
         trigger = config.get("trigger", {})
@@ -370,10 +368,10 @@ class IQReceiver(ClusterAssembler):
         self._reference_sequence = time.monotonic_ns() & 0xFFFFFFFF
 
         for board_index, board_obj in enumerate(self.boards):
-            iq = board_obj.iq
-            self._subscribe_sensor_messages(board_index, iq, iq.subscribe_stream)
-            self._subscribe_sensor_messages(board_index, iq, iq.subscribe_chunks)
-            self._subscribe_sensor_messages(board_index, iq, iq.subscribe_accumulations)
+            self._subscribe_sensor_messages(board_index, IQStreamPacket)
+            # Reference snapshots belong to the calibration, which subscribes to them itself.
+            self._subscribe_sensor_messages(board_index, IQChunkPacket, accept=lambda message: not message.payload.flags & (IQ_CHUNK_FLAG_REFERENCE | IQ_CHUNK_FLAG_REFERENCE_READY))
+            self._subscribe_sensor_messages(board_index, IQAccumPacket)
 
         self._signal_transports = [_BoardSignalTransport(self, board, i) for i, board in enumerate(self.boards)]
 
@@ -412,7 +410,7 @@ class IQReceiver(ClusterAssembler):
         generations = np.unique(np.asarray(capture.config_generation, dtype=np.uint32))
         if generations.size != 1:
             raise ValueError("Signal capture has inconsistent configuration generations")
-        capture.board.iq.acknowledge_signal_capture(int(generations[0]), int(capture.capture_id))
+        iq_control.acknowledge_signal_capture(capture.board, int(generations[0]), int(capture.capture_id))
 
     def _expire_cluster_caches(self):
         super()._expire_cluster_caches()
@@ -726,7 +724,7 @@ class IQReceiver(ClusterAssembler):
         from espargos.iq.calibration.scope import CalibrationScope
 
         scope = scope or CalibrationScope(self)
-        configs = [b.iq.get_config() for b in self.boards]
+        configs = [iq_control.get_config(b) for b in self.boards]
         preserve_grid = scope.check_sync(configs)
         # Separate boards can have independently established local grids.
         # Only reuse a local grid for a single board, or a required subgroup.
@@ -763,7 +761,7 @@ class IQReceiver(ClusterAssembler):
                     if keep_bluetooth_epoch and attempt == 0:
                         seqs = None
                     elif preserve_grid or (warm_grid and attempt == 0):
-                        self.master_board.iq.set_reference("iq", timing_center, iq_reference.REFERENCE_BACKOFF)
+                        iq_control.set_reference(self.master_board, "iq", timing_center, iq_reference.REFERENCE_BACKOFF)
                         scope.apply_rx({"trigger": {"mode": "interval", "interval_chunks": 8192, "burst_chunks": 4}})
                         seqs = None
                     else:

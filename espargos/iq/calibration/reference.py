@@ -9,6 +9,8 @@ import numpy as np
 
 from espargos.board import EspargosHTTPStatusError
 from espargos.iq.rx.packet import IQChunkPacket, IQ_CHUNK_TYPE_HEADER, IQ_CHUNK_FLAG_REFERENCE, IQ_CHUNK_FLAG_REFERENCE_READY
+from espargos.wifi.native import control as wifi_control
+from espargos.iq import control as iq_control
 
 REFERENCE = IQ_CHUNK_FLAG_REFERENCE
 READY = IQ_CHUNK_FLAG_REFERENCE_READY
@@ -94,7 +96,7 @@ def relative_lag(samples, reference, expected_lag=None):
 def reference_gain(pool, gain):
     if gain is not None:
         return gain
-    external = pool.master_board.wifi_rx.get_config()["calib-source"] != 0
+    external = wifi_control.get_config(pool.master_board)["calib-source"] != 0
     return REFERENCE_EXTERNAL_RX_GAIN if external else REFERENCE_RX_GAIN
 
 
@@ -104,22 +106,22 @@ def reference_session(pool, center_hz=None, rx_gain=None, scope=None, keep_bluet
         raise RuntimeError("Synchronization or calibration is already running")
     try:
         board = pool.master_board
-        previous_mode = board._resources.read("roles/controller")
+        previous_mode = board.api.read("roles/controller")
         with ExitStack() as cleanup:
             if previous_mode["mode"] != "iq":
-                board._resources.post("roles/controller", {"mode": "iq"})
-                cleanup.callback(board._resources.post, "roles/controller", previous_mode)
+                board.api.post("roles/controller", {"mode": "iq"})
+                cleanup.callback(board.api.post, "roles/controller", previous_mode)
             else:
-                monitor = board._resources.read("iq/monitor")
+                monitor = board.api.read("iq/monitor")
                 if monitor["enabled"]:
-                    board._resources.post("iq/monitor", {"enabled": False})
-                    cleanup.callback(board._resources.post, "iq/monitor", {"enabled": True})
-                reference = board.iq.get_reference()
+                    board.api.post("iq/monitor", {"enabled": False})
+                    cleanup.callback(board.api.post, "iq/monitor", {"enabled": True})
+                reference = iq_control.get_reference(board)
                 if reference["mode"] != "off":
                     if reference.get("gate_open") is False:
-                        cleanup.callback(board._resources.command, "reference/iq/gate", {"open": False})
+                        cleanup.callback(board.api.command, "reference/iq/gate", {"open": False})
                     settings = {k: reference[k] for k in ("mode", "freq_khz", "backoff_qdb", "cw_tuning") if k in reference}
-                    cleanup.callback(board._resources.post, "reference/iq", settings)
+                    cleanup.callback(board.api.post, "reference/iq", settings)
             with _reference_session(pool, center_hz, rx_gain, scope, keep_bluetooth_epoch) as state:
                 yield state
     finally:
@@ -151,7 +153,7 @@ def _reference_session(pool, center_hz=None, rx_gain=None, scope=None, keep_blue
     from .scope import CalibrationScope
 
     scope = scope or CalibrationScope(pool)
-    saved = _map(lambda b: b.iq.get_config(), pool.boards)
+    saved = _map(lambda b: iq_control.get_config(b), pool.boards)
     bi, a = scope.pairs[0]
     center = int(center_hz or saved[bi]["receivers"][a]["rf_freq_hz"])
     from espargos.iq.rx.stream import receive_sample_rate
@@ -178,7 +180,7 @@ def _reference_session(pool, center_hz=None, rx_gain=None, scope=None, keep_blue
                 _rpc(board, "iq/tx", {"muted": True})
                 muted_by_session.append(board)
             _wait(board, lambda state: all(not x["enabled"] or abs(x["applied_amplitude"]) < 1e-8 for x in state["sensors"]), 3)
-        pool.master_board.iq.set_reference()
+        iq_control.set_reference(pool.master_board)
         if keep_bluetooth_epoch:
             # The independent pilot measurements below require synchronized
             # samples. Reuse the live PLL and ADC until a new grid is needed.
@@ -189,7 +191,7 @@ def _reference_session(pool, center_hz=None, rx_gain=None, scope=None, keep_blue
         yield center, fs
     finally:
         try:
-            pool.master_board.iq.set_reference()
+            iq_control.set_reference(pool.master_board)
         finally:
             errors = []
 
@@ -204,7 +206,7 @@ def _reference_session(pool, center_hz=None, rx_gain=None, scope=None, keep_blue
                 if center_hz is not None:
                     restore["receivers"] = [dict(r, rf_freq_hz=center) for r in restore["receivers"]]
                 try:
-                    board.iq.set_config(restore)
+                    iq_control.set_config(board, restore)
                 except Exception as error:
                     errors.append(error)
 
@@ -239,10 +241,10 @@ def acquire_grid(pool, center, timeout=3.0, scope=None):
     try:
         for bi in scope.active:
             board = pool.boards[bi]
-            bandwidth = board.iq.get_config().get("filter_bw_mhz", 0)
+            bandwidth = iq_control.get_config(board).get("filter_bw_mhz", 0)
             if 0 < bandwidth < 40:
                 changed.append((board, bandwidth))
-                board.iq.set_config({"filter_bw_mhz": 40})
+                iq_control.set_config(board, {"filter_bw_mhz": 40})
         try:
             return _acquire_grid(pool, center, timeout, scope)
         except _ReferenceOnsetMismatch as error:
@@ -255,7 +257,7 @@ def acquire_grid(pool, center, timeout=3.0, scope=None):
         errors = []
         for board, bandwidth in changed:
             try:
-                board.iq.set_config({"filter_bw_mhz": bandwidth})
+                iq_control.set_config(board, {"filter_bw_mhz": bandwidth})
             except Exception as error:
                 errors.append(error)
         if errors:
@@ -306,14 +308,14 @@ def _acquire_grid(pool, center, timeout=3.0, scope=None, *, threshold=REFERENCE_
         for bi in scope.active:
             board = pool.boards[bi]
             subscriptions.append((board, board.subscribe_sensor_messages(IQ_CHUNK_TYPE_HEADER, lambda m, bi=bi: receive(bi, m))))
-        pool.master_board.iq.set_reference("iq", center, REFERENCE_BACKOFF)
-        pool.master_board._resources.command("reference/iq/gate", {"open": False})
+        iq_control.set_reference(pool.master_board, "iq", center, REFERENCE_BACKOFF)
+        pool.master_board.api.command("reference/iq/gate", {"open": False})
         scope.apply_rx({"adc_decimation": 1, "trigger": {"mode": "reference", "threshold": threshold}})
-        configs = dict(zip(scope.active, _map(lambda i: pool.boards[i].iq.get_config(), scope.active)))
+        configs = dict(zip(scope.active, _map(lambda i: iq_control.get_config(pool.boards[i]), scope.active)))
         generations = {i: cfg["config_generation"] for i, cfg in configs.items()}
         wait(lambda: all(ready.get((bi, a)) == generations[bi] for bi, a in scope.pairs), "quiet REF readiness")
-        boots = {i: pool.boards[i].iq.get_rx_status()["boot_ids"] for i, cfg in configs.items() if cfg.get("format_version", 0) >= 4}
-        pool.master_board._resources.command("reference/iq/gate", {"open": True})
+        boots = {i: iq_control.get_rx_status(pool.boards[i])["boot_ids"] for i, cfg in configs.items() if cfg.get("format_version", 0) >= 4}
+        pool.master_board.api.command("reference/iq/gate", {"open": True})
         wait(lambda: all(len(snapshots.get(((bi, a), generations[bi]), {})) == 4 for bi, a in scope.pairs), "reference onset snapshots")
         ref_bi, ref_a = scope.pairs[0]
         ref_packets = snapshots[((ref_bi, ref_a), generations[ref_bi])]
@@ -339,7 +341,7 @@ def _acquire_grid(pool, center, timeout=3.0, scope=None, *, threshold=REFERENCE_
             i, values = pair
             expected = {"boot_ids": boots[i]} if i in boots else {}
             try:
-                pool.boards[i].iq.set_sync_anchor(values, seq=pool._reference_sequence, **expected)
+                iq_control.set_sync_anchor(pool.boards[i], values, seq=pool._reference_sequence, **expected)
             except EspargosHTTPStatusError as error:
                 if error.status != 409:
                     raise
@@ -353,7 +355,7 @@ def _acquire_grid(pool, center, timeout=3.0, scope=None, *, threshold=REFERENCE_
     finally:
         # Restore reference routing even when acquisition or transport fails.
         try:
-            pool.master_board._resources.command("reference/iq/gate", {"open": True})
+            pool.master_board.api.command("reference/iq/gate", {"open": True})
         finally:
             for board, handle in subscriptions:
                 board.unsubscribe_sensor_messages(handle)
@@ -365,7 +367,7 @@ def collect(pool, count=16, timeout=3.0, seqs=None, mask=None):
     clusters = []
     rejected = dict(configuration=0, weak=0, clipped=0, sync=0)
     event = threading.Event()
-    generations = np.array(_map(lambda b: b.iq.get_config()["config_generation"], pool.boards))[:, None, None]
+    generations = np.array(_map(lambda b: iq_control.get_config(b)["config_generation"], pool.boards))[:, None, None]
 
     def cb(c):
         if event.is_set():

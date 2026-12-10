@@ -1,10 +1,9 @@
 """WiFi packet IQ capture, channel estimation and array reception."""
 
 from .packet import WiFiIQPacket, gain_normalized_csi
-from .capability import WiFiIQCapability
 from .receiver import WiFiIQCluster, WiFiIQReceiver
 
-__all__ = ["WiFiIQPacket", "WiFiIQCapability", "WiFiIQCluster", "WiFiIQReceiver", "apply_calibration", "gain_normalized_csi"]
+__all__ = ["WiFiIQPacket", "WiFiIQCluster", "WiFiIQReceiver", "apply_calibration", "gain_normalized_csi"]
 
 
 def apply_calibration(capture, calibration=None, csi_format=None):

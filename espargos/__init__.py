@@ -6,7 +6,6 @@ import sys as _sys
 from . import algorithms, polarization, steering
 from .board import (
     Board,
-    BoardCapability,
     BoardControl,
     EspargosAPIVersionError,
     EspargosHTTPStatusError,
@@ -44,23 +43,19 @@ from .wifi.frames import (
     WiFiPhyRate,
     WiFiTxPower,
 )
-from .wifi.iq import WiFiIQPacket, WiFiIQCapability, WiFiIQReceiver, WiFiIQCluster
+from .wifi.iq import WiFiIQPacket, WiFiIQReceiver, WiFiIQCluster
 from .wifi.native.calibration import CSICalibration
-from .wifi.native.capability import WiFiRxCapability
 from .wifi.native.cluster import CSICluster
 from .wifi.native.packet import CSIPacket
 from .wifi.transceiver import WiFiTransceiver
-from .wifi.tx.capability import WiFiTxCapability
 from .wifi.tx.packet import WiFiTxReportPacket
 from .wifi.tx.schedule import WiFiTxConfig
 from .ble.backlog import BLEBacklog
-from .ble.capability import BLECapability
 from .ble.cluster import BLECluster
 from .ble.iq import BLEPacketIQ, BLEChannelResponse
 from .ble.packet import BLEPacket
 from .ble.processing import BLEPhase
 from .ble.receiver import BLEReceiver, BLECalibrationError
-from .iq.capability import IQCapability
 from .iq.rx.accum_cluster import IQAccumCluster
 from .iq.rx.backlog import IQBacklog
 from .iq.rx.cluster import CHUNK_SAMPLES, IQCluster
@@ -89,62 +84,17 @@ from .beamforming import DirectionEstimator, BeamformingHistory, DirectionEstima
 
 from .modes import Mode, CalibrationContext, register_mode, registered_modes, get_mode
 from .reference import Reference
-from . import configuration as _configuration
-from .iq.calibration import orchestration as _iq_calibration
-from .wifi.native import scoped_calibration as _wifi_calibration
+from .iq.mode import IQRxMode, IQTxMode
+from .wifi.mode import WiFiMode
+from .wifi.iq.mode import WiFiIQMode
+from .ble.mode import BLEMode
 
 # Registration order is calibration order: IQ first (it re-locks its sensors), then the packet modes.
-register_mode(
-    Mode(
-        "iq_rx",
-        receiver=IQReceiver,
-        configure=_configuration._iq_rx,
-        configuration=_configuration._read_iq_rx,
-        plan_calibration=_iq_calibration.plan,
-        calibrates=("iq_rx", "iq_tx"),
-        calibration_options={"iq_rx": {}, "iq_tx": {"method": "reciprocity", "path": "reference"}},
-        check_calibration_options=_iq_calibration.check_options,
-        capabilities={"iq": IQCapability},
-    )
-)
-register_mode(Mode("iq_tx", configure=_configuration._iq_tx, configuration=_configuration._read_iq_tx))
-register_mode(
-    Mode(
-        "wifi",
-        receiver=WiFiTransceiver,
-        configure=_configuration._wifi,
-        configuration=_configuration._read_wifi,
-        plan_calibration=_wifi_calibration.plan,
-        calibration_options={"wifi": {"duration": 2}},
-        check_calibration_options=_wifi_calibration.check_options,
-        capabilities={"wifi_rx": WiFiRxCapability, "wifi_tx": WiFiTxCapability},
-    )
-)
-register_mode(
-    Mode(
-        "ble",
-        receiver=BLEReceiver,
-        configure=_configuration._ble,
-        configuration=_configuration._read_ble,
-        plan_calibration=lambda context, sensors: lambda: context.pool.ble._calibrate(sensors, **context.options["ble"]),
-        calibration_options={"ble": {"samples": 8, "timeout": 8.0, "reference_address": None}},
-        capabilities={"ble": BLECapability},
-    )
-)
-register_mode(
-    Mode(
-        "wifi_iq",
-        receiver=WiFiIQReceiver,
-        configure=_configuration._wifi_iq,
-        configuration=_configuration._read_wifi_iq,
-        plan_calibration=lambda context, sensors: lambda: context.pool.wifi_iq._calibrate(sensors, **context.options["wifi_iq"]),
-        calibration_options={"wifi_iq": {"timeout": 10}},
-        capabilities={"wifi_iq": WiFiIQCapability},
-    )
-)
+for _mode in (IQRxMode(), IQTxMode(), WiFiMode(), BLEMode(), WiFiIQMode()):
+    register_mode(_mode)
 
-# The supported developer API. Other names in this module (wire constants, packet and
-# capability classes) stay importable for low-level work but may change between releases.
+# The supported developer API. Other names in this module (wire constants and packet
+# classes) stay importable for low-level work but may change between releases.
 __all__ = [
     # system
     "Pool",
@@ -270,8 +220,8 @@ def _load_addons():
     """
     Load ESPARGOS addon packages.
 
-    Addons extend pyespargos on import, e.g. by registering additional Board
-    capabilities or application modalities. Two discovery mechanisms are
+    Addons extend pyespargos on import, e.g. by registering additional sensor
+    modes or application modalities. Two discovery mechanisms are
     supported:
 
     - Addon checkouts in the ``addons/`` directory of a pyespargos repository

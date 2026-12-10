@@ -46,9 +46,8 @@ class ControllerTests(unittest.TestCase):
         board, pool, controller = self.setup_controller()
         changed = []
         controller.configChanged.connect(changed.append)
-        with patch("espargos.configuration._wait"):
-            controller.start(lambda: pool, calibrate=False)
-            self.wait_idle(controller)
+        controller.start(lambda: pool, calibrate=False)
+        self.wait_idle(controller)
         self.assertTrue(controller.ready)
         self.assertEqual(pool.ble.buffer_policy.capacity, 12)
         seed(pool.ble)
@@ -92,7 +91,7 @@ class ControllerTests(unittest.TestCase):
                 probes.append((pool.hosts.index(sensors[0].host), reference_address, master.config["rf_switch"]))
                 return Calibration()
 
-            with patch("espargos.configuration._wait"), patch.object(pool.ble, "_calibrate", side_effect=probe):
+            with patch.object(pool.ble, "_calibrate", side_effect=probe):
                 controller.start(lambda: pool)
                 self.wait_idle(controller)
             self.assertEqual(probes, [(0, None, 2), (1, None, 2)])
@@ -105,17 +104,15 @@ class ControllerTests(unittest.TestCase):
 
     def test_attached_controller_preserves_existing_processing(self):
         board, pool, controller = self.setup_controller(processing=True)
-        with patch("espargos.configuration._wait"):
-            controller.start(lambda: pool, calibrate=False)
-            self.wait_idle(controller)
+        controller.start(lambda: pool, calibrate=False)
+        self.wait_idle(controller)
         controller.close()
         self.assertTrue(pool.processing)
 
     def test_reboot_updates_calibration_state_without_camera(self):
         board, pool, controller = self.setup_controller()
-        with patch("espargos.configuration._wait"):
-            controller.start(lambda: pool, calibrate=False)
-            self.wait_idle(controller)
+        controller.start(lambda: pool, calibrate=False)
+        self.wait_idle(controller)
         seed(pool.ble)
         controller._refresh_calibration()
         notifications = []
@@ -133,7 +130,7 @@ class ControllerTests(unittest.TestCase):
     def test_start_failure_still_restores_snapshot(self):
         board, pool, controller = self.setup_controller()
         before = dict(board.config)
-        with patch("espargos.configuration._wait"), patch.object(board.ble, "set_config", side_effect=OSError("lost reply")):
+        with patch.object(board.ble, "set_config", side_effect=OSError("lost reply")):
             controller.start(lambda: pool, calibrate=False)
             self.wait_idle(controller)
         self.assertEqual(controller.status, "lost reply")

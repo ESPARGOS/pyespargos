@@ -88,7 +88,7 @@ def test_two_boards_retire_independent_events_and_retry_only_the_failed_board():
     from test_iq_signal_capture import _Revision, _payload, IQ_SIGNAL_BANK_CHUNKS
     from unittest.mock import call
 
-    boards = [SimpleNamespace(host=f"board{i}", iq=Mock(), revision=_Revision()) for i in range(2)]
+    boards = [SimpleNamespace(host=f"board{i}", iq=Mock(), revision=_Revision(), subscribe=Mock(), unsubscribe=Mock()) for i in range(2)]
     rx = IQReceiver(connected_pool(boards))
     first, second = (board.iq.acknowledge_signal_capture for board in boards)
     first.side_effect = [None] * 5 + [TimeoutError()] * 3 + [None]
@@ -130,7 +130,7 @@ def test_signal_subscriptions_select_and_acknowledge_independent_boards():
     from test_iq_signal_capture import _Revision, _cluster, IQ_SIGNAL_BANK_CHUNKS
     import numpy as np
 
-    boards = [SimpleNamespace(host=f"board{i}", iq=Mock(), revision=_Revision()) for i in range(2)]
+    boards = [SimpleNamespace(host=f"board{i}", iq=Mock(), revision=_Revision(), subscribe=Mock(), unsubscribe=Mock()) for i in range(2)]
     pool = connected_pool(boards)
     rx = IQReceiver(pool)
     all_events, selected, previews = [], [], []

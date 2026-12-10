@@ -19,7 +19,7 @@ def test_reference_readiness_and_capture_generation():
     ids = [1, 5]
     for missing in ("ready", "chunk", None):
         board = Mock(host="test-board")
-        board._resources = LegacyControllerResources(board.control)
+        board.api = LegacyControllerResources(board.control)
         pool = SimpleNamespace(boards=[board], master_board=board, _reference_sequence=7, clear_chunks=Mock(), _logger=Mock())
         scope = SimpleNamespace(active=[0], pairs=[(0, a) for a in ids], ids=[ids], apply_rx=Mock())
         board.iq.get_config.return_value = {"config_generation": gen}
@@ -61,7 +61,7 @@ class IQPoolReadyTests(unittest.TestCase):
     @staticmethod
     def _recovery_pool():
         receiver = SimpleNamespace(_logger=logging.getLogger(__name__))
-        return _BoardSignalTransport(receiver, SimpleNamespace(iq=SimpleNamespace()))
+        return _BoardSignalTransport(receiver, SimpleNamespace(iq=SimpleNamespace(get_config=lambda: {"mode": "iq", "trigger": {"mode": "signal", "antennas": [0]}})))
 
     def test_consecutive_signal_epoch_mismatches_reset_barrier_without_resync(self):
         pool = self._recovery_pool()

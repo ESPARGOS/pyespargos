@@ -38,6 +38,9 @@ def gain_normalized_csi(csi, rx_gain):
 class WiFiIQPacket:
     """One sensor report. Metadata-only records have an empty sample array."""
 
+    #: All capture and metadata record types.
+    TYPE_HEADER = tuple(int.from_bytes(tag, "little") for tag in RECORD_TYPES)
+
     def __init__(self, data):
         self.kind = data[:4]
         native = self.kind in (b"WFN1", b"WFN2")

@@ -17,6 +17,7 @@ from .protocol import Uplink
 from .control import TXStatus, _SensorTXError, _rpc, _waveform
 from .waveforms import IQSamples
 from .signals import TXSignals
+from espargos.iq import control as iq_control
 
 
 def _sensor_layout(owner, boards):
@@ -79,6 +80,19 @@ class IQTransmitter:
             except Exception as cleanup_error:
                 error.add_note(str(cleanup_error))
             raise
+
+    # The pool treats every endpoint alike: this one has no received data to process.
+    def _run(self, timeout=0):
+        return 0
+
+    def _close(self):
+        self.close()
+
+    def modes_changed(self, board_index, before, after):
+        pass
+
+    def _sensor_modes_read(self, sensor_mode, tables):
+        self.read()
 
     def _parallel(self, fn, boards=None):
         futures = []
@@ -294,12 +308,13 @@ class IQTransmitter:
         return self.read()
 
     def modes(self, modes):
+        """Mute every board and switch its sensors to the given modes, one list of eight per board."""
         if self._stream is not None and not self._stream.closed:
             raise RuntimeError("Close the stream before changing sensor modes")
 
         def apply(i, b):
-            _rpc(b, "iq/tx", {"muted": True, "modes": modes[i]})
-            self.capture.wait(b, lambda s: all(x["applied_mode"] == modes[i][a] for a, x in enumerate(s["sensors"])), 10)
+            _rpc(b, "iq/tx", {"muted": True})
+            b.set_sensor_modes(dict(enumerate(modes[i])))
 
         self._parallel(apply)
         return self.read()
@@ -318,7 +333,7 @@ class IQTransmitter:
                 for offset in range(0, samples, 1000):
                     part = words[offset : offset + 1000]
                     header = struct.pack("<IBBBB7I", 0x31585449, 3, 7, sum(1 << a for a in sensors), slot, generation, offset, samples, crc, len(part), 0xFFFFFFFF, 0xFFFFFFFF)
-                    board._resources.upload(header.ljust(68, b"\0") + part.tobytes())
+                    board.api.upload(header.ljust(68, b"\0") + part.tobytes())
                 self._wait_generation(board, generation, sensors)
                 break
             except (ConnectionError, TimeoutError, _SensorTXError) as error:
@@ -348,11 +363,12 @@ class IQTransmitter:
         # Resizing requires the replay engine to release both sample banks.
         # The applied RX role acknowledges this even when no IQ is delivered.
         try:
-            _rpc(board, "iq/tx", {"muted": True, "modes": ["iq_rx" if a in sensors else mode for a, mode in enumerate(modes)]})
+            _rpc(board, "iq/tx", {"muted": True})
+            board.set_sensor_modes(dict.fromkeys(sensors, "iq_rx"), timeout=None)
             self.capture.wait(board, lambda s: all(s["sensors"][a]["applied_mode"] == "iq_rx" and not s["sensors"][a]["enabled"] for a in sensors), 10)
             yield
         finally:
-            board.iq.set_config({"modes": modes})
+            board.set_sensor_modes({a: modes[a] for a in sensors}, timeout=None)
             self.capture.wait(board, lambda s: all(s["sensors"][a]["applied_mode"] == "iq_tx" for a in sensors), 10)
 
     @property

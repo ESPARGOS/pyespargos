@@ -24,6 +24,8 @@ def receive_sample_rate(config):
 class IQStreamPacket:
     """One sensor's consecutive complex samples, indexed on the output grid."""
 
+    TYPE_HEADER = IQ_RX_STREAM_TYPE_HEADER
+
     _HEADER = struct.Struct("<4I3QI")
     SAMPLE_COUNT = 128
 

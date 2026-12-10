@@ -10,6 +10,8 @@ import time
 
 import numpy as np
 
+from .packet import WiFiIQPacket
+
 from espargos.wifi.native.cluster import LLTFMeasurement
 from espargos.delivery.subscriptions import ClusterSource
 from espargos.hardware import gain_phase_calibration
@@ -17,6 +19,7 @@ from . import estimator
 from espargos.delivery.assembler import ClusterAssembler
 from espargos.delivery.cluster import SensorCluster
 from espargos.delivery.backlog import BacklogField
+from espargos.wifi.iq import control as wifi_iq_control
 
 
 @dataclass(frozen=True)
@@ -415,7 +418,7 @@ class WiFiIQReceiver(ClusterAssembler):
         self._calibration_reference = None
         try:
             for i, board in enumerate(self.boards):
-                self._subscribe_sensor_messages(i, board.wifi_iq, board.wifi_iq.subscribe_packets)
+                self._subscribe_sensor_messages(i, WiFiIQPacket)
         except Exception:
             self._close()
             raise
@@ -453,7 +456,7 @@ class WiFiIQReceiver(ClusterAssembler):
             return True
 
     def _apply_config(self, board_index, settings):
-        state = self.boards[board_index].wifi_iq.set_config(settings)
+        state = wifi_iq_control.set_config(self.boards[board_index], settings)
         if state.get("clock_epoch") is not None:
             self._observe_settings(board_index, state["clock_epoch"], state["generation"])
         return state
@@ -653,9 +656,8 @@ class WiFiIQReceiver(ClusterAssembler):
 
     def _apply_settings(self, settings, board_index):
         """Write radio settings and retain a compatible phase reference."""
-        radio = self.boards[board_index].wifi_iq
         with self._calibration_lock:
-            before = radio.get_config()
+            before = wifi_iq_control.get_config(self.boards[board_index])
             after = self._apply_config(board_index, settings)
             session = self._sessions.get(board_index)
             if session is not None:
@@ -696,7 +698,7 @@ class WiFiIQReceiver(ClusterAssembler):
         with self._owner._lock, self._calibration_lock:
             self._owner._read_clocks()
             # Boards whose stored reference matches their configuration before this measurement.
-            current = {b for b, session in self._sessions.items() if self.boards[b].wifi_iq.get_config()["generation"] == session.generation}
+            current = {b for b, session in self._sessions.items() if wifi_iq_control.get_config(self.boards[b])["generation"] == session.generation}
             for board_index, board in enumerate(self.boards):
                 indices = [s.index for s in sensors if s.host == board.host]
                 if not indices:
@@ -712,7 +714,7 @@ class WiFiIQReceiver(ClusterAssembler):
             # Generating the reference for another board advances the clock master's
             # configuration counter. Its receivers and its own reference are unchanged.
             for board_index in sorted(set(calibrated) | current):
-                state = self.boards[board_index].wifi_iq.get_config()
+                state = wifi_iq_control.get_config(self.boards[board_index])
                 if state["generation"] != self._sessions[board_index].generation:
                     self._observe_settings(board_index, state["clock_epoch"], state["generation"])
                     self._rebind(board_index, state["generation"])
@@ -742,7 +744,7 @@ class WiFiIQReceiver(ClusterAssembler):
 
     def _measure_reference(self, board_index, timeout, restore, sensors):
         board = self.boards[board_index]
-        config = board.wifi_iq.get_config()
+        config = wifi_iq_control.get_config(board)
         expected = selected_receivers(self, board_index, sensors)
         ids = [a for a in range(8) if expected[board.revision.sensor_index_to_row_col(a)]]
         if not ids or not self._normal_gain(config, ids):

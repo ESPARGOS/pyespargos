@@ -5,6 +5,7 @@ from espargos.calibration import Sensor, SensorCorrection, Calibration, Calibrat
 from espargos.iq.rx.stream import receive_sample_rate
 from .reference import _map
 from espargos.iq.tx.control import _rpc
+from espargos.iq import control as iq_control
 
 
 def snapshot(pool, tx_result=None, method="rx", scope=None):
@@ -12,7 +13,7 @@ def snapshot(pool, tx_result=None, method="rx", scope=None):
     from .scope import CalibrationScope
 
     scope = scope or CalibrationScope(pool)
-    configs = _map(lambda b: b.iq.get_config(), pool.boards)
+    configs = _map(lambda b: iq_control.get_config(b), pool.boards)
     states = _map(lambda b: _rpc(b, "iq/tx"), pool.boards)
     rx, tx, paths = [], [], {}
     if tx_result is not None:
@@ -106,8 +107,9 @@ def plan(context, sensors):
     method, path = context.options["iq_tx"]["method"], context.options["iq_tx"]["path"]
     selected = set(sensors)
     tx_states = [_rpc(b, "iq/tx") for b in owner.boards]
+    configs = [iq_control.get_config(b) for b in owner.boards]
     keys, rates = [], set()
-    for bi, (board, config) in enumerate(zip(owner.boards, context.configs)):
+    for bi, (board, config) in enumerate(zip(owner.boards, configs)):
         if "iq_tx" in config["modes"] and any(a.host == board.host for a in selected) and any(s.get("stream_session") or s.get("steer_active_beams") for s in tx_states[bi]["sensors"]):
             raise RuntimeError(f"{board.host}: close the TX stream writer and stop any steering sweep before calibrating")
         for a in range(8):
@@ -130,7 +132,7 @@ def plan(context, sensors):
     def measure():
         receiver = owner.iq_rx
         scope = CalibrationScope(receiver, selected)
-        scope.check_sync(context.configs)
+        scope.check_sync(configs)
         cables = owner.reference_cables
         try:
             if transmitters:
@@ -142,7 +144,7 @@ def plan(context, sensors):
             owner._forget_calibration(selected)
             raise
         measured = owner._publish_calibration(measured)
-        wifi = owner._receivers.get("wifi")
+        wifi = owner.open_endpoint("wifi")
         if wifi is not None:
             wifi.invalidate_calibration(sensors=selected)
         return measured

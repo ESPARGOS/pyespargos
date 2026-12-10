@@ -28,6 +28,8 @@ WIFI_TX_REPORT_FLAG_HAS_HW_TIMESTAMP = 1 << 0
 
 
 class WiFiTxReportPacket:
+    TYPE_HEADER = WIFI_TX_REPORT_TYPE_HEADER
+
     def __init__(self, buf=None):
         raw = bytes(buf if buf is not None else b"")
         if len(raw) < 4:

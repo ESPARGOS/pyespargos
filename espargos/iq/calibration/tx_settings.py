@@ -2,10 +2,11 @@
 
 from espargos.iq.tx.control import _rpc
 from .reference import _map
+from espargos.iq import control as iq_control
 
 
 def snapshot(boards):
-    rx = _map(lambda board: board.iq.get_config(), boards)
+    rx = _map(lambda board: iq_control.get_config(board), boards)
     tx = _map(lambda board: _rpc(board, "iq/tx"), boards)
     return rx, tx
 

@@ -72,6 +72,7 @@ def boards_for(*hosts):
     boards = [Mock(host=h) for h in hosts]
     for b in boards:
         b.revision.sensor_index_to_row_col.side_effect = lambda a: divmod(a, 4)
+        b.sensor_modes.return_value = ("wifi",) * 8
     return boards
 
 
@@ -94,7 +95,7 @@ def test_clock_change_invalidates_only_affected_measurements(caplog):
     with pytest.raises(ValueError, match="a=Master, b=Master"):
         pool.master_for(pair)
     assert "a=Master, b=Master" in caplog.text
-    with patch.object(pool, "_refresh_receivers") as acquire, pytest.raises(ValueError, match="exactly one clock source"):
+    with patch.object(pool, "_refresh_endpoints") as acquire, pytest.raises(ValueError, match="exactly one clock source"):
         pool.calibrate()
     acquire.assert_not_called()
 
@@ -157,10 +158,11 @@ def test_independent_monitors_use_their_own_controller():
     groups = [ClockGroup("a"), ClockGroup("b")]
     boards = boards_for("a", "b")
     pool = connected_pool(boards, groups)
-    with patch("espargos.pool._rpc"), patch("espargos.iq.calibration.reference_monitor.ReferenceMonitor", side_effect=lambda board: Mock(board=board)):
-        monitors = [pool.configure_monitor({}, clock_group=g) for g in groups]
+    with patch("espargos.iq.calibration.reference_monitor.ReferenceMonitor", side_effect=lambda board: Mock(board=board)):
+        references = [pool.select(boards=g.hosts).reference for g in groups]
+        monitors = [reference.configure_monitor({}) for reference in references]
         assert [m.board for m in monitors] == boards
-        pool.configure_monitor({"enabled": False}, clock_group=groups[0])
+        references[0].configure_monitor({"enabled": False})
         monitors[0].close.assert_called_once()
         monitors[1].close.assert_not_called()
         pool.close()

@@ -12,12 +12,13 @@ from espargos.calibration import Sensor, CalibrationState
 from .capture import _Captures
 from espargos.iq.tx.control import _rpc
 from espargos.iq.rx.packet import IQ_SYNC_INFO_GRID_SYNCED, IQ_SYNC_INFO_FIRE_TIME_VALID
+from espargos.iq import control as iq_control
 
 
 def refresh(owner, timeout):
     """Read sample start times and update the stored RX/TX corrections."""
     boards = owner.boards
-    configs = [b.iq.get_config() for b in boards]
+    configs = [iq_control.get_config(b) for b in boards]
     before = [_rpc(b, "iq/tx") for b in boards]
     calibration = owner._phase_delay_calibration
     known = {(c.state.sensor, c.state.direction) for g in calibration.groups for c in g.corrections}
@@ -29,8 +30,8 @@ def refresh(owner, timeout):
         generations = {}
         for bi in sorted({bi for bi, _ in receivers}):
             changed.append(bi)
-            boards[bi].iq.set_config({"trigger": {"mode": "interval", "interval_chunks": 2048, "burst_chunks": 1}})
-            generation = boards[bi].iq.get_config()["config_generation"]
+            iq_control.set_config(boards[bi], {"trigger": {"mode": "interval", "interval_chunks": 2048, "burst_chunks": 1}})
+            generation = iq_control.get_config(boards[bi])["config_generation"]
             generations.update({8 * bi + a: generation for j, a in receivers if j == bi})
         packets = capture.collect(list(generations), 256, 1, timeout, generations)
         after = [_rpc(b, "iq/tx") for b in boards]
@@ -86,7 +87,7 @@ def refresh(owner, timeout):
             return updated
 
         owner.calibrations.update(swap)
-        receiver = owner._receivers.get("iq_rx")
+        receiver = owner.open_endpoint("iq_rx")
         for group, fit in (receiver._fits.items() if receiver is not None else ()):
             if fit.model is None:
                 continue
@@ -117,7 +118,7 @@ def refresh(owner, timeout):
         errors = []
         for bi in changed:
             try:
-                boards[bi].iq.set_config({"trigger": configs[bi]["trigger"]})
+                iq_control.set_config(boards[bi], {"trigger": configs[bi]["trigger"]})
             except Exception as error:
                 errors.append(error)
         try:

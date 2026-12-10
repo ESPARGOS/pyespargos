@@ -11,6 +11,7 @@ from .tx_rx_delay import TxRxDelayCalibration
 from espargos.iq.tx.control import _rpc, _waveform
 from .pilots import pilots
 from espargos.sensor_calibration import compute_reference_path_delays
+from espargos.iq import control as iq_control
 
 _GROUP_TOLERANCE_S = 0.25 / 80e6
 
@@ -73,7 +74,7 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
     if path != "reference" and reference_delays_s is None:
         raise ValueError("Antenna-path timing requires reference_delays_s for each TX/RX pair")
     boards = owner.boards
-    configs = [b.iq.get_config() for b in boards]
+    configs = [iq_control.get_config(b) for b in boards]
     tx_states = [_rpc(b, "iq/tx") for b in boards]
     tx = [Sensor(b.host, a) for b, c in zip(boards, configs) for a, mode in enumerate(c["modes"]) if mode == "iq_tx" and Sensor(b.host, a) in sensors]
     rx = [Sensor(b.host, a) for b, c in zip(boards, configs) for a, mode in enumerate(c["modes"]) if mode == "iq_rx" and Sensor(b.host, a) in sensors]
@@ -138,13 +139,14 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
         for bi, b in enumerate(boards):
             _rpc(b, "iq/tx", {"muted": True, "steering": {"phase_deg": [0] * 8, "delay_samples": [0] * 8}})
             decimation = 1 if any(a.host == b.host for a in rx) else configs[bi]["adc_decimation"]
-            b.iq.set_config(
+            iq_control.set_config(
+                b,
                 {
                     "adc_decimation": decimation,
                     "rf_switch": routes[path],
                     "receivers": [{"antid": a.index, "rx_gain": 24, "gain_mode": "manual"} for a in rx if a.host == b.host],
                     "trigger": {"mode": "interval", "interval_chunks": 8192, "burst_chunks": burst_chunks},
-                }
+                },
             )
         for transmitter in probe_tx:
             bi = board_index[transmitter.host]
@@ -154,7 +156,7 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
             _waveform(b, {"type": "calibration", "samples": length, "amplitude": 0.25, "pilot_mask": 255, "pilot_samples": periods[transmitter][0], "antennas": [transmitter.index]}, timeout, wait=capture.wait)
             _rpc(b, "iq/tx", {"muted": False, "transmitters": [{"antid": a, "amplitude": 1 if a == transmitter.index else 0, "output": path, "rf_gain": {"a": 0, "b": 0}} for a in range(8)]})
             capture.wait(b, lambda s: abs(s["sensors"][transmitter.index]["applied_amplitude"] - 1) < 1e-6, timeout)
-            board_generations = [b.iq.get_config()["config_generation"] for b in boards]
+            board_generations = [iq_control.get_config(b)["config_generation"] for b in boards]
             generations = {i: board_generations[i // 8] for i in ids}
             # Discard buffered captures from before the pilot started.
             # The short pilot repeats without changing the replay buffer length.
@@ -234,7 +236,7 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
                     attempt(_waveform, b, {"type": "restore", "samples": tx_states[bi]["sensors"][transmitter.index]["samples"], "antennas": [transmitter.index]}, timeout, wait=capture.wait)
             keys = ("antid", "output", "amplitude", "rf_gain")
             attempt(_rpc, b, "iq/tx", {"steering": tx_states[bi]["steering"], "transmitters": [{k: s[k] for k in keys} for s in tx_states[bi]["sensors"]]})
-            attempt(b.iq.set_config, {k: configs[bi][k] for k in ("rf_switch", "receivers", "trigger", "adc_decimation")})
+            attempt(iq_control.set_config, b, {k: configs[bi][k] for k in ("rf_switch", "receivers", "trigger", "adc_decimation")})
         attempt(capture.close)
         if success and not errors:
             for b, state in zip(boards, tx_states):

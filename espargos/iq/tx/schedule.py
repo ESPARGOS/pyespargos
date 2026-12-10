@@ -46,7 +46,7 @@ def _control(board, command, mask, session, offset=0, units=0, payload=b""):
     frame += payload
     for attempt in range(2):
         try:
-            return board._resources.steering(frame)
+            return board.api.steering(frame)
         except (ConnectionError, TimeoutError, EspargosHTTPStatusError) as exc:
             if attempt or isinstance(exc, EspargosHTTPStatusError) and exc.status != 503:
                 raise

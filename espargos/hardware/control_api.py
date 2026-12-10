@@ -175,6 +175,16 @@ class ControllerResources:
     def command(self, resource, settings):
         return self.control.command("api/v6/" + resource, settings)
 
+    def sensor_modes(self):
+        return tuple(self.read("roles/sensors")["modes"])
+
+    def set_sensor_modes(self, modes):
+        self.post("roles/sensors", {"sensors": [{"antid": a, "mode": mode} for a, mode in sorted(modes.items())]})
+
+    def applied_sensor_modes(self):
+        rows = sorted(self.read("roles/sensors")["sensors"], key=lambda row: row["antid"])
+        return tuple(row.get("applied_mode") for row in rows)
+
     def upload(self, data):
         return self.control.fetch("api/v6/iq/tx/upload", data)
 

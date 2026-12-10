@@ -117,24 +117,25 @@ def test_tx_state_rejects_a_rate_change_in_progress():
 
 def test_rate_only_configuration_has_no_empty_transmitter_list(monkeypatch):
     from types import SimpleNamespace
-    from espargos import configuration
+    from espargos import get_mode
+    from espargos.iq import mode as iq_mode
 
     writes = []
-    monkeypatch.setattr(configuration, "_rpc", lambda *args: (writes.append(args), {"sample_rate_hz": 80_000_000, "sensors": [{"sample_rate_hz": 80_000_000}] * 8})[1])
-    ctx = SimpleNamespace(board=SimpleNamespace(host="board", api_version=(5, 0)), sensors=list(range(8)), before=["iq_tx"] * 8, modes=["iq_tx"] * 8, snapshot={})
-    update = configuration._iq_tx(ctx, {"sample_rate_hz": 40_000_000})
+    monkeypatch.setattr(iq_mode, "_rpc", lambda *args: (writes.append(args), {"sample_rate_hz": 80_000_000, "sensors": [{"sample_rate_hz": 80_000_000}] * 8})[1])
+    ctx = SimpleNamespace(board=SimpleNamespace(host="board", api_version=(5, 0)), sensors=list(range(8)), before=["iq_tx"] * 8, modes=["iq_tx"] * 8, shared={})
+    update = get_mode("iq_tx").plan(ctx, {"sample_rate_hz": 40_000_000})
     update.before_modes()
     assert writes[-1][2] == {"sample_rate_hz": 40_000_000, "muted": True}
     assert len(update.invalidated) == 8
-    same = configuration._iq_tx(ctx, {"sample_rate_hz": 80_000_000})
+    same = get_mode("iq_tx").plan(ctx, {"sample_rate_hz": 80_000_000})
     assert not same.invalidated
     ctx.sensors = [0, 1]
     with pytest.raises(ValueError, match="every IQ TX"):
-        configuration._iq_tx(ctx, {"sample_rate_hz": 40_000_000})
+        get_mode("iq_tx").plan(ctx, {"sample_rate_hz": 40_000_000})
     ctx.modes = ["iq_tx"] * 2 + ["iq_rx"] * 6
-    assert len(configuration._iq_tx(ctx, {"sample_rate_hz": 40_000_000}).invalidated) == 2
+    assert len(get_mode("iq_tx").plan(ctx, {"sample_rate_hz": 40_000_000}).invalidated) == 2
     with pytest.raises(ValueError, match="Unsupported"):
-        configuration._iq_tx(ctx, {"sample_rate_hz": 20_000_000})
+        get_mode("iq_tx").plan(ctx, {"sample_rate_hz": 20_000_000})
 
 
 def test_explicit_rate_on_a_mixed_version_pool():
@@ -150,7 +151,7 @@ def test_explicit_rate_on_a_mixed_version_pool():
     tx.read = Mock()
     tx._parallel = lambda fn, boards: [fn(i, b) for i, b in enumerate(tx.boards) if b in boards]
     for board in tx.boards:
-        board._resources = LegacyControllerResources(board.control, api_major=board.api_version[0])
+        board.api = LegacyControllerResources(board.control, api_major=board.api_version[0])
         board.control.post_json.return_value = "ok"
 
     with pytest.raises(EspargosAPIVersionError):
@@ -218,7 +219,7 @@ def test_half_rate_reciprocity_is_rejected_before_hardware_changes():
         return {"sensors": [{"sample_rate_hz": 40_000_000}] * 8}
 
     board.control = SimpleNamespace(get_json=get_json)
-    board._resources = LegacyControllerResources(board.control)
+    board.api = LegacyControllerResources(board.control)
     with pytest.raises(ValueError, match='"method": "monitor"'):
         reciprocity.calibrate(pool, scope=scope)
     assert calls == ["get_iq_tx"]

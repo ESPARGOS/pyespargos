@@ -17,12 +17,12 @@ def test_unplaced_master_can_supply_reference_for_an_aperture():
     boards = {name: Mock(spec=Board, host=name) for name in ("left", "right", "master")}
     for b in boards.values():
         b.api_version = (5, 0)
-        b._resources = LegacyControllerResources(Mock())
+        b.api = LegacyControllerResources(Mock())
         b.revision = Mock()
         b.revision.sensor_index_to_row_col.side_effect = lambda a: divmod(a, 4)
         b.iq, b.ble, b.wifi_iq, b.wifi_rx, b.wifi_tx = (Mock() for _ in range(5))
         b.wifi_rx.get_config.return_value = {"calib-source": 1 if b.host == "master" else 2}
-        b.iq.get_config.return_value = {"modes": ["wifi", "wifi_iq", "ble", "iq_rx", "iq_tx", "wifi", "wifi", "wifi"]}
+        b.sensor_modes.return_value = ("wifi", "wifi_iq", "ble", "iq_rx", "iq_tx", "wifi", "wifi", "wifi")
     with patch("espargos.pool.Board", side_effect=boards.__getitem__), Pool.from_config(config) as pool:
         master = boards["master"]
         assert pool.master_for(pool.clock_groups[0]) is master
@@ -33,8 +33,7 @@ def test_unplaced_master_can_supply_reference_for_an_aperture():
         for receiver, count in [(pool.wifi, 12), (pool.wifi_iq, 3), (pool.ble, 3), (pool.iq_rx, 3)]:
             assert receiver.boards == pool.boards == list(boards.values())
             assert receiver._expected.sum() == count
-        with patch("espargos.configuration._wait"):
-            pool.apertures["panel"].configure(mode="ble")
+        pool.apertures["panel"].configure(mode="ble")
         master.iq.set_config.assert_not_called()
         master.ble.set_config.assert_not_called()
     master.close.assert_called_once()
@@ -43,7 +42,7 @@ def test_unplaced_master_can_supply_reference_for_an_aperture():
 @pytest.mark.parametrize("mode", ["wifi", "wifi_iq", "ble"])
 def test_packet_master_restored_when_acquisition_fails(mode):
     board = Mock(host="master", api_version=(6, 2))
-    board._resources = LegacyControllerResources(board.control)
+    board.api = LegacyControllerResources(board.control)
     board.control.get_json.return_value = {"mode": "iq"}
     radio = board.wifi_rx if mode == "wifi" else getattr(board, mode)
     original = {"calib-mode": 1, "channel-primary": 1, "channel-secondary": 0} if mode == "wifi" else {"channel": 1, "reference_mode": 1, "rf_switch": 2, "reference_address": "02:00:00:00:00:01", "phy": "LE2M"}

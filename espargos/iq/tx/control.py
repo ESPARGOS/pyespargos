@@ -24,16 +24,16 @@ def estimated_playback_sample(sensor):
 
 def _rpc(board, path, payload=None):
     if payload is None:
-        return board._resources.read(path)
+        return board.api.read(path)
     try:
-        result = board._resources.post(path, payload)
+        result = board.api.post(path, payload)
     except EspargosHTTPStatusError as error:
         # These errors occur while serializing status, after set_iq_tx has
         # applied the settings. Read status again without repeating the write.
         if path == "iq/tx" and error.status == 503 and error.body in ("not enough memory for JSON response", "not enough memory for TX status"):
-            return board._resources.read("iq/tx")
+            return board.api.read("iq/tx")
         raise
-    return None if result == "ok" else board._resources.decode(path, json.loads(result))
+    return None if result == "ok" else board.api.decode(path, json.loads(result))
 
 
 def _wait(board, predicate, timeout, *, resource="iq/tx", poll_interval=0.03):

@@ -5,10 +5,20 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace
 from espargos import Sensor, Pool, ConfigurationUpdate
 from test_ble_api import FakeBoard, seed, calibrated, stored_settings
+from conftest import make_mode
 
 
 def generation(receiver, board_index=0):
     return stored_settings(receiver, board_index)["generation"]
+
+
+def planned_iq(board, update):
+    """The IQ settings that a planned update writes to the board."""
+    written = []
+    board.iq.set_config = written.append
+    if update.before_modes:
+        update.before_modes()
+    return written[0] if written else {}
 
 
 class ConfigurationTests(unittest.TestCase):
@@ -42,7 +52,10 @@ class ConfigurationTests(unittest.TestCase):
                 self.assertEqual(payload["transmitters"], [dict(antid=a, output="isolated") for a in range(8)])
 
     def test_iq_gain_and_analog_bandwidth_preserve_calibration(self):
-        from espargos.configuration import ConfigurationContext, _iq_rx
+        from espargos.configuration import ConfigurationContext
+        from espargos import get_mode
+
+        _iq_rx = get_mode("iq_rx").plan
 
         board = FakeBoard()
         modes = ("iq_rx",) * 8
@@ -55,11 +68,11 @@ class ConfigurationTests(unittest.TestCase):
             bluetooth_filter_steps_khz=[1200, 1220, 1250],
             trigger={"mode": "downsample", "sample_rate_hz": 16000},
         )
-        ctx = ConfigurationContext(None, board, 0, tuple(range(8)), modes, modes, snapshot)
+        ctx = ConfigurationContext(None, board, 0, tuple(range(8)), modes, modes, {"iq": snapshot})
         for options in ({"rx_gain": 46}, {"capture_path": "bluetooth"}, {"bandwidth_hz": 1.2e6}, {"sample_rate_hz": 16000}):
             update = _iq_rx(ctx, options)
             self.assertFalse(update.invalidated)
-            self.assertNotEqual(update.iq_settings.get("trigger", {}).get("mode"), "interval")
+            self.assertNotEqual(planned_iq(board, update).get("trigger", {}).get("mode"), "interval")
         self.assertTrue(_iq_rx(ctx, {"bandwidth_hz": 2.1e6}).invalidated)  # Leaves digital downsampling.
         snapshot["trigger"] = {"mode": "interval"}
         self.assertFalse(_iq_rx(ctx, {"bandwidth_hz": 1.209e6}).invalidated)
@@ -68,26 +81,30 @@ class ConfigurationTests(unittest.TestCase):
         self.assertFalse(_iq_rx(ctx, {"bandwidth_hz": 40e6}).invalidated)
 
     def test_sampling_change_and_trigger_in_one_call(self):
-        from espargos.configuration import ConfigurationContext, _iq_rx
+        from espargos.configuration import ConfigurationContext
+        from espargos import get_mode
+
+        _iq_rx = get_mode("iq_rx").plan
 
         board = FakeBoard()
         modes = ("iq_rx",) * 8
         snapshot = dict(receivers=[{"rf_freq_hz": 2440e6}] * 8, modes=modes, capture_path="bluetooth", bluetooth_sample_rate_hz=1600000, bluetooth_filter_khz=1200, adc_decimation=1, trigger={"mode": "downsample", "sample_rate_hz": 16000})
-        ctx = ConfigurationContext(None, board, 0, tuple(range(8)), modes, modes, snapshot)
+        ctx = ConfigurationContext(None, board, 0, tuple(range(8)), modes, modes, {"iq": snapshot})
         # Leaving continuous downsampling with an explicit trigger uses that trigger.
         trigger = {"mode": "interval", "burst_chunks": 2}
-        self.assertEqual(_iq_rx(ctx, {"capture_path": "wifi", "sample_rate_hz": 80e6, "trigger": trigger}).iq_settings["trigger"], trigger)
+        self.assertEqual(planned_iq(board, _iq_rx(ctx, {"capture_path": "wifi", "sample_rate_hz": 80e6, "trigger": trigger}))["trigger"], trigger)
         with self.assertRaisesRegex(ValueError, "requires a continuous downsampling sample rate"):
             _iq_rx(ctx, {"capture_path": "wifi", "sample_rate_hz": 80e6, "trigger": {"mode": "downsample", "sample_rate_hz": 16000}})
         # Entering it accepts only its own trigger.
         snapshot.update(capture_path="wifi", trigger={"mode": "interval"})
-        self.assertEqual(_iq_rx(ctx, {"sample_rate_hz": 16000, "trigger": {"mode": "downsample", "sample_rate_hz": 16000}}).iq_settings["trigger"]["mode"], "downsample")
+        self.assertEqual(planned_iq(board, _iq_rx(ctx, {"sample_rate_hz": 16000, "trigger": {"mode": "downsample", "sample_rate_hz": 16000}}))["trigger"]["mode"], "downsample")
         with self.assertRaisesRegex(ValueError, "downsample trigger"):
             _iq_rx(ctx, {"sample_rate_hz": 16000, "trigger": {"mode": "interval"}})
 
     def test_schedule_offsets_wrap_into_the_period_and_read_back(self):
         from types import SimpleNamespace
-        from espargos.configuration import ConfigurationContext, _wifi_schedule
+        from espargos.configuration import ConfigurationContext
+        from espargos.wifi.mode import _wifi_schedule
 
         board = FakeBoard()
         state = {"period_by_antid": [40000] * 8, "start_by_antid": [0] * 8, "mac_by_antid": ["00:00:00:00:00:00"] * 8, "rfswitch_state": 2}
@@ -132,11 +149,11 @@ class ConfigurationTests(unittest.TestCase):
 
         from espargos import Mode, register_mode
 
-        register_mode(Mode("test_preamble_iq", configure=plan))
+        register_mode(make_mode("test_preamble_iq", plan=plan))
         boards = [FakeBoard("a"), FakeBoard("b")]
         for board in boards:
             board.iq.set_config = lambda cfg, board=board: setattr(board, "modes", cfg["modes"])
-        with Pool(boards) as pool, patch("espargos.configuration._wait"):
+        with Pool(boards) as pool:
             rx = pool.ble
             seed(rx, 0)
             pool.configure(mode="test_preamble_iq", frequency_hz=2412e6)
@@ -149,7 +166,7 @@ class ConfigurationTests(unittest.TestCase):
         board.modes = ["iq_rx"] * 8
         board.iq.get_config = lambda: {"modes": board.modes, "receivers": [{"rf_freq_hz": 2440e6}] * 8, "adc_decimation": 4}
         board.iq.set_config = Mock(side_effect=lambda cfg: setattr(board, "modes", cfg.get("modes", board.modes)))
-        with Pool([board]) as pool, patch("espargos.configuration._wait"):
+        with Pool([board]) as pool:
             pool.configure(mode="iq_tx")
             tx = next(value["transmitters"] for path, value in board.writes if path == "set_iq_tx" and "transmitters" in value)
             self.assertTrue(all(x["amplitude"] == 0 and x["frequency_hz"] == 2440e6 for x in tx))
@@ -191,14 +208,14 @@ class ConfigurationTests(unittest.TestCase):
         board.control.command = Mock(side_effect=OSError("lost reply"))
         with Pool([board]) as pool:
             receiver = Mock()
-            pool._receivers["wifi"] = receiver
+            pool._endpoints["wifi"] = receiver
             try:
                 with self.assertRaises(OSError):
                     pool.select(sensors=[2, 5]).configure(channel=6)
                 invalidated = receiver.invalidate_calibration.call_args.kwargs["sensors"]
                 self.assertEqual(sorted(a.index for a in invalidated), [2, 5])
             finally:
-                pool._receivers.pop("wifi")
+                pool._endpoints.pop("wifi")
 
     def test_unknown_setting_names_the_mode_and_writes_nothing(self):
         board = FakeBoard()

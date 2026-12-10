@@ -5,14 +5,15 @@ import json
 from unittest.mock import Mock, patch
 from espargos.hardware.control_legacy import LegacyControllerResources
 from espargos.board import Board, BoardControl, EspargosHTTPStatusError, EspargosAPIVersionError
-from espargos.wifi.native.capability import WiFiRxCapability
+from espargos.wifi.native import control as wifi_control
+from conftest import bound_controls
 
 
 class WiFiRuntimeAPITests(unittest.TestCase):
     def test_runtime_read_and_write_never_access_defaults(self):
         board = Mock()
-        board._resources = LegacyControllerResources(board.control)
-        wifi = WiFiRxCapability(board)
+        board.api = LegacyControllerResources(board.control)
+        wifi = bound_controls(wifi_control, board)
         board.control.get_json.return_value = {"channel-primary": 8}
         self.assertEqual(wifi.get_config(), {"channel-primary": 8})
         wifi.set_config({"channel-primary": 9})
@@ -25,8 +26,8 @@ class WiFiRuntimeAPITests(unittest.TestCase):
                 for reading in (True, False):
                     with self.subTest(major=major, status=status, reading=reading):
                         board = Mock(api_version=(major, 0))
-                        board._resources = LegacyControllerResources(board.control, api_major=major)
-                        wifi = WiFiRxCapability(board)
+                        board.api = LegacyControllerResources(board.control, api_major=major)
+                        wifi = bound_controls(wifi_control, board)
                         method = board.control.get_json if reading else board.control.command
                         method.side_effect = [EspargosHTTPStatusError(status), {"channel-primary": 5}]
                         invoke = wifi.get_config if reading else lambda: wifi.set_config({"channel-primary": 6})
@@ -67,15 +68,16 @@ class WiFiRuntimeAPITests(unittest.TestCase):
                     expected = "api/v6/config/network" if negotiated == 6 else "get_netconf"
                     self.assertIn(expected, used_paths)
                     if major == 3:
+                        # Sensors of this firmware are always in WiFi mode. Neither call reaches the controller.
+                        self.assertEqual(board.sensor_modes(), ("wifi",) * 8)
                         with self.assertRaises(EspargosAPIVersionError):
-                            _ = board.iq
-                    else:
-                        self.assertIsNotNone(board.iq)
+                            board.set_sensor_modes("iq_rx")
+                        self.assertEqual([c.args[0] for c in fetch.call_args_list], used_paths)
 
     def test_transport_failure_does_not_retry_as_persistent_write(self):
         board = Mock()
-        board._resources = LegacyControllerResources(board.control)
+        board.api = LegacyControllerResources(board.control)
         board.control.command.side_effect = TimeoutError()
         with self.assertRaises(TimeoutError):
-            WiFiRxCapability(board).set_config({"channel-primary": 6})
+            bound_controls(wifi_control, board).set_config({"channel-primary": 6})
         board.control.command.assert_called_once_with("set_wifi_runtime", {"channel-primary": 6})
