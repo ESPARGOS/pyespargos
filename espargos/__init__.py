@@ -84,6 +84,7 @@ from .iq.rx.signal_capture import (
 )
 from .iq.rx.stream import IQStreamCluster, IQStreamPacket
 from .iq.tx.transmitter import IQTransmitter
+from .delays import DelayEstimator, DelayEstimate
 from .beamforming import DirectionEstimator, BeamformingHistory, DirectionEstimate, SpatialMeasurement, MeasurementAxes, fit_polarized_wave
 
 from .modes import Mode, CalibrationContext, register_mode, registered_modes, get_mode
@@ -194,6 +195,8 @@ __all__ = [
     "AperturePose",
     "AntennaOrientation",
     "DirectionEstimator",
+    "DelayEstimator",
+    "DelayEstimate",
     "DirectionEstimate",
     "BeamformingHistory",
     "SpatialMeasurement",

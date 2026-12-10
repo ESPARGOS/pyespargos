@@ -1,6 +1,7 @@
 """Plots shared by the native WiFi and WiFi IQ CSI demos."""
 
 from demos.wifi.common.application import CSIApplication, CSIBacklogMixin, SingleCSIFormatMixin
+from demos.wifi.common.delays import DelayEstimators, baseband_frequencies
 
 from espargos.hardware.sensor import RFSwitchState
 import numpy as np
@@ -9,6 +10,8 @@ import argparse
 
 import PyQt6.QtCharts
 import PyQt6.QtCore
+
+_DELAY_ESTIMATORS = DelayEstimators()
 
 
 class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
@@ -214,12 +217,19 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         oversampling = self.appconfig.get("oversampling")
 
         if display_mode in ["mvdr", "music"]:
-            if display_mode == "music":
-                superres_delays, superres_pdps = espargos.algorithms.delay_estimation.fdomain_to_tdomain_pdp_music(csi_backlog, chunksize=min(36, csi_backlog.shape[-1]))
-            else:
-                superres_delays, superres_pdps = espargos.algorithms.delay_estimation.fdomain_to_tdomain_pdp_mvdr(csi_backlog, chunksize=min(36, csi_backlog.shape[-1]))
-
-            superres_pdps_flat = np.reshape(superres_pdps, (-1, superres_pdps.shape[-1]))
+            # The delay axis uses the same taps as the time-domain view: one tap is the inverse of the bandwidth.
+            subcarriers = csi_backlog.shape[-1]
+            frequencies = baseband_frequencies(csi_key, subcarriers)
+            tap_s = 1 / (subcarriers * (frequencies[1] - frequencies[0]))
+            estimator = _DELAY_ESTIMATORS.get(csi_key, subcarriers, method="MUSIC" if display_mode == "music" else "MVDR", resolution=200, delay_range_s=(-7 * tap_s, 7 * tap_s))
+            superres_delays = estimator.delay_axis / tap_s
+            # Every packet in the backlog is one look at the paths of an antenna.
+            looks = np.moveaxis(csi_backlog, 0, -2).reshape(-1, csi_backlog.shape[0], subcarriers)
+            superres_pdps_flat = np.zeros((len(looks), len(superres_delays)))
+            for index in np.flatnonzero(valid_antennas):
+                spectrum = estimator.estimate(looks[index]).spectrum
+                if spectrum is not None:
+                    superres_pdps_flat[index] = spectrum
             superres_pdps_flat_active = superres_pdps_flat[valid_antennas]
 
             power_max = np.max(superres_pdps_flat_active)

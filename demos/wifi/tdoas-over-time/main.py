@@ -6,6 +6,7 @@ import sys
 sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 
 from demos.wifi.common.application import ESPARGOSWiFiApplication, CSIBacklogMixin, SingleCSIFormatMixin
+from demos.wifi.common.delays import DelayEstimators
 
 import numpy as np
 import espargos
@@ -14,6 +15,8 @@ import argparse
 import time
 
 import PyQt6.QtCore
+
+_DELAY_ESTIMATORS = DelayEstimators()
 
 
 class EspargosDemoTDOAOverTime(CSIBacklogMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
@@ -65,12 +68,27 @@ class EspargosDemoTDOAOverTime(CSIBacklogMixin, SingleCSIFormatMixin, ESPARGOSWi
     def sensorCount(self):
         return np.prod(self.receiver.shape) if not self.appconfig.get("average") else self.receiver.shape[0]
 
+    def _rootmusic_delays(self, csi_format, csi_backlog, per_board):
+        """Delay of the first arrival per antenna, or per board with all its antennas as looks."""
+        estimator = _DELAY_ESTIMATORS.get(csi_format, csi_backlog.shape[-1], method="Root-MUSIC")
+        # Packets are aligned in time, so every packet (and antenna) is a look at the same paths.
+        looks = np.moveaxis(csi_backlog, 0, -2)
+        if per_board:
+            looks = looks.reshape(looks.shape[0], -1, looks.shape[-1])[:, None, None]
+        delays = np.zeros(looks.shape[:3])
+        for index in np.ndindex(delays.shape):
+            # The direct path is the earlier of the two strongest arrivals.
+            found = estimator.estimate(looks[index]).delays[:2]
+            delays[index] = found.min() if len(found) else 0
+        return delays[:, 0, 0] if per_board else delays
+
     @PyQt6.QtCore.pyqtSlot()
     def update(self):
         algorithm = self.appconfig.get("algorithm")
         additional_keys = ("timestamp", "host_timestamp") if algorithm == "sensor_timestamp" else ("host_timestamp",)
-        if (result := self.get_backlog_csi(*additional_keys)) is None:
+        if (result := self.get_backlog_csi(*additional_keys, return_format=True)) is None:
             return
+        csi_format, *result = result
 
         do_average = self.appconfig.get("average")
         mean_rx_timestamp = result[-1][-1] - self.startTimestamp
@@ -93,7 +111,7 @@ class EspargosDemoTDOAOverTime(CSIBacklogMixin, SingleCSIFormatMixin, ESPARGOSWi
             csi_interp = espargos.wifi.processing.csi_interp_iterative_by_array(csi_backlog, iterations=5)
 
             if algorithm == "music":
-                tdoas_ns = espargos.algorithms.delay_estimation.estimate_toas_rootmusic(csi_backlog, per_board_average=do_average) * 1e9
+                tdoas_ns = self._rootmusic_delays(csi_format, csi_backlog, do_average) * 1e9
             elif algorithm == "unwrap":
                 phases = np.unwrap(np.angle(csi_interp), axis=-1)
                 tdoas_ns = (phases[..., -1] - phases[..., 0]) / (2 * np.pi * phases.shape[-1]) / espargos.constants.WIFI_SUBCARRIER_SPACING * 1e9
