@@ -392,6 +392,11 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
                 error.add_note(str(cleanup))
             raise
 
+        def startup_failed(reason):
+            self._startup_error = reason
+            self.progressChanged.emit()
+            self.startupErrorChanged.emit()
+
         def config_applied():
             def _init_worker():
                 try:
@@ -399,9 +404,7 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
                     self._finalize_pool_init(backlog_cb_predicate, calibrate and complete)
                 except Exception as error:
                     self.logger.exception("Array initialization failed")
-                    self._startup_error = str(error) or type(error).__name__
-                    self.progressChanged.emit()
-                    self.startupErrorChanged.emit()
+                    startup_failed(str(error) or type(error).__name__)
                     return
 
                 self.ready = True
@@ -413,6 +416,8 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         # configuration to be applied before starting the pool.
         if self.pooldrawer is not None:
             self.pooldrawer.initComplete.connect(config_applied)
+            if hasattr(self.pooldrawer, "initFailed"):
+                self.pooldrawer.initFailed.connect(lambda reason: (self.logger.error(reason), startup_failed(reason)))
         else:
             config_applied()
 

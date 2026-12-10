@@ -7,6 +7,7 @@ import copy
 import re
 
 import espargos.wifi.transceiver
+from espargos.configuration import setting_differences
 
 from demos.common.config_manager import ConfigManager
 
@@ -40,6 +41,8 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
 
     # Init complete signal
     initComplete = PyQt6.QtCore.pyqtSignal()
+    # The boards could not be read into one configuration. Carries the reason.
+    initFailed = PyQt6.QtCore.pyqtSignal(str)
     calibrationStarted = PyQt6.QtCore.pyqtSignal()
     calibrationFinished = PyQt6.QtCore.pyqtSignal(bool, str)
 
@@ -59,10 +62,15 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
 
         # Two initialization options:
         # * If force_config is given, apply those explicit settings to both UI and Pool.
+        #   They replace whatever the boards had, so the boards may disagree on them beforehand.
         # * Otherwise, read current Pool config from devices and set UI accordingly (devices are authoritative).
         # Apply later
         def apply_initial_config():
-            current_config = self._read_config_from_pool()
+            try:
+                current_config = self._read_config_from_pool(overridden=force_config)
+            except ValueError as error:
+                self.initFailed.emit(str(error))
+                return
             self.cfgman.set(current_config)
             if force_config:
                 self.cfgman.forceConfigAppApplied.connect(self.initComplete)
@@ -86,37 +94,54 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
     def configManager(self):
         return self.cfgman
 
-    def _read_board_settings(self) -> list:
-        """Read the settings of every sensor, grouped by board."""
-        settings = self.pool.configuration(per_sensor=True)
-        return [[settings[sensor] for sensor in self.pool.sensors if sensor.host == host] for host in self.pool.hosts]
+    # The UI fields that set each board setting. A setting the caller is about
+    # to override with one of them may differ between the boards.
+    _CONTROLS = {
+        "cfo_correction_hz": ("cfo_compensation", "cfo_value_hz"),
+        "csi_acquisition": ("acquire_lltf_force", "lltf_8bit_mode", "compress_csi"),
+        "gain": ("gain",),
+        "mac_filter": ("mac_filter",),
+        "channel": ("channel",),
+        "secondary_channel": ("secondary_channel",),
+    }
 
-    @staticmethod
-    def _common_setting(boards: list, key: str, what: str):
-        """Return the first sensor's value of a setting, raising if boards disagree."""
-        values = [[sensor[key] for sensor in board] for board in boards]
-        for index, value in enumerate(values[1:], 1):
-            if value != values[0]:
-                raise ValueError(f"{what}: boards 0 and {index} differ; read or configure each board explicitly")
-        return values[0][0]
-
-    def _read_config_from_pool(self) -> dict:
+    def _read_config_from_pool(self, overridden=None) -> dict:
         """
         Read device-backed configuration from Pool and map to UI fields.
         Returns a partial config dict (does not include purely-UI fields).
+
+        Sensors must agree on a setting for it to have one UI value. Settings
+        that disagree are named in the raised error with their values, except
+        those that ``overridden`` (UI fields about to be applied) replaces.
         """
         cfg_out: dict = {}
         cfg_out["gain_phase_compensation"] = self.receiver.gain_phase_compensation
-        boards = self._read_board_settings()
+        rows = self.pool.configuration(per_sensor=True)
+        first = next(iter(rows.values()))
+        conflicts, controls = [], []
+
+        def common(key, what, report=True, unused=()):
+            """The value all sensors share, or None when they disagree. Entries in ``unused`` may differ."""
+            differences = {name: where for name, where in setting_differences(rows, [key]).items() if name not in unused}
+            if not differences:
+                return first[key]
+            if report and not any(field in (overridden or {}) for field in self._CONTROLS[key]):
+                controls.extend(self._CONTROLS[key])
+                for name, where in differences.items():
+                    # Entries of a nested setting are named "setting.entry".
+                    entry = name[len(key) + 1 :]
+                    conflicts.append(f"{what} ({entry}): {where}" if entry else f"{what}: {where}")
+            return None
 
         # The pool reports either automatic correction or the fixed value in use.
-        cfo = self._common_setting(boards, "cfo_correction_hz", "CFO correction")
-        cfg_out["cfo_compensation"] = cfo == "auto"
-        if cfo != "auto":
-            cfg_out["cfo_value_hz"] = float(cfo)
+        cfo = common("cfo_correction_hz", "CFO correction")
+        if cfo is not None:
+            cfg_out["cfo_compensation"] = cfo == "auto"
+            if cfo != "auto":
+                cfg_out["cfo_value_hz"] = float(cfo)
 
         # CSI acquire config -> UI fields
-        csi_cfg = self._common_setting(boards, "csi_acquisition", "CSI acquire config")
+        csi_cfg = common("csi_acquisition", "CSI acquisition")
         if isinstance(csi_cfg, dict) and "acquire_csi_force_lltf" in csi_cfg:
             cfg_out["acquire_lltf_force"] = bool(csi_cfg["acquire_csi_force_lltf"])
         if isinstance(csi_cfg, dict) and "compress_csi" in csi_cfg:
@@ -129,13 +154,11 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
         # Gain settings -> UI fields. A board may itself contain inconsistent
         # RX/FFT enable flags even after cross-board reconciliation. Reset that
         # state to uniform AGC rather than failing drawer initialization.
-        try:
-            gain = self._common_setting(boards, "gain", "Gain settings")
+        gain = common("gain", "Gain", report=False)
+        if gain is not None:
             rx_auto = not bool(gain["rx_gain_enable"])
             fft_auto = not bool(gain["fft_scale_enable"])
-            if rx_auto != fft_auto:
-                raise ValueError("rx_gain_enable and fft_scale_enable differ")
-        except ValueError:
+        if gain is None or rx_auto != fft_auto:
             self.pool.configure(
                 gain={
                     "rx_gain_enable": False,
@@ -154,14 +177,16 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
             cfg_out["gain"] = gain_cfg
 
         # RF switch config -> UI fields. Sensors may use different inputs.
-        feeds = {sensor["feed"] for board in boards for sensor in board}
+        feeds = {row["feed"] for row in rows.values()}
         cfg_out["rf_switch"] = RF_SWITCH_FEEDS.index(feeds.pop()) if len(feeds) == 1 else -1
 
         # Pool-local reference CSI stream option -> UI fields
         cfg_out["show_reference"] = self.receiver.emit_calibration_csi
 
         # MAC filter -> UI fields
-        mf = self._common_setting(boards, "mac_filter", "MAC filter")
+        # The address of a filter that is switched off everywhere has no effect.
+        filter_off = not any(row["mac_filter"].get("enable") for row in rows.values())
+        mf = common("mac_filter", "MAC filter", unused=("mac_filter.mac",) if filter_off else ())
         if isinstance(mf, dict):
             cfg_out["mac_filter"] = {
                 "enable": bool(mf.get("enable", False)),
@@ -169,9 +194,16 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
             }
 
         # Channel fields. The drawer counts a secondary channel below the primary as 2.
-        cfg_out["channel"] = int(self._common_setting(boards, "channel", "WiFi channel"))
-        secondary = int(self._common_setting(boards, "secondary_channel", "WiFi secondary channel"))
-        cfg_out["secondary_channel"] = 2 if secondary == -1 else secondary
+        channel = common("channel", "WiFi channel")
+        if channel is not None:
+            cfg_out["channel"] = int(channel)
+        secondary = common("secondary_channel", "WiFi secondary channel")
+        if secondary is not None:
+            cfg_out["secondary_channel"] = 2 if int(secondary) == -1 else int(secondary)
+
+        if conflicts:
+            options = ", ".join(f"pool.{field}" for field in controls)
+            raise ValueError(f"The boards are configured differently. {'; '.join(conflicts)}. To make them equal, start the demo with -o <option>=<value> for: {options}")
 
         return cfg_out
 
@@ -213,13 +245,11 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
                     self.receiver.emit_calibration_csi = bool(delta["show_reference"])
 
                 if "cfo_compensation" in delta or "cfo_value_hz" in delta:
-                    # The fixed value is only stored on the boards while it is in use.
-                    current = self._common_setting(self._read_board_settings(), "cfo_correction_hz", "CFO correction")
-                    if bool(delta.get("cfo_compensation", current == "auto")):
+                    # The fixed value is only stored on the boards while it is in use, so the UI state supplies the other field.
+                    if bool(delta.get("cfo_compensation", self.cfgman.get("cfo_compensation"))):
                         self.pool.configure(cfo_correction_hz="auto")
                     else:
-                        value_hz = delta.get("cfo_value_hz", self.cfgman.get("cfo_value_hz") if current == "auto" else current)
-                        self.pool.configure(cfo_correction_hz=float(value_hz))
+                        self.pool.configure(cfo_correction_hz=float(delta.get("cfo_value_hz", self.cfgman.get("cfo_value_hz"))))
 
                 if "gain_phase_compensation" in delta:
                     enabled = bool(delta["gain_phase_compensation"])
