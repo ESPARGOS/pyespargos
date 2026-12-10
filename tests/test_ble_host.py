@@ -35,7 +35,12 @@ def test_host_decoder_interoperability():
                 cluster.add_message(0, SensorMessage(antenna << 29 | 1, antenna, BLEPacket(data)))
             assert cluster.complete
             if packet.coding:
-                from espargos.ble.calibration import BLECalibration
+                # A coded packet is captured by the LE 1M receiver, so a reference measured there covers it.
+                from types import SimpleNamespace
+                from espargos.ble.calibration import state_of
 
-                calibration = BLECalibration(None, 0, packet.generation, packet.settings, phy, {a: (packet.clock_epoch, packet.receiver_epoch) for a in range(8)})
-                assert calibration.matches(cluster)
+                reference = SimpleNamespace(channel=packet.channel, phy=phy, clock_epoch=packet.clock_epoch, receiver_epoch=packet.receiver_epoch, generation=packet.generation, settings=packet.settings)
+                cluster._hosts = ("test",)
+                states = cluster.states
+                assert len(states) == 8
+                assert all(state == state_of(sensor.host, sensor.index, reference) for sensor, state in states.items())
