@@ -1,5 +1,7 @@
 """Calibration procedure for sensors in ``ble`` mode."""
 
+import re
+
 from espargos.calibration import CalibrationProcedure
 
 __all__ = ["BLEReference"]
@@ -21,8 +23,10 @@ class BLEReference(CalibrationProcedure):
     modes = ("ble",)
 
     def __init__(self, *, samples=8, timeout=8.0, reference_address=None):
-        self.samples = self._count("samples", samples)
+        self.samples = self._count("samples", samples, 2)
         self.timeout = self._positive("timeout", timeout)
+        if reference_address is not None and (not isinstance(reference_address, str) or not re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", reference_address)):
+            raise ValueError("reference_address must be a BLE address (xx:xx:xx:xx:xx:xx)")
         self.reference_address = reference_address
 
     @property

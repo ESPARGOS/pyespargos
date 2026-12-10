@@ -36,7 +36,8 @@ def fit_phase_delay(response, offsets_hz):
     usable = np.isfinite(response) & (np.abs(response) > 0)
     if usable.sum() < 2:
         raise ValueError("A phase and delay fit needs at least two usable frequencies")
-    response, offsets_hz = response[usable], offsets_hz[usable]
+    order = np.argsort(offsets_hz[usable], kind="stable")
+    response, offsets_hz = response[usable][order], offsets_hz[usable][order]
     weight = np.abs(response)
     phase = np.unwrap(np.angle(response))
     center = np.average(offsets_hz, weights=weight)
@@ -921,13 +922,13 @@ def _state_document(s):
         host=s.sensor.host,
         index=s.sensor.index,
         mode=s.mode,
-        frequency_hz=s.frequency_hz,
-        sample_rate_hz=s.sample_rate_hz,
+        frequency_hz=_plain(s.frequency_hz),
+        sample_rate_hz=_plain(s.sample_rate_hz),
         boot_id=int(s.boot_id),
         epoch=int(s.epoch),
         settings=_plain(s.settings),
         sample_origin_ns=None if s.sample_origin_ns is None else int(s.sample_origin_ns),
-        valid_from_generation=s.valid_from_generation,
+        valid_from_generation=_plain(s.valid_from_generation),
     )
 
 

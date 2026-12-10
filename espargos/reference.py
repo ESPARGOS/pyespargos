@@ -108,6 +108,8 @@ class Reference:
                 if secondary_channel is not None or power is not None or interval_s is not None:
                     raise ValueError("secondary_channel, power and interval_s apply to WiFi reference packets")
                 if channel is not None:
+                    if packets not in _PACKET_CONTROLS:
+                        raise ValueError("The controller is in no packet mode. Pass mode= to say which reference packets the channel is for")
                     _PACKET_CONTROLS[packets].set_config(board, {"channel": channel})
         return self
 

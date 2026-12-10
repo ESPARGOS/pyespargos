@@ -257,8 +257,9 @@ class CalibrationSystem:
         def names(chains):
             return ", ".join(sorted({f"{key[1].sensor.host}/{key[1].sensor.index}" for key in chains}))
 
-        def unmeasured(chains):
-            return [key for key in chains if key not in self.delay.index]
+        def unmeasured(chains, phase=True):
+            # A chain that only a delay-only relation names has a delay, and no phase.
+            return [key for key in chains if key not in self.delay.index or (phase and key not in self.phase.index)]
 
         if level == "FR":
             if not receive:
@@ -289,10 +290,10 @@ class CalibrationSystem:
         if level in ("F-delay", "F"):
             if not receive or not transmit:
                 raise ValueError(f"{level} calibration relates transmitting and receiving sensors, and the selection has only one kind")
-            for chains, kind in ((receive, "receive"), (transmit, "transmit")):
-                if unmeasured(chains):
-                    return f"no {kind} calibration for {names(unmeasured(chains))}"
             full = level == "F"
+            for chains, kind in ((receive, "receive"), (transmit, "transmit")):
+                if unmeasured(chains, full):
+                    return f"no {kind} calibration for {names(unmeasured(chains, full))}"
             if full and not self._aligned(receive):
                 return "the receiving sensors have no common reference"
             if full and not self._aligned(transmit):
