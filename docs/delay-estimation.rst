@@ -135,10 +135,12 @@ the frequencies and the data. The estimator finds the gaps from the
 frequencies and does not move a sub-band window across them. Mark single
 missing values with NaN.
 
-Frequencies without a common spacing also work, for example Bluetooth LE
-tones from different hopping channels. Sub-bands are not available then,
-so the looks have to come from antennas or aligned packets. Bartlett, MVDR
-and MUSIC support this case.
+Frequencies without a common spacing also work, for example the tones of
+a multitone signal at irregular offsets. The transmitter has to send all of
+them without retuning, because retuning changes its phase and breaks the
+relation between the frequencies. Sub-bands are not available then, so the
+looks have to come from antennas or aligned packets. Bartlett, MVDR and
+MUSIC support this case.
 
 The functions that the estimator is built from are in
 ``espargos.algorithms.delay_estimation``, next to the direction finding
