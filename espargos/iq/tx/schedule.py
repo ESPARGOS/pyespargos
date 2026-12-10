@@ -123,10 +123,12 @@ class _Scene:
     def weights(self, signal, steering, changes):
         """Weights of all sensors of one signal for a new steering, ``{Sensor: complex}``."""
         members = self.signal_states[signal]
-        sensors = [antenna for _, antenna, _, _ in members]
+        # A beamformer's per-sensor inputs, such as a covariance, are in the order of the signal's sensors.
+        frequency = {antenna: m.frequency for _, antenna, _, m in members}
+        sensors = [a for a in signal.sensors if a in frequency]
         if not isinstance(steering, Beamformer):
             return sensor_weights(steering, sensors, None, None)
-        frequencies = np.array([m.frequency for *_, m in members], dtype=float)
+        frequencies = np.array([frequency[a] for a in sensors], dtype=float)
         return sensor_weights(steering, sensors, self.tx.signals._array(sensors), frequencies, self.tx.signals._other_targets(signal, sensors, changes))
 
     @staticmethod

@@ -257,6 +257,11 @@ class IQTxStream:
             tx.owner.calibrations.require(states, "FT")
         headers = {}
         members = [(board, a) for board, ids, _ in self.targets for a in sorted(ids)]
+        signal = getattr(self, "signal", None)
+        if signal is not None:
+            # A beamformer's per-sensor inputs, such as a covariance, are in the order of the signal's sensors.
+            order = {a: i for i, a in enumerate(signal.sensors)}
+            members.sort(key=lambda member: order.get(Sensor(member[0].host, member[1]), len(order)))
         sensors = [Sensor(board.host, a) for board, a in members]
         array = frequencies = None
         others = []
