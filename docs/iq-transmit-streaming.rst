@@ -213,6 +213,10 @@ same sensors. For a scan during streaming, start the stream first and stop
 the scan before closing the writer. Use multiples of 32 DAC samples (2 µs)
 for timed cyclic updates, scan start times and dwell times.
 
+One stream carries at most 2\ :sup:`31` samples or symbols, which is about
+18 minutes at 2 MSa/s. A write beyond that raises ``ValueError``. Open a new
+stream to continue.
+
 Single Carrier
 --------------
 
