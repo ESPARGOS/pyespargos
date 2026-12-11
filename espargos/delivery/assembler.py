@@ -25,8 +25,8 @@ __all__ = ["ClusterAssembler"]
 
 _DEFAULT_RUN_TIMEOUT = 0.005
 _CLUSTER_COLLISION_WARNING_INTERVAL = 5.0
-# A set fills one sensor report at a time and every update snapshot copies the
-# whole set. Partial updates of one set are therefore at most this far apart.
+# Minimum time between partial updates of one cluster, to limit the computation
+# spent on them. The value is a compromise, not a hardware constraint.
 _PARTIAL_UPDATE_INTERVAL = 0.02
 
 
