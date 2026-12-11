@@ -78,7 +78,7 @@ clock::
 
 Here one call calibrates all three arrays. Each array gets its own phase
 reference. See :ref:`calibration-clock-groups` for how to tell which sensors
-were calibrated together.
+share a phase reference.
 
 List each measurement board once, in the group that supplies its clock.
 With ``clock_groups=``, the order of the groups and the boards within them

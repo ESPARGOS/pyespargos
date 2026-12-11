@@ -273,7 +273,7 @@ correction or the sets of sensors that have separate references. A level that
 cannot apply to the selected sensors raises ``ValueError``, such as ``"FT"``
 for sensors that only receive. Neither call accesses the hardware.
 
-The selection need not be one that was calibrated together. The answer
+The sensors of the selection need not come from one measurement. The answer
 follows from all stored measurements that are valid for the sensors' current
 states, see :ref:`calibration-joining`. :doc:`calibration-solver` explains
 how a level is decided. A sensor that switched to another

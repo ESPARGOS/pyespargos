@@ -83,7 +83,7 @@ separate IQ RX and TX groups.
    :alt: Calibration can cover both arrays together, just three sensors, two groups at different frequencies, or separate RX and TX groups.
 
    Each color marks one group within an example. Matching colors across the
-   two arrays mean that those sensors were calibrated together. Gray sensors
+   two arrays mean that those sensors share one calibration measurement. Gray sensors
    are not covered. The examples are independent of one another.
 
 A :class:`Calibration <espargos.calibration.Calibration>` is an immutable
@@ -100,14 +100,14 @@ A correction holds a phase and a delay for one ``CalibrationState``. Use
 ``group.response(frequencies_hz, sensors)`` to evaluate it at absolute RF
 frequencies.
 
-To use several boards as one coherent array, calibrate them together against
-a common reference or connect their groups through a shared sensor. Storing
+To use several boards as one coherent array, calibrate them in one
+measurement against a common reference or connect their groups through a shared sensor. Storing
 unconnected measurements in the same object does not align them.
 
 A selection can leave out sensors that receive other signals or perform
 another role. Calibrating two selections independently gives each its own
-phase reference. To compare phases across those selections, measure them
-together or connect their references as described in :ref:`calibration-joining`.
+phase reference. To compare phases across those selections, measure them in
+one call or connect their references as described in :ref:`calibration-joining`.
 
 Groups and corrections
 ----------------------
@@ -251,7 +251,7 @@ For custom processing,
 returns one row per supplied state and one column per **absolute RF frequency
 in Hz**. Missing or stale corrections raise ``KeyError``. Mixing independent
 references for the same RX/TX role raises ``ValueError``. Process those groups
-separately, calibrate them together or connect them. This method does not read the hardware.
+separately, calibrate them in one measurement or connect them. This method does not read the hardware.
 
 For one sensor, use
 :meth:`result.correction(state) <espargos.calibration.Calibration.correction>`

@@ -337,7 +337,7 @@ Other sensors use zero delay. Scheduled steering preserves these delays.
 
 Unspecified sensors use unit weight. Each sensor applies its weight after calibration. Starting a beam with a beamformer requires valid TX
 corrections with a common reference for its sensors. Independently calibrated
-groups must be calibrated together before using them in the same beam.
+groups need one calibration that covers all their sensors before they can form a beam.
 Waveforms can still be prepared before calibration. Explicit
 :class:`Weights <espargos.steering.Weights>` leave phase alignment to the caller.
 

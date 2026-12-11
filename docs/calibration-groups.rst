@@ -146,7 +146,7 @@ sensors of both receives one coherent correction.
 
 For example, on a single-board pool with WiFi reference generation
 enabled, calibrate the two halves separately and then measure one sensor of
-each half together::
+each half in a third calibration::
 
    from espargos import Pool
 
@@ -207,5 +207,5 @@ The same solution relates the two directions. A chain of measurements can
 reach from one receive group over a shared sensor to a second receive group,
 and from there over a TX–RX link to a transmit group. ``"F-delay"`` then
 holds for the receivers of the first group and those transmitters, although
-they were never measured together. :doc:`calibration-solver` works through
+they were never part of the same measurement. :doc:`calibration-solver` works through
 exactly this case.

@@ -4,12 +4,22 @@ Calibrating an array
 The sensors of an array each add their own phase shift and delay to a
 signal. Calibration measures these offsets so that the SDK can remove
 them. Without it, phase differences between sensors say nothing about the
-direction of a signal. :doc:`calibration-methods` explains the background.
-This page shows how to measure a calibration, how to apply it and how long
-it stays valid.
+direction of a signal, and transmitting sensors cannot form a beam.
+:doc:`calibration-methods` explains the background.
 
-Calibrate sensors together before comparing their phases or steering a beam.
-For a single board, open the pool, configure the sensors and measure the reference::
+Calibration in short
+--------------------
+
+Calibrating an array takes two steps:
+
+1. Put the sensors into the mode and on the frequency you want to use, with
+   :meth:`pool.configure() <espargos.pool.SensorSelection.configure>` or, for
+   some of the sensors, ``pool.select(...).configure()``.
+2. Call :meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>`.
+   It runs every measurement that this configuration allows and gives the
+   sensors the most complete calibration they can have.
+
+For a single board that receives WiFi, this looks as follows::
 
    from espargos import Pool
 
@@ -17,16 +27,25 @@ For a single board, open the pool, configure the sensors and measure the referen
        pool.configure(mode="wifi", channel=6)
        result = pool.calibrate()
 
-The controller generates the reference packets for this measurement. Its
-internal reference generator requires transmit authorization, which you
-enable in the Settings of the controller's web interface.
+The same two steps apply to every mode and to arrays of several boards.
+Receivers are then ready for direction finding, and transmitters for
+beamforming. Calibrate again after changing the configuration, see
+:ref:`calibration-validity` for the changes that require it.
 
-For a wired kit, use ``Pool.from_config("config/aperture-kit-8x4.yml")``
-so calibration can account for the reference cables.
+Two things need to be in place before the call:
 
-This page covers measuring and applying a calibration for WiFi and IQ, the
-changes that require a new measurement, and saving calibrations. The other
-pages of this chapter go further:
+* The controller generates the reference signal for the measurement. Its
+  reference generator requires transmit authorization, which you enable in the
+  Settings of the controller's web interface.
+* For a wired kit, create the pool with
+  ``Pool.from_config("config/aperture-kit-8x4.yml")`` so that calibration can
+  account for the reference cables.
+
+Most applications need nothing more than this. The rest of this page shows
+how to apply a calibration to received WiFi and IQ data, which changes
+require a new measurement and how to save calibrations. The other pages of
+this chapter cover more advanced uses, such as measuring only part of what is
+possible:
 
 * :doc:`calibration-procedures` shows how to choose the measurements and
   their options and how to check what a calibration provides.
@@ -92,7 +111,7 @@ We can use a subset of an existing measurement without recalibrating::
 
    subset = result.select(sensors=[Sensor("192.168.1.3", a) for a in [0, 2]])
 
-WiFi receivers sharing a clock and channel can be calibrated together.
+WiFi receivers that share a clock and a channel are calibrated in one measurement.
 :meth:`Pool.from_config() <espargos.pool.Pool.from_config>` also supplies
 the cable lengths used to correct for reference propagation delays and the
 :ref:`installation residual <installation-residual>` that is added to
@@ -255,7 +274,7 @@ and keeps the others.
    * - Switch IQ RX/TX at the same frequency through the pool
      - Yes, if that sensor already has calibration for the other role (RX or TX). The pool updates the timing correction automatically.
    * - Change frequency, IQ sample rate or the number of samples in the repeating TX waveform
-     - No. Recalibrate the group you want to use together.
+     - No. Recalibrate the group whose sensors you want to combine.
    * - Switch between WiFi and IQ, or reboot
      - No. Recalibrate.
    * - Return to an earlier frequency

@@ -140,7 +140,7 @@ determined combinations:
 asks exactly these questions about the selected sensors, and
 :meth:`resolve() <espargos.calibration.Calibration.resolve>` returns the
 determined differences as corrections. Neither depends on which sensors
-were measured together, only on whether the equations connect them.
+were part of the same measurement, only on whether the equations connect them.
 
 A worked example
 ----------------

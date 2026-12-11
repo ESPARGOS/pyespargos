@@ -105,7 +105,7 @@ boards.
 .. note::
 
    Selecting the reference input on a slave does not make the master generate
-   a calibration signal. Calibrate the connected boards together through one
+   a calibration signal. Calibrate the connected boards in one call through one
    :class:`Pool <espargos.pool.Pool>` so the library controls both the source and the receivers.
 
 Check the master

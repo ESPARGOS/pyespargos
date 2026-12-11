@@ -387,7 +387,7 @@ Multiple arrays
 
 When several boards form one array, their sensors have to play
 the same source samples at the same time. Connect them to the same clock,
-then calibrate them together at the transmit frequency and rate. The shared
+then calibrate them in one call at the transmit frequency and rate. The shared
 clock keeps their sample rates in step.
 ``pool.calibrate(espargos.IQMonitor())`` measures the timing and RF phase
 differences across the selected boards. The master monitor needs an RF
