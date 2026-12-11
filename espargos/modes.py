@@ -10,7 +10,7 @@ The mode's name is the value passed to ``configure(mode=...)`` and the name of
 its endpoint on the pool.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from threading import RLock
 
 __all__ = ["Mode", "CalibrationContext", "register_mode", "registered_modes", "get_mode"]
@@ -24,12 +24,15 @@ class CalibrationContext:
     """What a calibration procedure works with.
 
     ``roles`` maps every sensor of the pool to its mode and ``clock_group``
-    is the group being calibrated.
+    is the group being calibrated. A mode whose default procedures cannot
+    calibrate a sensor in the current setup enters the sensor and the reason
+    in ``unavailable``.
     """
 
     pool: object
     roles: dict
     clock_group: object
+    unavailable: dict = field(default_factory=dict)
 
 
 class Mode:
@@ -112,8 +115,10 @@ class Mode:
         ``sensors`` are all selected sensors of the group, in any mode. Return
         :class:`CalibrationProcedure <espargos.calibration.CalibrationProcedure>`
         objects in the order to run them, for the sensors of this mode. The
-        aim is the most complete calibration the setup allows. Must not
-        change hardware.
+        aim is the most complete calibration the setup allows. For a sensor
+        that the setup does not allow to calibrate, such as a transmitter
+        without transmit authorization, set ``context.unavailable[sensor]``
+        to the reason. Must not change hardware.
         """
         return ()
 

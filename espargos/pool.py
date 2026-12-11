@@ -216,9 +216,17 @@ class SensorSelection:
                     chosen = [p for p in chosen if not p.extends] + [p for p in chosen if p.extends]
                     steps = [(procedure, procedure.members(context, sensors), procedure.extends) for procedure in chosen]
                     covered = {a for procedure, members, _ in steps if not procedure.extends for a in members}
-                    unsupported = sorted({roles[a] for a in sensors if a not in covered})
+                    unsupported = sorted({roles[a] for a in sensors if a not in covered and a not in context.unavailable})
                     if unsupported:
                         raise ValueError(f"No calibration for sensor modes {unsupported}")
+                    for reason in dict.fromkeys(context.unavailable.values()):
+                        left_out = [a for a in sensors if context.unavailable.get(a) == reason and a not in covered]
+                        if not left_out:
+                            continue
+                        names = ", ".join(f"{a.host}/{a.index}" for a in left_out)
+                        if not covered:
+                            raise ValueError(f"Cannot calibrate {names}: {reason}")
+                        logging.getLogger("pyespargos.pool").warning("Not calibrating %s: %s", names, reason)
                 plans.append((group, context, [step for step in steps if step[1]]))
             for procedure in procedures:
                 if not any(step[0] is procedure for _, _, steps in plans for step in steps):

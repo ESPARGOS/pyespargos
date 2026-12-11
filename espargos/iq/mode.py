@@ -73,6 +73,12 @@ class IQRxMode(_IQMode):
 
         receivers = [a for a in sensors if context.roles[a] == "iq_rx"]
         transmitters = [a for a in sensors if context.roles[a] == "iq_tx"]
+        # Transmit calibration sends pilots, which needs transmit authorization on every board involved.
+        refused = [board.host for board in context.pool.boards if any(a.host == board.host for a in transmitters) and not board.transmit_authorized]
+        if refused:
+            reason = f"transmission is not authorized on {', '.join(refused)}"
+            context.unavailable.update({a: reason for a in transmitters})
+            transmitters = []
         if not transmitters:
             return (IQReference(),) if receivers else ()
         # The monitor needs a path back to the master controller: one board that is its own master has it.

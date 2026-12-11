@@ -33,7 +33,7 @@ def test_every_built_in_mode_is_calibrated_by_the_default_procedures_of_one_mode
     from espargos.modes import CalibrationContext
 
     sensors = (Sensor("a", 0), Sensor("a", 1))
-    board = Mock(host="a", transmit_authorized=False)
+    board = Mock(host="a", transmit_authorized=name == "iq_tx")
     pool = Mock(boards=[board], hosts=("a",))
     context = CalibrationContext(pool, {a: name for a in sensors}, ClockGroup("a"))
     planners = []
@@ -103,3 +103,16 @@ def test_calibrate_takes_procedures_whose_options_are_checked_on_construction():
         espargos.IQReciprocity(path="cable")
     with pytest.raises(ValueError, match="known_delays_s"):
         espargos.IQTxRxLink(path="antenna_r")
+
+
+def test_default_calibration_leaves_out_transmitters_without_authorization():
+    from unittest.mock import Mock
+    from espargos import ClockGroup, Sensor
+    from espargos.modes import CalibrationContext
+
+    receiver, transmitter = Sensor("a", 0), Sensor("a", 1)
+    pool = Mock(boards=[Mock(host="a", transmit_authorized=False)], hosts=("a",))
+    context = CalibrationContext(pool, {receiver: "iq_rx", transmitter: "iq_tx"}, ClockGroup("a"))
+    procedures = get_mode("iq_rx").default_procedures(context, (receiver, transmitter)) + get_mode("iq_tx").default_procedures(context, (receiver, transmitter))
+    assert [type(p).__name__ for p in procedures] == ["IQReference"]
+    assert set(context.unavailable) == {transmitter} and "not authorized on a" in context.unavailable[transmitter]
