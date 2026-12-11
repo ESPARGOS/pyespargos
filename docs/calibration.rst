@@ -32,11 +32,13 @@ Receivers are then ready for direction finding, and transmitters for
 beamforming. Calibrate again after changing the configuration, see
 :ref:`calibration-validity` for the changes that require it.
 
-Two things need to be in place before the call:
+The controller generates the reference signal for the measurement and sends
+it to the sensors over the wired reference path. Two things are worth knowing before the
+call:
 
-* The controller generates the reference signal for the measurement. Its
-  reference generator requires transmit authorization, which you enable in the
-  Settings of the controller's web interface.
+* Calibrating receivers needs no transmit authorization. Calibrating
+  transmitters does, because they send pilots. Transmitters on a board
+  without authorization are left out of the calibration.
 * For a wired kit, create the pool with
   ``Pool.from_config("config/aperture-kit-8x4.yml")`` so that calibration can
   account for the reference cables.

@@ -15,8 +15,8 @@ Your first measurement
 
 This program receives WiFi packets on channel 6 and prints the phase at
 each sensor relative to the first one. Calibration uses reference packets
-that the controller generates. Open the controller's web interface and
-enable transmit authorization in its Settings before you run it:
+that the controller generates and sends to the sensors over the wired
+reference path:
 
 .. code-block:: python
 

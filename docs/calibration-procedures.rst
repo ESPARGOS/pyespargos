@@ -27,6 +27,7 @@ with default options:
 1. Receivers are calibrated among themselves, which gives ``FR``. This
    covers WiFi CSI, WiFi IQ, BLE and raw IQ reception.
 2. IQ transmitters are calibrated among themselves, which gives ``FT``.
+   Transmitters on a board without transmit authorization are left out.
 3. Where calibrated transmitters and receivers share a clock group, the delay
    between them is measured, which gives ``F-delay``. This step only
    involves sensors that transmit:

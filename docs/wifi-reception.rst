@@ -46,9 +46,9 @@ The following code example receives clustered CSI from one ESPARGOS device:
        while True:
            pool.run()
 
-Calibration uses reference packets from the controller, which requires
-transmit authorization. Enable it in the Settings of the controller's web
-interface.
+Calibration uses reference packets from the controller. They reach the
+sensors over the wired reference path, so receiving and calibrating need no transmit
+authorization.
 
 The example requests estimates from the legacy long training field (L-LTF)
 for all supported OFDM packet formats.
