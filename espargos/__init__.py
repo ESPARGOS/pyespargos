@@ -184,7 +184,14 @@ __uri__ = "http://github.com/ESPARGOS/pyespargos"
 
 
 class ColorFormatter(_logging.Formatter):
-    """Formatter that adds ANSI colors based on log level."""
+    """Formatter that adds ANSI colors based on log level.
+
+    ``%(tag)s`` in the format is the logger name at a fixed width of
+    ``TAG_WIDTH`` characters, so that messages line up. Longer names are
+    shortened in the middle.
+    """
+
+    TAG_WIDTH = 28
 
     RESET = "\033[0m"
     COLORS = {
@@ -200,6 +207,11 @@ class ColorFormatter(_logging.Formatter):
 
     def format(self, record):
         color = self.COLORS.get(record.levelno, self.RESET)
+        name, width = record.name, self.TAG_WIDTH
+        if len(name) > width:
+            head = (width - 1) // 2
+            name = name[:head] + "…" + name[len(name) - (width - 1 - head) :]
+        record.tag = name.ljust(width)
         msg = super().format(record)
         return f"{color}{msg}{self.RESET}"
 
@@ -211,7 +223,7 @@ class Logger:
 
     _logger = _logging.getLogger("pyespargos")
     _stderr_handler = _logging.StreamHandler(_sys.stderr)
-    _stderr_handler.setFormatter(ColorFormatter("[%(name)-20s] %(message)s"))
+    _stderr_handler.setFormatter(ColorFormatter("[%(tag)s] %(message)s"))
     _logger.addHandler(_stderr_handler)
     _logger.setLevel(level=_logging.INFO)
 
