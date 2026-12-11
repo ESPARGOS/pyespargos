@@ -17,6 +17,7 @@ import copy
 import yaml
 import logging
 
+from . import limit_math_threads
 from .config_manager import ConfigManager, deep_update
 
 
@@ -109,6 +110,7 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         argv: list[str],
         argparse_parent: argparse.ArgumentParser = None,
     ):
+        limit_math_threads()
         # Shared controls must use the same Material style as the demo shell.
         os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Material")
         super().__init__(argv)
