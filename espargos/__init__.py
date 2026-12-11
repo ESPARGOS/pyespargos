@@ -177,7 +177,7 @@ __all__ = [
     "ClusterCollisionError",
 ]
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 __title__ = "pyespargos"
 __description__ = "Python library for working with the ESPARGOS WiFi channel sounder"
 __uri__ = "http://github.com/ESPARGOS/pyespargos"

@@ -5,7 +5,7 @@ DECODERS = "external/espargos-packet-decoders"
 
 setup(
     name="pyespargos",
-    version="0.2.0",
+    version="0.3.0",
     author="Florian Euchner",
     author_email="jeija@jeija.net",
     description="Python library for working with the ESPARGOS WiFi channel sounder",
