@@ -47,7 +47,7 @@ Common.ESPARGOSApplication {
 					implicitWidth: 145
 					function isUserActive() { return pressed }
 				}
-				Label { text: periodSlider.value.toFixed(0); color: "#ffffff"; font.family: "monospace"; Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight }
+				Common.SliderReadout { slider: periodSlider; title: "Period"; unit: "ms"; widthSample: "200.0" }
 			}
 
 			Label { text: "Start [ms]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
@@ -68,7 +68,7 @@ Common.ESPARGOSApplication {
 					implicitWidth: 145
 					function isUserActive() { return pressed }
 				}
-				Label { text: startSlider.value.toFixed(1); color: "#ffffff"; font.family: "monospace"; Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight }
+				Common.SliderReadout { slider: startSlider; title: "Start"; unit: "ms"; text: startSlider.value.toFixed(1); widthSample: "200.0" }
 			}
 
 			Label { text: "Slot [ms]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
@@ -89,7 +89,7 @@ Common.ESPARGOSApplication {
 					implicitWidth: 145
 					function isUserActive() { return pressed }
 				}
-				Label { text: slotSlider.value.toFixed(1); color: "#ffffff"; font.family: "monospace"; Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight }
+				Common.SliderReadout { slider: slotSlider; title: "Slot"; unit: "ms"; text: slotSlider.value.toFixed(1); widthSample: "200.0" }
 			}
 
 			Label { text: "TX Offset Adjust [ns]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
@@ -110,7 +110,7 @@ Common.ESPARGOSApplication {
 					implicitWidth: 145
 					function isUserActive() { return pressed }
 				}
-				Label { text: Math.round(txOffsetSlider.value); color: "#ffffff"; font.family: "monospace"; Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight }
+				Common.SliderReadout { slider: txOffsetSlider; title: "TX offset adjust"; unit: "ns"; decimals: 0; widthSample: "200.0" }
 			}
 
 			Label { text: "Enable Radar"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }

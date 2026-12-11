@@ -65,7 +65,7 @@ Common.ESPARGOSApplication {
             Common.PolarizationDisplaySettings { configManager: appDrawer.configManager }
 
 			Label { text: "Azimuth pixels"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: advancedSettings.checked }
-			Slider {
+			Common.GainSlider {
 				id: resolutionAzimuth
 				property string configKey: "beamformer.resolution_azimuth"
 				property string configProp: "value"
@@ -78,13 +78,11 @@ Common.ESPARGOSApplication {
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
 				value: 64
-				ToolTip.visible: (ApplicationWindow.window ? ApplicationWindow.window.tooltipsEnabled : true) && hovered
-				ToolTip.text: "" + Math.round(value)
 				visible: advancedSettings.checked
 			}
 
 			Label { text: "Elevation pixels"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: advancedSettings.checked }
-			Slider {
+			Common.GainSlider {
 				id: resolutionElevation
 				property string configKey: "beamformer.resolution_elevation"
 				property string configProp: "value"
@@ -97,8 +95,6 @@ Common.ESPARGOSApplication {
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
 				value: 32
-				ToolTip.visible: (ApplicationWindow.window ? ApplicationWindow.window.tooltipsEnabled : true) && hovered
-				ToolTip.text: "" + Math.round(value)
 				visible: advancedSettings.checked
 			}
 
@@ -119,7 +115,7 @@ Common.ESPARGOSApplication {
 			}
 
 			Label { text: "Max Delay"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: beamformerType.hasDelay && colorizeDelay.currentIndex === 1 }
-			Slider {
+			Common.GainSlider {
 				id: maxDelay
 				property string configKey: "beamformer.max_delay"
 				property string configProp: "value"
@@ -131,8 +127,9 @@ Common.ESPARGOSApplication {
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
 				value: 0.2
 				visible: beamformerType.hasDelay && colorizeDelay.currentIndex === 1
-				ToolTip.visible: (ApplicationWindow.window ? ApplicationWindow.window.tooltipsEnabled : true) && hovered
-				ToolTip.text: "In samples. Color hue indicates relative delay up to this maximum. Current value: " + value.toFixed(2)
+				valueText: value.toFixed(2)
+				valueWidthSample: "0.00"
+				toolTipText: "In samples. Color hue indicates relative delay up to this maximum."
 			}
 
 			Label { Layout.columnSpan: 2; text: "Visualization"; color: "#9fb3c8" }
@@ -174,7 +171,7 @@ Common.ESPARGOSApplication {
 			}
 
 			Label { text: "Brightness"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: overlayMode.currentIndex === 0 && manualExposure.checked }
-			Slider {
+			Common.GainSlider {
 				id: exposureSlider
 				property string configKey: "visualization.exposure"
 				property string configProp: "value"
@@ -188,8 +185,8 @@ Common.ESPARGOSApplication {
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
 				value: 0.5
 				visible: overlayMode.currentIndex === 0 && manualExposure.checked
-				ToolTip.visible: (ApplicationWindow.window ? ApplicationWindow.window.tooltipsEnabled : true) && hovered
-				ToolTip.text: "Exposure: " + (value * 100).toFixed(0) + "%"
+				valueText: value.toFixed(2)
+				valueWidthSample: "0.00"
 			}
 
 			Loader {

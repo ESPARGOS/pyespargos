@@ -13,6 +13,11 @@ RowLayout {
     property string valueWidthSample: ""
     property string valueText: Math.round(value).toString()
     readonly property bool hovered: hover.hovered
+    // Exact entry: tapping the readout opens the keypad for the slider's own value.
+    property bool keypad: true
+    property int decimals: stepSize > 0 && stepSize < 1 ? Math.min(6, Math.ceil(-Math.log(stepSize) / Math.LN10)) : stepSize > 0 ? 0 : 2
+    property string unit: ""
+    property string title: ""
     signal edited()
     spacing: 8
     implicitWidth: 180
@@ -32,13 +37,14 @@ RowLayout {
         onPressedChanged: if (!pressed) root.edited()
         onMoved: if (!pressed) root.edited()
     }
-    Label {
-        id: readout
+    SliderReadout {
+        slider: slider
         text: root.valueText
-        TextMetrics { id: sampleMetrics; font: readout.font; text: root.valueWidthSample }
-        Layout.minimumWidth: Math.max(28, implicitWidth, sampleMetrics.advanceWidth)
-        Layout.preferredWidth: Layout.minimumWidth
-        horizontalAlignment: Text.AlignRight
-        opacity: root.enabled ? 1 : 0.5
+        keypad: root.keypad
+        decimals: root.decimals
+        unit: root.unit
+        title: root.title
+        widthSample: root.valueWidthSample
+        onEdited: root.edited()
     }
 }

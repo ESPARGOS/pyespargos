@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "../../common" as Common
 
 /* Manual CW/noise reference controls; synchronization always uses noise. */
 GridLayout {
@@ -14,15 +15,15 @@ GridLayout {
 	// IQController backend (context property provided by the application)
 	property var controller: null
 	property bool _loading: true
-	readonly property bool highBand: modeSelect.currentIndex === 1 && parseFloat(freqField.text) > 2497
+	readonly property bool highBand: modeSelect.currentIndex === 1 && freqField.value > 2497
 
 	function apply() {
 		if (_loading || !controller)
 			return
-		if (modeSelect.currentIndex === 2 && parseFloat(freqField.text) > 2640)
-			freqField.text = "2640"
+		if (modeSelect.currentIndex === 2 && freqField.value > 2640)
+			freqField.value = 2640
 		controller.reference_apply(["off", "tone", "noise"][modeSelect.currentIndex],
-		                          parseFloat(freqField.text) || 2437, attenSlider.value)
+		                          freqField.value || 2437, attenSlider.value)
 	}
 
 	function loadFromController() {
@@ -36,7 +37,7 @@ GridLayout {
 			if (t.backoff_db !== undefined) attenSlider.value = t.backoff_db
 			if (t.frequency_hz > 0)
 				// kHz resolution, trailing zeros trimmed ("2437", "2437.25")
-				freqField.text = Number((t.frequency_hz / 1e6).toFixed(3)).toString()
+				freqField.value = t.frequency_hz / 1e6
 		} catch (e) {
 			console.warn("ReftxToneSettings: could not load tone state: " + e)
 		}
@@ -70,33 +71,32 @@ GridLayout {
 	}
 
 	Label { text: "Frequency (MHz)"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-	TextField {
+	Common.NumberButton {
 		id: freqField
-		text: "2437"
+		value: 2437
+		title: "Reference frequency"
+		unit: "MHz"
+		minimum: 2310
+		maximum: modeSelect.currentIndex === 2 ? 2640 : 2680
+		decimals: 3
 		implicitWidth: 210
 		enabled: modeSelect.currentIndex !== 0
-		// locale "C": accept "2437.25" with a dot decimal separator regardless
-		// of system locale (parseFloat in apply() only understands the dot)
-		validator: DoubleValidator { bottom: 2310; top: modeSelect.currentIndex === 2 ? 2640 : 2680; decimals: 3; notation: DoubleValidator.StandardNotation; locale: "C" }
-		onEditingFinished: reftx.apply()
+		onEdited: reftx.apply()
 		ToolTip.visible: hovered
 		ToolTip.text: modeSelect.currentIndex === 2 ? "Broadband reference noise, centered at 2310–2640 MHz." : "2310–2497 MHz: exact, continuous (kHz resolution, e.g. 2437.25). 2497–2634 MHz: deterministic (hardcoded VCO-cap table, ~±2.4 MHz). 2634–2680 MHz: approximate (topmost VCO band drifts ±10+ MHz with temperature — read exact off the waterfall; nudging still moves it monotonically)."
 	}
 
 	Label { text: "TX attenuation"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-	RowLayout {
-		spacing: 14
-		Slider {
-			id: attenSlider
-			from: 0; to: 20; stepSize: 0.25; value: 7.5
-			implicitWidth: 160
-			enabled: modeSelect.currentIndex !== 0
-			onPressedChanged: if (!pressed) reftx.apply()
-		}
-		Label {
-			text: Number(attenSlider.value.toFixed(2)) + " dB"
-			color: modeSelect.currentIndex !== 0 ? "#ffffff" : "#808080"
-		}
+	Common.GainSlider {
+		id: attenSlider
+		title: "TX attenuation"
+		unit: "dB"
+		from: 0; to: 20; stepSize: 0.25; value: 7.5
+		implicitWidth: 210
+		enabled: modeSelect.currentIndex !== 0
+		valueText: Number(value.toFixed(2)) + " dB"
+		valueWidthSample: "20.25 dB"
+		onEdited: reftx.apply()
 	}
 
 	// High-band hint: the tone is deterministic but free-running; exact placement

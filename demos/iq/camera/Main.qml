@@ -62,20 +62,21 @@ Common.ESPARGOSApplication {
             RowLayout {
                 visible: limitBand.checked
                 Layout.fillWidth: true
-                component FrequencyField: TextField {
+                component FrequencyField: Common.NumberButton {
                     required property string configKey
-                    readonly property string configProp: "text"
-                    function encode(v) { return Number(v) }
-                    function decode(v) { return String(v) }
+                    readonly property string configProp: "value"
                     Layout.fillWidth: true
                     Layout.preferredWidth: 75
-                    validator: DoubleValidator { bottom: 0; notation: DoubleValidator.StandardNotation; locale: "C" }
+                    minimum: 0
+                    maximum: 10000
+                    decimals: 3
+                    unit: "MHz"
                     Component.onCompleted: drawer.configManager.register(this)
-                    onEditingFinished: if (acceptableInput) drawer.configManager.onControlChanged(this)
+                    onEdited: drawer.configManager.onControlChanged(this)
                 }
-                FrequencyField { configKey: "beamformer.band_low_mhz"; Accessible.name: "Lower frequency in MHz" }
+                FrequencyField { configKey: "beamformer.band_low_mhz"; title: "Lower frequency" }
                 Label { text: "to" }
-                FrequencyField { configKey: "beamformer.band_high_mhz"; Accessible.name: "Upper frequency in MHz" }
+                FrequencyField { configKey: "beamformer.band_high_mhz"; title: "Upper frequency" }
             }
             Label {
                 text: "Backlog"

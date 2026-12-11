@@ -36,8 +36,7 @@ try:
     assert root.property('linearScale') is False
     app._busy = False
     field = root.findChild(QtCore.QObject, 'frequencyInput')
-    field.setProperty('text', '2420')
-    QtCore.QMetaObject.invokeMethod(field, 'editingFinished')
+    QtCore.QMetaObject.invokeMethod(field, 'commit', QtCore.Q_ARG('QVariant', 2420))
     drain()
     name, value = app.commands.get_nowait()
     assert name == 'config' and value['frequency'] == 2420
@@ -54,8 +53,7 @@ try:
         assert app.commands.empty()
     field = root.findChild(QtCore.QObject, 'rangeMaximumInput')
     assert field is not None
-    field.setProperty('text', '900')
-    QtCore.QMetaObject.invokeMethod(field, 'editingFinished')
+    QtCore.QMetaObject.invokeMethod(field, 'commit', QtCore.Q_ARG('QVariant', 900))
     drain()
     name, value = app.commands.get_nowait()
     assert name == 'config' and value['range_maximum'] == 900

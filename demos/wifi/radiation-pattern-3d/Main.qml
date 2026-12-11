@@ -61,7 +61,7 @@ Common.ESPARGOSApplication {
                     ToolTip.visible: (ApplicationWindow.window ? ApplicationWindow.window.tooltipsEnabled : true) && hovered
                     ToolTip.text: "In samples. Color hue indicates relative delay up to this maximum. Current value: " + value.toFixed(2)
                 }
-                Label { text: maxDelaySlider.value.toFixed(2); color: "#ffffff"; Layout.preferredWidth: 40 }
+                Common.SliderReadout { slider: maxDelaySlider; title: "Maximum delay"; text: maxDelaySlider.value.toFixed(2); widthSample: "0.00" }
             }
 
             Label { text: "Scale"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
@@ -79,7 +79,7 @@ Common.ESPARGOSApplication {
                     implicitWidth: 120
                     function isUserActive() { return pressed }
                 }
-                Label { text: patternScaleSlider.value; color: "#ffffff"; Layout.preferredWidth: 30 }
+                Common.SliderReadout { slider: patternScaleSlider; title: "Scale"; widthSample: "300" }
             }
 
             Label { text: "Element Pattern"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }

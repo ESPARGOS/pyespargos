@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "../../common" as Common
 
 ColumnLayout {
     id: root
@@ -24,6 +25,7 @@ ColumnLayout {
             RowLayout {
                 Layout.fillWidth: true
                 Slider {
+                    id: monitorGain
                     objectName: "monitorGain"
                     Layout.fillWidth: true
                     Layout.minimumWidth: 60
@@ -32,7 +34,7 @@ ColumnLayout {
                     value: root.state.monitor_gain
                     onMoved: root.controller.setSetting("monitor_gain", Math.round(value))
                 }
-                Label { text: root.state.monitor_gain; Layout.preferredWidth: 24; horizontalAlignment: Text.AlignRight }
+                Common.SliderReadout { slider: monitorGain; title: "Monitor gain"; text: root.state.monitor_gain; assign: false; onEdited: number => root.controller.setSetting("monitor_gain", Math.round(number)) }
             }
             Label { text: "Rate (MSa/s)" }
             ComboBox {

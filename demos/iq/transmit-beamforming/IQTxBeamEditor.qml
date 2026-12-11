@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "../../common" as Common
 import QtQuick.Dialogs
 import ESPARGOS.Tx 1.0
 
@@ -93,6 +94,7 @@ GridLayout {
             RowLayout {
                 Layout.fillWidth: true
                 Slider {
+                    id: txAmplitude
                     objectName: "txAmplitude"
                     Layout.fillWidth: true
                     from: 0
@@ -101,7 +103,7 @@ GridLayout {
                     value: root.beam.amplitude
                     onMoved: root.controller.setBeam(root.beamIndex,"amplitude",value)
                 }
-                Label { text: root.beam.amplitude.toFixed(3); Layout.preferredWidth: 48; horizontalAlignment: Text.AlignRight }
+                Common.SliderReadout { slider: txAmplitude; title: "Amplitude"; text: root.beam.amplitude.toFixed(3); assign: false; onEdited: number => root.controller.setBeam(root.beamIndex, "amplitude", number) }
             }
             Label { text: "Offset (MHz)"; visible: root.beam.type === "cw" }
             IQTxNumber { Layout.fillWidth: true; visible: root.beam.type === "cw"; value: root.beam.offset_mhz; minimum: -40; maximum: 40; onEdited: number => root.controller.setBeam(root.beamIndex,"offset_mhz",number) }

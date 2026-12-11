@@ -101,52 +101,52 @@ Common.ESPARGOSApplication {
                 onActivated: settings.onControlChanged(this)
             }
             Label { text: "Frequency (MHz)" }
-            TextField {
+            Common.NumberButton {
                 objectName: "frequencyInput"
                 Layout.fillWidth: true
                 enabled: !backend.busy
-                selectByMouse: true
-                validator: DoubleValidator { bottom: 1e-06; top: 1000000000.0; decimals: 6; locale: "C"; notation: DoubleValidator.StandardNotation }
+                title: "Frequency"
+                unit: "MHz"
+                minimum: 1
+                maximum: 10000
+                decimals: 3
                 property string configKey: "frequency"
-                property string configProp: "text"
-                function decode(value) { return String(value) }
-                function encode(value) { return Number(value) }
+                property string configProp: "value"
                 Component.onCompleted: settings.register(this)
-                onEditingFinished: {
-                    if (acceptableInput) settings.onControlChanged(this)
-                }
+                onEdited: settings.onControlChanged(this)
             }
             Label { text: "TX amplitude" }
-            TextField {
+            Common.GainSlider {
                 objectName: "amplitudeInput"
                 Layout.fillWidth: true
                 enabled: !backend.busy
-                selectByMouse: true
-                validator: DoubleValidator { bottom: 1e-06; top: 1; decimals: 6; locale: "C"; notation: DoubleValidator.StandardNotation }
+                title: "TX amplitude"
+                from: 0.01
+                to: 1
+                stepSize: 0.01
+                valueText: value.toFixed(2)
+                valueWidthSample: "0.00"
                 property string configKey: "amplitude"
-                property string configProp: "text"
-                function decode(value) { return String(value) }
-                function encode(value) { return Number(value) }
+                property string configProp: "value"
                 Component.onCompleted: settings.register(this)
-                onEditingFinished: {
-                    if (acceptableInput) settings.onControlChanged(this)
-                }
+                onEdited: settings.onControlChanged(this)
             }
             Label { text: "Integration time (s)" }
-            TextField {
+            Common.GainSlider {
                 objectName: "integration_timeInput"
                 Layout.fillWidth: true
                 enabled: !backend.busy
-                selectByMouse: true
-                validator: DoubleValidator { bottom: 0.1; top: 2; decimals: 6; locale: "C"; notation: DoubleValidator.StandardNotation }
+                title: "Integration time"
+                unit: "s"
+                from: 0.1
+                to: 2
+                stepSize: 0.05
+                valueText: value.toFixed(2) + " s"
+                valueWidthSample: "0.00 s"
                 property string configKey: "integration_time"
-                property string configProp: "text"
-                function decode(value) { return String(value) }
-                function encode(value) { return Number(value) }
+                property string configProp: "value"
                 Component.onCompleted: settings.register(this)
-                onEditingFinished: {
-                    if (acceptableInput) settings.onControlChanged(this)
-                }
+                onEdited: settings.onControlChanged(this)
             }
             Label { text: "Automatic RX gain" }
             Switch {
@@ -161,20 +161,18 @@ Common.ESPARGOSApplication {
                 onToggled: settings.onControlChanged(this)
             }
             Label { text: "RX gain" }
-            TextField {
+            Common.GainSlider {
                 objectName: "rx_gainInput"
                 Layout.fillWidth: true
                 enabled: !backend.busy && !automaticGain.checked
-                selectByMouse: true
-                validator: DoubleValidator { bottom: 0; top: 76; decimals: 0; locale: "C"; notation: DoubleValidator.StandardNotation }
+                title: "RX gain"
+                from: 0
+                to: 76
+                stepSize: 1
                 property string configKey: "rx_gain"
-                property string configProp: "text"
-                function decode(value) { return String(value) }
-                function encode(value) { return Number(value) }
+                property string configProp: "value"
                 Component.onCompleted: settings.register(this)
-                onEditingFinished: {
-                    if (acceptableInput) settings.onControlChanged(this)
-                }
+                onEdited: settings.onControlChanged(this)
             }
             Label { text: "RX sample rate" }
             ComboBox {
@@ -240,18 +238,19 @@ Common.ESPARGOSApplication {
                 Layout.maximumWidth: 105
                 wrapMode: Text.WordWrap
             }
-            TextField {
+            Common.NumberButton {
                 objectName: "rangeMaximumInput"
                 Layout.fillWidth: true
                 enabled: !backend.busy
-                selectByMouse: true
-                validator: DoubleValidator { bottom: 0; decimals: 3; locale: "C"; notation: DoubleValidator.StandardNotation }
+                title: "Maximum range"
+                unit: "m"
+                minimum: 0
+                maximum: 100000
+                decimals: 1
                 property string configKey: "range_maximum"
-                property string configProp: "text"
-                function decode(value) { return String(value) }
-                function encode(value) { return Number(value) }
+                property string configProp: "value"
                 Component.onCompleted: settings.register(this)
-                onEditingFinished: { if (acceptableInput) settings.onControlChanged(this) }
+                onEdited: settings.onControlChanged(this)
             }
             Label {
                 Layout.columnSpan: 2
