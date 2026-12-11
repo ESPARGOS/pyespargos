@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextvars import ContextVar
 from contextlib import ExitStack, contextmanager
 import logging
+from collections.abc import Mapping
 from threading import RLock, Lock, Event, Thread, current_thread
 import time
 import math
@@ -27,8 +28,7 @@ __all__ = ["Pool", "SensorSelection"]
 class SensorSelection:
     """A view of sensors owned by a Pool, with no connections of its own.
 
-    ``sensors`` in select() means hardware IDs (0–7) on each selected board,
-    or explicit Sensor identities. Nested selections can only narrow a view.
+    :meth:`select` narrows a view and ``|`` combines two views of one pool.
     """
 
     def __init__(self, pool, sensors):
@@ -36,29 +36,58 @@ class SensorSelection:
         self.sensors = tuple(sensors)
 
     def select(self, *, boards=None, sensors=None):
+        """Narrow this selection to some of its boards or sensors.
+
+        ``boards`` is one board or a list of boards, each given as its name
+        from the configuration file, its address or its
+        :class:`Board <espargos.board.Board>` object. ``sensors`` takes one of
+        three forms:
+
+        * Hardware indices 0–7, which apply to every selected board:
+          ``select(boards="ba1", sensors=[0, 2, 5])``.
+        * A mapping from board to indices, for different sensors on
+          different boards: ``select(sensors={"ba1": [0], "ba2": [5]})``.
+        * :class:`Sensor <espargos.calibration.Sensor>` identities.
+
+        Selections of the same pool combine with ``|``. A selection can only
+        narrow the one it is called on, and an empty result raises ValueError.
+        """
         owner = self._pool
         names = dict(zip(owner.names, owner.hosts))
+
+        def host_of(name):
+            if isinstance(name, board_module.Board):
+                name = name.host
+            host = names.get(name, name)
+            if host not in owner.hosts:
+                raise ValueError(f"Unknown board {name!r}")
+            return host
+
+        def indices_of(values):
+            values = tuple(values)
+            if any(isinstance(a, bool) or not isinstance(a, (int, np.integer)) or not 0 <= a < 8 for a in values):
+                raise ValueError("Use hardware sensor IDs 0–7 or Sensor identities")
+            return values
+
         if isinstance(boards, (str, board_module.Board)):
             boards = [boards]
-        hosts = set(owner.hosts)
-        if boards is not None:
-            hosts = set()
-            for name in boards:
-                if isinstance(name, board_module.Board):
-                    name = name.host
-                host = names.get(name, name)
-                if host not in owner.hosts:
-                    raise ValueError(f"Unknown board {name!r}")
-                hosts.add(host)
-        requested = None if sensors is None else tuple(sensors)
-        if requested is not None:
-            if all(isinstance(a, Sensor) for a in requested):
+        hosts = set(owner.hosts) if boards is None else {host_of(name) for name in boards}
+        if isinstance(sensors, Mapping):
+            if boards is not None:
+                raise ValueError("A mapping of sensors names its boards. Do not pass boards as well")
+            requested = {Sensor(host_of(name), int(a)) for name, ids in sensors.items() for a in indices_of([ids] if isinstance(ids, (int, np.integer)) else ids)}
+            if any(a not in self.sensors for a in requested):
+                raise ValueError("Requested sensors are outside this selection")
+            match = lambda a: a in requested
+        elif sensors is not None:
+            requested = tuple(sensors)
+            if requested and all(isinstance(a, Sensor) for a in requested):
+                requested = {Sensor(names.get(a.host, a.host), a.index) for a in requested}
                 if any(a not in self.sensors or a.host not in hosts for a in requested):
                     raise ValueError("Requested sensors are outside this selection")
                 match = lambda a: a in requested
             else:
-                if any(isinstance(a, bool) or not isinstance(a, (int, np.integer)) or not 0 <= a < 8 for a in requested):
-                    raise ValueError("Use hardware sensor IDs 0–7 or Sensor identities")
+                requested = indices_of(requested)
                 match = lambda a: a.index in requested
         else:
             match = lambda a: True
@@ -66,6 +95,15 @@ class SensorSelection:
         if not selected:
             raise ValueError("Selection contains no sensors")
         return SensorSelection(owner, selected)
+
+    def __or__(self, other):
+        """The sensors of either selection, in the pool's sensor order."""
+        if not isinstance(other, SensorSelection):
+            return NotImplemented
+        if other._pool is not self._pool:
+            raise ValueError("Selections of different pools cannot be combined")
+        chosen = set(self.sensors) | set(other.sensors)
+        return SensorSelection(self._pool, tuple(a for a in self._pool.sensors if a in chosen))
 
     def configure(self, mode=None, **settings):
         """Change the mode and settings of the selected sensors in one validated transaction.

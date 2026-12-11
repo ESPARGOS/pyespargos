@@ -1,5 +1,5 @@
-Boards and pools
-================
+Boards, pools and sensors
+=========================
 
 Every program that uses ESPARGOS starts by creating a pool. The pool
 connects to your boards, and you use it to choose sensors, change their
@@ -48,31 +48,58 @@ apertures, see :doc:`array-layouts`. Select the sensors of a panel with
 ``pool.apertures["panel"]``. Loading the file does not connect to hardware,
 change modes or enable transmission.
 
-Selecting and configuring sensors
----------------------------------
+Selecting sensors
+-----------------
 
-A selection is a view of the same hardware. It neither opens new connections
-nor owns a separate lifetime. Select boards by object, address, or the names
-from the configuration file:
+Each board has eight sensors with the hardware indices 0–7, and
+:class:`Sensor(host, index) <espargos.calibration.Sensor>` identifies one of
+them. The pool itself stands for all sensors of all its boards.
+:meth:`pool.select() <espargos.pool.SensorSelection.select>` returns a
+selection of some of them. A selection is a view of the same hardware. It
+neither opens new connections nor owns a separate lifetime, and it has the
+same methods as the pool.
+
+To select all sensors of particular boards, name the boards. A board is
+given as its name from the configuration file, its address or its
+:class:`Board <espargos.board.Board>` object:
 
 .. code-block:: python
 
    with Pool.from_config("config/aperture-kit-8x4.yml") as pool:
+       one_board = pool.select(boards="ba1")
        receivers = pool.select(boards=["ba3", "ba4"])
-       receivers.configure(mode="iq_rx", frequency_hz=2437e6)
 
-Choose individual sensors with hardware indices 0–7, rather than row/column
-indices. The indices apply to each board in the selection:
+To select the same sensors on several boards, pass their indices. These are
+hardware indices, not row and column positions. They apply to every selected
+board, which is every board of the pool when ``boards`` is left out:
 
 .. code-block:: python
 
-   selected = pool.select(boards="ba1", sensors=[0, 2, 5])
-   selected.configure(mode="iq_rx", frequency_hz=2412e6)
+   first_on_each_board = pool.select(sensors=[0])
+   three_on_one_board = pool.select(boards="ba1", sensors=[0, 2, 5])
 
-Nested selections can only narrow the selected set. For different sensor
-lists on different boards, pass explicit :class:`Sensor(host, index) <espargos.calibration.Sensor>` identities.
-``pool``, ``pool.select(...)`` and ``pool.apertures[name]`` are all selections
-with the same methods. ``selection.sensors`` lists the selected identities.
+To select different sensors on different boards, pass a mapping from board
+to indices:
+
+.. code-block:: python
+
+   pair = pool.select(sensors={"ba1": [0], "ba2": [5]})
+
+Selections of one pool combine with ``|``, which is useful when the parts
+come from different places:
+
+.. code-block:: python
+
+   transmitters = pool.select(boards="ba1", sensors=[0]) | pool.apertures["panel"]
+
+``selection.sensors`` lists the selected
+:class:`Sensor <espargos.calibration.Sensor>` identities in pool order, and
+``sensors=`` also accepts such a list. Calling ``select()`` on a selection
+narrows it further and never adds sensors. ``pool.apertures[name]`` is a
+selection too.
+
+Configuring sensors
+-------------------
 
 :meth:`selection.configure(mode=None, **settings) <espargos.pool.SensorSelection.configure>`
 is the one place hardware settings are written. ``mode`` switches the
