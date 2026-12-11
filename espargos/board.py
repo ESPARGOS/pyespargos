@@ -6,6 +6,7 @@ import websockets.sync.client
 import http.client
 import threading
 import logging
+import select
 import socket
 import json
 import queue
@@ -35,6 +36,7 @@ UDP_STREAM_CONTROL_PATHS = ("stream_udp", "csi_udp")
 # Sensor transport frames are at most about 4 KiB. This absorbs a few seconds
 # without allowing an unbounded Python backlog.
 STREAM_DISPATCH_QUEUE_PACKETS = 4096
+STREAM_UDP_BATCH_PACKETS = 64
 
 
 class EspargosHTTPStatusError(Exception):
@@ -636,7 +638,11 @@ class Board(object):
             message = dispatch_queue.get()
             if message is sentinel:
                 return
-            self._stream_handle_message(message)
+            if type(message) is list:  # The datagrams of one UDP read
+                for datagram in message:
+                    self._stream_handle_message(datagram)
+            else:
+                self._stream_handle_message(message)
 
     def _defer_stream_change(self, action, *args):
         """A subscriber cannot wait for its own dispatch queue to drain."""
@@ -942,19 +948,30 @@ class Board(object):
                 break
 
     def _stream_loop_udp(self):
-        self._udp_sock.settimeout(0.2)
+        # Reading everything that is waiting costs one wakeup per burst of
+        # datagrams. One wakeup per datagram cannot keep up with several
+        # boards that stream IQ data.
+        udp_sock = self._udp_sock
+        udp_sock.setblocking(False)
         timeout_total = 0
         while self._stream_connected:
             try:
-                data, addr = self._udp_sock.recvfrom(65535)
-                timeout_total = 0
-                if not data:
-                    continue  # Transport keepalive
-                if not self._enqueue_stream_message(data):
+                readable, _, _ = select.select((udp_sock,), (), (), 0.2)
+                messages = []
+                if readable:
+                    timeout_total = 0
+                    try:
+                        while len(messages) < STREAM_UDP_BATCH_PACKETS:
+                            data = udp_sock.recv(65535)
+                            if data:  # An empty datagram is a transport keepalive
+                                messages.append(data)
+                    except BlockingIOError:
+                        pass
+                else:
+                    timeout_total += 0.2
+                if messages and not self._enqueue_stream_message(messages):
                     break
-            except socket.timeout:
-                timeout_total += 0.2
-            except OSError as e:
+            except (OSError, ValueError) as e:
                 self._logger.error(f"Board {self.host} has error in UDP socket: {e}")
                 self._stream_connected = False
                 break

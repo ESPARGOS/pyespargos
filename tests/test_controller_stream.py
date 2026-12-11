@@ -1,4 +1,6 @@
 import logging
+import queue
+import socket
 import threading
 import unittest
 from unittest.mock import MagicMock, Mock, patch
@@ -32,6 +34,39 @@ class ControllerStreamTests(unittest.TestCase):
         self.assertTrue(b.unsubscribe_controller_messages(s))
         self.assertFalse(b.unsubscribe_controller_messages(s))
         self.assertEqual(b._controller_message_subscriptions, {})
+
+    def test_udp_reader_passes_on_all_waiting_datagrams_at_once(self):
+        board = self.board()
+        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(receiver.close)
+        self.addCleanup(sender.close)
+        receiver.bind(("127.0.0.1", 0))
+        for datagram in (b"one", b"", b"two", b"three"):
+            sender.sendto(datagram, receiver.getsockname())
+        board._udp_sock = receiver
+        board._stream_connected = True
+        board._stream_timeout = 5
+        batches = []
+
+        def enqueue(batch):
+            batches.append(batch)
+            board._stream_connected = False
+            return True
+
+        board._enqueue_stream_message = enqueue
+        board._stream_loop_udp()
+        self.assertEqual(batches, [[b"one", b"two", b"three"]])
+
+    def test_dispatcher_handles_each_datagram_of_a_batch(self):
+        board = self.board()
+        handled = []
+        board._stream_handle_message = handled.append
+        frames, sentinel = queue.Queue(), object()
+        for item in ([b"one", b"two"], b"three", sentinel):
+            frames.put(item)
+        board._stream_dispatch_loop(frames, sentinel)
+        self.assertEqual(handled, [b"one", b"two", b"three"])
 
     def test_callback_can_stop_with_a_full_dispatch_queue(self):
         board = self.board()
