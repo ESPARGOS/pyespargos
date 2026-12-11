@@ -25,7 +25,6 @@ their phases can be compared.
    pool
    modes
    receiving-measurements
-   migration
 
 .. toctree::
    :caption: Calibration
@@ -89,6 +88,7 @@ their phases can be compared.
    application-framework
    connections-and-processing
    control-api
+   migration
    source/modules
 
 Visit the `ESPARGOS website <https://espargos.net/>`_ for hardware information.
