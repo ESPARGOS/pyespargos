@@ -9,8 +9,8 @@ Common.ESPARGOSApplication {
     width: 1500
     height: 900
     receiverDrawerLabel: "⚙ Radar"
-    property real floorDb: 16
-    property real ceilingDb: 28
+    property real floorDb: 12
+    property real ceilingDb: 24
     property bool linearScale: true
     property bool automaticMaximum: true
     readonly property real displayMaximumDb: Math.max(floorDb + 1, ceilingDb, automaticMaximum ? backend.maximumDb : ceilingDb)
