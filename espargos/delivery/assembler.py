@@ -25,6 +25,9 @@ __all__ = ["ClusterAssembler"]
 
 _DEFAULT_RUN_TIMEOUT = 0.005
 _CLUSTER_COLLISION_WARNING_INTERVAL = 5.0
+# A set fills one sensor report at a time and every update snapshot copies the
+# whole set. Partial updates of one set are therefore at most this far apart.
+_PARTIAL_UPDATE_INTERVAL = 0.02
 
 
 class ClusterAssembler(ABC):
@@ -51,6 +54,7 @@ class ClusterAssembler(ABC):
         self._last_cluster_collision_warning: float | None = None
         self._cluster_callbacks: list[Subscription] = []
         self._cluster_callbacks_lock = threading.Lock()
+        self._deferred_updates: dict[int, SensorCluster] = {}
         self._logger.info(f"Created new {type(self).__name__} with {len(self.boards)} board(s)")
 
     def _subscribe_sensor_messages(
@@ -131,11 +135,36 @@ class ClusterAssembler(ABC):
     def _try_callbacks(self, cluster, *, final=False, expired=False):
         if not expired:
             cluster.revision += 1
+        now = time.monotonic()
+        if final:
+            self._deferred_updates.pop(id(cluster), None)
+        elif id(cluster) in self._deferred_updates:
+            return
+        elif cluster._offered_at is not None and now - cluster._offered_at < _PARTIAL_UPDATE_INTERVAL:
+            # Later reports join this update. _run delivers it once it is due.
+            self._deferred_updates[id(cluster)] = cluster
+            return
+        cluster._offered_at = now
         snapshots = {}
         with self._cluster_callbacks_lock:
             callbacks = tuple(self._cluster_callbacks)
         for callback in callbacks:
             callback._offer(cluster, final, snapshots)
+
+    def _flush_deferred_updates(self):
+        """Deliver the partial updates that waited for further reports."""
+        if not self._deferred_updates:
+            return
+        due = time.monotonic() - _PARTIAL_UPDATE_INTERVAL
+        failure = None
+        for key, cluster in tuple(self._deferred_updates.items()):
+            if cluster._offered_at <= due and self._deferred_updates.pop(key, None) is not None:
+                try:
+                    self._try_callbacks(cluster, expired=True)
+                except Exception as error:
+                    failure = failure or error
+        if failure is not None:
+            raise failure
 
     @property
     def shape(self) -> tuple[int, int, int]:
@@ -167,6 +196,7 @@ class ClusterAssembler(ABC):
             messages = self._input_queue.take(timeout)
             if not messages:
                 self._expire_cluster_caches()
+                self._flush_deferred_updates()
                 return 0
 
             # A cluster commonly receives several sensor messages in one
@@ -193,6 +223,10 @@ class ClusterAssembler(ABC):
                     self._remove_cluster_if_current(cache_name, cluster_key, sensor_cluster)
 
             self._expire_cluster_caches()
+            try:
+                self._flush_deferred_updates()
+            except Exception as error:
+                failure = failure or error
             if failure is not None:
                 raise failure
             return len(messages)
@@ -298,6 +332,7 @@ class ClusterAssembler(ABC):
             if cache is not None:
                 cache.clear()
                 self._on_cluster_cache_cleared(cache_name)
+        self._deferred_updates.clear()
 
     def _get_cluster_cache_snapshot(self, cache_name: str) -> list[SensorCluster]:
         """Return a stable list of clusters currently in a named cache."""

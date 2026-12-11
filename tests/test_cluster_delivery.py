@@ -1,3 +1,5 @@
+import time
+
 import numpy as np
 import pytest
 
@@ -77,3 +79,24 @@ def test_timeout_notifies_final_even_after_the_last_revision_was_seen():
     assert first is update
     assert final.settled and not final.complete
     assert final.id is first.id and final.revision == first.revision
+
+
+def test_partial_updates_of_one_cluster_are_spaced_but_never_lost():
+    board = FakeBoard()
+    revisions, final = [], []
+    with Pool([board]) as pool:
+        pool.ble.measurements.subscribe(on_update=revisions.append, on_final=final.append)
+        for antenna in range(3):
+            board.emit(antenna)
+            pool.run(0)
+        # Reports that follow the first within the spacing join one later update.
+        assert [r.completion.sum() for r in revisions] == [1]
+        time.sleep(0.03)
+        pool.run(0)
+        assert [r.completion.sum() for r in revisions] == [1, 3]
+        # Completion is never held back.
+        for antenna in range(3, 8):
+            board.emit(antenna)
+        pool.run(0)
+        assert [r.completion.sum() for r in revisions] == [1, 3, 8]
+        assert len(final) == 1 and final[0].complete

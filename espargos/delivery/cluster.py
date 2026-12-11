@@ -85,13 +85,15 @@ class SensorCluster(ABC):
         return {}
 
     _missing_values = {}
+    _snapshot_shared = ()
+    _offered_at = None
 
     def snapshot(self, mask, expected):
         """Detach mutable array storage while sharing decoded sensor packets."""
         view = copy(self)
         excluded = None if mask is None else ~mask
         for name, value in vars(self).items():
-            if name == "expected":
+            if name == "expected" or name in self._snapshot_shared:
                 continue
             if isinstance(value, np.ndarray):
                 data = value.copy()
