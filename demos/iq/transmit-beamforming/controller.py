@@ -431,7 +431,7 @@ class IQTxController(QObject):
                 if prepare_waveform:
                     try:
                         self._apply_signals(snapshot)
-                    except KeyError:
+                    except (KeyError, espargos.CalibrationError):
                         # Steered signals need the calibration that a frequency or mode change ended.
                         # They are applied once a calibration has measured the new settings.
                         if "start" in kinds and "calibrate" not in kinds:
