@@ -83,3 +83,40 @@ def test_transmit_report_attaches_to_csi_cluster_without_marking_rx_complete():
     assert cluster.tx_index == row * 4 + column
     assert not np.any(cluster.completion)
     assert not cluster.add_message(0, message)
+
+
+def _scheduled_cluster(completion, tx):
+    from espargos.wifi.native.cluster import CSICluster
+
+    class Cluster(CSICluster):
+        is_scheduled_tx = True
+        has_tx_report = tx >= 0
+        tx_index = tx
+
+        @property
+        def completion(self):
+            return np.array(completion, dtype=bool).reshape(1, 2, 4)
+
+    return Cluster.__new__(Cluster)
+
+
+@pytest.mark.parametrize(
+    "missing,tx_index,complete",
+    [
+        ((), -1, True),  # another array's scheduled packet: all sensors receive it and no report follows
+        ((3,), -1, False),  # one of our sensors may have sent it: wait for its report
+        ((3,), 3, True),  # the report names the sensor that could not receive
+        ((2, 3), 3, False),  # a receiver is still missing
+    ],
+)
+def test_scheduled_packet_is_final_once_all_possible_receivers_reported(missing, tx_index, complete):
+    from espargos.wifi.transceiver import WiFiTransceiver
+
+    transceiver = WiFiTransceiver.__new__(WiFiTransceiver)
+    transceiver._expected = np.ones((1, 2, 4), dtype=bool)
+    delivered = []
+    transceiver._try_callbacks = lambda cluster, final=False: delivered.append(final)
+    completion = np.ones(8, dtype=bool)
+    completion[list(missing)] = False
+    assert bool(transceiver._on_cluster_updated("ota", None, _scheduled_cluster(completion, tx_index))) is complete
+    assert delivered == [complete]

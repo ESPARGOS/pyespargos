@@ -525,8 +525,12 @@ class WiFiTransceiver(ClusterAssembler):
         if not sensor_cluster.completion.any():
             # Only the transmit report of a scheduled packet has arrived. There is nothing to deliver yet.
             return False
+        # A sensor does not receive the packet it transmits. While the transmit report of a scheduled
+        # packet is missing, every sensor is expected, so one of this pool's own packets stays open
+        # until the report names the transmitter. A scheduled packet of another array, which all
+        # sensors receive and for which no report will come, is complete right away.
         expected = self._expected_for(sensor_cluster)
-        complete = expected.any() and sensor_cluster.completion[expected].all() and (sensor_cluster.has_tx_report or not sensor_cluster.is_scheduled_tx)
+        complete = expected.any() and sensor_cluster.completion[expected].all()
         self._try_callbacks(sensor_cluster, final=complete)
         return complete
 
