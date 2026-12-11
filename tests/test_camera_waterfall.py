@@ -38,6 +38,8 @@ def test_capture_rows_are_preserved_before_gui_refresh_and_during_warmup():
         _window=window,
         waterfall=WaterfallImageProvider(256, 180),
     )
+    app._prepare_capture = lambda *args: EspargosIQCamera._prepare_capture(app, *args)
+    app._apply_result = lambda *args: EspargosIQCamera._apply_result(app, *args)
     EspargosIQCamera._reset_image(app)
     rng = np.random.default_rng(83)
     rows = []
@@ -72,6 +74,8 @@ def test_capture_finishing_after_clear_cannot_repopulate_display():
         appconfig=SimpleNamespace(get=lambda *_: {"reject_dc": True}),
     )
     source = SimpleNamespace(config_generation=np.zeros((1, 8)), center_freq_hz=2472e6, sample_rate_hz=80e6, iq=np.ones((1, 2, 4, CHUNK_SAMPLES)))
+    app._prepare_capture = lambda *args: EspargosIQCamera._prepare_capture(app, *args)
+    app._apply_result = lambda *args: EspargosIQCamera._apply_result(app, *args)
     EspargosIQCamera._reset_image(app)
     EspargosIQCamera._locate_emissions(app, source, time.monotonic())
     assert app._history.power is None and not app._waterfall_dirty

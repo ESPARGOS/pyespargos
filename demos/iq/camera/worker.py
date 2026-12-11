@@ -22,15 +22,21 @@ def _squared_snapshot_power(spectra, power, bands, covariances):
     # Within each tile compare the cross-power of an FFT row to the sum
     # expected if the frequency bins supplied independent observations.
     antennas = np.arange(spectra.shape[0])
-    for i, (first, stop) in enumerate(bands):
-        selected = spectra[:, :, first:stop].transpose(1, 0, 2)
-        row_covariance = covariances[i : i + 1] if len(selected) == 1 else selected @ selected.conj().swapaxes(1, 2)
+    widths = np.array([stop - first for first, stop in bands])
+    starts = np.array([first for first, _ in bands])
+    # Bands of one width are evaluated together. There are only a few widths.
+    for width in np.unique(widths):
+        group = np.flatnonzero(widths == width)
+        # (band, segment, antenna, bin)
+        selected = spectra[:, :, starts[group, None] + np.arange(width)].transpose(2, 1, 0, 3)
+        row_covariance = covariances[group][:, None] if selected.shape[1] == 1 else selected @ selected.conj().swapaxes(2, 3)
         pair_power = abs(row_covariance) ** 2
-        pair_power[:, antennas, antennas] = 0
+        pair_power[:, :, antennas, antennas] = 0
         individual = abs(selected) ** 2
-        independent = np.sum(individual.sum(axis=1) ** 2 - np.square(individual).sum(axis=1), dtype=np.float64)
-        if independent > 0:
-            squared_powers[i] *= max(1, pair_power.sum(dtype=np.float64) / (2 * independent))
+        independent = np.sum(individual.sum(axis=2) ** 2 - np.square(individual).sum(axis=2), axis=(1, 2), dtype=np.float64)
+        correlated = pair_power.sum(axis=(1, 2, 3), dtype=np.float64)
+        positive = independent > 0
+        squared_powers[group[positive]] *= np.maximum(1, correlated[positive] / (2 * independent[positive]))
     return squared_powers
 
 
@@ -140,7 +146,7 @@ class CaptureProcessor:
         self.axes = None
         self.backlog_key = None
 
-    def process(self, spectra, shape, center, sample_rate, noise_key, beamformer, visualization, now, backlog_key=None, event_id=None, event_count=1, cells=None, part_id=None):
+    def process(self, spectra, shape, center, sample_rate, noise_key, beamformer, visualization, now, backlog_key=None, event_id=None, event_count=1, cells=None, part_id=None, render=True):
         started = time.perf_counter()
         bins = spectra.shape[-1]
         frequencies = center + np.fft.fftshift(np.fft.fftfreq(bins, d=1 / sample_rate))
@@ -179,12 +185,18 @@ class CaptureProcessor:
                 self.backlog.put(event_id, estimate, acquired_at=event_id)
             else:
                 self.backlog.add_chunk(event_id, part_id, estimate, acquired_at=event_id)
+            if not render:
+                # The capture joined the backlog. A later capture renders the image.
+                return self._result(rows, None, None, frequencies, started)
             estimate = self.backlog.covariance(event_count)
             covariances = estimate.covariance_sums
             segments = int(estimate.sample_counts[0, 0, 0]) // widths[0]
             squared_powers = estimate.squared_power_sum
         min_bins = beamformer["min_bandwidth_mhz"] * 1e6 * bins / sample_rate
         image, strongest = render_bands(bands, covariances, segments, shape, frequencies, min_bins, beamformer, visualization, squared_powers, cells)
+        return self._result(rows, image, strongest, frequencies, started)
+
+    def _result(self, rows, image, strongest, frequencies, started):
         return dict(rows=rows, image=image, strongest=strongest, noise=self.noise.power if self.noise is not None else None, span=(frequencies[0] / 1e6, frequencies[-1] / 1e6), dsp_ms=(time.perf_counter() - started) * 1000)
 
 
@@ -194,6 +206,12 @@ _processor = None
 def process_capture(*args):
     initialize_processor()
     return _processor.process(*args)
+
+
+def process_captures(batch):
+    """Process captures in acquisition order in one call."""
+    initialize_processor()
+    return [_processor.process(*args) for args in batch]
 
 
 def initialize_processor():

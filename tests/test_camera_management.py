@@ -58,6 +58,7 @@ def test_late_repaired_capture_cannot_rewind_live_camera():
         queue_dropped_captures=0,
         late_captures=0,
         _pending=queue.Queue(),
+        _wake=threading.Event(),
     )
 
     def capture(generation, identity):
@@ -201,6 +202,7 @@ def test_signal_previews_use_one_grid_and_never_rewind_a_complete_capture():
     camera.appconfig = SimpleNamespace(get=lambda section, key: camera.DEFAULT_CONFIG[section][key])
     camera._stop = threading.Event()
     camera._pending = queue.Queue(maxsize=1)
+    camera._wake = threading.Event()
     camera._latest_signal_position = None
     camera.dropped_captures = camera.queue_dropped_captures = camera.late_captures = 0
     camera.receiver = SimpleNamespace(calibrating=False, reference_id=lambda _: "reference")
@@ -265,3 +267,44 @@ def test_silent_scheduled_capture_and_role_loss(mode, period, role, expect_statu
         state.iqcontrol._set_sync_needed.assert_called_once_with(True)
     else:
         state.iqcontrol._set_sync_needed.assert_not_called()
+
+
+def test_interval_captures_wait_in_order_and_only_the_newest_is_rendered():
+    import queue
+    from collections import deque
+    from espargos import IQCluster
+    from test_iq_adc_peak import Revision
+
+    prepared, applied = [], []
+    camera = SimpleNamespace(
+        _stop=threading.Event(),
+        receiver=SimpleNamespace(calibrating=False, reference_id=lambda _: "reference"),
+        _pending=queue.Queue(maxsize=1),
+        _interval_pending=deque(),
+        _wake=threading.Event(),
+        _cleared_at=0.0,
+        dropped_captures=0,
+        queue_dropped_captures=0,
+        processed_captures=0,
+        logger=None,
+    )
+
+    def prepare(source, received_at, render):
+        prepared.append((source.chunk_index, render))
+        return (source.chunk_index,), (received_at, render)
+
+    def apply(result, context):
+        applied.append(result)
+        camera._stop.set()
+        return True
+
+    camera._prepare_capture = prepare
+    camera._apply_result = apply
+    camera._dsp_executor = SimpleNamespace(submit=lambda _fn, batch: SimpleNamespace(result=lambda: [args[0] for args in batch]))
+    camera._locate_batch = lambda captures: EspargosIQCamera._locate_batch(camera, captures)
+    for index in range(3):
+        EspargosIQCamera._on_capture(camera, IQCluster(index, [Revision()]))
+    assert camera._pending.empty() and camera.dropped_captures == 0
+    EspargosIQCamera._process_pending(camera)
+    assert prepared == [(0, False), (1, False), (2, True)]
+    assert applied == [0, 1, 2] and camera.processed_captures == 3

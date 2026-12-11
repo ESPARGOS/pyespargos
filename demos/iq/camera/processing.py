@@ -85,11 +85,16 @@ def covariance_bands(spectra, allowed, bins_per_band):
         return (), np.empty((0, spectra.shape[0], spectra.shape[0]), np.complex128)
     splits = np.flatnonzero((np.diff(indices) != 1) | (np.diff(indices // bins_per_band) != 0)) + 1
     bands = tuple((int(group[0]), int(group[-1]) + 1) for group in np.split(indices, splits))
-    covariances = []
-    for first, stop in bands:
-        data = spectra[:, :, first:stop].reshape(spectra.shape[0], -1)
-        covariances.append(data @ data.conj().T)
-    return bands, np.asarray(covariances, dtype=np.complex128)
+    widths = np.array([stop - first for first, stop in bands])
+    starts = np.array([first for first, _ in bands])
+    covariances = np.empty((len(bands), spectra.shape[0], spectra.shape[0]), np.complex128)
+    # Bands of one width are evaluated together. There are only a few widths.
+    for width in np.unique(widths):
+        group = np.flatnonzero(widths == width)
+        # (band, antenna, segment and bin)
+        data = spectra[:, :, starts[group, None] + np.arange(width)].transpose(2, 0, 1, 3).reshape(len(group), spectra.shape[0], -1)
+        covariances[group] = data @ data.conj().swapaxes(1, 2)
+    return bands, covariances
 
 
 @lru_cache(maxsize=64)

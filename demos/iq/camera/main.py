@@ -8,6 +8,7 @@ before estimating arrival directions.
 import argparse
 import multiprocessing
 import os
+from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 import pathlib
@@ -34,7 +35,7 @@ from espargos import CHUNK_SAMPLES
 from espargos.iq.rx.packet import IQ_SYNC_INFO_GRID_SYNCED
 from demos.iq.common.application import IQCaptureApplication, configure_capture
 from demos.iq.camera.processing import DirectionHistory, channelize, peak_directions
-from demos.iq.camera.worker import process_capture, initialize_processor
+from demos.iq.camera.worker import process_capture, process_captures, initialize_processor
 from demos.iq.common.iq_waterfall import WaterfallImageProvider
 
 try:
@@ -47,6 +48,8 @@ ADC_FULL_SCALE = 512.0
 WATERFALL_HEIGHT = 180
 STATE_POLL_INTERVAL_S = 2.0
 SIGNAL_PREVIEW_STRIDE = 8
+# Interval captures that may wait for the DSP worker.
+INTERVAL_QUEUE_CAPTURES = 64
 # Signal-mode trigger threshold in standard deviations of the noise in I and Q.
 # The sensors compare single samples, and captures are a scarce resource (about
 # ten per second): a lower threshold spends them on noise and marginal signals.
@@ -171,6 +174,11 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         self._stream_window = (stream_window / (stream_window.sum() * ADC_FULL_SCALE)).astype(np.float32)
         self._stop = threading.Event()
         self._pending = queue.Queue(maxsize=1)
+        # Interval captures wait here in order. Each one supplies a waterfall
+        # row and joins the beamforming backlog, which costs little. The image
+        # is rendered from the newest one, as often as the worker manages.
+        self._interval_pending = deque()
+        self._wake = threading.Event()
         self._dsp_executor = ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"))
         self._dsp_executor.submit(initialize_processor)
         self.dsp_ms = 0.0
@@ -292,6 +300,17 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             source = self._stream_frames.add(source, epoch)
             if source is None:
                 return
+        elif isinstance(source, espargos.IQCluster):
+            if len(self._interval_pending) >= INTERVAL_QUEUE_CAPTURES:
+                try:
+                    self._interval_pending.popleft()
+                except IndexError:
+                    pass
+                self.dropped_captures += 1
+                self.queue_dropped_captures += 1
+            self._interval_pending.append((received_at, source))
+            self._wake.set()
+            return
         try:
             self._pending.put_nowait((received_at, source))
         except queue.Full:
@@ -302,24 +321,70 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             self.dropped_captures += 1
             self.queue_dropped_captures += 1
             self._pending.put_nowait((received_at, source))
+        self._wake.set()
 
     def _process_pending(self):
         while not self._stop.is_set():
+            if not self._interval_pending and self._pending.empty():
+                self._wake.wait(0.1)
+            self._wake.clear()
+            while self._interval_pending and not self._stop.is_set():
+                # Everything that waited shares one exchange and one image, so
+                # falling behind makes the batches larger, not the delay.
+                captures = []
+                while self._interval_pending:
+                    captures.append(self._interval_pending.popleft())
+                try:
+                    self._locate_batch([c for c in captures if c[0] >= self._cleared_at])
+                except Exception:
+                    self.logger.exception("Could not process captures")
             try:
-                received_at, source = self._pending.get(timeout=0.1)
+                received_at, source = self._pending.get_nowait()
             except queue.Empty:
                 continue
+            self._process(received_at, source, True)
+
+    def _process(self, received_at, source, render):
+        try:
+            if received_at < self._cleared_at:
+                return
+            if self._locate_emissions(source, received_at, render):
+                self.processed_captures += 1
+        except Exception:
+            self.logger.exception("Could not process a capture")
+        self.capture_to_process_ms = (time.monotonic() - received_at) * 1000
+
+    def _locate_emissions(self, source, received_at, render=True):
+        """Locate the emissions in one capture event and add them to the image."""
+
+        prepared = self._prepare_capture(source, received_at, render)
+        if prepared is None:
+            return
+        args, context = prepared
+        return self._apply_result(self._dsp_executor.submit(process_capture, *args).result(), context)
+
+    def _locate_batch(self, captures):
+        """Process waiting captures in one exchange with the DSP worker. The last one renders the image."""
+
+        prepared = []
+        for index, (received_at, source) in enumerate(captures):
             try:
-                if received_at < self._cleared_at:
-                    continue
-                if self._locate_emissions(source, received_at):
-                    self.processed_captures += 1
+                item = self._prepare_capture(source, received_at, index == len(captures) - 1)
             except Exception:
                 self.logger.exception("Could not process a capture")
-            self.capture_to_process_ms = (time.monotonic() - received_at) * 1000
+                item = None
+            if item is not None:
+                prepared.append(item)
+        if not prepared:
+            return
+        results = self._dsp_executor.submit(process_captures, [args for args, _ in prepared]).result()
+        for result, (_, context) in zip(results, prepared):
+            if self._apply_result(result, context):
+                self.processed_captures += 1
+        self.capture_to_process_ms = (time.monotonic() - prepared[-1][1][0]) * 1000
 
-    def _locate_emissions(self, source, received_at):
-        """Locate the emissions in one capture event and add them to the image."""
+    def _prepare_capture(self, source, received_at, render):
+        """Spectra and settings of one capture, as the DSP worker takes them."""
 
         backlog_since = self._backlog_since
         if received_at < self._cleared_at:
@@ -379,9 +444,13 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             event_count = int(beamformer["accumulation_windows"])
             event_id = received_at
         part_id = source.chunk_index if isinstance(source, espargos.IQCluster) else None
-        args = (spectra, self._aperture_shape, center, sample_rate, noise_key, dict(beamformer), visualization, now, backlog_since, event_id, event_count, self._occupied_cells, part_id)
-        result = self._dsp_executor.submit(process_capture, *args).result()
-        self.dsp_ms = result["dsp_ms"]
+        args = (spectra, self._aperture_shape, center, sample_rate, noise_key, dict(beamformer), visualization, now, backlog_since, event_id, event_count, self._occupied_cells, part_id, render)
+        return args, (received_at, render, bins, sample_rate, beamformer)
+
+    def _apply_result(self, result, context):
+        received_at, render, bins, sample_rate, beamformer = context
+        if render:
+            self.dsp_ms = result["dsp_ms"]
         with self._lock:
             if received_at < self._cleared_at:
                 return
