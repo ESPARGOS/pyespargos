@@ -103,6 +103,9 @@ class RadiationPatternGeometry(PyQt6.QtQuick3D.QQuick3DGeometry):
 class EspargosDemoRadiationPattern3D(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
     configChanged = PyQt6.QtCore.pyqtSignal()
 
+    # Each packet is stored once, when all sensors have reported or its collection time has ended.
+    backlog_delivery = "final"
+
     DEFAULT_CONFIG = {
         "color_mode": "power",
         "pattern_scale": 100.0,
@@ -113,14 +116,8 @@ class EspargosDemoRadiationPattern3D(MatchedBeamformingMixin, CSIBacklogMixin, C
     def __init__(self, argv):
         parser = argparse.ArgumentParser(description="ESPARGOS Demo: 3D Radiation Pattern", add_help=False)
         parser.add_argument("--no-calib", default=False, help="Do not calibrate", action="store_true")
-        parser.add_argument(
-            "--csi-completion-timeout",
-            type=float,
-            default=0.2,
-            help="Time after which CSI cluster is considered complete even if not all antennas have provided data. Set to zero to disable processing incomplete clusters.",
-        )
         super().__init__(argv, argparse_parent=parser)
-        self.initialize_pool(calibrate=not self.args.no_calib, backlog_cb_predicate=self._cb_predicate)
+        self.initialize_pool(calibrate=not self.args.no_calib)
 
         # Element pattern on the front-hemisphere grid
         sin_max_az = SPHERE_AZIMUTH_STEPS / (SPHERE_AZIMUTH_STEPS + 1)
@@ -178,14 +175,6 @@ class EspargosDemoRadiationPattern3D(MatchedBeamformingMixin, CSIBacklogMixin, C
         rows = beam_map.T[::-1]
         columns = np.arange(beam_map.shape[0])
         return np.stack([np.interp(x, columns, row) for x, row in zip(self._beam_columns, rows)])
-
-    def _cb_predicate(self, cluster):
-        csi_completion_state = cluster.completion
-        timeout_condition = False
-        if self.args.csi_completion_timeout > 0:
-            timeout_condition = np.sum(csi_completion_state) >= 2 and cluster.age > self.args.csi_completion_timeout
-
-        return np.all(csi_completion_state) or timeout_condition
 
     def _on_update_app_state(self, newconfig):
         self.configChanged.emit()

@@ -45,15 +45,9 @@ class EspargosDemoStochasticFading(CSIBacklogMixin, CombinedArrayMixin, SingleCS
             add_help=False,
         )
         parser.add_argument("--no-calib", default=False, help="Do not calibrate", action="store_true")
-        parser.add_argument(
-            "--csi-completion-timeout",
-            type=float,
-            default=0.2,
-            help="Time after which CSI cluster is considered complete even if not all antennas have provided data. Set to zero to disable processing incomplete clusters.",
-        )
         super().__init__(argv, argparse_parent=parser)
 
-        self.initialize_pool(calibrate=not self.args.no_calib, backlog_cb_predicate=self._partial_cluster_predicate)
+        self.initialize_pool(calibrate=not self.args.no_calib)
 
         self._samples = np.empty(0, dtype=np.float32)
         self._backlog_cursor = 0
@@ -152,13 +146,6 @@ class EspargosDemoStochasticFading(CSIBacklogMixin, CombinedArrayMixin, SingleCS
     def _emit_sample_state_changed(self):
         self.sampleCountChanged.emit()
         self.sampleProgressChanged.emit()
-
-    def _partial_cluster_predicate(self, cluster):
-        completion = cluster.completion
-        timeout_condition = False
-        if self.args.csi_completion_timeout > 0:
-            timeout_condition = np.sum(completion) >= 2 and cluster.age > self.args.csi_completion_timeout
-        return bool(np.all(completion) or timeout_condition)
 
     def _normalized_samples(self):
         return self._samples / max(self.normalizationScale, 1e-12)
