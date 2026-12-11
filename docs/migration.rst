@@ -1,47 +1,69 @@
 Migrating from 0.2 to 0.3
 =========================
 
-Version 0.3 keeps the pool as the entry point and changes how you select
-sensors, change settings, receive measurements and calibrate. These are the
-changes that most programs need:
+Version 0.3 keeps the pool as the entry point. This page lists the calls
+that most programs need to change.
 
-* **Sensors instead of antennas.** ``pool.select(antennas=...)`` is now
-  ``pool.select(sensors=...)``, and ``pool.antennas`` is ``pool.sensors``.
-  See :doc:`pool`.
-* **Endpoints are named after their mode.** ``pool.iq`` is now
-  ``pool.iq_rx`` and ``pool.tx`` is ``pool.iq_tx``. ``pool.wifi``,
-  ``pool.wifi_iq`` and ``pool.ble`` keep their names.
-* **All settings go through** ``configure()``. Calls such as
-  ``receiver.apply_config({"trigger": ...})``,
-  ``receiver.set_csi_acquisition_config(...)`` and
-  ``pool.wifi.set_tx_config(...)`` become
-  ``pool.configure(trigger=...)``, ``pool.configure(csi_acquisition=...)``
-  and ``pool.configure(schedule=...)``. ``pool.configuration()`` reads the
-  settings back. See :doc:`modes`.
-* **Subscriptions replace callbacks.** ``receiver.add_callback(callback,
-  callback_predicate=...)`` is now
-  ``receiver.measurements.subscribe(callback, accept_when=...)``. IQ
-  receivers have one source per trigger, such as
-  ``pool.iq_rx.measurements["interval"]``. A backlog takes the source as its
-  first argument, as in ``CSIBacklog(receiver.measurements, ...)``. See
-  :doc:`receiving-measurements`.
-* **Calibration options are procedures.** ``pool.calibrate()`` without
-  arguments still measures everything the setup allows. Options move into
-  procedure objects: ``pool.calibrate(duration=2)`` becomes
-  ``pool.calibrate(WiFiReference(duration=2))`` and
-  ``pool.calibrate(tx_method="monitor")`` becomes
-  ``pool.calibrate(IQMonitor())``. See :doc:`calibration-procedures`.
-* **Applying a calibration needs no states.** Call
-  ``receiver.apply_calibration(cluster, "lltf")`` for WiFi and
-  ``receiver.apply_calibration(capture)`` or
-  ``receiver.apply_calibration(capture, spectrum=spectrum)`` for IQ. The
-  capture carries the states it was recorded with. All measured calibrations
-  are kept in ``pool.calibrations``. See :doc:`calibration`.
-* **The controller radio has its own object.** ``pool.configure_monitor(...)``
-  is now ``pool.reference.configure_monitor(...)``, and ``pool.reference``
-  also controls the reference signal. See :doc:`controller-radio`.
-* **Modules moved into packages per mode.** For example,
-  ``espargos.waveforms`` is now ``espargos.iq.tx.waveforms``. Names imported
-  directly from ``espargos`` are the stable way to reach most classes.
+Selecting sensors
+-----------------
 
-The controller and sensor firmware requirements are unchanged.
+* ``pool.select(antennas=...)`` is now ``pool.select(sensors=...)``.
+* ``pool.iq`` is now ``pool.iq_rx``, and ``pool.tx`` is ``pool.iq_tx``.
+
+See :doc:`pool`.
+
+Changing settings
+-----------------
+
+All settings go through ``pool.configure()``:
+
+* ``receiver.apply_config({"trigger": ...})`` is now
+  ``pool.configure(trigger=...)``.
+* ``receiver.set_csi_acquisition_config(...)`` is now
+  ``pool.configure(csi_acquisition=...)``.
+* ``pool.wifi.set_tx_config(...)`` is now ``pool.configure(schedule=...)``.
+
+See :doc:`modes`.
+
+Receiving measurements
+----------------------
+
+* ``receiver.add_callback(callback)`` is now
+  ``receiver.measurements.subscribe(callback)``.
+* The ``callback_predicate`` argument is now called ``accept_when``.
+* IQ receivers have one source per trigger, for example
+  ``pool.iq_rx.measurements["interval"]``.
+* A backlog takes the source instead of the receiver:
+  ``CSIBacklog(receiver.measurements, ...)``.
+
+See :doc:`receiving-measurements`.
+
+Calibrating
+-----------
+
+``pool.calibrate()`` without arguments works as before. Options are now
+passed as procedure objects:
+
+* ``pool.calibrate(duration=2)`` is now
+  ``pool.calibrate(WiFiReference(duration=2))``.
+* ``pool.calibrate(tx_method="monitor")`` is now
+  ``pool.calibrate(IQMonitor())``.
+* ``pool.calibrate(tx_method="reciprocity")`` is now
+  ``pool.calibrate(IQReciprocity())``.
+
+Applying a calibration no longer takes the receiver states:
+
+* WiFi: ``receiver.apply_calibration(cluster, "lltf")``.
+* IQ: ``receiver.apply_calibration(capture)``, which replaces
+  ``cal_correction()``.
+
+See :doc:`calibration` and :doc:`calibration-procedures`.
+
+Other changes
+-------------
+
+* ``pool.configure_monitor(...)`` is now
+  ``pool.reference.configure_monitor(...)``. See :doc:`controller-radio`.
+* Modules moved into one package per mode. For example,
+  ``espargos.waveforms`` is now ``espargos.iq.tx.waveforms``.
+* The firmware requirements are unchanged.
