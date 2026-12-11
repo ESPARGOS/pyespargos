@@ -177,11 +177,20 @@ class EspargosDemoRadiationPattern3D(MatchedBeamformingMixin, CSIBacklogMixin, C
         return np.stack([np.interp(x, columns, row) for x, row in zip(self._beam_columns, rows)])
 
     def _on_update_app_state(self, newconfig):
+        self._drawn = None
         self.configChanged.emit()
         super()._on_update_app_state(newconfig)
 
     @PyQt6.QtCore.pyqtSlot()
     def updateRequest(self):
+        if not hasattr(self, "backlog"):
+            return
+        # The pattern only changes with the backlog or the settings. Computing and uploading it on
+        # every timer tick would keep a processor core busy for nothing.
+        state = (self.backlog.version, self.csiconfig.get("preamble_format"))
+        if state == getattr(self, "_drawn", None):
+            return
+        self._drawn = state
         result = self.get_backlog_csi("rx_gain", "fft_gain", "rf_switch_state", allow_incomplete=True, return_format=True)
         if result is None:
             return
