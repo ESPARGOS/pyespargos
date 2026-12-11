@@ -12,6 +12,7 @@ configured sensors.
 """
 
 from copy import copy
+import threading
 import time
 
 import numpy as np
@@ -26,6 +27,8 @@ from .packet import (
 )
 
 __all__ = ["CHUNK_SAMPLES", "IQCluster"]
+
+_GAIN_PHASOR = gain_phase_calibration._CORRECTION
 
 
 class IQCluster(SensorCluster):
@@ -63,6 +66,11 @@ class IQCluster(SensorCluster):
         #: drops). Callback predicates use this to accept partial snapshots.
         self.settled = False
         self._host_timestamp = time.time()
+        # Reports are stored as received and decoded together on first use.
+        # One pass over a whole set costs far less than one pass per sensor.
+        self._words = np.zeros(self.shape + (CHUNK_SAMPLES,), dtype=np.uint32)
+        self._undecoded = []
+        self._decode_lock = threading.Lock()
         self._iq = np.full(self.shape + (CHUNK_SAMPLES,), np.nan, dtype=np.complex64)
         self._adc_peak = np.full(self.shape, np.nan, dtype=np.float32)
         self._sample_rx_gain = np.full(self.shape + (CHUNK_SAMPLES,), 0xFF, dtype=np.uint8)
@@ -79,6 +87,7 @@ class IQCluster(SensorCluster):
         self._capture_chunk_offset = np.full(self.shape, 0xFFFFFFFF, dtype=np.uint32)
         self._capture_chunk_count = np.zeros(self.shape, dtype=np.uint32)
 
+    _snapshot_shared = ("_words",)
     _missing_values = {"_sample_rx_gain": 255, "_capture_id": 0xFFFFFFFF, "_capture_chunk_offset": 0xFFFFFFFF}
 
     @property
@@ -90,7 +99,9 @@ class IQCluster(SensorCluster):
         if len(self.board_revisions) == 1:
             return self
         board = self.signal_board_index
+        self._decode_pending()
         view = copy(self)
+        view._undecoded = []
         view.board_revisions = self.board_revisions[board : board + 1]
         view._shape = (1, *self.shape[1:])
         # Every ndarray on an IQCluster is indexed by (board, row, column).
@@ -107,22 +118,34 @@ class IQCluster(SensorCluster):
         # sample index, publish only a partial snapshot for this board.
         if self._board_generations.setdefault(board_index, generation) != generation:
             return False
-        iq = payload.decode_iq()
-        adc_peak = max(np.abs(iq.real).max(), np.abs(iq.imag).max())
-        rx_gain = payload.sample_rx_gain()
-        # The DCO servo can report a gain index outside the phase calibration table.
-        # Deliver those samples uncorrected and preserve their reported gain.
-        if self._gain_phase_enabled and getattr(payload, "capture_path", "wifi") == "wifi" and rx_gain.max(initial=0) < RX_GAIN_TABLE_ENTRIES:
-            iq = gain_phase_calibration.apply(iq, rx_gain)
-        if self._completion[position]:
-            if np.array_equal(self._iq[position], iq):
-                return False
-            raise ClusterCollisionError(
-                f"different IQ data for chunk {self.chunk_index} at {position}, " f"configuration {self._config_generation[position]} / {payload.config_generation}, " f"capture origin {self._fire_time_ns[position]} / {payload.fire_time_ns} ns"
-            )
-        self._iq[position] = iq
-        self._adc_peak[position] = adc_peak
-        self._sample_rx_gain[position] = rx_gain
+        correct_phase = self._gain_phase_enabled and getattr(payload, "capture_path", "wifi") == "wifi"
+        words = getattr(payload, "samples", None)
+        if words is None or self._completion[position]:
+            # A repeated report is compared with the stored one. Payloads
+            # without dump words supply decoded samples themselves.
+            self._decode_pending()
+            if words is None:
+                iq = payload.decode_iq()
+                adc_peak = max(np.abs(iq.real).max(), np.abs(iq.imag).max())
+                rx_gain = payload.sample_rx_gain()
+                if correct_phase and rx_gain.max(initial=0) < RX_GAIN_TABLE_ENTRIES:
+                    iq = gain_phase_calibration.apply(iq, rx_gain)
+            else:
+                decoded = self._decode(np.asarray(words, np.uint32).reshape(1, CHUNK_SAMPLES), np.array([correct_phase]))
+                iq, adc_peak, rx_gain = decoded[0][0], decoded[1][0], decoded[2][0]
+            if self._completion[position]:
+                if np.array_equal(self._iq[position], iq):
+                    return False
+                raise ClusterCollisionError(
+                    f"different IQ data for chunk {self.chunk_index} at {position}, " f"configuration {self._config_generation[position]} / {payload.config_generation}, " f"capture origin {self._fire_time_ns[position]} / {payload.fire_time_ns} ns"
+                )
+            self._iq[position] = iq
+            self._adc_peak[position] = adc_peak
+            self._sample_rx_gain[position] = rx_gain
+        else:
+            with self._decode_lock:
+                self._words[position] = words
+                self._undecoded.append((position, correct_phase))
         self._flags[position] = int(getattr(payload, "flags", 0))
         self._sample_rate_hz[position] = int(getattr(payload, "sample_rate_hz", 0))
         self._center_freq_hz[position] = int(getattr(payload, "center_freq_hz", 0))
@@ -138,16 +161,73 @@ class IQCluster(SensorCluster):
         self._mark_sensor_position_complete(position)
         return True
 
+    @staticmethod
+    def _decode(words, correct_phase):
+        """Samples, raw peaks and gain indices of ``(reports, samples)`` dump words."""
+        words = words.view(np.int32)
+        # I occupies bits 0-9 and Q bits 10-19, both signed. Shifting the sign
+        # bit to bit 31 and back extends it.
+        components = np.empty((2,) + words.shape, np.int32)
+        np.left_shift(words, 22, out=components[0])
+        np.left_shift(words, 12, out=components[1])
+        np.right_shift(components, 22, out=components)
+        adc_peak = np.abs(components).max(axis=(0, 2))
+        iq = np.empty(words.shape, np.complex64)
+        parts = iq.view(np.float32).reshape(words.shape + (2,))
+        parts[..., 0] = components[0]
+        # Negate Q to match CSI's baseband orientation.
+        np.negative(components[1], out=parts[..., 1], casting="unsafe")
+        gains = ((words >> 20) & 0x7F).astype(np.uint8)
+        highest = gains.max(axis=1)
+        # Samples stamped with the DC-offset servo's shadow slot carry the
+        # chunk's prevailing valid index, as in IQChunkPacket.sample_rx_gain.
+        for row in np.flatnonzero(highest >= RX_GAIN_TABLE_ENTRIES):
+            invalid = gains[row] >= RX_GAIN_TABLE_ENTRIES
+            valid = gains[row][~invalid]
+            if valid.size:
+                gains[row][invalid] = np.bincount(valid).argmax()
+                highest[row] = gains[row].max()
+        # A chunk whose gain stays outside the phase table is delivered uncorrected.
+        correct = correct_phase & (highest < RX_GAIN_TABLE_ENTRIES)
+        if correct.all():
+            # Chunks usually share one gain, which needs one phasor.
+            iq *= _GAIN_PHASOR[highest[0]] if gains.min() == highest.max() else _GAIN_PHASOR[gains]
+        elif correct.any():
+            iq[correct] *= _GAIN_PHASOR[gains[correct]]
+        return iq, adc_peak, gains
+
+    def _decode_pending(self):
+        if not self._undecoded:
+            return
+        # A reader in another thread must not meet a half-written report.
+        with self._decode_lock:
+            pending, self._undecoded = self._undecoded, []
+            if not pending:
+                return
+            where = tuple(np.array(axis) for axis in zip(*(position for position, _ in pending)))
+            iq, adc_peak, gains = self._decode(self._words[where], np.array([correct for _, correct in pending]))
+            self._iq[where] = iq
+            self._adc_peak[where] = adc_peak
+            self._sample_rx_gain[where] = gains
+
+    def snapshot(self, mask, expected):
+        self._decode_pending()
+        view = super().snapshot(mask, expected)
+        view._undecoded = []
+        return view
+
     @property
     def iq(self) -> np.ndarray:
         """Return the ``(board, row, column, sample)`` snapshot (NaN where missing)."""
 
+        self._decode_pending()
         return self._iq
 
     @property
     def adc_peak(self) -> np.ndarray:
         """Largest absolute raw I/Q component per sensor, before phase correction."""
 
+        self._decode_pending()
         return self._adc_peak
 
     @property
@@ -171,6 +251,7 @@ class IQCluster(SensorCluster):
     def sample_rx_gain(self) -> np.ndarray:
         """Live gain-table index for every IQ sample."""
 
+        self._decode_pending()
         return self._sample_rx_gain
 
     @property

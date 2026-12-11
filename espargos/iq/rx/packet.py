@@ -141,8 +141,8 @@ class IQChunkPacket:
         seven-bit gain-table index)."""
 
         gains = ((self.samples >> 20) & 0x7F).astype(np.uint8)
-        invalid = gains >= RX_GAIN_TABLE_ENTRIES
-        if invalid.any():
+        if gains.max() >= RX_GAIN_TABLE_ENTRIES:
+            invalid = gains >= RX_GAIN_TABLE_ENTRIES
             valid = gains[~invalid]
             if valid.size:
                 gains[invalid] = np.bincount(valid).argmax()

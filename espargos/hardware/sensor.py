@@ -54,7 +54,7 @@ from collections import OrderedDict
 import ctypes
 import struct
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import IntEnum
 from typing import Callable, Generic, Iterable, TypeVar
 
@@ -263,4 +263,5 @@ def decode_sensor_message(
 ) -> SensorMessage[_DecodedT]:
     """Decode a reassembled message while preserving its transport metadata."""
 
-    return replace(message, payload=decoder(message.payload))
+    # dataclasses.replace costs several times as much on this per-message path.
+    return type(message)(message.uid, message.sensor_index, decoder(message.payload))
