@@ -51,8 +51,8 @@ with angle labels and the visible hemisphere boundary.
 
 ## Reference calibration
 
-Calibration runs on startup. In the array's web interface, set BLE Reference
-Generation to During Calibration or Always, with the internal reference source.
+Calibration runs on startup. In the array's web interface, set the Bluetooth LE
+Reference Generation to Manual, with the internal reference source.
 The demo briefly selects REF, averages eight complete observations from the reference advertiser,
 then returns to the antenna input. Calibration also corrects the PCB reference-path delays. It does not change persistent reference
 settings. If calibration fails, advertiser discovery continues and the

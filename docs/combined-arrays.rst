@@ -75,8 +75,8 @@ Set the reference source
 ------------------------
 
 The reference role describes the wiring. It is independent of whether the
-sensors use WiFi, IQ RX or IQ TX. In the web interface's **Settings**, select
-**Reference Signal Source** for each board:
+sensors use WiFi, IQ RX or IQ TX. In the web interface, open **Settings**,
+then **Reference signal settings**, and select the source for each board:
 
 * **Internal**: a standalone array uses its own clock and reference generator.
 * **Master (OUT + IN)**: the board generates the shared reference and receives
@@ -84,23 +84,41 @@ sensors use WiFi, IQ RX or IQ TX. In the web interface's **Settings**, select
 * **Slave (IN only)**: the board receives the master's reference on SYNC IN.
 
 .. figure:: _static/web-reference-signal.png
-   :alt: Reference source and WiFi reference generation settings
+   :alt: Reference signal source set to Master in the web interface
    :align: center
    :width: 600
 
-   Reference-source selection and the WiFi phase-reference policy.
+   The reference signal source of the master, under **Reference signal
+   settings**.
 
 .. warning::
 
    The reference role must match the wiring. A slave without a clock on
    SYNC IN cannot boot its sensors. Leave standalone boards on **Internal**.
 
-For WiFi calibration, set **Generate Phase Reference** to **During
-calibration** on the master and **Never** on slaves. This setting controls
-WiFi reference packets, not the shared 40 MHz clock. IQ calibration uses
-custom IQ reference signals instead. The Python calibration routines select
-the required controller radio function and coordinate acquisition across
-boards.
+Set the reference policy to Manual
+----------------------------------
+
+The shared clock is always present. The reference packets that calibration
+measures are only sent when the master's generator is switched on. The
+reference policy says who switches it. Always set it to **Manual**, on every
+board, master and slaves alike. The library then switches the generator of
+the master on for a calibration and off again afterwards.
+
+Open **Settings**, then **WiFi settings**, and choose **Manual** under
+**Reference Generation**. Click **Save and apply**. If you use Bluetooth LE,
+do the same under **Bluetooth LE settings**.
+
+.. figure:: _static/web-reference-policy.png
+   :alt: Reference Generation set to Manual in the WiFi settings
+   :align: center
+   :width: 600
+
+   **Manual** reference generation in the WiFi settings.
+
+**Manual** needs current controller firmware. If the choice is missing,
+update the firmware on the **Update** page. See :ref:`reference-policy` for
+what the other choices do.
 
 .. note::
 

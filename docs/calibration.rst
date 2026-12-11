@@ -32,6 +32,9 @@ Receivers are then ready for direction finding, and transmitters for
 beamforming. Calibrate again after changing the configuration, see
 :ref:`calibration-validity` for the changes that require it.
 
+Calibration needs the reference policy of every board set to **Manual**.
+You set it once in the web interface, see :ref:`reference-policy`.
+
 For a wired kit, create the pool with
 ``Pool.from_config("config/aperture-kit-8x4.yml")`` so that calibration can
 account for the reference cables.

@@ -6,7 +6,7 @@ From the SDK checkout, run:
 python demos/wifi_iq/camera/main.py -s 192.168.1.2 -o wifi_iq.channel=6
 ```
 
-The camera estimates arrival directions from WiFi packet waveforms, including 802.11b. Configure the board's WiFi reference for generation during calibration. Open **RX** to retune, choose the antenna feed, change the shared trigger or select a transmitter by MAC. Use `--no-camera` for the radio display alone.
+The camera estimates arrival directions from WiFi packet waveforms, including 802.11b. Set the board's WiFi Reference Generation to Manual. Open **RX** to retune, choose the antenna feed, change the shared trigger or select a transmitter by MAC. Use `--no-camera` for the radio display alone.
 
 Turn on **Polarization** in the **App** drawer to see polarization ellipses.
 MUSIC and MVDR use the measured feed of each antenna for every packet. A fixed
