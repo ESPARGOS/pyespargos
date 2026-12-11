@@ -241,7 +241,7 @@ class SingleCSIFormatMixin:
 
         :param additional_keys: Additional backlog keys to retrieve alongside the CSI data.
         :param allow_incomplete: If True, keep CSI datapoints with at least one antenna with valid CSI and
-            leave missing antennas as NaN, instead of rejecting the whole backlog request.
+            leave missing antennas as NaN. Otherwise only datapoints with CSI from every antenna are returned.
             Additional returned backlog fields are filtered to the same datapoints. Useful when
             the CSI cluster predicate can create incomplete clusters (timeout or accepting non-full completion state).
         :param remove_global_sto: If True, remove global STO from CSI data by re-centering the cluster on the mean STO.
@@ -283,14 +283,14 @@ class SingleCSIFormatMixin:
 
         # Handle data containing NaN values (from incomplete CSI clusters)
         if np.any(np.isnan(csi_backlog)):
-            if allow_incomplete:
-                valid_datapoints = np.any(np.isfinite(csi_backlog.reshape(csi_backlog.shape[0], -1)), axis=1)
-                if not np.any(valid_datapoints):
-                    return None
-                results = [result[valid_datapoints] for result in results]
-                csi_backlog = results[0]
-            else:
+            # The backlog fills a packet's row as its sensors report, and a sensor can miss a packet.
+            # Such rows are left out. One of them must not hold back the complete packets around it.
+            finite = np.isfinite(csi_backlog.reshape(csi_backlog.shape[0], -1))
+            valid_datapoints = np.any(finite, axis=1) if allow_incomplete else np.all(finite, axis=1)
+            if not np.any(valid_datapoints):
                 return None
+            results = [result[valid_datapoints] for result in results]
+            csi_backlog = results[0]
 
         if return_format:
             return (csi_key, *results)
