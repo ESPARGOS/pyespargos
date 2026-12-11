@@ -21,7 +21,7 @@ All settings go through ``pool.configure()``:
   ``pool.configure(trigger=...)``.
 * ``receiver.set_csi_acquisition_config(...)`` is now
   ``pool.configure(csi_acquisition=...)``.
-* ``pool.wifi.set_tx_config(...)`` is now ``pool.configure(schedule=...)``.
+* ``pool.wifi.set_tx_config(...)`` is now ``pool.configure(tx_schedule=...)``.
 
 See :doc:`modes`.
 

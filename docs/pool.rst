@@ -103,9 +103,10 @@ Configuring sensors
 
 :meth:`selection.configure(mode=None, **settings) <espargos.pool.SensorSelection.configure>`
 is the one place hardware settings are written. ``mode`` switches the
-selected sensors to that mode. The settings belong to the mode the sensors
-are in or switch to. Only the named settings change, and ``None`` leaves a
-setting unchanged. The call validates everything on every board before the
+selected sensors to that mode. Settings belong to a mode. A call can only
+change settings of the mode the selected sensors are in, or of the mode it
+switches them to. Any other setting raises ``ValueError``. Only the named
+settings change, and ``None`` leaves a setting unchanged. The call validates everything on every board before the
 first write and returns the selection.
 
 :meth:`selection.configuration() <espargos.pool.SensorSelection.configuration>`
@@ -180,7 +181,7 @@ Both act on each selected sensor according to its mode:
      - Replays the prepared waveform, scaled by ``amplitude``.
      - Sends silence while replay continues, preserving calibration.
    * - ``wifi``
-     - Sends the schedule prepared with ``configure(schedule={...})``.
+     - Sends the schedule prepared with ``configure(tx_schedule={...})``.
      - Pauses the schedule. The sensor keeps receiving.
 
 Starting requires transmit authorization on each board and raises

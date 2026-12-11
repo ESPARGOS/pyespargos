@@ -205,7 +205,7 @@ class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
 
         try:
             self.pool.configure(
-                schedule={
+                tx_schedule={
                     "period_s": period_s,
                     "offset_s": offsets,
                     "mac": macs,

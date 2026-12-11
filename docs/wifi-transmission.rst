@@ -12,7 +12,7 @@ WiFi transmission
 ESPARGOS sensors can send WiFi packets on a repeating schedule. Transmission
 and CSI reception both operate in the same ``wifi`` sensor mode. There is no
 separate WiFi TX mode. Prepare a schedule with
-:meth:`selection.configure(schedule={...}) <espargos.pool.SensorSelection.configure>`
+:meth:`selection.configure(tx_schedule={...}) <espargos.pool.SensorSelection.configure>`
 and control it with
 :meth:`start_transmission() <espargos.pool.SensorSelection.start_transmission>` and
 :meth:`stop_transmission() <espargos.pool.SensorSelection.stop_transmission>`.
@@ -37,7 +37,7 @@ remaining sensors receive only:
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="wifi", channel=6, secondary_channel=0)
        transmitter = pool.select(sensors=[0])
-       transmitter.configure(schedule={"period_s": 0.1, "feed": "antenna_r"})
+       transmitter.configure(tx_schedule={"period_s": 0.1, "feed": "antenna_r"})
        transmitter.start_transmission()
        input("Transmitting. Press Enter to stop... ")
        transmitter.stop_transmission()
@@ -56,7 +56,7 @@ subcarrier. The short-guard rates use a 0.8 µs guard and a 2× HE-LTF.
 Schedule settings
 -----------------
 
-``schedule`` is a mapping. Only the fields you supply change, and only on the
+``tx_schedule`` is a mapping. Only the fields you supply change, and only on the
 selected sensors:
 
 .. list-table::
@@ -85,7 +85,7 @@ selected sensors:
        ``"reference"`` or ``"isolated"``. It is independent of the receive
        ``feed`` of the sensor.
 
-``selection.configuration()["schedule"]`` returns ``period_s``, ``mac``,
+``selection.configuration()["tx_schedule"]`` returns ``period_s``, ``mac``,
 ``power``, ``phy``, ``rate`` and ``feed`` of the selected sensors.
 
 Preparing a schedule does not transmit.
@@ -135,7 +135,7 @@ For example, to send from one sensor of each board in turn, 10 ms apart::
        pool.calibrate()
        first, second = Sensor("192.168.1.3", 0), Sensor("192.168.1.4", 0)
        transmitters = pool.select(sensors=[first, second])
-       transmitters.configure(schedule={
+       transmitters.configure(tx_schedule={
            "period_s": 0.1,
            "offset_s": {first: 0.0, second: 0.01},
            "feed": "antenna_r",

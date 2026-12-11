@@ -86,9 +86,22 @@ Modes and their settings are written with one method.
 :meth:`pool.configure() <espargos.pool.SensorSelection.configure>` assigns a mode to all sensors, and
 ``selection.configure()`` changes only a subset. The signature is
 ``configure(mode=None, **settings)``. Sensor modes are
-``wifi``, ``wifi_iq``, ``ble``, ``iq_rx`` and ``iq_tx``. Settings belong to
-the mode the sensors are in or switch to. A mode rejects names it does not
-know with ``ValueError``. All boards are validated before the first write.
+``wifi``, ``wifi_iq``, ``ble``, ``iq_rx`` and ``iq_tx``. A mode rejects names it does not know with ``ValueError``. All boards are
+validated before the first write.
+
+Settings belong to a mode. A call can only change settings of the mode the
+selected sensors are in, or of the mode it switches them to::
+
+   pool.configure(mode="iq_rx", frequency_hz=2.45e9, rx_gain=30)
+   pool.configure(rx_gain=40)                 # the sensors are in iq_rx
+   pool.configure(tx_schedule={...})          # ValueError: not an iq_rx setting
+   pool.configure(mode="wifi", tx_schedule={...})
+
+You cannot prepare settings for a mode the sensors are not in. Pass them
+together with ``mode`` when you switch. Naming the mode the sensors already
+have is allowed and makes the call self-explanatory. When the selected
+sensors are in different modes, every one of these modes must accept the
+settings, so select the sensors of one mode first.
 
 :meth:`selection.configuration() <espargos.pool.SensorSelection.configuration>`
 returns the settings of the selected sensors under the same names, plus
@@ -136,7 +149,7 @@ Each mode accepts these settings:
      - ``channel``, ``secondary_channel`` (-1, 0 or 1), ``frequency_hz``,
        ``feed``, ``mac_filter`` (a MAC address, a filter dictionary or
        ``False``), ``csi_acquisition`` (dictionary), ``cfo_correction_hz``
-       (``"auto"`` or a value in Hz), ``gain`` (dictionary), ``schedule``
+       (``"auto"`` or a value in Hz), ``gain`` (dictionary), ``tx_schedule``
        (dictionary with ``period_s``, ``offset_s``, ``mac``, ``power``,
        ``phy``, ``rate``, ``feed``, see :doc:`wifi-transmission`)
    * - ``ble``
@@ -213,7 +226,7 @@ data. A change keeps the calibration::
        pool.select(sensors=[1, 3, 5, 7]).configure(feed="antenna_l")
 
 A WiFi sensor can transmit its scheduled packets on one feed, the ``feed``
-of its ``schedule``, and receive on another between packets. See
+of its ``tx_schedule``, and receive on another between packets. See
 :doc:`wifi-transmission`.
 
 Mixing roles

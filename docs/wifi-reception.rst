@@ -97,7 +97,7 @@ returns them under the same names:
      - ``"auto"`` or a fixed correction in Hz.
    * - ``gain``
      - Dictionary of receiver gain settings.
-   * - ``schedule``
+   * - ``tx_schedule``
      - Scheduled packet transmission. See :doc:`wifi-transmission`.
 
 ``mac_filter``, ``csi_acquisition``, ``cfo_correction_hz`` and ``gain`` apply

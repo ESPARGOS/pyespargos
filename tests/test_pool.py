@@ -357,6 +357,18 @@ class PoolTests(unittest.TestCase):
             owner.start_transmission()
         owner.boards[0].wifi_tx.set_config.assert_not_called()
 
+    def test_wifi_schedule_setting_is_named_tx_schedule(self):
+        owner = Pool("a").open()
+        owner.boards[0].wifi_tx.get_config.return_value = {"active_by_antid": [False] * 8, "period_by_antid": [0] * 8, "start_by_antid": [0] * 8}
+        with self.assertRaisesRegex(ValueError, "tx_schedule= instead of schedule="):
+            owner.configure(schedule={"period_s": 0.1})
+        owner.boards[0].wifi_tx.set_config.assert_not_called()
+        owner.configure(tx_schedule={"period_s": 0.1})
+        self.assertEqual(owner.boards[0].wifi_tx.set_config.call_args.args[0]["period_by_antid"], [100000] * 8)
+        owner.boards[0].iq.config["modes"] = ["iq_rx"] * 8
+        with self.assertRaisesRegex(ValueError, "Unsupported iq_rx settings: tx_schedule"):
+            owner.configure(tx_schedule={"period_s": 0.1})
+
     def test_failed_shutdown_still_closes_every_connection(self):
         a = Pool(["a", "b"])
         a.open()

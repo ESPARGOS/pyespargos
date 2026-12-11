@@ -109,8 +109,9 @@ class SensorSelection:
         """Change the mode and settings of the selected sensors in one validated transaction.
 
         ``mode`` switches the selected sensors to that mode. ``settings`` belong
-        to the mode the sensors are in (or switch to). The mode rejects names
-        it does not know. Common names are ``frequency_hz``, ``channel``,
+        to a mode: a call can only change settings of the mode the sensors are
+        in, or of the mode it switches them to. Any other name raises
+        ``ValueError``. Common names are ``frequency_hz``, ``channel``,
         ``sample_rate_hz``, ``rx_gain``, ``gain_mode``, ``bandwidth_hz`` and
         ``feed`` (``"antenna_r"``, ``"antenna_l"``, ``"reference"``,
         ``"isolated"``, for receivers also ``"random"``). ``None`` leaves a

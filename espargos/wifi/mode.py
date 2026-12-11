@@ -32,8 +32,8 @@ def wifi_channel(options):
 def _wifi_schedule(ctx, schedule):
     """Prepare the scheduled WiFi transmissions of the selected sensors. start_transmission() activates them."""
     if not isinstance(schedule, dict):
-        raise ValueError("schedule must be a mapping")
-    check_names(schedule, _WIFI_SCHEDULE, "wifi schedule")
+        raise ValueError("tx_schedule must be a mapping")
+    check_names(schedule, _WIFI_SCHEDULE, "wifi tx_schedule")
     current = wifi_tx_control.get_config(ctx.board)
     config = {}
 
@@ -43,7 +43,7 @@ def _wifi_schedule(ctx, schedule):
     if "period_s" in schedule:
         period = schedule["period_s"]
         if not math.isfinite(period) or period <= 0:
-            raise ValueError("schedule period_s must be positive and finite")
+            raise ValueError("tx_schedule period_s must be positive and finite")
         values = per_sensor("period_by_antid", 0)
         for a in ctx.sensors:
             values[a] = round(period * 1e6)
@@ -60,11 +60,11 @@ def _wifi_schedule(ctx, schedule):
                 raise ValueError(f"{ctx.board.host} sensor {a}: a schedule offset needs a WiFi calibration. Call calibrate() first")
             offset = offsets[sensor] if isinstance(offsets, dict) else offsets
             if not math.isfinite(offset):
-                raise ValueError("schedule offset_s must be finite")
+                raise ValueError("tx_schedule offset_s must be finite")
             # The schedule repeats, so the start is the offset in the sensor's own clock, within one period.
             period_us = (config.get("period_by_antid") or per_sensor("period_by_antid", 0))[a]
             if period_us <= 0:
-                raise ValueError("schedule offset_s needs a period. Set period_s")
+                raise ValueError("tx_schedule offset_s needs a period. Set period_s")
             values[a] = (round(offset * 1e6) + round(alignment[sensor].delay * 1e6)) % period_us
         config["start_by_antid"] = values
     if "mac" in schedule:
@@ -79,7 +79,7 @@ def _wifi_schedule(ctx, schedule):
     if "feed" in schedule:
         feed = schedule["feed"]
         if feed not in FEEDS:
-            raise ValueError(f"schedule feed must be one of {', '.join(FEEDS)}")
+            raise ValueError(f"tx_schedule feed must be one of {', '.join(FEEDS)}")
         paths = current.get("rfswitch_state", 0)
         paths = list(paths) if isinstance(paths, (list, tuple)) else [paths] * 8
         for a in ctx.sensors:
@@ -90,7 +90,7 @@ def _wifi_schedule(ctx, schedule):
 
 class WiFiMode(Mode):
     name = "wifi"
-    per_sensor_settings = {"schedule": ("mac", "offset_s")}
+    per_sensor_settings = {"tx_schedule": ("mac", "offset_s")}
 
     def open(self, pool):
         from .transceiver import WiFiTransceiver
@@ -138,12 +138,12 @@ class WiFiMode(Mode):
                 if not board.transmit_authorized:
                     raise PermissionError(f"{board.host}: transmission is not authorized")
                 if any(current["period_by_antid"][a] <= 0 for a in ids):
-                    raise ValueError("Prepare a WiFi schedule with configure(schedule={...}) before starting transmission")
+                    raise ValueError("Prepare a WiFi schedule with configure(tx_schedule={...}) before starting transmission")
                 pool.mode_state(self).setdefault("transmitting", set()).add(board)
             wifi_tx_control.set_config(board, {"active_by_antid": [active if a in ids else bool(v) for a, v in enumerate(current["active_by_antid"])]})
 
     def plan(self, ctx, options):
-        check_names(options, ("frequency_hz", "channel", "secondary_channel", "feed", "mac_filter", "csi_acquisition", "cfo_correction_hz", "gain", "schedule"), "wifi")
+        check_names(options, ("frequency_hz", "channel", "secondary_channel", "feed", "mac_filter", "csi_acquisition", "cfo_correction_hz", "gain", "tx_schedule"), "wifi")
         primary = wifi_channel(options) if "frequency_hz" in options or "channel" in options else None
         secondary = options.get("secondary_channel")
         if secondary not in (None, -1, 0, 1):
@@ -180,7 +180,7 @@ class WiFiMode(Mode):
             if not isinstance(options["gain"], dict):
                 raise ValueError("gain must be a mapping")
             writes.append(lambda value=dict(options["gain"]): wifi_control.set_gain_settings(ctx.board, value))
-        schedule = _wifi_schedule(ctx, options["schedule"]) if "schedule" in options else None
+        schedule = _wifi_schedule(ctx, options["tx_schedule"]) if "tx_schedule" in options else None
 
         def apply():
             try:
@@ -216,9 +216,9 @@ class WiFiMode(Mode):
             primary, secondary = overrides["channel-primary"][a], overrides["channel-secondary"][a]
             row = dict(common, channel=primary, secondary_channel=-1 if secondary == 2 else secondary, frequency_hz=get_center_frequency(primary), feed=feed_of(paths, a))
             row["gain"] = {key: per_sensor_value(value, a) for key, value in gain.items()}
-            row["schedule"] = dict(period_s=tx["period_by_antid"][a] / 1e6, mac=tx["mac_by_antid"][a], power=tx["tx_power"], phy=tx["tx_phymode"], rate=tx["tx_rate"], feed=feed_of(tx["rfswitch_state"], a))
+            row["tx_schedule"] = dict(period_s=tx["period_by_antid"][a] / 1e6, mac=tx["mac_by_antid"][a], power=tx["tx_power"], phy=tx["tx_phymode"], rate=tx["tx_rate"], feed=feed_of(tx["rfswitch_state"], a))
             sensor = Sensor(ctx.board.host, a)
             if sensor in alignment:
-                row["schedule"]["offset_s"] = (tx["start_by_antid"][a] - round(alignment[sensor].delay * 1e6)) % max(tx["period_by_antid"][a], 1) / 1e6
+                row["tx_schedule"]["offset_s"] = (tx["start_by_antid"][a] - round(alignment[sensor].delay * 1e6)) % max(tx["period_by_antid"][a], 1) / 1e6
             result[a] = row
         return result

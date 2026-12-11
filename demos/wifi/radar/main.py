@@ -157,7 +157,7 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
                 macs[sensor] = f"72:61:64:61:{board_index:02x}:{sensor_index:02x}"
 
         self.pool.configure(
-            schedule={
+            tx_schedule={
                 "period_s": self._get_schedule_ms("period") / 1e3,
                 "offset_s": offsets,
                 "mac": macs,

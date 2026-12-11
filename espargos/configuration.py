@@ -213,6 +213,8 @@ def configure(selection, mode=None, **options):
     for old in ("input", "output"):
         if old in options:
             raise ValueError(f"Use feed= instead of {old}= to select the RF path")
+    if "schedule" in options:
+        raise ValueError("Use tx_schedule= instead of schedule= for scheduled WiFi transmission")
     if "feed" in options and options["feed"] not in FEEDS:
         raise ValueError(f"feed must be one of {tuple(FEEDS)}")
     target = _mode(mode) if mode is not None else None

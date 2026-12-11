@@ -107,7 +107,7 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
     try:
         selection.configure(feed=path)
         owner.select(sensors=transmitters).configure(
-            schedule={
+            tx_schedule={
                 "period_s": period_s,
                 "offset_s": {t: 0.01 + _SLOT_S * i for i, t in enumerate(transmitters)},
                 "mac": {t: f"72:78:64:{board_index[t.host]:02x}:00:{t.index:02x}" for t in transmitters},
