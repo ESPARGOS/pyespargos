@@ -25,6 +25,7 @@ their phases can be compared.
    pool
    modes
    receiving-measurements
+   migration
 
 .. toctree::
    :caption: Calibration
