@@ -32,16 +32,9 @@ Receivers are then ready for direction finding, and transmitters for
 beamforming. Calibrate again after changing the configuration, see
 :ref:`calibration-validity` for the changes that require it.
 
-The controller generates the reference signal for the measurement and sends
-it to the sensors over the wired reference path. Two things are worth knowing before the
-call:
-
-* Calibrating receivers needs no transmit authorization. Calibrating
-  transmitters does, because they send pilots. Transmitters on a board
-  without authorization are left out of the calibration.
-* For a wired kit, create the pool with
-  ``Pool.from_config("config/aperture-kit-8x4.yml")`` so that calibration can
-  account for the reference cables.
+For a wired kit, create the pool with
+``Pool.from_config("config/aperture-kit-8x4.yml")`` so that calibration can
+account for the reference cables.
 
 Most applications need nothing more than this. The rest of this page shows
 how to apply a calibration to received WiFi and IQ data, which changes
