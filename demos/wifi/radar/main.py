@@ -60,6 +60,7 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
         self._csi_data_lock = threading.Lock()
         self._pending_csi_lock = threading.Lock()
         self._pending_csi_by_tx = {}
+        self._radar_enabled = True
         self._update_link_indices()
 
         self.initComplete.connect(self.applyRadarSchedule)
@@ -78,6 +79,8 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
             self._queueCSI,
             accept_when=lambda cluster: cluster.is_scheduled_tx and cluster.has_tx_report and np.any(cluster.completion),
         )
+        self.pooldrawer.calibrationStarted.connect(self._on_calibration_started)
+        self.pooldrawer.calibrationFinished.connect(self._on_calibration_finished)
 
     def onInitComplete(self):
         self.pool.start_processing()
@@ -120,9 +123,23 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
         self._tx_offsets_s = offsets
 
     @PyQt6.QtCore.pyqtSlot()
+    def _on_calibration_started(self):
+        # The sensors receive the reference packets only while they do not transmit themselves.
+        if hasattr(self, "pool"):
+            self.pool.stop_transmission()
+
+    @PyQt6.QtCore.pyqtSlot(bool, str)
+    def _on_calibration_finished(self, _success: bool, _error_message: str):
+        if self._radar_enabled:
+            self.applyRadarSchedule()
+
+    @PyQt6.QtCore.pyqtSlot()
     def applyRadarSchedule(self):
+        self._radar_enabled = True
         if not hasattr(self, "pool") or self.receiver.calibration is None:
             return
+        if self.pooldrawer.calibration_running:
+            return  # applied once the calibration has finished
 
         self._measure_tx_rx_delay()
         calibration = self.receiver.calibration
@@ -154,6 +171,7 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
 
     @PyQt6.QtCore.pyqtSlot()
     def disableRadarSchedule(self):
+        self._radar_enabled = False
         if hasattr(self, "pool"):
             self.pool.stop_transmission()
 
