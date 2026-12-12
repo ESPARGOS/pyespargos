@@ -12,6 +12,15 @@ from enum import IntEnum
 __all__ = ["FrameControl", "SequenceControl", "WiFiFrameKey", "WiFiPhyMode", "WiFiPhyRate", "WiFiTxPower"]
 
 
+def sampling_start_half_ns(rx_start_ticks: int) -> int:
+    """Convert the 80 MHz modem latch to the start of sampling.
+
+    The latch trails sampling by 20.8 µs. Half nanoseconds keep both
+    the 12.5 ns clock ticks and the offset exact at any uptime.
+    """
+    return rx_start_ticks * 25 - 41_600
+
+
 class FrameControl(ctypes.LittleEndianStructure):
     """The complete 16-bit IEEE 802.11 Frame Control field."""
 

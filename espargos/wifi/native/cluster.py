@@ -606,8 +606,7 @@ class CSICluster(SensorCluster):
 
         def reduce(b, r, a, serialized_csi):
             cycles = int(csi_packet.WiFiPacketRxControlV3(serialized_csi.rx_ctrl).rxstart_time_cyc)
-            # Counted in half nanoseconds: one 80 MHz cycle is 12.5 ns.
-            half_ns = int(serialized_csi.global_timestamp_us) * 2000 - 41_600 + cycles * 25
+            half_ns = wifi.sampling_start_half_ns(int(serialized_csi.global_timestamp_us) * 80 + cycles)
             delay[b, r, a] = (half_ns % (2 * period_ns)) / 2e9
 
         self._foreach_complete_sensor(reduce)

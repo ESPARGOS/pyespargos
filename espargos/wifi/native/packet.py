@@ -12,7 +12,7 @@ import numpy as np
 
 from espargos import constants
 from espargos.hardware.sensor import RFSwitchState
-from espargos.wifi.frames import FrameControl, SequenceControl
+from espargos.wifi.frames import FrameControl, SequenceControl, sampling_start_half_ns
 
 __all__ = [
     "CSI_TYPE_HEADER",
@@ -393,7 +393,8 @@ class CSIPacket:
         """
 
         rx_ctrl = WiFiPacketRxControlV3(self.rx_ctrl)
-        return int(self.global_timestamp_us) * 1000 - 20_800 + int(rx_ctrl.rxstart_time_cyc) * 12.5
+        ticks = int(self.global_timestamp_us) * 80 + int(rx_ctrl.rxstart_time_cyc)
+        return sampling_start_half_ns(ticks) / 2
 
     @property
     def is_scheduled_tx(self):

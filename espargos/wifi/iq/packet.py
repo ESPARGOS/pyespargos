@@ -6,6 +6,7 @@ from functools import cached_property
 
 import numpy as np
 
+from espargos.wifi.frames import sampling_start_half_ns
 from espargos.wifi.processing import interpolate_lltf_gap, scale_csi_by_reported_gain
 from espargos.hardware.packet_iq import complex_samples, unpack_words
 
@@ -85,7 +86,7 @@ class WiFiIQPacket:
         The modem latches RX start in 80 MHz ticks. A shared capture without
         a local verdict or firmware without this field returns NaN.
         """
-        return np.nan if self.rx_start_ticks is None else self.rx_start_ticks * 12.5 - 20_800
+        return np.nan if self.rx_start_ticks is None else sampling_start_half_ns(self.rx_start_ticks) / 2
 
     wide = None
     _offset = 0
