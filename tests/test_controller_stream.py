@@ -1,11 +1,10 @@
 import logging
-import queue
 import socket
 import threading
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
-from espargos.board import Board, EspargosHTTPStatusError
+from espargos.board import Board, EspargosHTTPStatusError, _StreamQueue
 
 
 class ControllerStreamTests(unittest.TestCase):
@@ -62,10 +61,12 @@ class ControllerStreamTests(unittest.TestCase):
         board = self.board()
         handled = []
         board._stream_handle_message = handled.append
-        frames, sentinel = queue.Queue(), object()
-        for item in ([b"one", b"two"], b"three", sentinel):
-            frames.put(item)
-        board._stream_dispatch_loop(frames, sentinel)
+        board._stream_connected = True
+        frames = board._stream_dispatch_queue = _StreamQueue(3)
+        board._enqueue_stream_message([b"one", b"two"])
+        board._enqueue_stream_message(b"three")
+        frames.close()
+        board._stream_dispatch_loop(frames)
         self.assertEqual(handled, [b"one", b"two", b"three"])
 
     def test_callback_can_stop_with_a_full_dispatch_queue(self):
@@ -95,23 +96,36 @@ class ControllerStreamTests(unittest.TestCase):
         board.stop()
         self.assertIsNone(board._stream_dispatch_thread)
 
-    def test_network_stream_resumes_after_dispatch_queue_fills(self):
-        import queue
-
+    def test_network_backpressure_counts_frames_inside_batches(self):
         board = self.board()
         board._stream_transport = "udp"
         board._stream_connected = True
-        board._stream_dispatch_queue = queue.Queue(1)
-        board._enqueue_stream_message(b"first")
-        producer = threading.Thread(target=board._enqueue_stream_message, args=(b"second",))
+        frames = board._stream_dispatch_queue = _StreamQueue(3)
+        board._enqueue_stream_message([b"one", b"two"])
+        producer = threading.Thread(target=board._enqueue_stream_message, args=([b"three", b"four"],))
         producer.start()
+        self.addCleanup(frames.close)
         producer.join(0.2)
         self.assertTrue(producer.is_alive())
-        self.assertEqual(board._stream_dispatch_queue.get_nowait(), b"first")
+        self.assertEqual(frames.take(), [b"one", b"two"])
         producer.join(2)
         self.assertFalse(producer.is_alive())
-        self.assertEqual(board._stream_dispatch_queue.get_nowait(), b"second")
-        self.assertTrue(board._stream_connected)
+        frames.close()
+        self.assertEqual(frames.take(), [b"three", b"four"])
+        self.assertIsNone(frames.take())
+
+    def test_close_releases_a_blocked_reader_without_discarding_accepted_frames(self):
+        frames = _StreamQueue(1)
+        self.assertTrue(frames.put([b"queued"], block=True))
+        self.assertFalse(frames.put([b"uart"], block=False))
+        accepted = []
+        producer = threading.Thread(target=lambda: accepted.append(frames.put([b"blocked"], block=True)))
+        producer.start()
+        frames.close()
+        producer.join(2)
+        self.assertEqual(accepted, [False])
+        self.assertEqual(frames.take(), [b"queued"])
+        self.assertIsNone(frames.take())
 
     def test_websocket_keepalives_and_text_do_not_reach_sensor_dispatch(self):
         b = self.board()

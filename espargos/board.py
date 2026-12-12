@@ -9,7 +9,7 @@ import logging
 import select
 import socket
 import json
-import queue
+from collections import deque
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -37,6 +37,50 @@ UDP_STREAM_CONTROL_PATHS = ("stream_udp", "csi_udp")
 # without allowing an unbounded Python backlog.
 STREAM_DISPATCH_QUEUE_PACKETS = 4096
 STREAM_UDP_BATCH_PACKETS = 64
+
+
+class _StreamQueue:
+    """One reader and one dispatcher. The limit counts frames, including inside UDP batches."""
+
+    def __init__(self, capacity):
+        self._capacity = capacity
+        self._pending = 0
+        self._batches = deque()
+        self._closed = False
+        self._ready = threading.Condition(threading.Lock())
+
+    def put(self, frames, *, block):
+        if len(frames) > self._capacity:
+            raise ValueError("Stream batch exceeds queue capacity")
+        with self._ready:
+            while not self._closed and self._pending + len(frames) > self._capacity:
+                if not block:
+                    return False
+                self._ready.wait()
+            if self._closed:
+                return False
+            self._batches.append(frames)
+            self._pending += len(frames)
+            self._ready.notify()
+            return True
+
+    def take(self):
+        with self._ready:
+            while not self._batches:
+                if self._closed:
+                    return None
+                self._ready.wait()
+            frames = self._batches.popleft()
+            self._pending -= len(frames)
+            self._ready.notify()
+            return frames
+
+    def close(self):
+        # Release a blocked producer even if a callback requested shutdown.
+        # The dispatcher still drains all batches already accepted.
+        with self._ready:
+            self._closed = True
+            self._ready.notify_all()
 
 
 class EspargosHTTPStatusError(Exception):
@@ -598,12 +642,11 @@ class Board(object):
     def _start_stream_dispatch(self):
         """Start one transport-independent message dispatcher."""
 
-        self._stream_dispatch_queue = queue.Queue(maxsize=STREAM_DISPATCH_QUEUE_PACKETS)
-        self._stream_dispatch_sentinel = object()
+        self._stream_dispatch_queue = _StreamQueue(STREAM_DISPATCH_QUEUE_PACKETS)
         self._deferred_stream_change = None
         self._stream_dispatch_thread = threading.Thread(
             target=self._stream_dispatch_loop,
-            args=(self._stream_dispatch_queue, self._stream_dispatch_sentinel),
+            args=(self._stream_dispatch_queue,),
             name=f"espargos-stream-dispatch-{self.host}",
             daemon=True,
         )
@@ -615,34 +658,21 @@ class Board(object):
         dispatch_queue = getattr(self, "_stream_dispatch_queue", None)
         if dispatch_queue is None or not self._stream_connected:
             return False
-        try:
-            dispatch_queue.put_nowait(message)
+        # The UART reader also delivers RPC replies. Waiting for a
+        # subscriber that needs such a reply would deadlock it.
+        uart_reader = self._stream_transport == "uart"
+        frames = message if isinstance(message, list) else (message,)
+        if dispatch_queue.put(frames, block=not uart_reader):
             return True
-        except queue.Full:
-            # The UART reader also delivers RPC replies. Waiting for a
-            # subscriber that needs such a reply would deadlock it.
-            if self._stream_transport == "uart":
-                self._logger.error("UART stream dispatch queue full, disconnecting")
-                self._stream_connected = False
-                return False
-        while self._stream_connected:
-            try:
-                dispatch_queue.put(message, timeout=0.1)
-                return True
-            except queue.Full:
-                continue
+        if uart_reader and self._stream_connected:
+            self._logger.error("UART stream dispatch queue full, disconnecting")
+            self._stream_connected = False
         return False
 
-    def _stream_dispatch_loop(self, dispatch_queue, sentinel):
-        while True:
-            message = dispatch_queue.get()
-            if message is sentinel:
-                return
-            if type(message) is list:  # The datagrams of one UDP read
-                for datagram in message:
-                    self._stream_handle_message(datagram)
-            else:
-                self._stream_handle_message(message)
+    def _stream_dispatch_loop(self, dispatch_queue):
+        while (frames := dispatch_queue.take()) is not None:
+            for frame in frames:
+                self._stream_handle_message(frame)
 
     def _defer_stream_change(self, action, *args):
         """A subscriber cannot wait for its own dispatch queue to drain."""
@@ -674,21 +704,6 @@ class Board(object):
 
             threading.Thread(target=finish, name=f"espargos-stream-close-{self.host}", daemon=True).start()
         return True
-
-    def _stop_stream_dispatch(self):
-        """Drain accepted frames and stop the current session's dispatcher."""
-
-        dispatch_queue = getattr(self, "_stream_dispatch_queue", None)
-        dispatch_thread = getattr(self, "_stream_dispatch_thread", None)
-        sentinel = getattr(self, "_stream_dispatch_sentinel", None)
-        if dispatch_queue is None or dispatch_thread is None:
-            return
-        dispatch_queue.put(sentinel)
-        if dispatch_thread is not threading.current_thread():
-            dispatch_thread.join()
-        self._stream_dispatch_queue = None
-        self._stream_dispatch_thread = None
-        self._stream_dispatch_sentinel = None
 
     def _teardown_stream_transport(self) -> bool:
         """Release the transport resources of a previous sensor stream, if any.
@@ -724,9 +739,15 @@ class Board(object):
     def _cleanup_stream_session(self) -> bool:
         """Stop a transport producer, then drain its shared dispatcher."""
 
+        if (dispatch_queue := getattr(self, "_stream_dispatch_queue", None)) is not None:
+            dispatch_queue.close()
         self._join_stream_thread()
         had_transport = self._teardown_stream_transport()
-        self._stop_stream_dispatch()
+        dispatcher = getattr(self, "_stream_dispatch_thread", None)
+        if dispatcher is not None and dispatcher is not threading.current_thread():
+            dispatcher.join()
+        self._stream_dispatch_queue = None
+        self._stream_dispatch_thread = None
         self._sensor_message_reassembler.clear()
         return had_transport
 
@@ -953,6 +974,7 @@ class Board(object):
         # boards that stream IQ data.
         udp_sock = self._udp_sock
         udp_sock.setblocking(False)
+        batch_size = min(STREAM_UDP_BATCH_PACKETS, STREAM_DISPATCH_QUEUE_PACKETS)
         timeout_total = 0
         while self._stream_connected:
             try:
@@ -961,7 +983,7 @@ class Board(object):
                 if readable:
                     timeout_total = 0
                     try:
-                        while len(messages) < STREAM_UDP_BATCH_PACKETS:
+                        for _ in range(batch_size):
                             data = udp_sock.recv(65535)
                             if data:  # An empty datagram is a transport keepalive
                                 messages.append(data)
