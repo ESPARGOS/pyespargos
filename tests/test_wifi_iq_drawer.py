@@ -276,3 +276,33 @@ def test_ht40_camera_uses_bonded_center_and_fft_size(secondary, center):
     assert frequencies[len(frequencies) // 2] == center
     normalized = WiFiIQCamera.adc_normalized_channel(np.full(frequencies.size, 128 * 512))
     np.testing.assert_allclose(normalized, 1)
+
+
+def test_auto_ht40_uses_both_channels_and_keeps_metadata_aligned():
+    import numpy as np
+    from demos.wifi_iq.common.application import ESPARGOSWiFiIQApplication
+    from demos.wifi.common.application import SingleCSIFormatMixin
+
+    class Demo(SingleCSIFormatMixin, ESPARGOSWiFiIQApplication):
+        pass
+
+    demo = Demo.__new__(Demo)
+    demo.receiver = SimpleNamespace(shape=(1, 2, 4))
+    demo.csiconfig = Mock()
+    demo.csiconfig.get.return_value = "auto"
+    demo.backlog = Mock(fields={"spatial_csi", "lltf", "dsss"})
+    tones = np.r_[-58:-1, 2:59]
+    channel = np.broadcast_to(tones, (1, 2, 4, 1, 114)).astype(np.complex64)
+    channel[0, 0, 1] = np.nan
+    ht = SimpleNamespace(phy="HT40", coefficients=channel, frequencies_hz=tones * 312500, rx_gain=np.full((1, 2, 4), 35))
+    demo.backlog.get_multiple.return_value = ([ht, None, ht], np.arange(3))
+    fmt, (data, times, gain) = demo._read_channel_fields(["host_timestamp", "rx_gain"], True)
+    assert fmt == "ht40"
+    demo._interpolate_gaps(fmt, data)
+    np.testing.assert_array_equal(data[0, 0, 0, 0], np.arange(-58, 59))
+    assert np.isnan(data[:, 0, 0, 1]).all()
+    np.testing.assert_array_equal(times, [0, 2])
+    np.testing.assert_array_equal(gain, 35)
+    demo.backlog.get_latest.return_value = None
+    demo.backlog.get_multiple.side_effect = [([None, ht, None],), (np.ones((3, 1, 2, 4, 53)),)]
+    assert demo._read_channel_fields([], True)[0] == "lltf"

@@ -315,11 +315,19 @@ The demos use the array's current WiFi IQ settings, including channel, gain, fee
 
 The camera calibrates one array, then overlays the directions of received
 802.11b and OFDM packets on the video. It uses the same beamformers and camera
-alignment controls as the native CSI camera. In the camera and instantaneous CSI demos, the
-**Spatial stream** selector switches between the common preamble and an
-individual space-time stream. To start on stream 2, add
-``-o csi.space_time_stream=2``. Add ``--no-camera`` to view the
-radio overlay alone. Both demos refer CSI amplitudes to RX gain index 20,
+alignment controls as the native CSI camera. Add ``--no-camera`` to view the
+radio overlay alone.
+
+The camera and instantaneous CSI demos default to **Spatial stream → Auto**.
+When most packets in the backlog are HT40, the demos use the first stream's
+HT training field across both channels. Otherwise they use the common
+preamble on the primary channel. Choose **Common preamble** to compare
+packets with different PHY formats, or **Stream 1** through **Stream 8**
+to keep only packets with that stream. On the command line, use
+``-o csi.space_time_stream=0`` for the common preamble or, for example,
+``-o csi.space_time_stream=2`` for the second stream.
+
+Both demos refer CSI amplitudes to RX gain index 20,
 using each sensor's gain during the selected training field. This also applies
 to manual gain. The camera's receiver power readout stays in dBFS so it still
 shows the level at the ADC. For the same amplitude correction in SDK code,
@@ -336,8 +344,13 @@ To inspect the channel on each sensor, run::
 
    python demos/wifi_iq/instantaneous-csi/main.py 192.168.1.2 -o wifi_iq.channel=6
 
-The frequency view uses the latest packet to select Barker or L-LTF and plots
-the magnitude and phase from backlog entries of that type. By default a packet
+For a 40 MHz transmitter on channel 5 with the secondary channel above, run::
+
+   python demos/wifi_iq/instantaneous-csi/main.py 192.168.1.2 -o wifi_iq.channel=5 -o wifi_iq.secondary_channel=1
+
+The HT40 plot spans subcarrier indices −58 to +58 around the bonded center
+frequency. The three central nulls are interpolated for display. The common
+OFDM preamble spans −26 to +26 around the primary channel instead. By default a packet
 can appear even if only one sensor has usable training. Increase **App → Packet backlog → Min. antennas**
 when you need the same packet on several sensors.
 Use the settings drawer to switch to the impulse response, MUSIC or MVDR delay

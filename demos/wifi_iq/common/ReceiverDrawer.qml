@@ -131,7 +131,9 @@ Drawer {
             ComboBox {
                 property string configKey: "space_time_stream"
                 property string configProp: "currentIndex"
-                model: ["Common preamble", ...Array.from({length: 8}, (_, i) => "Stream " + (i + 1))]
+                property var encode: index => index === 0 ? "auto" : index - 1
+                property var decode: stream => stream === "auto" ? 0 : stream + 1
+                model: ["Auto", "Common preamble", ...Array.from({length: 8}, (_, i) => "Stream " + (i + 1))]
                 Component.onCompleted: trainingConfig.register(this)
                 onActivated: trainingConfig.onControlChanged(this)
             }
