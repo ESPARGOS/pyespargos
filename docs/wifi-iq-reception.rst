@@ -51,11 +51,12 @@ payload symbols. A valid PHY header can provide CSI even when the modem
 does not report a source MAC address. This is common for HE20 packets
 during 40 MHz reception. A source MAC filter excludes those measurements.
 
-Leave shared triggering on for the most complete array measurements.
-With independent triggering, the SDK needs several matching packets to
-align the sensors if the modem never reports a MAC address. The first
-few measurements can therefore contain just one antenna. A short capture
-may include the training fields but end before the payload starts.
+Start with shared triggering when you need all eight antennas to capture
+the same transmission. On a busy channel, try independent triggering
+(``boot_sync=False``) for a higher packet rate. The first few measurements
+can contain just one antenna while the SDK aligns the sample counters.
+
+A capture may include the training fields but end before the payload starts.
 For example, the long 802.11b preamble and header take 192 µs. A 102.4 µs
 capture can give you a channel estimate even when it misses the payload.
 
@@ -153,14 +154,18 @@ identified it learns the offset between their counters, which then confirms
 later matches. A packet that one board could not identify stays in a cluster
 of its own.
 
-A spatially multiplexed frame can have a valid PHY header
-even when the MAC address is unknown. With the shared trigger, the sensors
-have a common timing edge. With independent triggers, the SDK uses previously
-CRC-verified WiFi packets, including 802.11b, to learn the offset between
-each pair of sample counters. Until then, it keeps observations with unknown
-MAC addresses separate.
-It can then distinguish two successive transmissions with identical PHY headers.
-A MAC filter excludes observations with an unknown address.
+Some antennas may decode only the PHY header while others recover the
+transmitter address as well. Two successive packets can have identical
+PHY headers, so the SDK checks when the training arrived before grouping
+these reports. With shared triggering it measures arrival time relative
+to the common trigger edge. With independent triggering it compares the
+sample counters. It learns their relative offsets from packets with
+verified MAC addresses or from repeated, consistent matches between
+CRC-checked PHY headers.
+
+Until the timing is known, the SDK keeps unidentified reports separate.
+Once a report joins an identified packet, its channel estimate is available
+even when you filter by the transmitter's MAC address.
 
 The default callback waits for all sensors assigned to WiFi IQ on that board.
 Pass a callback predicate to accept partial measurements.
