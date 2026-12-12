@@ -222,8 +222,8 @@ class Board(object):
         self._stream_connected = False
         self._stream_lifecycle_lock = threading.RLock()
         self._sensor_message_reassembler = sensor.SensorMessageReassembler(logger=self._logger)
-        self._sensor_message_subscriptions: dict[int, list[SensorMessageSubscription]] = {}
-        self._controller_message_subscriptions: dict[int, list[ControllerMessageSubscription]] = {}
+        self._sensor_message_subscriptions: dict[int, tuple[SensorMessageSubscription, ...]] = {}
+        self._controller_message_subscriptions: dict[int, tuple[ControllerMessageSubscription, ...]] = {}
         self._sensor_message_subscriptions_lock = threading.Lock()
 
         try:
@@ -847,18 +847,8 @@ class Board(object):
         :raises ValueError: If the type header is invalid.
         :raises TypeError: If ``callback`` is not callable.
         """
-        headers = type_header if isinstance(type_header, tuple) else (type_header,)
-        if not headers or any(not isinstance(h, int) or not 0 <= h <= 0xFFFFFFFF for h in headers):
-            raise ValueError("type_header must be a 32-bit unsigned integer")
-        if not callable(callback):
-            raise TypeError("callback must be callable")
-        subscription = SensorMessageSubscription(
-            type_header=type_header,
-            callback=callback,
-        )
-        with self._sensor_message_subscriptions_lock:
-            for header in set(headers):
-                self._sensor_message_subscriptions.setdefault(header, []).append(subscription)
+        subscription = SensorMessageSubscription(type_header, callback)
+        self._subscribe(self._sensor_message_subscriptions, subscription)
         return subscription
 
     def unsubscribe_sensor_messages(self, subscription: SensorMessageSubscription) -> bool:
@@ -873,17 +863,7 @@ class Board(object):
         """
         if not isinstance(subscription, SensorMessageSubscription):
             return False
-        with self._sensor_message_subscriptions_lock:
-            headers = subscription.type_header
-            headers = headers if isinstance(headers, tuple) else (headers,)
-            if subscription not in self._sensor_message_subscriptions.get(headers[0], ()):
-                return False
-            for header in set(headers):
-                entries = self._sensor_message_subscriptions[header]
-                entries.remove(subscription)
-                if not entries:
-                    del self._sensor_message_subscriptions[header]
-            return True
+        return self._unsubscribe(self._sensor_message_subscriptions, subscription)
 
     def subscribe_controller_messages(self, type_header: int, callback: Callable[[bytes], None]) -> ControllerMessageSubscription:
         """Receive raw controller frames on this board's existing stream.
@@ -892,33 +872,49 @@ class Board(object):
         fragmentation envelope. Callbacks run on the shared dispatch thread
         and must return promptly. The subscriber does not own the stream.
         """
-        if not isinstance(type_header, int) or not 0 <= type_header <= 0xFFFFFFFF:
+        if not isinstance(type_header, int):
             raise ValueError("type_header must be a 32-bit unsigned integer")
-        if not callable(callback):
-            raise TypeError("callback must be callable")
         subscription = ControllerMessageSubscription(type_header, callback)
-        with self._sensor_message_subscriptions_lock:
-            self._controller_message_subscriptions.setdefault(type_header, []).append(subscription)
+        self._subscribe(self._controller_message_subscriptions, subscription)
         return subscription
 
     def unsubscribe_controller_messages(self, subscription: ControllerMessageSubscription) -> bool:
         """Detach a controller-frame callback without stopping the stream."""
         if not isinstance(subscription, ControllerMessageSubscription):
             return False
+        return self._unsubscribe(self._controller_message_subscriptions, subscription)
+
+    def _subscribe(self, registry, subscription):
+        header = subscription.type_header
+        headers = header if isinstance(header, tuple) else (header,)
+        if not headers or any(not isinstance(h, int) or not 0 <= h <= 0xFFFFFFFF for h in headers):
+            raise ValueError("type_header must be a 32-bit unsigned integer")
+        if not callable(subscription.callback):
+            raise TypeError("callback must be callable")
+        # Replace the callback tuple on changes. The dispatcher can keep its
+        # snapshot even if a callback unsubscribes while handling a message.
         with self._sensor_message_subscriptions_lock:
-            subscriptions = self._controller_message_subscriptions.get(subscription.type_header, [])
-            if subscription not in subscriptions:
+            for h in set(headers):
+                registry[h] = registry.get(h, ()) + (subscription,)
+
+    def _unsubscribe(self, registry, subscription):
+        header = subscription.type_header
+        headers = header if isinstance(header, tuple) else (header,)
+        with self._sensor_message_subscriptions_lock:
+            if subscription not in registry.get(headers[0], ()):
                 return False
-            subscriptions.remove(subscription)
-            if not subscriptions:
-                del self._controller_message_subscriptions[subscription.type_header]
-        return True
+            for h in set(headers):
+                remaining = tuple(s for s in registry[h] if s is not subscription)
+                if remaining:
+                    registry[h] = remaining
+                else:
+                    del registry[h]
+            return True
 
     def _stream_handle_message(self, message):
-        if isinstance(message, bytes) and len(message) >= 4:
+        if self._controller_message_subscriptions and isinstance(message, bytes) and len(message) >= 4:
             type_header = int.from_bytes(message[:4], "little")
-            with self._sensor_message_subscriptions_lock:
-                subscriptions = tuple(self._controller_message_subscriptions.get(type_header, ()))
+            subscriptions = self._controller_message_subscriptions.get(type_header, ())
             if subscriptions:
                 for subscription in subscriptions:
                     try:
@@ -941,8 +937,7 @@ class Board(object):
                 self._logger.debug("Ignoring sensor message without a logical type header")
                 continue
 
-            with self._sensor_message_subscriptions_lock:
-                subscriptions = tuple(self._sensor_message_subscriptions.get(type_header, ()))
+            subscriptions = self._sensor_message_subscriptions.get(type_header, ())
             if not subscriptions:
                 continue
 

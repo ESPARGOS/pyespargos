@@ -22,6 +22,24 @@ class ControllerStreamTests(unittest.TestCase):
         b.host = "localhost"
         return b
 
+    def test_subscription_changes_apply_to_next_message(self):
+        board = self.board()
+        frame = b"IQM1"
+        header = int.from_bytes(frame, "little")
+        received = []
+
+        def switch(data):
+            board.unsubscribe_controller_messages(second)
+            board.unsubscribe_controller_messages(first)
+            board.subscribe_controller_messages(header, lambda data: received.append("new"))
+
+        first = board.subscribe_controller_messages(header, switch)
+        second = board.subscribe_controller_messages(header, lambda data: received.append("original"))
+        board._stream_handle_message(frame)
+        self.assertEqual(received, ["original"])
+        board._stream_handle_message(frame)
+        self.assertEqual(received, ["original", "new"])
+
     def test_controller_frames_share_dispatch_without_sensor_reassembly(self):
         b = self.board()
         received = []
