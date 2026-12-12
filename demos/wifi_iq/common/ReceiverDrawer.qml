@@ -37,14 +37,15 @@ Drawer {
         const cfg = wifiIQControls.settings
         if (cfg.channel === undefined) return
         channel.currentIndex = cfg.channel - 1
+        secondary.currentIndex = secondary.values.indexOf(cfg.secondary_channel ?? 0)
         gainMode.currentIndex = gainMode.modes.indexOf(cfg.gain_mode)
         if (!gain.pressed && typeof cfg.rx_gain === "number") gain.value = cfg.rx_gain
         feed.value = feeds.indexOf(cfg.feed)
         shared.checked = cfg.boot_sync
         triggers.mask = cfg.boot_trigger_mask ?? 255
         if (typeof cfg.max_pps === "number") rate.value = cfg.max_pps
-        const words = Math.max(cfg.ofdm_words, cfg.dsss_words)
-        capture.model = [...new Set([1024, 1536, 2048, 3072, 4096, words])].sort((a,b) => a-b)
+        const words = Math.max(cfg.ofdm_words, cfg.dsss_words, capture.rate * 51.2)
+        capture.model = [...new Set([1024, 1536, 2048, 3072, 4096, words])].filter(n => n >= capture.rate * 51.2).sort((a,b) => a-b)
         capture.currentIndex = capture.model.indexOf(words)
         filter.currentIndex = cfg.filter_bw_mhz === 255 ? 1 : cfg.filter_bw_mhz > 0 ? 2 : 0
         if (!bandwidth.pressed) bandwidth.value = filter.currentIndex === 2 ? cfg.filter_bw_mhz : 20
@@ -76,7 +77,40 @@ Drawer {
             Label { Layout.columnSpan: 2; text: "Receiver Settings"; font.pixelSize: 18; topPadding: 20; color: "#ffffff" }
             Section { text: "Channel" }
             FieldLabel { text: "Channel" }
-            Common.WiFiChannelSelector { id: channel; channelCount: 14; onActivated: wifiIQControls.apply({channel: currentIndex + 1}) }
+            Common.WiFiChannelSelector {
+                id: channel
+                channelCount: 14
+                onActivated: secondary.tune(currentIndex + 1, secondary.values[secondary.currentIndex])
+            }
+            FieldLabel { text: "Secondary" }
+            ComboBox {
+                id: secondary
+                Layout.fillWidth: true
+                model: ["None (20 MHz)", "Above (+20 MHz)", "Below (−20 MHz)"]
+                readonly property var values: [0, 1, -1]
+                function allowed(primary, side) {
+                    const other = primary + 4 * side
+                    return !side || (primary <= 13 && other >= 1 && other <= 13)
+                }
+                function tune(primary, side) {
+                    if (!allowed(primary, side)) side = 0
+                    const rate = side ? 40 : 20
+                    const patch = {channel: primary, secondary_channel: side}
+                    if (rate !== capture.rate) {
+                        const words = Math.min(4096, capture.currentValue * rate / capture.rate)
+                        patch.ofdm_words = patch.dsss_words = words
+                    }
+                    wifiIQControls.apply(patch)
+                }
+                delegate: ItemDelegate {
+                    required property int index
+                    required property string modelData
+                    text: modelData
+                    width: secondary.width
+                    enabled: secondary.allowed(channel.currentIndex + 1, secondary.values[index])
+                }
+                onActivated: tune(channel.currentIndex + 1, values[currentIndex])
+            }
             Section { text: "Calibration" }
             Common.CalibrationButton {
                 enabled: !wifiIQControls.busy
@@ -154,9 +188,10 @@ Drawer {
             FieldLabel { text: "Capture window" }
             ComboBox {
                 id: capture
+                readonly property int rate: wifiIQControls.settings.secondary_channel ? 40 : 20
                 onActivated: wifiIQControls.apply({ofdm_words: currentValue, dsss_words: currentValue})
-                displayText: currentValue === undefined ? "" : currentValue / 20 + " µs"
-                delegate: ItemDelegate { required property int modelData; text: modelData / 20 + " µs"; width: capture.width }
+                displayText: currentValue === undefined ? "" : currentValue / capture.rate + " µs"
+                delegate: ItemDelegate { required property int modelData; text: modelData / capture.rate + " µs"; width: capture.width }
             }
             FieldLabel { text: "Rate / sensor" }
             SpinBox { id: rate; onValueModified: wifiIQControls.apply({max_pps: value}); from: 1; to: 500; editable: true; Accessible.name: "Packets per second per sensor" }

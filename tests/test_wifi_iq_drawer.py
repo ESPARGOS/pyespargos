@@ -263,3 +263,16 @@ def test_bartlett_short_channel_preserves_complex_taps_and_rejects_late_echo():
         field = np.fft.fftshift(np.fft.fft(impulse, axis=2), axes=2)
         short = _short_channel(field, 33)
         np.testing.assert_allclose(np.fft.ifft(np.fft.ifftshift(short, axes=2), axis=2), expected, atol=1e-14)
+
+
+@pytest.mark.parametrize("secondary, center", [(1, 2447e6), (-1, 2427e6)])
+def test_ht40_camera_uses_bonded_center_and_fft_size(secondary, center):
+    import numpy as np
+    from demos.wifi.common.polarization import csi_frequencies
+    from demos.wifi_iq.camera.main import WiFiIQCamera
+
+    app = SimpleNamespace(controls=SimpleNamespace(settings={"channel": 6, "secondary_channel": secondary}))
+    frequencies = csi_frequencies("ht40", *WiFiIQCamera._polarization_channels(app))
+    assert frequencies[len(frequencies) // 2] == center
+    normalized = WiFiIQCamera.adc_normalized_channel(np.full(frequencies.size, 128 * 512))
+    np.testing.assert_allclose(normalized, 1)

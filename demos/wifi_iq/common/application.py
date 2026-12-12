@@ -22,7 +22,7 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
         # DSSS amplitudes are fitted in ADC counts. OFDM coefficients use
         # the unnormalized transform for the displayed subcarrier grid.
         bins = csi.shape[-1]
-        fft_size = 1 if bins == 35 else 256 if bins == 245 else 64
+        fft_size = {35: 1, 53: 64, 57: 64, 117: 128, 245: 256}[bins]
         return csi / (512 * fft_size)
 
     def _select_channel(self, stream):
@@ -66,7 +66,7 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
         selected = [(i, m) for i, m in selected if m.phy == phy]
         # Both demos expect a regularly spaced frequency axis. Interpolate
         # between measured tones for display while leaving the SDK data intact.
-        radius, spacing = (28, 312500) if phy == "HT20" else (122, 78125)
+        radius, spacing = {"HT20": (28, 312500), "HT40": (58, 312500), "HE20": (122, 78125)}[phy]
         frequencies = np.arange(-radius, radius + 1) * spacing
         channels = np.full((len(selected), *self.receiver.shape, frequencies.size), np.nan, np.complex64)
         for j, (_, measurement) in enumerate(selected):
@@ -84,7 +84,7 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
 
     def _extend_default_config(self, config):
         super()._extend_default_config(config)
-        config["wifi_iq"] = {"channel": None, "rx_gain": None, "gain_mode": None, "boot_sync": None, "estimator": "headers"}
+        config["wifi_iq"] = {"channel": None, "secondary_channel": None, "rx_gain": None, "gain_mode": None, "boot_sync": None, "estimator": "headers"}
 
     def _process_args(self):
         super()._process_args()
@@ -101,7 +101,7 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
             raise ValueError("wifi_iq.boot_sync must be a boolean")
         if settings["gain_mode"] not in (None, "auto", "manual"):
             raise ValueError("wifi_iq.gain_mode must be auto or manual")
-        for key, choices in (("channel", range(1, 15)), ("rx_gain", range(77))):
+        for key, choices in (("channel", range(1, 15)), ("secondary_channel", range(-1, 2)), ("rx_gain", range(77))):
             if settings[key] is None:
                 continue
             if type(settings[key]) is not int or settings[key] not in choices:

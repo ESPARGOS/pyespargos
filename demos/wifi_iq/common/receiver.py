@@ -74,13 +74,12 @@ class WiFiIQControls(QtCore.QObject):
     def _configure(self, settings, calibrate):
         actual, error = None, ""
         try:
-            if "channel" not in settings:
-                # Boards keep their own channel. The demos show one array, so boards that disagree move to the most common one.
-                channels = [s.get("channel") for s in self.pool.configuration(per_sensor=True).values()]
+            if "channel" not in settings or "secondary_channel" not in settings:
+                channels = [(s["channel"], s.get("secondary_channel", 0)) for s in self.pool.configuration(per_sensor=True).values()]
                 if len(set(channels)) > 1:
-                    channel = max(set(channels), key=channels.count)
-                    logging.getLogger(__name__).warning("The boards are on WiFi channels %s, using channel %d for all", sorted(set(channels)), channel)
-                    settings = {**settings, "channel": channel}
+                    channel, secondary = max(channels, key=channels.count)
+                    logging.getLogger(__name__).warning("Boards disagree on WiFi channels %s, using %s", sorted(set(channels)), (channel, secondary))
+                    settings = {"channel": channel, "secondary_channel": secondary, **settings}
             if settings:
                 # Sliders report floating-point values.
                 settings = {key: round(value) if key in ("rx_gain", "filter_bw_mhz") and isinstance(value, float) else value for key, value in settings.items()}
@@ -122,11 +121,11 @@ class WiFiIQControls(QtCore.QObject):
             self._calibrated = calibrated
             self.changed.emit()
 
-    def start(self, channel=None, rx_gain=None, *, gain_mode=None, boot_sync=None, estimator="headers", calibrate=True):
+    def start(self, channel=None, rx_gain=None, *, secondary_channel=None, gain_mode=None, boot_sync=None, estimator="headers", calibrate=True):
         self.setEstimator(estimator)
         if rx_gain is not None and gain_mode is None:
             gain_mode = "manual"
-        overrides = dict(channel=channel, rx_gain=rx_gain, gain_mode=gain_mode, boot_sync=boot_sync)
+        overrides = dict(channel=channel, secondary_channel=secondary_channel, rx_gain=rx_gain, gain_mode=gain_mode, boot_sync=boot_sync)
         settings = {key: value for key, value in overrides.items() if value is not None}
         return self._submit(settings, calibrate)
 

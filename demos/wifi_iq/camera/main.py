@@ -24,7 +24,9 @@ class WiFiIQCamera(CSICamera, ESPARGOSWiFiIQApplication):
         return receiver
 
     def _polarization_channels(self):
-        return self.controls.settings["channel"], 0
+        settings = self.controls.settings
+        secondary = settings.get("secondary_channel", 0)
+        return settings["channel"], 2 if secondary == -1 else secondary
 
     def normalize_channel(self, csi, levels):
         return gain_normalized_csi(csi, levels[0])

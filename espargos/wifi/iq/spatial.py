@@ -1,4 +1,4 @@
-"""Channel responses from spatially encoded HT20 and HE SU20 training fields."""
+"""Channel responses from spatially encoded HT20, HT40 and HE SU20 training fields."""
 
 from dataclasses import dataclass
 
@@ -14,9 +14,10 @@ def _configuration(header):
         sig = header["prefix"]
         streams = header["mcs"] // 8 + 1
         paths = streams + header["stbc"]
-        if sig[0] & 128 or sig[4] & 3 or paths > 4:
+        if sig[4] & 3 or paths > 4:
             return None
-        return (phy, paths, 1, 8 if sig[3] & 128 else 16), streams
+        width = 2 if sig[0] & 128 else 1
+        return (phy, paths, width, width * (8 if sig[3] & 128 else 16)), streams
     if phy == 4:
         he = header["he"]
         if he["bandwidth_mhz"] == 20 and 1 <= he["space_time_streams"] <= 8:
@@ -29,6 +30,10 @@ def _decode(rows, config, max_symbols, alamouti=False):
     count, size, first, stride, fft, data, period = spatial_layout(*config)
     spectra, noises, gains = [], [], []
     for row, noise in rows:
+        if fft == 128:
+            if row.packet.wide is None:
+                continue
+            row = row.wideband()
         gain = row.packet._training_gain(row.start + first, row.start + first + size)
         if gain is None:
             continue
@@ -53,7 +58,7 @@ def _decode(rows, config, max_symbols, alamouti=False):
 
 @dataclass(frozen=True)
 class SpatialCSI:
-    """Effective space-time channels. Frequency offsets are in Hz relative to the tuned center.
+    """Effective space-time channels. Frequency offsets are in Hz relative to the packet center.
 
     The last two axes of coefficients are (space-time stream, frequency bin).
     Transmit spatial mapping and cyclic shifts remain part of the channel.
@@ -65,13 +70,16 @@ class SpatialCSI:
     frequencies_hz: np.ndarray
     coefficients: np.ndarray
     rx_gain: float | np.ndarray
+    center_offset_hz: int = 0  # Packet center relative to the primary channel.
 
 
-def measure(packet):
+def measure(packet, cfo=None):
     header = packet.phy_header
     if header is None or packet.ofdm is None:
         return None
     row = _OFDMChannelEstimate(packet)
+    if cfo is not None:
+        row.cfo = cfo
     if abs(header["training_start"] - row.start) > 4:
         return None
     settings = _configuration(header)
@@ -85,4 +93,12 @@ def measure(packet):
     h = h[0]
     measured = np.isfinite(h[:, 0])
     tones = np.arange(len(h)) - len(h) // 2
-    return SpatialCSI("HT20" if config[0] == 2 else "HE20", header["mcs"], streams, tones[measured] * (20000000 // len(h)), h[measured].T.astype(np.complex64), packet.normal_table_gain(gains[0]))
+    phy = {64: "HT20", 128: "HT40", 256: "HE20"}[len(h)]
+    offset = 0
+    if phy == "HT40":
+        offset = packet.wide.frequency_hz - packet.frequency_hz
+        # The primary-channel mixer runs through the capture, but the
+        # wideband FFT starts at training. Express both estimates in the
+        # same phase reference. At +/-10 MHz each 20 MS/s tick is half a turn.
+        h *= (-1 if row.start % 2 else 1) * (1j if offset < 0 else 1)
+    return SpatialCSI(phy, header["mcs"], streams, tones[measured] * (78125 if phy == "HE20" else 312500), h[measured].T.astype(np.complex64), packet.normal_table_gain(gains[0]), offset)

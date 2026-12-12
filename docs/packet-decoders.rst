@@ -43,7 +43,7 @@ on channel 37:
 
 Give the decoder ESPARGOS packed IQ words as a NumPy ``uint32`` array or
 native-endian bytes. Each word holds signed 10-bit I in bits 0–9 and Q in
-bits 10–19. For WiFi, use the native 20 MSa/s capture and its original Q
+bits 10–19. For WiFi, use ``packet.primary.raw`` for a 20 MSa/s signal with the original Q
 polarity. The experimental BLE decoder expects raw samples at the ESPARGOS +2 MHz intermediate
 frequency. Pass the capture rate, channel and radio setting: ``phy=0`` for
 LE 1M at 4, 8 or 16 MSa/s, or ``phy=1`` for LE 2M at 8 or 16 MSa/s. Use

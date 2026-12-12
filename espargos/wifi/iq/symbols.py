@@ -39,6 +39,7 @@ def _symbols(models, offsets, size, tones, pilot_tones, pilot_signs, sections, f
 
 def symbol_constellation(packets):
     """Return measured soft symbols from one packet for the constellation plot."""
+    packets = [p.primary for p in packets]
     sections = {k: [] for k in ("Preamble", "L-SIG", "HT-SIG", "Pilots", "Data")}
     if len(packets) and packets[0].phy == 1:
         from espargos.packet_decoders import dsss_symbols
@@ -71,29 +72,37 @@ def symbol_constellation(packets):
     fixed = lambda n: _PILOT_SIGNS[:, None]
     _symbols(models, [144], 64, _TONES, _HT_PILOTS, fixed, sections, "L-SIG")
     p = models[0][0].packet
-    if any(r.packet.phy != p.phy for r, *_ in models):
+
+    # A shared trigger can supply raw IQ before the modem identifies the
+    # packet. Use its CRC-checked PHY header when available.
+    def phy(packet):
+        if packet.phy == 255 and packet.phy_header is not None:
+            return packet.phy_header["phy"]
+        return packet.phy
+
+    if any(phy(r.packet) != phy(p) for r, *_ in models):
         return sections
     if p.phy == 0 and p.half_rate in (12, 18, 24, 36, 48, 72, 96, 108):
         count = min(8, (16 + 8 * p.length + 6 + 2 * p.half_rate - 1) // (2 * p.half_rate))
         _symbols(models, 224 + 80 * np.arange(count), 64, _TONES, _HT_PILOTS, lambda n: fixed(n) * _POLARITY[n + 1], sections, "Data")
         return sections
-    if p.phy not in (2, 3, 4):
+    if phy(p) not in (2, 3, 4):
         return sections
-    if p.phy == 2:
+    if phy(p) == 2:
         _symbols(models, [224, 304], 64, _TONES, _HT_PILOTS, fixed, sections, "HT-SIG")
     # Decode from the strongest usable antenna first. A CRC-checked header
     # supplies the guard interval, training format and spatial stream count.
     for row, *_ in sorted(models, key=lambda m: np.linalg.norm(m[1]) / m[-1], reverse=True):
         p = row.packet
         header = p.phy_header
-        expected_phy = 2 if p.phy == 2 else 4
+        expected_phy = 2 if phy(p) == 2 else 4
         offsets = (144, 224, 304) if expected_phy == 2 else (144, 224, 304, 384)
         if (
             header
             and header["phy"] == expected_phy
             and abs(header["training_start"] - row.start) <= 4
             and len(header["prefix"]) == (6 if expected_phy == 2 else 7)
-            and (expected_phy != 2 or header["length_bytes"] == p.length)
+            and (expected_phy != 2 or p.phy == 255 or header["length_bytes"] == p.length)
             and all(row.fft(offset) is not None for offset in offsets)
         ):
             break
@@ -110,13 +119,13 @@ def symbol_constellation(packets):
         return sections
     count = 8
     if config[0] == 2:
-        rates = (26, 52, 78, 104, 156, 208, 234, 260)
-        count = min(count, int(np.ceil((16 + 8 * p.length + 6) / (streams * rates[header["mcs"] % 8]))))
+        rates = (54, 108, 162, 216, 324, 432, 486, 540) if config[2] == 2 else (26, 52, 78, 104, 156, 208, 234, 260)
+        count = min(count, int(np.ceil((16 + 8 * header["length_bytes"] + 6) / (streams * rates[header["mcs"] % 8]))))
     result = _decode([(row, noise**2) for row, _, _, _, noise in models], config, count, alamouti)
     if result is not None:
         _, z, _ = result
         tones = np.arange(z.shape[1]) - z.shape[1] // 2
-        pilots = np.isin(tones, _HT_PILOTS if config[0] == 2 else [-116, -90, -48, -22, 22, 48, 90, 116])
+        pilots = np.isin(tones, [-53, -25, -11, 11, 25, 53] if z.shape[1] == 128 else _HT_PILOTS if config[0] == 2 else [-116, -90, -48, -22, 22, 48, 90, 116])
         for key, mask in (("Data", ~pilots), ("Pilots", pilots)):
             values = z[:, mask]
             sections[key].extend(values[np.isfinite(values)])

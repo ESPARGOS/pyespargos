@@ -1,5 +1,7 @@
 """Refine legacy training CSI with verified OFDM signaling and payload symbols."""
 
+from copy import copy
+
 import numpy as np
 
 from espargos.wifi.processing import interpolate_lltf_gap
@@ -47,6 +49,13 @@ class _OFDMChannelEstimate:
         self.total = 2 * self.seed.copy()
         self.weight = np.full(52, 2.0)
         self.mapping = 1
+
+    def wideband(self):
+        row = copy(self)
+        row.packet = self.packet.wide
+        row.start = 2 * self.start + self.packet._offset
+        row.dc = row.packet.samples[row.start : row.start + 256].mean()
+        return row
 
     def spectrum(self, offset, size=64, *, gain=None):
         p = self.packet

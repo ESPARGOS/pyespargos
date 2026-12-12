@@ -26,14 +26,30 @@ class WiFiIQMode(Mode):
         return (WiFiIQReference(),) if any(context.roles[a] == self.name for a in sensors) else ()
 
     def plan(self, ctx, options):
-        check_names(options, ("channel", "frequency_hz", "sample_rate_hz", "rx_gain", "gain_mode", "feed", "boot_sync", *_WIFI_IQ_NATIVE), "wifi_iq")
+        check_names(options, ("channel", "secondary_channel", "frequency_hz", "sample_rate_hz", "rx_gain", "gain_mode", "feed", "boot_sync", *_WIFI_IQ_NATIVE), "wifi_iq")
         primary = wifi_channel(options)
         settings = dict(options)
         settings.pop("frequency_hz", None)
         if primary is not None:
             settings["channel"] = primary
-        if settings.pop("sample_rate_hz", 20e6) != 20e6:
-            raise ValueError("WiFi IQ captures use 20 MSa/s")
+        secondary = settings.pop("secondary_channel", None)
+        rate = settings.pop("sample_rate_hz", None)
+        if secondary is not None and (type(secondary) is not int or secondary not in (-1, 0, 1)):
+            raise ValueError("secondary_channel must be -1, 0 or 1")
+        if rate is not None:
+            if secondary is None and rate == 20e6:
+                secondary = 0
+            if rate != (40e6 if secondary else 20e6):
+                raise ValueError("WiFi IQ uses 20 MSa/s without a secondary channel and 40 MSa/s with one")
+        if secondary is not None:
+            if secondary and primary is not None and not 1 <= primary + 4 * secondary <= 13:
+                raise ValueError("Secondary WiFi channel must be in the range 1–13")
+            if secondary and primary == 14:
+                raise ValueError("Channel 14 cannot be used for HT40")
+            if tuple(ctx.board.api_version) >= (6, 4):
+                settings["secondary"] = 2 if secondary == -1 else secondary
+            elif secondary:
+                raise ValueError("WiFi IQ HT40 requires controller API 6.4 or newer")
         if "rx_gain" in settings:
             if type(settings["rx_gain"]) is not int or not 0 <= settings["rx_gain"] <= 76:
                 raise ValueError("WiFi IQ gain must be 0–76")
@@ -69,7 +85,9 @@ class WiFiIQMode(Mode):
         config = wifi_iq_control.get_config(ctx.board)
         common = {k: config[k] for k in ("channel", "boot_sync", *_WIFI_IQ_NATIVE) if k in config and k != "expert_gain_words"}
         common["frequency_hz"] = get_center_frequency(config["channel"])
-        common["sample_rate_hz"] = 20e6
+        secondary = config.get("secondary", 0)
+        common["secondary_channel"] = -1 if secondary == 2 else secondary
+        common["sample_rate_hz"] = config.get("sample_rate", 20e6)
         result = {}
         for a in ctx.sensors:
             row = dict(common, feed=feed_of(config["rf_switch"], a))

@@ -20,7 +20,12 @@ def generators(monkeypatch):
     return wifi_ppdu, wifi_he
 
 
-def candidate(wave):
+def candidate(wave, secondary=0):
+    if secondary:
+        from scipy.signal import resample_poly
+
+        wave = resample_poly(wave, 2, 1)
+        wave *= np.exp(-0.5j * np.pi * secondary * np.arange(len(wave)))
     # Leave headroom for acquisition, preserve native ADC polarity, and pad to
     # the capture word boundary. The PHY decoder must locate training itself.
     wave = np.pad(wave, (80, (-len(wave)) % 8 + 48))
@@ -31,7 +36,8 @@ def candidate(wave):
     header[:4] = b"WFC2"
     struct.pack_into("<I", header, 44, 3)
     struct.pack_into("<2I", header, 56, len(raw), len(raw))
-    struct.pack_into("<III", header, 72, 20000000, 2462000000, 1 << 18)
+    header[40] = 6
+    struct.pack_into("<III", header, 72, 40000000 if secondary else 20000000, 2437000000 + 10000000 * secondary, 1 << 18)
     struct.pack_into("<6H", header, 84, 65535, 0, 65535, len(raw), 0, 0)
     header[96] = 255
     header[-16] = 30
@@ -202,3 +208,30 @@ def test_one_stream_training_without_mac_on_a_20mhz_receiver(generators, monkeyp
     key = receiver._get_cluster_key(0, SensorMessage(0, 0, packet))
     assert (key is not None) == wide
     assert packet.source_mac is None
+
+
+@pytest.mark.parametrize("secondary", [-1, 1])
+def test_primary_channel_inside_ht40(generators, secondary):
+    from espargos.wifi.iq.symbols import symbol_constellation
+
+    ht, he = generators
+    streams, _, _ = he.stimulus(streams=1, cp=1, symbols=2)
+    for phy, wave in (("HT20", ht.synthesize_ht20(bytes(range(32)))), ("HE20", streams[:, 0])):
+        packet = candidate(wave, secondary)
+        assert len(symbol_constellation([packet])["Data"])
+        assert packet.primary.frequency_hz == 2437000000
+        assert packet.spatial_csi.phy == phy
+        assert packet.spatial_csi.spatial_streams == 1
+        assert np.isfinite(packet.spatial_csi.coefficients).all()
+
+
+def test_repeated_headers_can_establish_timing_without_a_native_mac():
+    from espargos.wifi.iq.receiver import _WindowTiming
+
+    timing = _WindowTiming((2,), ring_size=8192)
+    a, b = (0, 7, 8190), (1, 3, 98)
+    for t in (0, 5, 6, 2000, 4000):
+        assert timing.compare_packet(a, b, header_time_us=t) is None
+    assert timing.compare_packet(a, b)
+    assert not timing.compare_packet(a, (1, 3, 900), header_time_us=6000)
+    assert timing.compare_packet(a, (1, 4, 98)) is None

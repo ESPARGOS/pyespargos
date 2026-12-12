@@ -378,3 +378,17 @@ def test_one_measurement_calibrates_the_boards_of_a_clock_group_together():
     snapshot = receiver._owner.calibrations.snapshot
     assert snapshot.provides([s for s in states if s.sensor.host != "alone"]) == {"FR"}
     assert "FR" not in snapshot.provides(states)
+
+
+def test_primary_timing_requires_distinct_packets_and_handles_ring_wrap():
+    from espargos.wifi.iq.receiver import _WindowTiming
+
+    timing = _WindowTiming((2,), ring_size=8192)
+    a, b = (0, 1, 8190), (1, 1, 0)
+    for when in (100, 101, 110, 2100):
+        assert timing.compare_packet(a, b, header_time_us=when) is None
+    assert timing.compare_packet(a, b) is None
+    assert timing.compare_packet((0, 1, 1), b, header_time_us=4100) is None
+    assert timing.compare_packet(a, b)
+    assert not timing.compare_packet(a, (1, 1, 200))
+    assert timing.compare_packet(a, (1, 2, 0)) is None
