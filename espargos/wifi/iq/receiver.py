@@ -219,9 +219,14 @@ class WiFiIQCluster(SensorCluster):
 
     def add_message(self, board_index, message):
         pos = self.get_sensor_position(board_index, message.sensor_index)
-        if self.completion[pos]:
-            return False
         p = message.payload
+        if not self.source_mac and p.source_mac and p.crc_valid:
+            # The modem verdict can arrive after the raw capture. Keep the
+            # cluster ID and update its identity, even for the same sensor.
+            self.source_mac = p.source_mac
+            self.frame = replace(self.frame, source_mac=p.source_mac, sequence_control=p.sequence_control, length=p.length, prefix=p.prefix)
+        elif self.completion[pos]:
+            return False
         start, cfo, gain, channel = p.training_measurement
         if board_index not in self._contexts:
             boot = p.boot_us if p.evidence & (1 << 18) else None
@@ -239,9 +244,11 @@ class WiFiIQCluster(SensorCluster):
         self._channel[pos] = channel
         if p.ring_start is not None:
             self.ring_positions[pos] = (p.ring_start + start) % self.timing.ring_size
-        if self.source_mac and self.frame.timing_window_us == 250:
+        if p.source_mac and p.crc_valid and self.frame.timing_window_us == 250:
             new = pos, _token(p), self.ring_positions[pos]
-            for other in self._packets:
+            for other, packet in self._packets.items():
+                if not packet.source_mac or not packet.crc_valid:
+                    continue
                 self.timing.compare_packet(new, (other, self._tokens[other], self.ring_positions[other]), learn=True)
         self._packets[pos] = p
         self._spatial = None
@@ -654,19 +661,34 @@ class WiFiIQReceiver(ClusterAssembler):
             clock_epoch, generation, when, trigger = cluster._contexts[board_index]
             if (clock_epoch, generation) != context:
                 return False
-            if is_reference:
-                return abs(when - instant) <= 5000
-            if frame.source_mac is None and boot is not None and trigger is not None:
+            apart = abs(when - instant)
+            if cluster.frame == frame and frame.source_mac:
+                if is_reference:
+                    return apart <= 5000
+                if apart <= frame.timing_window_us:
+                    return True
+                if not unique or apart > 500:
+                    return False
+            elif cluster.frame != frame:
+                # A PHY-only report and a MAC verdict can describe the same
+                # transmission. Require matching signalling AND sample timing.
+                other = cluster.frame
+                if apart > 500 or bool(other.source_mac) == bool(frame.source_mac):
+                    return False
+                if (other.frequency, other.rf_switch, other.center_offset_hz) != (frame.frequency, frame.rf_switch, frame.center_offset_hz):
+                    return False
+                prefix = other.prefix if frame.source_mac else frame.prefix
+                packets = (p,) if frame.source_mac else cluster.iq_packets
+                if not any((h := packet.phy_header) and h["prefix"] == prefix for packet in packets):
+                    return False
+            if boot is not None and trigger is not None:
                 # The UART clock offset cancels when comparing the arrival
                 # time to the shared GPIO edge on each sensor. A capture can
                 # contain two successive packets with identical PHY headers.
                 return abs(boot - trigger) <= 500 and abs((instant - boot) - (when - trigger)) <= 3
-            if frame.source_mac is None and abs(when - instant) <= 250:
-                agreement = ring_agreement(cluster, local=True)
-                if agreement is not None:
-                    return agreement
-            # A UART timestamp alone cannot identify a spatially multiplexed frame.
-            return frame.source_mac is not None and abs(when - instant) <= frame.timing_window_us
+            # A wide capture wraps every 409.6 us. Never widen the time
+            # window on the strength of a repeating PHY header alone.
+            return (apart <= 250 or (unique and cluster.frame == frame)) and ring_agreement(cluster, local=True) is True
 
         def other_board(cluster):
             """Whether a packet that only other boards reported so far is this one."""
@@ -680,13 +702,12 @@ class WiFiIQReceiver(ClusterAssembler):
             # A frame that can repeat needs the counter offset and the ADC positions to agree.
             return bool(apart) and ring_agreement(cluster) is True
 
-        candidates = [(k, c) for k, c in cache.items() if c.frame == frame]
-        matches = [k for k, c in candidates if board_index in c._contexts and same_board(c)]
+        matches = [k for k, c in cache.items() if board_index in c._contexts and same_board(c)]
         if len(matches) > 1:
             return None
         if matches:
             return matches[0]
-        matches = [k for k, c in candidates if board_index not in c._contexts and other_board(c)]
+        matches = [k for k, c in cache.items() if c.frame == frame and board_index not in c._contexts and other_board(c)]
         return matches[0] if len(matches) == 1 else key
 
     def _create_cluster(self, name, key, board_index, message):

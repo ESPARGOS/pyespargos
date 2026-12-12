@@ -392,3 +392,45 @@ def test_primary_timing_requires_distinct_packets_and_handles_ring_wrap():
     assert timing.compare_packet(a, b)
     assert not timing.compare_packet(a, (1, 1, 200))
     assert timing.compare_packet(a, (1, 2, 0)) is None
+
+
+def _ht_report(receiver, antenna, identified, *, sig=b"\x80abcde", delay=0, sequence=16, ring=None):
+    packet = WiFiIQPacket(record(b"WFN2", 10000 + delay))
+    packet.phy = 2
+    if ring is not None:
+        packet.evidence &= ~(1 << 18)
+        packet.ring_start = ring
+    packet.phy_header = dict(phy=2, prefix=sig, training_start=packet.training, training_words=128, cfo_hz=0, length_bytes=packet.length)
+    packet.sequence_control = sequence
+    if not identified:
+        packet.source_mac = None
+        packet.crc_valid = False
+    return receiver._add_sensor_message(0, SensorMessage(1, antenna, packet))[2]
+
+
+@pytest.mark.parametrize("first_mac, antenna", [(True, 1), (False, 1), (False, 0)])
+def test_ht_phy_and_mac_reports_share_one_cluster(first_mac, antenna):
+    receiver = _two_boards()
+    first = _ht_report(receiver, 0, first_mac)
+    assert _ht_report(receiver, antenna, not first_mac) is first
+    assert first.source_mac == first.frame.source_mac == MAC.hex()
+    assert first.completion.sum() == 1 + antenna
+    assert _ht_report(receiver, 2, True, sequence=32) is not first
+
+
+@pytest.mark.parametrize("different", [dict(delay=30), dict(sig=b"\x80other")])
+def test_ht_mixed_reports_require_both_timing_and_signalling(different):
+    receiver = _two_boards()
+    first = _ht_report(receiver, 0, True)
+    assert _ht_report(receiver, 1, False, **different) is not first
+
+
+def test_ht_independent_mixed_reports_require_known_counter_offset():
+    receiver = _two_boards()
+    for i in range(2):
+        first = _ht_report(receiver, 0, True, delay=2000 * i, ring=30, sequence=16 * i)
+        assert _ht_report(receiver, 1, True, delay=2000 * i + 50, ring=100, sequence=16 * i) is first
+    first = _ht_report(receiver, 0, True, delay=4000, ring=500)
+    assert _ht_report(receiver, 1, False, delay=4050, ring=570) is first
+    first = _ht_report(receiver, 0, True, delay=6000, ring=500)
+    assert _ht_report(receiver, 1, False, delay=6050, ring=900) is not first
