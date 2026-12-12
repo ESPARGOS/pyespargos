@@ -51,7 +51,7 @@ class SensorCluster(ABC):
             constants.ANTENNAS_PER_ROW,
         )
         self._completion = np.full(self._shape, False, dtype=np.bool_)
-        self._created_at = time.monotonic()
+        self._created_at = self._last_report_at = time.monotonic()
 
     @property
     def shape(self) -> tuple[int, int, int]:

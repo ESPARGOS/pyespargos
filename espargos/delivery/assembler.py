@@ -133,9 +133,10 @@ class ClusterAssembler(ABC):
         return self._expected
 
     def _try_callbacks(self, cluster, *, final=False, expired=False):
+        now = time.monotonic()
         if not expired:
             cluster.revision += 1
-        now = time.monotonic()
+            cluster._last_report_at = now
         if final:
             self._deferred_updates.pop(id(cluster), None)
         elif id(cluster) in self._deferred_updates:
@@ -149,6 +150,10 @@ class ClusterAssembler(ABC):
         with self._cluster_callbacks_lock:
             callbacks = tuple(self._cluster_callbacks)
         for callback in callbacks:
+            # A timeout can follow a mode switch by several seconds. Only
+            # subscribers present for a report should receive its expiry.
+            if expired and cluster._last_report_at < callback._subscribed_at:
+                continue
             callback._offer(cluster, final, snapshots)
 
     def _flush_deferred_updates(self):

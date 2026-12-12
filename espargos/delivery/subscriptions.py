@@ -1,5 +1,6 @@
 """Subscriptions to clusters assembled from sensor reports."""
 
+import time
 from weakref import WeakKeyDictionary
 
 import numpy as np
@@ -20,6 +21,8 @@ class ClusterSource:
         timeout, even if the last revision was already delivered. Callbacks
         for coincident events run in that order and share a read-only snapshot.
         Passing just a positional callback subscribes it to final snapshots.
+        A timeout alone cannot deliver a measurement whose last report
+        predates this subscription.
         """
         return self.receiver._register_subscription(Subscription(self.receiver, self.cluster_type, accept_when, self._sensor_mask(sensors), on_first=on_first, on_update=on_update, on_final=on_final))
 
@@ -42,6 +45,7 @@ class Subscription:
         callbacks = [cb for cb in (on_first, on_update, on_final) if cb is not None]
         if not callbacks or not all(callable(cb) for cb in callbacks) or (accept_when is not None and not callable(accept_when)):
             raise TypeError("Supply at least one callable event handler and a callable admission predicate")
+        self._subscribed_at = time.monotonic()
         self._receiver = receiver
         self._type = cluster_type
         self._first = on_first

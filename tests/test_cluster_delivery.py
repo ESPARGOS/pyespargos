@@ -100,3 +100,22 @@ def test_partial_updates_of_one_cluster_are_spaced_but_never_lost():
         pool.run(0)
         assert [r.completion.sum() for r in revisions] == [1, 3, 8]
         assert len(final) == 1 and final[0].complete
+
+
+@pytest.mark.parametrize("new_report", [False, True])
+def test_timeout_only_reaches_subscribers_present_for_a_report(new_report):
+    board = FakeBoard()
+    early, late = [], []
+    with Pool([board]) as pool:
+        source = pool.ble.measurements
+        source.subscribe(early.append)
+        board.emit(0)
+        pool.run(0)
+        source.subscribe(late.append)
+        if new_report:
+            board.emit(1)
+            pool.run(0)
+        pool.ble.settle_timeout = 0
+        pool.run(0)
+    assert len(early) == 1
+    assert len(late) == int(new_report)
