@@ -121,13 +121,37 @@ def test_delayed_datagram_after_reboot_and_generation_wrap():
     assert deliver(812, 1, 50000)
 
 
-def _publish_reference(receiver, cluster, gain=30.0):
+def _publish_reference(receiver, cluster, gain=30.0, **kwargs):
     from espargos.calibration import CalibrationGroup, SensorCorrection
 
     states = cluster.states
-    group = CalibrationGroup(tuple(SensorCorrection(state, 0.0, 0.0) for state in states.values()), details={"rx_gain": {sensor: gain for sensor in states}})
+    group = CalibrationGroup(tuple(SensorCorrection(state, 0.0, 0.0) for state in states.values()), details={"rx_gain": {sensor: gain for sensor in states}}, **kwargs)
     receiver._owner.calibrations.publish(group)
     return group
+
+
+def test_clock_correction_uses_the_packet_calibration_and_preserves_missing_times():
+    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock(), subscribe=Mock(), unsubscribe=Mock())
+    receiver = WiFiIQReceiver(connected_pool([board]))
+
+    def deliver(antenna, time, ticks):
+        packet = WiFiIQPacket(record(b"WFN2", time, ticks=ticks))
+        return receiver._add_sensor_message(0, SensorMessage(1, antenna, packet))[2]
+
+    for antenna in range(3):
+        cluster = deliver(antenna, 10000, None)
+    offsets = {sensor: sensor.index * 0.1 for sensor in cluster.states}
+    _publish_reference(receiver, cluster, sample_clock_offsets_s=offsets)
+    backlog = CSIBacklog(receiver.measurements, fields=["timestamp", "calibrated_timestamp"])
+    for antenna, ticks in enumerate((80000000, 88000001, None)):
+        packet = deliver(antenna, 20000, ticks)
+    receiver._try_callbacks(packet, final=True)
+    raw, aligned = backlog.get_multiple(["timestamp", "calibrated_timestamp"])
+    a, b, missing = [packet.get_sensor_position(0, i) for i in range(3)]
+    assert raw[0][b] - raw[0][a] == pytest.approx(0.1000000125, abs=1e-14)
+    assert aligned[0][b] - aligned[0][a] == pytest.approx(12.5e-9, abs=1e-14)
+    assert np.isnan(aligned[0][missing])
+    assert cluster.clock_offsets is None
 
 
 @pytest.mark.parametrize("changed", ["generation", "clock_epoch", "receiver_epoch"])
