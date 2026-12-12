@@ -104,9 +104,12 @@ class BLEReceiver(ClusterAssembler):
             while len(cache) > self.max_clusters:
                 key = next(iter(cache))
                 evicted.append((key, cache.pop(key)))
-            self.dropped += len(evicted)
         for key, cluster in evicted:
-            self._on_cluster_expired("packets", key, cluster)
+            # Complete events stay in the cache to disambiguate repetitions.
+            # Only an early eviction of an incomplete event costs us reports.
+            if not cluster.settled:
+                self.dropped += 1
+                self._on_cluster_expired("packets", key, cluster)
         super()._expire_cluster_caches()
 
     def _add_sensor_message(self, board_index, message):
@@ -162,7 +165,8 @@ class BLEReceiver(ClusterAssembler):
             return updated
 
     def _on_cluster_updated(self, cache_name, cluster_key, cluster):
-        self._try_callbacks(cluster, final=self._complete(cluster))
+        cluster.settled = self._complete(cluster)
+        self._try_callbacks(cluster, final=cluster.settled)
         # Retain even delivered events until expiry so late peer captures still
         # see all candidates and cannot contaminate a different repeated PDU.
         return False
@@ -171,8 +175,9 @@ class BLEReceiver(ClusterAssembler):
         return self.settle_timeout
 
     def _on_cluster_expired(self, cache_name, cluster_key, cluster):
-        cluster.settled = True
-        self._try_callbacks(cluster, final=True, expired=True)
+        if not cluster.settled:
+            cluster.settled = True
+            self._try_callbacks(cluster, final=True, expired=True)
         return False
 
     def _board_sensors(self, board_index):

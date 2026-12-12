@@ -316,6 +316,19 @@ class ReceiverTests(unittest.TestCase):
             self.pool.run(0)
         self.assertEqual([(c.packet.clock_epoch, c.packet.generation) for c in seen], [(1, 93), (2, 1), (2, 2)])
 
+    def test_retiring_delivered_packets_is_not_a_drop(self):
+        self.receiver.max_clusters = 1
+        self.board.modes[4:] = ["off"] * 4
+        self.pool._refresh_endpoints()
+        events = []
+        self.receiver.measurements.subscribe(events.append)
+        for i in range(3):
+            for a in range(4):
+                self.board.emit(a, sequence=i + 1, time_us=i * 10_000)
+            self.pool.run(0)
+        self.assertEqual(len(events), 3)
+        self.assertEqual(self.receiver.dropped, 0)
+
     def test_cache_bounds(self):
         self.receiver.max_clusters = 3
         partial, complete = [], []
