@@ -13,6 +13,41 @@ import PyQt6.QtCore
 _DELAY_ESTIMATORS = DelayEstimators()
 
 
+def _rootmusic_delays(csi_format, csi_backlog, per_board):
+    """Delay of the first arrival per antenna, or per board with all its antennas as looks."""
+    estimator = _DELAY_ESTIMATORS.get(csi_format, csi_backlog.shape[-1], method="Root-MUSIC")
+    # Packets are aligned in time, so every packet (and antenna) is a look at the same paths.
+    looks = np.moveaxis(csi_backlog, 0, -2)
+    if per_board:
+        looks = looks.reshape(looks.shape[0], -1, looks.shape[-1])[:, None, None]
+    delays = np.zeros(looks.shape[:3])
+    for index in np.ndindex(delays.shape):
+        # The direct path is the earlier of the two strongest arrivals.
+        found = estimator.estimate(looks[index]).delays[:2]
+        delays[index] = found.min() if len(found) else np.nan
+    return delays[:, 0, 0] if per_board else delays
+
+
+def channel_delays_ns(algorithm, csi_format, csi_backlog, do_average):
+    if algorithm == "music":
+        return _rootmusic_delays(csi_format, csi_backlog, do_average) * 1e9
+
+    frequencies = baseband_frequencies(csi_format, csi_backlog.shape[-1])
+    spacing = np.mean(np.diff(frequencies))
+    # Align the packets before averaging the channel of a moving source.
+    csi = espargos.wifi.processing.csi_interp_iterative_by_array(csi_backlog, iterations=5)
+    if algorithm == "unwrap":
+        phases = np.unwrap(np.angle(csi), axis=-1)
+        slope = (phases[..., -1] - phases[..., 0]) / (phases.shape[-1] - 1)
+        if do_average:
+            slope = np.mean(slope, axis=(1, 2))
+    else:
+        axes = (1, 2, 3) if do_average else -1
+        slope = np.angle(np.sum(csi[..., 1:] * np.conj(csi[..., :-1]), axis=axes))
+    # A delay t contributes exp(-2πjft) to the channel response.
+    return -slope * 1e9 / (2 * np.pi * spacing)
+
+
 class TDOAsOverTime(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
     updateTDOAs = PyQt6.QtCore.pyqtSignal(float, list)
     maxAgeChanged = PyQt6.QtCore.pyqtSignal()
@@ -62,20 +97,6 @@ class TDOAsOverTime(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
     def maxCSIAge(self):
         return self.appconfig.get("max_age")
 
-    def _rootmusic_delays(self, csi_format, csi_backlog, per_board):
-        """Delay of the first arrival per antenna, or per board with all its antennas as looks."""
-        estimator = _DELAY_ESTIMATORS.get(csi_format, csi_backlog.shape[-1], method="Root-MUSIC")
-        # Packets are aligned in time, so every packet (and antenna) is a look at the same paths.
-        looks = np.moveaxis(csi_backlog, 0, -2)
-        if per_board:
-            looks = looks.reshape(looks.shape[0], -1, looks.shape[-1])[:, None, None]
-        delays = np.zeros(looks.shape[:3])
-        for index in np.ndindex(delays.shape):
-            # The direct path is the earlier of the two strongest arrivals.
-            found = estimator.estimate(looks[index]).delays[:2]
-            delays[index] = found.min() if len(found) else 0
-        return delays[:, 0, 0] if per_board else delays
-
     @PyQt6.QtCore.pyqtSlot()
     def update(self):
         algorithm = self.appconfig.get("algorithm")
@@ -110,24 +131,6 @@ class TDOAsOverTime(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
             if self._last_point == (timestamp, algorithm, do_average, csi_format):
                 return
             self._last_point = (timestamp, algorithm, do_average, csi_format)
-            tdoas_ns = self._channel_delays(algorithm, csi_format, csi_backlog, do_average)
+            tdoas_ns = channel_delays_ns(algorithm, csi_format, csi_backlog, do_average)
 
         self.updateTDOAs.emit(timestamp - self.startTimestamp, tdoas_ns.astype(float).flatten().tolist())
-
-    def _channel_delays(self, algorithm, csi_format, csi_backlog, do_average):
-        if algorithm == "music":
-            return self._rootmusic_delays(csi_format, csi_backlog, do_average) * 1e9
-
-        frequencies = baseband_frequencies(csi_format, csi_backlog.shape[-1])
-        spacing = np.mean(np.diff(frequencies))
-        # Align the packets before averaging the channel of a moving source.
-        csi = espargos.wifi.processing.csi_interp_iterative_by_array(csi_backlog, iterations=5)
-        if algorithm == "unwrap":
-            phases = np.unwrap(np.angle(csi), axis=-1)
-            slope = (phases[..., -1] - phases[..., 0]) / (phases.shape[-1] - 1)
-            if do_average:
-                slope = np.mean(slope, axis=(1, 2))
-        else:
-            axes = (1, 2, 3) if do_average else -1
-            slope = np.angle(np.sum(csi[..., 1:] * np.conj(csi[..., :-1]), axis=axes))
-        return slope * 1e9 / (2 * np.pi * spacing)
