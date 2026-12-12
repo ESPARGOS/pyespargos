@@ -43,6 +43,8 @@ class UARTFrames(unittest.TestCase):
                 raise OSError("port closed")
 
         client._serial = DisconnectedPort()
+        client._connected = True
+        self.assertTrue(client.connected)
         client._reader_thread = threading.Thread(target=client._reader_loop)
         with patch.object(client, "_send_frame", side_effect=lambda *args: sent.set()):
             client._reader_thread.start()
@@ -50,6 +52,7 @@ class UARTFrames(unittest.TestCase):
                 client.hello(timeout=1)
             client._reader_thread.join(1)
             self.assertFalse(client._reader_thread.is_alive())
+            self.assertFalse(client.connected)
             self.assertFalse(client._pending)
             with self.assertRaisesRegex(uart.UARTProtocolError, "Reconnect"):
                 client.hello()

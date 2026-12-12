@@ -370,7 +370,7 @@ class Board(object):
     def is_stream_connected(self) -> bool:
         """Return whether a sensor-stream transport is currently connected."""
 
-        return self._stream_connected
+        return self._stream_connected and (self._stream_transport != "uart" or self._uart_client.connected)
 
     def start(self, transports=None):
         """
@@ -409,18 +409,19 @@ class Board(object):
             transports = ["udp", "websocket"]
 
         if threading.current_thread() is getattr(self, "_stream_dispatch_thread", None):
-            if not self._stream_connected:
+            if not self.is_stream_connected:
                 self._defer_stream_change(self.start, transports)
             return
 
         with self._stream_lifecycle_lock:
-            if self._stream_connected:
+            if self.is_stream_connected:
                 self._logger.debug(f"Sensor stream for {self.name} is already running, ignoring start()")
                 return
 
             # If a previous stream died on its own, its loop thread has exited
             # but its transport resources are still allocated; release them
             # before establishing the new stream.
+            self._stream_connected = False
             self._cleanup_stream_session()
 
             # Parsing, fragment reassembly and subscriber callbacks are common
@@ -729,8 +730,12 @@ class Board(object):
         elif transport == "uart":
             if hasattr(self, "_uart_stream_callback"):
                 self._uart_client.remove_stream_callback(self._uart_stream_callback)
-            if self._uart_client is not None:
-                self._uart_client.disable_sensor_stream()
+            if self._uart_client is not None and self._uart_client.connected:
+                try:
+                    self._uart_client.disable_sensor_stream()
+                except (OSError, uart.UARTProtocolError) as error:
+                    # An unplug during shutdown must not prevent a later reconnect.
+                    self._logger.warning("Could not stop UART sensor stream: %s", error)
         # The WebSocket loop closes its connection itself when it exits.
 
         self._stream_transport = None

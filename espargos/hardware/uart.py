@@ -230,6 +230,11 @@ class UARTClient:
         self._latency_timer_restore_value = None
         self._modem_idle_state = self._detect_modem_idle_state()
 
+    @property
+    def connected(self) -> bool:
+        """False as soon as the reader or keepalive detects a lost link."""
+        return self._connected and not self._stop_event.is_set()
+
     def connect(self):
         if self._connected:
             if not self._stop_event.is_set():

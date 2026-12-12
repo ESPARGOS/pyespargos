@@ -136,6 +136,29 @@ class ControllerStreamTests(unittest.TestCase):
         b._stream_loop_websocket(ws)
         b._enqueue_stream_message.assert_called_once_with(b"sensor data")
 
+    def test_uart_stream_can_restart_after_reader_disconnect(self):
+        board = self.board()
+        board.netconf = {"hostname": "test"}
+        board._stream_connected = False
+        board._stream_lifecycle_lock = threading.RLock()
+        board._transport_kind = "uart"
+        client = board._uart_client = Mock(connected=True)
+        self.addCleanup(board.close)
+        board.start()
+        self.assertTrue(board.is_stream_connected)
+        first = board._uart_stream_callback
+        client.connected = False
+        self.assertFalse(board.is_stream_connected)
+        client.connect.side_effect = lambda: setattr(client, "connected", True)
+        board.start()
+        client.remove_stream_callback.assert_called_once_with(first)
+        self.assertEqual(client.enable_sensor_stream.call_count, 2)
+        self.assertTrue(board.is_stream_connected)
+        client.disable_sensor_stream.side_effect = OSError("USB disconnected")
+        board.close()
+        client.close.assert_called_once()
+        self.assertIsNone(board._stream_dispatch_thread)
+
     def test_uart_keepalives_do_not_reach_sensor_dispatch(self):
         board = self.board()
         board._uart_client = Mock()
