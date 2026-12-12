@@ -186,6 +186,10 @@ It holds what the sensors reported about one packet. Arrays have the axes
    * - ``is_calibration``, ``is_scheduled_tx``, ``tx_report``
      - Marks reference packets and packets sent by the array itself.
 
+For time differences of arrival, subtract ``cluster.clock_offsets`` from
+``cluster.sensor_timestamps``. See :ref:`wifi-packet-arrival` for an example
+that works with both WiFi receivers.
+
 Read the CSI through the receiver, which also applies the calibration::
 
    csi = pool.wifi.apply_calibration(cluster, "lltf")   # or "ht20", "ht40", "he20"

@@ -143,8 +143,8 @@ Each sensor locates the training field independently. Moving the FFT window
 by one sample adds a phase slope equivalent to 50 ns of delay. The SDK uses
 the ADC ring positions reported by the sensors to put their FFT windows on
 a common timebase. This preserves differences in propagation delay between
-sensors. On devices that omit the sample positions, packet timestamps alone
-provide only microsecond resolution.
+sensors. The modem timestamp helps locate the training field but its jitter
+would introduce phase slopes if used alone to choose the FFT window.
 
 The pool groups the reports of one packet into one cluster across all its
 boards, by transmitter, frame identity and training time. The timestamp
@@ -250,15 +250,58 @@ streams. ``pool.wifi_iq.reference_id(cluster)`` returns the phase reference
 of the packet, or ``None`` without a matching calibration. Packets received
 through the reference feed have no correction.
 
+.. _wifi-packet-arrival:
+
+Packet arrival times
+--------------------
+
+For time differences of arrival (TDoA), compare the times at which the
+**same packet** reached different antennas. Each sensor has its own counter,
+so subtract the clock offsets measured during reference calibration first.
+This callback works with either ``pool.wifi_iq`` or ``pool.wifi``::
+
+   import numpy as np
+   from espargos import Pool
+
+   def show_delays(packet):
+       offsets = packet.clock_offsets
+       if offsets is None:
+           return
+       times = packet.sensor_timestamps - offsets
+       if np.isfinite(times[0, 0, 0]) and np.isfinite(times).sum() >= 2:
+           print((times - times[0, 0, 0]) * 1e9)  # ns relative to the first antenna
+
+   with Pool("192.168.1.2") as pool:
+       pool.configure(mode="wifi_iq", channel=6)
+       pool.calibrate()
+       pool.wifi_iq.measurements.subscribe(show_delays)
+       pool.start_processing()
+       input("Press Enter to stop. ")
+
+The modem reports time in 12.5 ns steps. Its packet detector can vary by
+several steps even on a fixed path. Use the phase slope across subcarriers
+to resolve smaller differences. Only compare sensors calibrated together
+on a shared clock.
+
+A sensor can record a waveform without decoding the packet itself.
+Its CSI can still be useful, but its hardware timestamp is NaN. Older
+firmware without the timestamp field also gives NaN. For the approximate
+training time inferred from the IQ window, use ``packet.capture_timestamps``.
+The host's ``host_timestamp`` includes transport delay.
+
+In a CSI backlog, request ``timestamp`` for the local modem times or
+``calibrated_timestamp`` for times with the offsets already subtracted.
+Both fields are in seconds. Use ``delivery="updates"`` to include modem
+reports that arrive after the raw samples.
+
 Demos
 -----
 
-Two demos in the SDK checkout use this mode. Both have the same **RX** drawer. Choose the channel, antenna feed,
+The demos share an **RX** drawer. Choose the channel, antenna feed,
 gain mode and analog filter there. Select **Automatic** to let each sensor set its gain, or **Manual** to set
 a common **RX Gain**. Under **Packet capture**, select the
 capture duration, packet rate limit and which sensors can trigger a shared capture.
-Edits take effect immediately. **Waveform fields** selects the estimator for both
-demos and defaults to training plus header. After a channel change, **Trigger Calibration** turns red.
+Edits take effect immediately. **Waveform fields** selects the estimator and defaults to training plus header. After a channel change, **Trigger Calibration** turns red.
 Press it to measure a new reference. The demo calibrates automatically only at startup. The MAC
 filter selects a transmitter from the received packets and can be changed
 without recalibrating.
@@ -266,13 +309,13 @@ without recalibrating.
 Camera demo
 ~~~~~~~~~~~
 
-Both demos use the array's current WiFi IQ settings, including channel, gain, feed and shared trigger. To start with fixed gain instead, pass e.g. ``-o wifi_iq.rx_gain=30``. To select a channel at startup, pass it on the command line::
+The demos use the array's current WiFi IQ settings, including channel, gain, feed and shared trigger. To start with fixed gain instead, pass e.g. ``-o wifi_iq.rx_gain=30``. To select a channel at startup, pass it on the command line::
 
    python demos/wifi_iq/camera/main.py -s 192.168.1.2 -o wifi_iq.channel=6
 
 The camera calibrates one array, then overlays the directions of received
 802.11b and OFDM packets on the video. It uses the same beamformers and camera
-alignment controls as the native CSI camera. In either WiFi IQ demo, the
+alignment controls as the native CSI camera. In the camera and instantaneous CSI demos, the
 **Spatial stream** selector switches between the common preamble and an
 individual space-time stream. To start on stream 2, add
 ``-o csi.space_time_stream=2``. Add ``--no-camera`` to view the
@@ -311,3 +354,14 @@ capture the symbol, and their channels must be sufficiently independent.
 The receiver can separate up to four HT20 streams or eight HE SU20 streams.
 A single sensor can still measure each stream's training channel. If the
 capture ends during training, try a longer window in the RX drawer.
+
+
+Time difference of arrival
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Compare the hardware timestamps with estimates from the channel response::
+
+   python demos/wifi_iq/tdoas-over-time/main.py 192.168.1.2 -o wifi_iq.channel=6
+
+Choose **Sensor Timestamp** to plot delays relative to the first antenna.
+A missing timestamp leaves that antenna out of the plot for this packet.
