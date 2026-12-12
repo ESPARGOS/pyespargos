@@ -807,10 +807,18 @@ class Pool(SensorSelection):
 
     def _process(self):
         count = 0
+        failure = None
         for endpoint in tuple(self._endpoints.values()):
             if self._closed:
                 break
-            count += endpoint._run(timeout=0)
+            try:
+                count += endpoint._run(timeout=0)
+            except Exception as error:
+                # A failing receiver must not starve the others on every turn.
+                if failure is None:
+                    failure = error
+        if failure is not None:
+            raise failure
         return count
 
     def run(self, timeout=0.005):
@@ -818,6 +826,8 @@ class Pool(SensorSelection):
 
         Do not call this while background processing is active. A timeout
         bounds the wait for data, not the time spent executing callbacks.
+        If a callback raises, other subscriptions and receivers still get
+        their turn before the first error is raised here.
         """
         if timeout < 0:
             raise ValueError("timeout must be non-negative")

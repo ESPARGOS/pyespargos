@@ -83,9 +83,9 @@ class Subscription:
         delivered = snapshots[key]
         if delivered is None:
             return
-        if previous is None and self.accept_when is not None and not self.accept_when(delivered):
+        if previous is None and self.accept_when is not None and not self._receiver._invoke_callback(self.accept_when, delivered):
             return
         self._seen[cluster] = (cluster.revision, finalized or final)
         for callback in (first, update, finish):
             if callback is not None:
-                callback(delivered)
+                self._receiver._invoke_callback(callback, delivered)

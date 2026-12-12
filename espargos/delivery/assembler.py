@@ -52,6 +52,7 @@ class ClusterAssembler(ABC):
         self._sensor_message_subscriptions: list[tuple[board.Board, board.SensorMessageSubscription]] = []
         self._cluster_collisions_since_warning = 0
         self._last_cluster_collision_warning: float | None = None
+        self._callback_error = None
         self._cluster_callbacks: list[Subscription] = []
         self._cluster_callbacks_lock = threading.Lock()
         self._deferred_updates: dict[int, SensorCluster] = {}
@@ -161,15 +162,18 @@ class ClusterAssembler(ABC):
         if not self._deferred_updates:
             return
         due = time.monotonic() - _PARTIAL_UPDATE_INTERVAL
-        failure = None
         for key, cluster in tuple(self._deferred_updates.items()):
             if cluster._offered_at <= due and self._deferred_updates.pop(key, None) is not None:
-                try:
-                    self._try_callbacks(cluster, expired=True)
-                except Exception as error:
-                    failure = failure or error
-        if failure is not None:
-            raise failure
+                self._try_callbacks(cluster, expired=True)
+
+    def _invoke_callback(self, callback, snapshot):
+        """Keep user exceptions out of cluster completion and eviction decisions."""
+        try:
+            return callback(snapshot)
+        except Exception as error:
+            if self._callback_error is None:
+                self._callback_error = error
+            return None
 
     @property
     def shape(self) -> tuple[int, int, int]:
@@ -199,11 +203,6 @@ class ClusterAssembler(ABC):
 
         try:
             messages = self._input_queue.take(timeout)
-            if not messages:
-                self._expire_cluster_caches()
-                self._flush_deferred_updates()
-                return 0
-
             # A cluster commonly receives several sensor messages in one
             # batch. Coalesce those updates by object identity so the
             # subclass's completion checks run only once, without repeatedly
@@ -215,27 +214,17 @@ class ClusterAssembler(ABC):
                     cache_name, cluster_key, sensor_cluster = updated
                     updated_clusters[id(sensor_cluster)] = updated
 
-            # A callback that raises must not cost the other clusters of the
-            # batch their delivery. The first error is raised afterwards.
-            failure = None
             for cache_name, cluster_key, sensor_cluster in updated_clusters.values():
-                try:
-                    complete = self._on_cluster_updated(cache_name, cluster_key, sensor_cluster)
-                except Exception as error:
-                    failure = failure or error
-                    complete = sensor_cluster.complete
-                if complete:
+                if self._on_cluster_updated(cache_name, cluster_key, sensor_cluster):
                     self._remove_cluster_if_current(cache_name, cluster_key, sensor_cluster)
 
             self._expire_cluster_caches()
-            try:
-                self._flush_deferred_updates()
-            except Exception as error:
-                failure = failure or error
-            if failure is not None:
-                raise failure
+            self._flush_deferred_updates()
+            if self._callback_error is not None:
+                raise self._callback_error
             return len(messages)
         finally:
+            self._callback_error = None
             self._run_lock.release()
 
     def _add_sensor_message(
