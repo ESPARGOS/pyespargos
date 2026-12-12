@@ -404,9 +404,9 @@ class Board(object):
             sensor-message transports can be established.
         """
         if self._transport_kind == "uart":
-            transports = ["uart"] if transports is None else transports
-        elif transports is None:
-            transports = ["udp", "websocket"]
+            available = {"uart": self._try_start_uart}
+        else:
+            available = {"udp": self._try_start_udp, "websocket": self._try_start_websocket}
 
         if threading.current_thread() is getattr(self, "_stream_dispatch_thread", None):
             if not self.is_stream_connected:
@@ -431,36 +431,23 @@ class Board(object):
             self._start_stream_dispatch()
 
             failures = []
-            for transport in transports:
-                if transport == "uart":
-                    uart_error = self._try_start_uart()
-                    if uart_error is None:
+            try:
+                for transport in (available if transports is None else transports):
+                    if transport not in available:
+                        failures.append(f"unsupported transport {transport!r}")
+                        continue
+                    error = available[transport]()
+                    if error is None:
                         return
+                    failures.append(f"{transport}: {error}")
+                    self._logger.warning("%s sensor stream failed for %s: %s", transport, self.name, error)
 
-                    failures.append(f"UART: {uart_error}")
-                    self._logger.warning(f"UART sensor stream failed for {self.name}: {uart_error}")
-                elif transport == "udp":
-                    udp_error = self._try_start_udp()
-                    if udp_error is None:
-                        return
-
-                    failures.append(f"UDP: {udp_error}")
-                    self._logger.warning(f"UDP sensor stream failed for {self.name}: {udp_error}")
-                elif transport == "websocket":
-                    ws_error = self._try_start_websocket()
-                    if ws_error is None:
-                        return
-
-                    failures.append(f"WebSocket: {ws_error}")
-                    self._logger.warning(f"WebSocket sensor stream failed for {self.name}: {ws_error}")
-                else:
-                    failures.append(f"unknown transport {transport!r}")
-                    self._logger.error(f"Unknown transport {transport} specified for {self.name}, skipping")
-
-            self._cleanup_stream_session()
-
-        detail = "; ".join(failures) or "no transports enabled"
-        raise EspargosStreamConnectionError(f"Could not establish sensor stream to {self.host}: {detail}")
+                detail = "; ".join(failures) or "no transports enabled"
+                raise EspargosStreamConnectionError(f"Could not establish sensor stream to {self.host}: {detail}")
+            except BaseException:
+                self._stream_connected = False
+                self._cleanup_stream_session()
+                raise
 
     def _try_start_uart(self) -> str | None:
         if self._uart_client is None:

@@ -4,7 +4,7 @@ import threading
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
-from espargos.board import Board, EspargosHTTPStatusError, _StreamQueue
+from espargos.board import Board, EspargosHTTPStatusError, EspargosStreamConnectionError, _StreamQueue
 
 
 class ControllerStreamTests(unittest.TestCase):
@@ -135,6 +135,21 @@ class ControllerStreamTests(unittest.TestCase):
         ws.recv.side_effect = [b"", "status", b"sensor data"]
         b._stream_loop_websocket(ws)
         b._enqueue_stream_message.assert_called_once_with(b"sensor data")
+
+    def test_failed_start_releases_dispatcher(self):
+        board = self.board()
+        board.netconf = {"hostname": "test"}
+        board._stream_connected = False
+        board._stream_lifecycle_lock = threading.RLock()
+        board._transport_kind = "uart"
+        self.addCleanup(board.stop)
+        with self.assertRaises(EspargosStreamConnectionError):
+            board.start(["udp", "websocket"])
+        self.assertIsNone(board._stream_dispatch_thread)
+        with patch.object(board, "_try_start_uart", side_effect=RuntimeError("unexpected failure")):
+            with self.assertRaisesRegex(RuntimeError, "unexpected failure"):
+                board.start()
+        self.assertIsNone(board._stream_dispatch_thread)
 
     def test_uart_stream_can_restart_after_reader_disconnect(self):
         board = self.board()
