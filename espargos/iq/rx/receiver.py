@@ -364,6 +364,7 @@ class IQReceiver(ClusterAssembler):
         self._capture_calibration = None
         self._fits = {group: _ReceiveCalibration() for group in owner.clock_groups}
         self._calibrating = False
+        self._reference_chunks = {}
         self._reference_lock = threading.Lock()
         self._reference_sequence = time.monotonic_ns() & 0xFFFFFFFF
 
@@ -502,6 +503,10 @@ class IQReceiver(ClusterAssembler):
             return None
         if cache_name == _CACHE_CHUNKS:
             payload = sensor_message.payload
+            # Reference samples can still be in transport when calibration
+            # returns. Identify them by both configuration and ADC start.
+            if self._reference_chunks.get((board_index, sensor_message.sensor_index)) == (payload.config_generation, payload.fire_time_ns):
+                return None
             # A local engine restart can reuse an index while old chunks are
             # still in flight. Only a synchronized grid names the same sample
             # across boards, whose configuration counters are independent.
@@ -801,6 +806,14 @@ class IQReceiver(ClusterAssembler):
                 timing = iq_reference.transfer_delay(timing, training[0].grid_origin_ns, target.grid_origin_ns, ref)
                 epoch = np.where(scope.mask, target.fire_time_ns, 0).astype(np.uint64).tobytes()
                 grid_origin = target.grid_origin_ns.copy()
+            if not bluetooth:
+                last = validation[0] if fs == 80e6 else target
+                for bi, antenna in scope.pairs:
+                    # An intentional REF measurement may retain the same configuration.
+                    if np.all(np.asarray(configs[bi].get("rf_switch")) == 1):
+                        continue
+                    pos = (bi, *self.board_revisions[bi].sensor_index_to_row_col(antenna))
+                    self._reference_chunks[bi, antenna] = int(last.config_generation[pos]), int(last.fire_time_ns[pos])
             shape = (len(self.boards), constants.ROWS_PER_BOARD, constants.ANTENNAS_PER_ROW)
             calibration = SensorCalibration(
                 sensor_shape=shape,

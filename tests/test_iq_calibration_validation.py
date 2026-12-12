@@ -29,7 +29,7 @@ def test_held_out_broadband_reference(phase_change):
         channel = np.exp(1j * measured_phase[:, None] - 2j * np.pi * delays[:, None] * (center + offsets))
         samples = np.fft.ifft(signal * channel)
         origin = np.zeros((1, 2, 4), dtype=np.uint64)
-        return [SimpleNamespace(iq=samples[:, i : i + 256].reshape(1, 2, 4, 256), fire_time_ns=origin, grid_origin_ns=origin) for i in range(256, n - 256, 256)]
+        return [SimpleNamespace(iq=samples[:, i : i + 256].reshape(1, 2, 4, 256), fire_time_ns=origin, grid_origin_ns=origin, config_generation=np.full_like(origin, 5)) for i in range(256, n - 256, 256)]
 
     receiver = iq_receiver()
     from espargos.board import Board
@@ -55,6 +55,7 @@ def test_held_out_broadband_reference(phase_change):
             assert receiver._fit().model is None
         else:
             model = receiver._sync(scope=scope, attempts=1)
+            assert receiver._reference_chunks[0, 0] == (5, 0)
             tones = center + np.array([-16e6, 0, 16e6])
             corrected = model.phase_time_correction(tones).reshape(8, -1) * np.exp(1j * phases[:, None])
             np.testing.assert_allclose(corrected, 1, atol=0.015)

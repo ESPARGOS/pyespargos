@@ -271,3 +271,18 @@ class ReferenceSessionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_late_reference_chunks_are_specific_to_sensor_configuration_and_adc_start():
+    receiver = iq_receiver()
+    receiver._reference_chunks[0, 3] = (5, 8000)
+
+    def accepted(antenna, generation, start):
+        payload = SimpleNamespace(config_generation=generation, fire_time_ns=start, sync_info=0, sample_rate_hz=80000000)
+        message = SimpleNamespace(sensor_index=antenna, payload=payload)
+        return receiver._resolve_cluster_key("chunks", 42, {}, 0, message) is not None
+
+    assert not accepted(3, 5, 8000)
+    assert accepted(4, 5, 8000)
+    assert accepted(3, 6, 8000)
+    assert accepted(3, 5, 9000)
