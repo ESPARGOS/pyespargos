@@ -77,6 +77,7 @@ class SensorBacklog:
                 raise TypeError(f"field specification for {name!r} must be a BacklogField")
 
         self._storage_lock = threading.Lock()
+        self._callback_handle = None
         self._callbacks_lock = threading.Lock()
         self._callbacks: list[Callable[[], None]] = []
         self._filters_lock = threading.Lock()
@@ -210,8 +211,15 @@ class SensorBacklog:
 
         with self._callbacks_lock:
             callbacks = tuple(self._callbacks)
+        failure = None
         for callback in callbacks:
-            callback()
+            try:
+                callback()
+            except Exception as error:
+                if failure is None:
+                    failure = error
+        if failure is not None:
+            raise failure
 
     def add_update_callback(self, callback: Callable[[], None]) -> Callable[[], None]:
         """Register a callback invoked after a datapoint is appended."""
@@ -315,6 +323,11 @@ class SensorBacklog:
         """Discard every stored datapoint."""
 
         with self._storage_lock:
+            # Numeric buffers can be reused as-is. Object fields also own
+            # packet IQ and CSI arrays, including any left in the spare row.
+            for key, storage in self._storage.items():
+                if storage.dtype.hasobject:
+                    storage.fill(self._field_specs[key].fill_value)
             self.version += 1
             self._head = 0
             self._latest = None

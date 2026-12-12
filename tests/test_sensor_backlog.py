@@ -66,3 +66,39 @@ def test_failed_append_preserves_retained_measurements(size):
     assert notifications == [cursor + 1]
     assert backlog.get("seq").tolist() == list(range(cursor - size + 1, cursor + 1))
     assert np.isnan(backlog.get_latest("iq")).all()
+
+
+def test_clear_releases_objects_and_preserves_storage_for_reuse():
+    import weakref
+
+    backlog = SensorBacklog((1, 2, 4), {"capture": BacklogField((), object, False, None)}, size=2)
+    refs = []
+    for _ in range(3):
+        data = np.ones(512, np.complex64)
+        refs.append(weakref.ref(data))
+        backlog.append_datapoint({"capture": data})
+    del data
+    backlog.clear()
+    assert all(ref() is None for ref in refs)
+    backlog.append_datapoint({})
+    assert backlog.get("capture").tolist() == [None]
+
+
+def test_standalone_backlog_can_be_closed_repeatedly():
+    with SensorBacklog((1, 2, 4), {"time": BacklogField((), np.int64, False, 0)}) as backlog:
+        backlog.append_datapoint({"time": 1})
+    backlog.close()
+
+
+def test_failing_update_callback_does_not_skip_other_listeners():
+    backlog = SensorBacklog((1, 2, 4), {"time": BacklogField((), np.int64, False, 0)})
+    calls = []
+
+    def fail():
+        raise ValueError("update failed")
+
+    backlog.add_update_callback(fail)
+    backlog.add_update_callback(lambda: calls.append(backlog.total_appended))
+    with pytest.raises(ValueError, match="update failed"):
+        backlog.append_datapoint({"time": 1})
+    assert calls == [1]
