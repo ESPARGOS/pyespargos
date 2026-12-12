@@ -135,7 +135,7 @@ class BLEPacket:
     def synchronized(self):
         return self.flags & 3 == 3
 
-    @property
+    @cached_property
     def identity(self):
         return (self.access_address, self.phy, self.prefix, self.packet_crc) if self.qualified else None
 

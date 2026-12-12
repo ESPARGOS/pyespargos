@@ -3,7 +3,7 @@
 import time
 import numpy as np
 
-from .association import WINDOW_US, receiver_context, same_context
+from .association import nearby, receiver_context, same_context
 from .packet import BLEPacket
 from espargos.delivery.cluster import SensorCluster, ClusterCollisionError
 
@@ -31,6 +31,9 @@ class BLECluster(SensorCluster):
         self.packet = first_packet
         # Receiver state of each board that reported, in that board's own terms.
         self._contexts = {board_index: receiver_context(first_packet)}
+        # Sorted timestamps let us check the span and find the median without
+        # slicing every cached event's NumPy arrays for each incoming report.
+        self._board_times = {}
         self._voted = set()
         self._clocked = set()
         self.settled = False
@@ -107,6 +110,7 @@ class BLECluster(SensorCluster):
         if mask is not None:
             view.packet = view._packets[view.completion][0]
             view._contexts = {b: context for b, context in view._contexts.items() if view.completion[b].any()}
+            view._board_times = {b: tuple(sorted(view.time_us[b][view.completion[b]])) for b in view._contexts}
         return view
 
     def add_message(self, board_index, sensor_message):
@@ -124,7 +128,8 @@ class BLECluster(SensorCluster):
         else:
             raise ClusterCollisionError("BLE capture has no qualified packet identity")
         # Timestamps compare within a board. Across boards the receiver has checked the counter offset.
-        if np.any(abs(self._time_us[board_index][self.completion[board_index]] - p.time_us) > WINDOW_US):
+        times = self._board_times.get(board_index, ())
+        if times and not nearby(times, p.time_us):
             raise ClusterCollisionError("BLE capture falls outside this event's timing window")
         position = self.get_sensor_position(board_index, message.sensor_index)
         existing = self._packets[position]
@@ -137,6 +142,7 @@ class BLECluster(SensorCluster):
         self._rx_gain[position] = p.rx_gain if p.rx_gain is not None else np.nan
         self._rf_switch_state[position] = p.rf_switch
         self._time_us[position] = p.time_us
+        self._board_times[board_index] = tuple(sorted((*times, p.time_us)))
         self._contexts.setdefault(board_index, receiver_context(p))
         self._mark_sensor_position_complete(position)
         return True

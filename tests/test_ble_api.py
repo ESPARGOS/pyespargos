@@ -153,6 +153,22 @@ class ClusterTests(unittest.TestCase):
         self.assertTrue(cluster.add_message(0, first))
         self.assertEqual(cluster.boards, (0, 1))
 
+    def test_event_window_boundaries_and_board_medians(self):
+        from espargos.ble.association import WINDOW_US, board_time
+
+        cluster = BLECluster("event", 0, message().payload, [EspargosOne()])
+        for antenna, offset in enumerate([WINDOW_US, 0, 100, 300]):
+            cluster.add_message(0, message(antenna, time_us=100_000 + offset))
+        self.assertEqual(board_time(cluster, 0), 100_200)
+        for offset in (-1, WINDOW_US + 1):
+            with self.assertRaises(ClusterCollisionError):
+                cluster.add_message(0, message(4, time_us=100_000 + offset))
+        selected = cluster.completion.copy()
+        selected[cluster.get_sensor_position(0, 0)] = False
+        view = cluster.snapshot(selected, cluster.completion)
+        self.assertEqual(board_time(view, 0), 100_100)
+        self.assertEqual(board_time(cluster, 0), 100_200)
+
     def test_unvalidated_peer_cannot_be_added(self):
         cluster = BLECluster("event", 0, message().payload, [EspargosOne()])
         with self.assertRaises(ClusterCollisionError):

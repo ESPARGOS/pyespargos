@@ -10,8 +10,6 @@ events. Multiple candidates are rejected rather than selecting the closest
 timestamp.
 """
 
-import numpy as np
-
 WINDOW_US = 2000
 
 
@@ -38,34 +36,46 @@ def same_context(cluster, board_index, packet):
 
 
 def board_time(cluster, board_index):
-    times = cluster.time_us[board_index][cluster.completion[board_index]]
-    return float(np.median(times)) if len(times) else None
+    times = cluster._board_times.get(board_index)
+    if not times:
+        return None
+    mid = len(times) // 2
+    return times[mid] if len(times) % 2 else (times[mid - 1] + times[mid]) / 2
 
 
-def nearby(cluster, board_index, packet, window_us):
-    times = cluster.time_us[board_index][cluster.completion[board_index]]
-    return bool(len(times) and all(abs(t - packet.time_us) <= window_us for t in times))
+def nearby(times, time_us):
+    """The entire event, including the new report, must fit in one window."""
+    return times[-1] - WINDOW_US <= time_us <= times[0] + WINDOW_US
 
 
 def packet_candidates(clusters, board_index, message, clocks=None):
     """Events in the cache that this capture can belong to."""
     p = message.payload
-    same = [c for c in clusters if c.packet.identity == p.identity and same_context(c, board_index, p)]
-    own = [c for c in same if board_index in c._contexts and nearby(c, board_index, p, WINDOW_US) and c.get_packet(board_index, message.sensor_index) is None]
-    if own or clocks is None:
+    identity = p.identity
+    context = receiver_context(p)
+    own, peers = [], []
+    for cluster in clusters:
+        if cluster.packet.identity != identity:
+            continue
+        times = cluster._board_times.get(board_index)
+        if times:
+            if nearby(times, p.time_us) and cluster._contexts[board_index] == context and cluster.get_packet(board_index, message.sensor_index) is None:
+                own.append(cluster)
+        elif clocks is not None and air_context(cluster.packet) == air_context(p):
+            peers.append(cluster)
+    if own:
         return own
     others = []
-    for cluster in same:
-        if board_index in cluster._contexts:
-            continue
+    for cluster in peers:
         apart = []
         for other in cluster._contexts:
-            difference = clocks.difference(other, board_time(cluster, other), board_index, p.time_us)
+            other_time = board_time(cluster, other)
+            difference = clocks.difference(other, other_time, board_index, p.time_us)
             if difference is None:
                 # Each event votes once for the counter offset it would imply.
                 if (other, board_index) not in cluster._voted:
                     cluster._voted.add((other, board_index))
-                    clocks.observe(other, board_time(cluster, other), board_index, p.time_us, certain=False)
+                    clocks.observe(other, other_time, board_index, p.time_us, certain=False)
             else:
                 apart.append(difference)
         if apart and all(abs(difference) <= window + WINDOW_US for difference, window in apart):
