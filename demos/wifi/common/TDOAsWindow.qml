@@ -125,7 +125,6 @@ Common.ESPARGOSApplication {
 				antialiasing: true
 				backgroundColor: "#11191e"
 
-				property var newDataBacklog: Array()
 				property real adaptiveYMargin: 0.15
 
 				function rescaleYAxis() {
@@ -140,15 +139,6 @@ Common.ESPARGOSApplication {
 								continue
 							minY = Math.min(minY, point.y)
 							maxY = Math.max(maxY, point.y)
-						}
-					}
-
-					for (const elem of tdoasOverTime.newDataBacklog) {
-						for (const value of elem.tdoas) {
-							if (isNaN(value))
-								continue
-							minY = Math.min(minY, value)
-							maxY = Math.max(maxY, value)
 						}
 					}
 
@@ -177,7 +167,7 @@ Common.ESPARGOSApplication {
 
 						min: 0
 						max: 20
-						titleText: "<font color=\"#e0e0e0\">Mean RX Time [s]</font>"
+						titleText: "<font color=\"#e0e0e0\">Elapsed Time [s]</font>"
 						titleFont.bold: false
 						gridLineColor: "#c0c0c0"
 						tickInterval: 5
@@ -198,9 +188,8 @@ Common.ESPARGOSApplication {
 					}
 				]
 
-				Component.onCompleted : {
-					let antennas = backend.sensorCount
-
+				function createTraces(antennas) {
+					removeAllSeries()
 					for (let ant = 0; ant < antennas; ++ant) {
 						let phaseSeries = tdoasOverTime.createSeries(ChartView.SeriesTypeLine, "rx-" + ant, tdoasOverTimeXAxis, tdoasOverTimeYAxis)
 						phaseSeries.pointsVisible = false
@@ -210,41 +199,17 @@ Common.ESPARGOSApplication {
 				}
 
 				Timer {
-					interval: 1 / 40 * 1000
-					running: true
-					repeat: true
-					onTriggered: {
-						if (!tdoasOverTime.newDataBacklog.length) return
-						for (const elem of tdoasOverTime.newDataBacklog) {
-							for (let ant = 0; ant < backend.sensorCount; ++ant)
-								if (isFinite(elem.tdoas[ant])) tdoasOverTime.series(ant).append(elem.time, elem.tdoas[ant]);
-
-							tdoasOverTimeXAxis.max = elem.time
-							tdoasOverTimeXAxis.min = elem.time - backend.maxCSIAge
-						}
-
-						tdoasOverTime.rescaleYAxis()
-						tdoasOverTime.newDataBacklog = []
-					}
-				}
-
-				Timer {
 					interval: 1 * 1000
 					running: true
 					repeat: true
 					onTriggered: {
-						// Count and delete series points which are too old
+						// All antennas share a time axis, even if one stops reporting.
 						for (let ant = 0; ant < tdoasOverTime.count; ++ant) {
-							let s = tdoasOverTime.series(ant);
-							if (s.count > 2) {
-								let toRemoveCount = 0;
-								let now = s.at(s.count - 1).x;
-								for (; toRemoveCount < s.count; ++toRemoveCount) {
-									if (now - s.at(toRemoveCount).x < backend.maxCSIAge)
-										break;
-								}
-								s.removePoints(0, toRemoveCount);
-							}
+							let s = tdoasOverTime.series(ant)
+							let expired = 0
+							while (expired < s.count && s.at(expired).x < tdoasOverTimeXAxis.min)
+								++expired
+							if (expired) s.removePoints(0, expired)
 						}
 
 						tdoasOverTime.rescaleYAxis()
@@ -263,11 +228,25 @@ Common.ESPARGOSApplication {
 				Connections {
 					target: backend
 
+					function onResetPlot() {
+						tdoasOverTime.removeAllSeries()
+					}
+
 					function onUpdateTDOAs(time, tdoas) {
-						tdoasOverTime.newDataBacklog.push({
-							"time" : time,
-							"tdoas" : tdoas
-						})
+						const chart = tdoasOverTime
+						const first = chart.count !== tdoas.length
+						if (first) chart.createTraces(tdoas.length)
+						tdoasOverTimeXAxis.max = time
+						tdoasOverTimeXAxis.min = time - backend.maxCSIAge
+						let rescale = first
+						for (let ant = 0; ant < tdoas.length; ++ant) {
+							const y = tdoas[ant]
+							if (!isFinite(y)) continue
+							chart.series(ant).append(time, y)
+							if (y < tdoasOverTimeYAxis.min || y > tdoasOverTimeYAxis.max)
+								rescale = true
+						}
+						if (rescale) chart.rescaleYAxis()
 					}
 				}
 			}

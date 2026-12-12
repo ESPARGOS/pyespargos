@@ -16,7 +16,7 @@ _DELAY_ESTIMATORS = DelayEstimators()
 class TDOAsOverTime(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
     updateTDOAs = PyQt6.QtCore.pyqtSignal(float, list)
     maxAgeChanged = PyQt6.QtCore.pyqtSignal()
-    averageChanged = PyQt6.QtCore.pyqtSignal()
+    resetPlot = PyQt6.QtCore.pyqtSignal()
 
     DEFAULT_CONFIG = {
         "max_age": 10.0,
@@ -52,18 +52,15 @@ class TDOAsOverTime(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         if "max_age" in newcfg:
             self.maxAgeChanged.emit()
 
-        if "average" in newcfg:
-            self.averageChanged.emit()
+        if "average" in newcfg or "algorithm" in newcfg:
+            self._last_point = None
+            self.resetPlot.emit()
 
         super()._on_update_app_state(newcfg)
 
     @PyQt6.QtCore.pyqtProperty(float, constant=False, notify=maxAgeChanged)
     def maxCSIAge(self):
         return self.appconfig.get("max_age")
-
-    @PyQt6.QtCore.pyqtProperty(float, constant=False, notify=averageChanged)
-    def sensorCount(self):
-        return np.prod(self.receiver.shape) if not self.appconfig.get("average") else self.receiver.shape[0]
 
     def _rootmusic_delays(self, csi_format, csi_backlog, per_board):
         """Delay of the first arrival per antenna, or per board with all its antennas as looks."""
