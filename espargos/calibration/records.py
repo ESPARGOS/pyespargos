@@ -217,6 +217,8 @@ class CalibrationGroup:
     reference_path_s: Mapping = field(default_factory=dict, compare=False, repr=False)
     sources: tuple = field(default=(), compare=False)
     residual: Mapping = field(default_factory=dict, compare=False)
+    #: Capture clock origins relative to one sensor, in seconds. Only meaningful within this group.
+    sample_clock_offsets_s: Mapping = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def sensors(self):
@@ -240,7 +242,7 @@ class CalibrationGroup:
 
     def __post_init__(self):
         object.__setattr__(self, "corrections", tuple(self.corrections))
-        for name in ("details", "reference_path_s", "residual"):
+        for name in ("details", "reference_path_s", "residual", "sample_clock_offsets_s"):
             object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
         object.__setattr__(self, "sources", tuple(self.sources))
         states = [c.state for c in self.corrections]
@@ -856,6 +858,7 @@ class Calibration:
                     clock_group=None if g.clock_group is None else dict(hosts=list(g.clock_group.hosts), master=g.clock_group.master_host),
                     method=g.method,
                     measured_at=g.measured_at,
+                    sample_clock_offsets_s=[[s.host, s.index, float(v)] for s, v in g.sample_clock_offsets_s.items()],
                     reference_path_s=[[s.host, s.index, float(v)] for s, v in g.reference_path_s.items()],
                     corrections=[dict(state=_state_document(c.state), phase_rad=c.phase_rad, delay_s=c.delay_s, phase_std_rad=c.phase_std_rad, delay_std_s=c.delay_std_s) for c in g.corrections],
                 )
@@ -897,6 +900,7 @@ class Calibration:
                     None if clock is None else ClockGroup(clock["hosts"], master=clock["master"]),
                     method=g["method"],
                     measured_at=g["measured_at"],
+                    sample_clock_offsets_s={Sensor(host, index): value for host, index, value in g.get("sample_clock_offsets_s", [])},
                     reference_path_s={Sensor(host, index): value for host, index, value in g["reference_path_s"]},
                 )
             )

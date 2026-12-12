@@ -56,7 +56,7 @@ def record(
     packet_flags = (3 if crc else 0) | (8 if gain_reported else 0)
     if measured_gain is not None:
         packet_flags |= 12 | measured_gain << 8
-    meta = struct.pack("<Ii3I4B32s", 8_000_000, 2_000_000, 0x8E89BED6, 0, packet_flags, 0, len(prefix), actual_rf, 0, prefix)
+    meta = struct.pack("<Ii3I4B32sI", 8_000_000, 2_000_000, 0x8E89BED6, 0, packet_flags, 0, len(prefix), actual_rf, 0, prefix, 0)
     raw = (np.rint(samples.real).astype(np.int32) & 1023) | ((np.rint(samples.imag).astype(np.int32) & 1023) << 10)
     if packed:
         a, b = raw[::2].astype(np.uint32), raw[1::2].astype(np.uint32)
@@ -97,7 +97,7 @@ class PacketTests(unittest.TestCase):
             self.assertEqual(random_scanner.address_type, "public")
 
     def test_reject_bad_wire(self):
-        for wire in [record()[:-1], b"BLQ5", b"bad!" + record()[4:]]:
+        for wire in [record()[:-1], b"BLQ6", b"bad!" + record()[4:]]:
             with self.assertRaises(ValueError):
                 BLEPacket(wire)
         data = bytearray(record())

@@ -164,7 +164,15 @@ identifies the modem setting used during capture.
 Phase and calibration
 ---------------------
 
+Calibration measures the difference between the sensors’ sample clocks
+using the same reference advertisements on every input. Each receiver
+then timestamps the first sample of every capture. The SDK uses those
+timestamps to line up the samples directly, even when the receivers start
+recording at different times. A missing timestamp excludes that sensor
+from the calibrated measurement.
+
 For uncalibrated phase, call ``receiver.packet_iq(cluster).phase()``.
+Without a matching calibration the SDK estimates timing from the waveforms.
 The result contains unit phasors, coherence and a validity mask in array order.
 Use the mask to exclude sensors with insufficient or incoherent waveform
 data. With automatic gain, calibrated phase also needs a stable measured

@@ -6,7 +6,7 @@ import threading
 import re
 import numpy as np
 
-from .packet import channel_frequency
+from .packet import CLOCK_HZ, CLOCK_PERIOD, channel_frequency
 from .iq import align_packet_iq, channel_response
 from espargos.calibration import CalibrationGroup, CalibrationState, Sensor, SensorCorrection
 from espargos.sensor_calibration import compute_reference_path_delays
@@ -39,16 +39,23 @@ class DenseResponse:
     def __init__(self, shape, positions):
         self.sensor_shape = tuple(shape)
         self._positions = tuple(positions)
+        self.clock_offsets = {}
 
     @classmethod
     def of(cls, group, hosts, revisions):
+        from .receiver import BLECalibrationError
+
+        if any(c.state.sensor not in group.sample_clock_offsets_s for c in group.corrections):
+            raise BLECalibrationError("BLE sample clocks have no common reference. Calibrate the participating sensors together.")
         index = {host: i for i, host in enumerate(hosts)}
         positions = []
         for correction in group.corrections:
             sensor = correction.state.sensor
             b = index[sensor.host]
             positions.append(((b, *revisions[b].sensor_index_to_row_col(sensor.index)), correction))
-        return cls((len(hosts), 2, 4), positions)
+        model = cls((len(hosts), 2, 4), positions)
+        model.clock_offsets = {(index[sensor.host], sensor.index): seconds * CLOCK_HZ for sensor, seconds in group.sample_clock_offsets_s.items() if sensor.host in index}
+        return model
 
     def phase_time_correction(self, frequencies):
         """Correction of shape ``sensor_shape + (frequencies,)``, NaN where the group has no sensor."""
@@ -108,6 +115,7 @@ def calibrate(receiver, clock, selection, samples, timeout, reference_address):
         ready = threading.Event()
         lock = threading.Lock()
         epochs, responses = {}, []
+        clock_samples = {}
         phase_sum = np.zeros(receiver.shape, complex)
         counts = np.zeros(receiver.shape, int)
         generations = {}
@@ -129,11 +137,18 @@ def calibrate(receiver, clock, selection, samples, timeout, reference_address):
             if not valid[anchor]:
                 return
             context = {}
+            origins = {}
             for b in indices:
                 for a in range(8):
                     p = cluster.get_packet(b, a)
-                    if p is not None and valid[cluster.get_sensor_position(b, a)]:
+                    pos = cluster.get_sensor_position(b, a)
+                    if p is None or p.sample_ticks is None:
+                        valid[pos] = False
+                    elif valid[pos]:
                         context[b, a] = p.clock_epoch, p.receiver_epoch
+                        origins[pos] = p.sample_ticks + iq.delays[pos] * CLOCK_HZ / iq.sample_rate
+            if anchor not in origins:
+                return
             with lock:
                 if ready.is_set():
                     return
@@ -141,10 +156,13 @@ def calibrate(receiver, clock, selection, samples, timeout, reference_address):
                     counts.fill(0)
                     phase_sum.fill(0)
                     responses.clear()
+                    clock_samples.clear()
                     epochs.clear()
                 if not np.any(valid & (counts < samples)):
                     return
                 epochs.update(context)
+                for pos, ticks in origins.items():
+                    clock_samples.setdefault(pos, []).append(ticks - origins[anchor])
                 vector = phase.relative_phasors
                 phase_sum[valid] += vector[valid] * vector[anchor].conj()
                 counts[valid] += 1
@@ -205,7 +223,7 @@ def calibrate(receiver, clock, selection, samples, timeout, reference_address):
         frequency = channel_frequency(channel)
         cables = receiver._owner.reference_cables
         paths = compute_reference_path_delays(receiver.boards, cables["cable_lengths"], cables["cable_velocity_factors"])
-        corrections, removed = [], {}
+        corrections, removed, offsets = [], {}, {}
         for b, a in sorted(epochs):
             board = boards[b]
             position = (b, *board.revision.sensor_index_to_row_col(a))
@@ -218,16 +236,19 @@ def calibrate(receiver, clock, selection, samples, timeout, reference_address):
             # The dense model removes exp(j*(phase - 2π(f - f0)τ + 2π·f·path)); express it as phase and delay at f0.
             corrections.append(SensorCorrection(state, float(-phases[position] - 2 * np.pi * frequency * path), float(path - timing[position])))
             removed[state.sensor] = path
-        return CalibrationGroup(tuple(corrections), clock_group=clock, method="ble-reference", reference_path_s=removed)
+            values = clock_samples.get(position, ())
+            if len(values) >= 2:
+                # The ring may wrap between two observations or between antennas.
+                delta = (np.asarray(values) - values[0] + CLOCK_PERIOD / 2) % CLOCK_PERIOD - CLOCK_PERIOD / 2
+                offsets[state.sensor] = float((values[0] + np.median(delta)) % CLOCK_PERIOD) / CLOCK_HZ
+        return CalibrationGroup(tuple(corrections), clock_group=clock, method="ble-reference", reference_path_s=removed, sample_clock_offsets_s=offsets)
 
 
 def fit_reference_response(responses, expected=None):
     """Fit the residual REF phase and slope after packet timing alignment.
 
-    Like WiFi calibration, remove the timing slope before estimating constant
-    phase. Unlike WiFi, BLE event timestamps are not FFT/sample-origin timestamps
-    and cannot anchor timing. This model therefore describes only the residual
-    aligned response within this BLE channel, not a reusable wideband delay.
+    The sample clock aligns capture origins. This fit measures the remaining
+    phase and delay of the analog paths within the selected BLE channel.
     """
     offsets = responses[0].offsets_hz
     shape = responses[0].response.shape[:-1]

@@ -15,4 +15,5 @@ def apply_calibration(capture, calibration=None):
         group = calibration.resolve(capture.states.values())
     except (AttributeError, KeyError, ValueError) as error:
         raise CalibrationError("No matching BLE reference for this packet’s settings and receiver epochs") from error
-    return align_packet_iq(capture).corrected(DenseResponse.of(group, capture._hosts, capture.board_revisions))
+    model = DenseResponse.of(group, capture._hosts, capture.board_revisions)
+    return align_packet_iq(capture, model.clock_offsets).corrected(model)

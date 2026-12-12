@@ -2,6 +2,7 @@
 
 import json
 import logging
+import tempfile
 import threading
 import time
 import unittest
@@ -48,7 +49,7 @@ def seed(receiver, board_index=0):
         word = words[a] if isinstance(words, tuple) else words
         state = CalibrationState(Sensor(board.host, a), "ble", channel_frequency(board.config["channel"]), 1e6, 1, 2, (("generation", board.config["generation"]), ("settings", word)))
         corrections.append(SensorCorrection(state, 0.0, 0.0))
-    group = CalibrationGroup(tuple(corrections), clock_group=receiver._owner._clock_by_host[board.host])
+    group = CalibrationGroup(tuple(corrections), clock_group=receiver._owner._clock_by_host[board.host], sample_clock_offsets_s={c.state.sensor: 0.0 for c in corrections})
     receiver._published(group)
     receiver._owner.calibrations.publish(group)
     return group
@@ -476,11 +477,18 @@ class CalibrationTests(unittest.TestCase):
             receiver_phase = np.arange(8).reshape(receiver.shape) * 0.17
             ref_phase = receiver_phase - 2 * np.pi * frequency * board.revision.calib_trace_delays
             phase = BLEPhase(np.exp(1j * ref_phase), np.ones(receiver.shape), np.ones(receiver.shape, bool))
-            with patch("espargos.ble.calibration.align_packet_iq", return_value=SimpleNamespace(phase=lambda: phase)) as estimate, patch("espargos.ble.calibration.channel_response", return_value=reference_response(phase)):
+            with patch("espargos.ble.calibration.align_packet_iq", return_value=SimpleNamespace(phase=lambda: phase, delays=np.zeros(receiver.shape), sample_rate=4e6)) as estimate, patch(
+                "espargos.ble.calibration.channel_response", return_value=reference_response(phase)
+            ):
                 producer.start()
                 calibration = pool.calibrate(espargos.BLEReference(samples=3, timeout=2))
                 producer.join()
             self.assertEqual(estimate.call_count, 3)
+            offsets = calibration.groups[0].sample_clock_offsets_s
+            self.assertEqual(len(offsets), 8)
+            with tempfile.NamedTemporaryFile() as saved:
+                calibration.save(saved.name)
+                self.assertEqual(espargos.Calibration.load(saved.name).groups[0].sample_clock_offsets_s, offsets)
             self.assertTrue(calibrated(receiver))
             self.assertEqual(board.config["rf_switch"], 2)
             first = message(generation=board.config["generation"])
@@ -601,7 +609,7 @@ class CalibrationTests(unittest.TestCase):
                 valid = cluster.completion.copy()
                 vector = np.where(valid, 1.0 + 0j, np.nan + 1j * np.nan)
                 phase = BLEPhase(vector, np.ones(receiver.shape), valid)
-                return SimpleNamespace(phase=lambda: phase)
+                return SimpleNamespace(phase=lambda: phase, delays=np.zeros(receiver.shape), sample_rate=4e6)
 
             producer = threading.Thread(target=reference)
             with patch("espargos.ble.calibration.align_packet_iq", side_effect=align), patch("espargos.ble.calibration.channel_response", side_effect=lambda iq: reference_response(iq.phase())):

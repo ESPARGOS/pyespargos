@@ -14,6 +14,20 @@ from espargos.algorithms.beamforming import steering_vectors_2d
 
 
 class TimingTests(unittest.TestCase):
+    def test_clock_alignment_across_wrap_without_search(self):
+        rng = np.random.default_rng(42)
+        samples = rng.normal(size=950) + 1j * rng.normal(size=950)
+        packets = []
+        for ticks, delay in [(163800, 0), (40, -2), (None, 0)]:
+            wave = Waveform(np.roll(samples, delay), 100, 800, 4, 0)
+            packets.append(SimpleNamespace(wave=wave, sample_ticks=ticks, qualified=True, crc_valid=True, rx_gain=0, phy=0, channel=37, prefix=bytes([0, 20])))
+        cluster = SimpleNamespace(shape=(1, 2, 4), get_packet=lambda b, a: packets[a] if a < 3 else None, get_sensor_position=lambda b, a: (b, a // 4, a % 4))
+        with patch("espargos.ble.iq.waveform", side_effect=lambda packet, *args, **kw: packet.wave), patch("espargos.ble.iq.align_waveforms", side_effect=AssertionError("unexpected lag search")):
+            iq = align_packet_iq(cluster, {(0, a): 0 for a in range(3)})
+        np.testing.assert_array_equal(iq.valid.ravel(), [True, True] + [False] * 6)
+        np.testing.assert_allclose(iq.delays.ravel()[:2], [0, -2])
+        np.testing.assert_allclose(iq.coherence.ravel()[:2], 1, atol=1e-6)
+
     def test_isolated_first_sensor_still_recovers_relative_phase(self):
         rng = np.random.default_rng(34)
         shared = rng.normal(size=950) + 1j * rng.normal(size=950)

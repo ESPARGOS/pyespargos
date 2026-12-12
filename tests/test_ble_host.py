@@ -17,8 +17,8 @@ def test_host_decoder_interoperability():
     for case in interop_cases():
         raw, phy, divider = case["raw"], case["phy"], case["divider"]
         raw = np.pad(raw, (0, -len(raw) % 8))
-        h = [0x35514C42, 1, 0, 0, 0, 0, 100000, 0, 1, 2, 37 | 2 << 8 | 40 << 16, 3, 15, divider, len(raw), len(raw), 1, 0]
-        data = struct.pack("<18I", *h) + struct.pack("<Ii3I4B32s", 32000000 // divider, 2000000, 0, 0, 16, phy, 0, 2, 0, b"") + raw.tobytes()
+        h = [0x36514C42, 1, 0, 0, 0, 0, 100000, 0, 1, 2, 37 | 2 << 8 | 40 << 16, 3, 15, divider, len(raw), len(raw), 1, 0]
+        data = struct.pack("<18I", *h) + struct.pack("<Ii3I4B32s4x", 32000000 // divider, 2000000, 0, 0, 16, phy, 0, 2, 0, b"") + raw.tobytes()
         packet = BLEPacket(data)
         assert packet.qualified == case["valid"], case
         assert packet.host_decoded == case["valid"]

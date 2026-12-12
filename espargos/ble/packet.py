@@ -7,7 +7,10 @@ import struct
 
 from espargos.hardware.packet_iq import complex_samples, unpack_words
 
-BLE_PACKET_TYPE_HEADER = 0x35514C42  # BLQ5
+BLE_PACKET_TYPE_HEADER = 0x36514C42  # BLQ6
+CLOCK_HZ = 160_000_000
+CLOCK_PERIOD = 163840  # 1.024 ms, common to all BLE capture rates
+HEADER_SIZE = 132
 ADVERTISING_ACCESS_ADDRESS = 0x8E89BED6
 
 
@@ -29,11 +32,15 @@ class BLEPacket:
     def __init__(self, payload):
         self._data = bytes(payload)
         data = memoryview(self._data)
-        if len(data) < 128:
+        if len(data) < HEADER_SIZE:
             raise ValueError("BLE record is shorter than its header")
         h = struct.unpack_from("<18I", data)
         if h[0] != BLE_PACKET_TYPE_HEADER:
-            raise ValueError("Expected a BLQ5 record")
+            raise ValueError("Expected a BLQ6 record")
+        ticks = struct.unpack_from("<I", data, 128)[0]
+        if ticks >= CLOCK_PERIOD and ticks != 0xFFFFFFFF:
+            raise ValueError("Invalid BLE sample timestamp")
+        self.sample_ticks = None if ticks == 0xFFFFFFFF else ticks
         self.sequence = h[1]
         self.time_us = h[6] | h[7] << 32
         self.clock_epoch, self.receiver_epoch, self.settings, self.flags = h[8:12]
@@ -46,7 +53,7 @@ class BLEPacket:
         packed = bool(self.flags & 4)
         if divider not in (1, 2, 4, 8) or not 128 <= words <= 16384 or words % 8 or h[15] != words:
             raise ValueError("Invalid BLE capture size or sample divider")
-        if len(data) != 128 + words * (5 if packed else 8) // 2:
+        if len(data) != HEADER_SIZE + words * (5 if packed else 8) // 2:
             raise ValueError("BLE payload size mismatch")
         self.sample_rate, self.if_hz, self.access_address, self.packet_crc, self.packet_flags = struct.unpack_from("<Ii3I", data, 72)
         self.phy, length, actual_rf_switch, reserved = struct.unpack_from("<4B", data, 92)
@@ -75,14 +82,14 @@ class BLEPacket:
                 self.access_address = self.packet_crc = 0
                 self.prefix = b""
                 self.packet_flags &= ~(1 | 2)
-                raw = unpack_words(data, 128, packed)
+                raw = unpack_words(data, HEADER_SIZE, packed)
                 self._decode_on_host(raw)
                 self.samples = complex_samples(raw)
 
     @cached_property
     def samples(self):
         """Native complex IQ. Metadata-only subscribers need no ADC conversion."""
-        return complex_samples(unpack_words(self._data, 128, bool(self.flags & 4)))
+        return complex_samples(unpack_words(self._data, HEADER_SIZE, bool(self.flags & 4)))
 
     def _decode_on_host(self, raw):
         # Original wire bytes remain unchanged, including local CRC provenance.

@@ -7,7 +7,7 @@ against a received copy of the same packet. They are not decoded WiFi-like CSI.
 from dataclasses import dataclass
 import numpy as np
 from .processing import waveform, align_waveforms, _interpolate
-from .packet import channel_frequency
+from .packet import CLOCK_HZ, CLOCK_PERIOD, channel_frequency
 from espargos.hardware import gain_phase_calibration
 
 
@@ -128,9 +128,17 @@ class BLEChannelResponse:
         return result
 
 
-def align_packet_iq(cluster):
+def _clock_delay(reference, other, offsets, anchor, key, sps):
+    ticks = offsets[key] - offsets[anchor] - (other.sample_ticks - reference.sample_ticks)
+    ticks = (ticks + CLOCK_PERIOD / 2) % CLOCK_PERIOD - CLOCK_PERIOD / 2
+    return ticks * (sps * 1e6 / CLOCK_HZ)
+
+
+def align_packet_iq(cluster, clock_offsets=None):
     """Align each capture once and retain its full valid packet interval."""
     packets = {(b, a): p for b in range(cluster.shape[0]) for a in range(8) if (p := cluster.get_packet(b, a)) is not None}
+    if clock_offsets is not None:
+        packets = {key: p for key, p in packets.items() if key in clock_offsets and p.sample_ticks is not None}
     anchors = sorted(key for key, p in packets.items() if p.qualified and p.rx_gain is not None)
     if not anchors:
         packet = cluster.packet
@@ -176,8 +184,17 @@ def align_packet_iq(cluster):
                     fits[key] = (fit.delay, fit.coherence)
         return fits
 
-    fits = fit_to(anchor)
-    if len(fits) == 1 and len(usable) >= 3:
+    if clock_offsets is None:
+        fits = fit_to(anchor)
+    else:
+        fits = {anchor: (0.0, 1.0)}
+        for key, wave in waves.items():
+            if key == anchor or wave.end <= wave.begin or wave.sps != reference.sps:
+                continue
+            d = _clock_delay(packets[anchor], packets[key], clock_offsets, anchor, key, reference.sps)
+            if max(reference.begin, wave.begin - d) < min(reference.end, wave.end - d):
+                fits[key] = (d, np.nan)
+    if clock_offsets is None and len(fits) == 1 and len(usable) >= 3:
         # Occasionally the first sensor captures an unrelated burst in its IQ
         # window. Try one qualified alternative near the typical packet end.
         candidates = [key for key in usable if key != anchor]
@@ -209,6 +226,21 @@ def align_packet_iq(cluster):
         aligned *= np.exp(2j * np.pi * wave.if_hz / rate * delay)
         aligned = gain_phase_calibration.apply(aligned.conj(), p.rx_gain) * 10 ** (-p.rx_gain / 20)
         samples[position][mask] = aligned
+    if clock_offsets is not None:
+        # Measure coherence on the aligned samples themselves. Timing never
+        # depends on the signal strength or on an optimization over trial lags.
+        ref = samples[cluster.get_sensor_position(*anchor)]
+        for key in fits:
+            if key == anchor:
+                continue
+            pos = cluster.get_sensor_position(*key)
+            other = samples[pos]
+            common = np.isfinite(ref) & np.isfinite(other)
+            x, y = ref[common], other[common]
+            norm = np.sqrt(np.vdot(x, x).real * np.vdot(y, y).real)
+            coherence[pos] = abs(np.vdot(x, y)) / norm if norm > 0 else 0
+            if len(x) < 48 * reference.sps or coherence[pos] < (0.85 if packets[key].crc_valid else 0.9):
+                samples[pos] = np.nan
     return BLEPacketIQ(samples, rate, channel_frequency(packet.channel), reference.if_hz, delays, coherence, cluster.get_sensor_position(*anchor), 2e6 if packet.phy == 1 else 1e6)
 
 

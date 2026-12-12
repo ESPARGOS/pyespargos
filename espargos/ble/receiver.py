@@ -271,7 +271,11 @@ class BLEReceiver(ClusterAssembler):
         """Time-align this packet across receivers and return its uncalibrated IQ."""
         from .iq import align_packet_iq
 
-        return align_packet_iq(cluster)
+        try:
+            _, model = self._model(cluster, None)
+        except BLECalibrationError:
+            return align_packet_iq(cluster)
+        return align_packet_iq(cluster, model.clock_offsets)
 
     def _model(self, cluster, calibration):
         from .calibration import DenseResponse
@@ -300,7 +304,10 @@ class BLEReceiver(ClusterAssembler):
         if (cluster.packet.settings >> 24) & 0xFF == 1:
             if any(not p.gain_reported for p in cluster._packets[cluster.completion]):
                 raise BLECalibrationError("BLE AGC phase requires packet gain metadata. Update sensor firmware")
-        return self.packet_iq(cluster).corrected(self._model(cluster, calibration)[1])
+        from .iq import align_packet_iq
+
+        model = self._model(cluster, calibration)[1]
+        return align_packet_iq(cluster, model.clock_offsets).corrected(model)
 
     def reference_id(self, cluster, *, calibration=None):
         """The phase reference of this packet's correction, or None without a matching calibration.
