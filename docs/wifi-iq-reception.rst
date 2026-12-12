@@ -41,6 +41,9 @@ Use ``-1`` for a secondary channel below the primary (channel 2 in this
 example) or ``0`` for 20 MHz reception. Channel bonding requires firmware
 API 6.4 or newer. The capture lengths count complex samples, so 4096 samples
 at 40 MSa/s cover the same 102.4 µs as 2048 samples at 20 MSa/s.
+On a bonded channel the sensors capture 4096 samples with shared triggering
+and at least 3072 samples (76.8 µs) with independent triggering. The extra
+time lets the receiver capture HE20 data after the training fields.
 
 The receiver extracts the primary channel for 802.11b, legacy OFDM, HT20
 and HE20 packets. It uses the full capture for HT40 spatial training and
@@ -53,7 +56,8 @@ With independent triggering, the SDK needs several matching packets to
 align the sensors if the modem never reports a MAC address. The first
 few measurements can therefore contain just one antenna. A short capture
 may include the training fields but end before the payload starts.
-This is particularly common with the long 802.11b preamble.
+For example, the long 802.11b preamble and header take 192 µs. A 102.4 µs
+capture can give you a channel estimate even when it misses the payload.
 
 Capture packets
 ---------------

@@ -44,8 +44,10 @@ Drawer {
         shared.checked = cfg.boot_sync
         triggers.mask = cfg.boot_trigger_mask ?? 255
         if (typeof cfg.max_pps === "number") rate.value = cfg.max_pps
-        const words = Math.max(cfg.ofdm_words, cfg.dsss_words, capture.rate * 51.2)
-        capture.model = [...new Set([1024, 1536, 2048, 3072, 4096, words])].filter(n => n >= capture.rate * 51.2).sort((a,b) => a-b)
+        const bonded = !!cfg.secondary_channel
+        const minimum = bonded ? (cfg.boot_sync ? 4096 : 3072) : 1024
+        const words = Math.min(4096, Math.max(cfg.ofdm_words, cfg.dsss_words, minimum))
+        capture.model = [...new Set([1024, 1536, 2048, 3072, 4096, words])].filter(n => n >= minimum).sort((a,b) => a-b)
         capture.currentIndex = capture.model.indexOf(words)
         filter.currentIndex = cfg.filter_bw_mhz === 255 ? 1 : cfg.filter_bw_mhz > 0 ? 2 : 0
         if (!bandwidth.pressed) bandwidth.value = filter.currentIndex === 2 ? cfg.filter_bw_mhz : 20
@@ -97,7 +99,7 @@ Drawer {
                     const rate = side ? 40 : 20
                     const patch = {channel: primary, secondary_channel: side}
                     if (rate !== capture.rate) {
-                        const words = Math.min(4096, capture.currentValue * rate / capture.rate)
+                        const words = side ? 4096 : Math.ceil(capture.currentValue / 16) * 8
                         patch.ofdm_words = patch.dsss_words = words
                     }
                     wifiIQControls.apply(patch)
@@ -188,6 +190,7 @@ Drawer {
             FieldLabel { text: "Capture window" }
             ComboBox {
                 id: capture
+                enabled: count > 1
                 readonly property int rate: wifiIQControls.settings.secondary_channel ? 40 : 20
                 onActivated: wifiIQControls.apply({ofdm_words: currentValue, dsss_words: currentValue})
                 displayText: currentValue === undefined ? "" : currentValue / capture.rate + " µs"
