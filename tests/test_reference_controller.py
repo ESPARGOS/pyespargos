@@ -166,3 +166,14 @@ def test_reference_object_leaves_packets_to_the_controller_under_other_policies(
         board.wifi_rx.set_reference_config.assert_called_once_with({"channel-primary": 6})
         assert all("reference/packets" not in call.args[0] for call in board.control.post_json.call_args_list)
         assert reference.configuration()["signal"] == "packets"
+
+
+def test_manual_wifi_iq_calibration_restores_hidden_packet_settings():
+    board = Mock(host="master", api_version=(6, 4))
+    board.wifi_iq.get_config.return_value = {"reference_mode": 3, "reference_address": "02:00:00:00:00:01"}
+    saved = {"profile": "wifi_iq", "channel": 1, "secondary": 0, "phy_rate": 11, "gain_qdb": -28, "interval_ms": 10, "transmitting": False}
+    board.api.read.side_effect = [{"profile": "iq"}, {"mode": "iq"}, saved]
+    with ExitStack() as cleanup:
+        prepare_packet_reference(cleanup, board, "wifi_iq", 6, secondary=2)
+        assert board.api.post.call_args.args == ("reference/packets", {"profile": "wifi_iq", "channel": 6, "secondary": 2, "phy_rate": 16, "transmitting": True})
+    assert [c.args for c in board.api.post.call_args_list[-2:]] == [("reference/packets", saved), ("roles/controller", {"mode": "iq"})]

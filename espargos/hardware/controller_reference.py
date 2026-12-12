@@ -44,6 +44,11 @@ def reference_policy(board, mode):
     return _policy(board, mode, config)
 
 
+def _restore_packet_output(restore, board, saved):
+    keys = ("channel", "secondary", "phy_rate", "power_dbm" if saved["profile"] == "ble" else "gain_qdb", "interval_ms", "transmitting")
+    restore.callback(board.api.post, "reference/packets", {"profile": saved["profile"], **{key: saved[key] for key in keys if key in saved}})
+
+
 def prepare_packet_reference(restore, board, mode, channel, secondary=0, *, receives=True):
     """Have the controller of ``board`` send reference packets for one measurement, and undo that on exit.
 
@@ -75,17 +80,20 @@ def prepare_packet_reference(restore, board, mode, channel, secondary=0, *, rece
     if policy == MANUAL:
         saved = board.api.read("reference/packets")
         if saved["profile"] != "iq":
-            # Registered before the controller mode, so it runs after that is back: the generator returns to how its own profile was found.
-            keys = ("channel", "secondary", "phy_rate", "power_dbm" if saved["profile"] == "ble" else "gain_qdb", "interval_ms", "transmitting")
-            restore.callback(board.api.post, "reference/packets", {"profile": saved["profile"], **{key: saved[key] for key in keys if key in saved}})
+            _restore_packet_output(restore, board, saved)
 
     if board.api_version[0] >= 5:
         select_reference_mode(restore, board, mode)
 
     if policy == MANUAL:
+        # IQ hides the packet generator. BLE and WiFi keep separate settings,
+        # while WiFi and WiFi IQ share a generator. Restore the hidden settings
+        # while that radio is still selected, before reverting the controller.
+        if saved["profile"] == "iq" or (saved["profile"] == "ble") != (mode == "ble"):
+            _restore_packet_output(restore, board, board.api.read("reference/packets"))
         output = {"profile": mode, "channel": channel, "transmitting": True}
         if mode != "ble":
-            output.update(secondary=secondary, phy_rate=_WIFI_RATE[mode])
+            output.update(secondary=secondary, phy_rate=16 if secondary else _WIFI_RATE[mode])
         # The generator stops on its own when the controller leaves this mode.
         restore.callback(board.api.post, "reference/packets", {"profile": mode, "transmitting": False})
         board.api.post("reference/packets", output)
@@ -97,6 +105,8 @@ def prepare_packet_reference(restore, board, mode, channel, secondary=0, *, rece
         settings = {"channel": channel}
         if policy == WHEN_SELECTED:
             settings["rf_switch"] = 1  # Firmware gates the generator on the local REF route.
+        if mode == "wifi_iq" and "secondary" in config:
+            settings["secondary"] = secondary
         if mode == "ble":
             settings["phy"] = "LE1M"
         update(lambda changed: _PACKET_CONTROLS[mode].set_config(board, changed), config, **settings)
