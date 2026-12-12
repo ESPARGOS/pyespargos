@@ -40,10 +40,13 @@ class CSIBacklog(SensorBacklog):
 
     Rows follow callback order. The ``host_timestamp`` field records when the
     first sensor reported each packet, so a late sensor can make consecutive
-    rows appear out of time order.
+    rows appear out of time order. ``timestamp`` contains the sensor-local
+    hardware RX times in seconds. Request ``calibrated_timestamp`` explicitly
+    to subtract the clock offsets valid for each packet. Missing hardware
+    times or unavailable clock corrections give NaN.
 
     :param source: CSI receiver from which clusters are collected
-    :param fields: Fields to store, or ``None`` for all available fields
+    :param fields: Fields to store, or ``None`` for the receiver defaults
     :param apply_calibration: Whether to apply the receiver's CSI calibration
     :param accept_when: Select which frames enter the backlog.
     :param size: Number of datapoints retained
@@ -224,6 +227,8 @@ class CSIBacklog(SensorBacklog):
     def fields_for(cls, receiver):
         """Fields supplied by this CSI source."""
         fields = {k: v for k, v in cls.FIELD_SPECS.items() if k in cls.default_fields_for(receiver)}
+        if "timestamp" in fields:
+            fields["calibrated_timestamp"] = fields["timestamp"]
         return fields | getattr(type(receiver), "extra_backlog_fields", {})
 
     def _on_new_csi(self, clustered_csi):
@@ -252,8 +257,12 @@ class CSIBacklog(SensorBacklog):
         fields = self.fields
         values = {}
 
-        if "timestamp" in fields:
-            values["timestamp"] = clustered_csi.sensor_timestamps
+        if "timestamp" in fields or "calibrated_timestamp" in fields:
+            timestamps = clustered_csi.sensor_timestamps
+            if "timestamp" in fields:
+                values["timestamp"] = timestamps
+            if "calibrated_timestamp" in fields and (offsets := clustered_csi.clock_offsets) is not None:
+                values["calibrated_timestamp"] = timestamps - offsets
         if "host_timestamp" in fields:
             values["host_timestamp"] = clustered_csi.host_timestamp
 

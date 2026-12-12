@@ -55,6 +55,8 @@ class WiFiIQPacket:
         self.clock_epoch, self.receiver_epoch, self.settings, self.flags = h[8:12]
         # Index of raw[0] in the sensor's free-running 16K-sample ADC ring.
         self.ring_start = (self.flags >> 16) & 0x3FFF if self.flags & (1 << 8) else None
+        # A local modem verdict can arrive separately from the ADC capture.
+        self.rx_start_ticks = (h[12] | h[13] << 32) if self.flags & (1 << 9) else None
         self.generation = h[16]
         words = h[14]
         packed = self.flags & 4
@@ -76,6 +78,14 @@ class WiFiIQPacket:
             self.invalid_chunks = int.from_bytes(data[header - 24 : header - 16], "little")
             self._gain_trace = data[header - 16 : header]
         self.raw = unpack_words(data, header, packed)
+
+    def get_hardware_rx_timestamp_ns(self):
+        """Sensor-local timestamp in ns, with the same origin as native WiFi CSI.
+
+        The modem latches RX start in 80 MHz ticks. A shared capture without
+        a local verdict or firmware without this field returns NaN.
+        """
+        return np.nan if self.rx_start_ticks is None else self.rx_start_ticks * 12.5 - 20_800
 
     wide = None
     _offset = 0

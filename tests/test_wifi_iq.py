@@ -26,13 +26,15 @@ def test_gain_normalization_preserves_phase_and_spatial_stream_ratios():
     assert np.isnan(normalized[2]).all()
 
 
-def record(kind, time_us=10000, *, missing=0):
+def record(kind, time_us=10000, *, missing=0, ticks=None):
     with np.load(FIXTURE) as fixture:
         words = fixture["native_ofdm_6"] if kind != b"WFM1" else np.array([], np.uint32)
     header = bytearray(160 if kind.startswith(b"WFN") else 136)
     header[:4] = kind
     struct.pack_into("<QQQ", header, 8, 8000, time_us, time_us)
     struct.pack_into("<I", header, 44, 2)
+    if ticks is not None:
+        struct.pack_into("<IQ", header, 44, 2 | (1 << 9), ticks)
     struct.pack_into("<II", header, 56, len(words), len(words))
     candidate = kind.startswith(b"WFC")
     evidence = 1 << 18 if candidate else (1 << 18) | 15
@@ -58,14 +60,14 @@ def test_csi_backlog_from_two_receivers(split):
     expected[:] = False
     for antenna in (0, 7):
         expected[board.revision.sensor_index_to_row_col(antenna)] = True
-    backlog = CSIBacklog(receiver.measurements, delivery="first", accept_when=lambda c: c.expected_sensors_present, fields=["lltf", "mac", "rf_switch_state"], apply_calibration=False)
+    backlog = CSIBacklog(receiver.measurements, delivery="first", accept_when=lambda c: c.expected_sensors_present, fields=["lltf", "mac", "rf_switch_state", "timestamp"], apply_calibration=False)
     backlog.add_filter(source_mac_matches(MAC.hex()))
     for antenna in (0, 7):
         tags = [b"WFN2"] if split == "native" else [b"WFM1", b"WFC2"]
         if split == "waveform first":
             tags.reverse()
         for tag in tags:
-            p = WiFiIQPacket(record(tag, 10000 + antenna * 5))
+            p = WiFiIQPacket(record(tag, 10000 + antenna * 5, ticks=None if tag == b"WFC2" else (1 << 39) + antenna))
             p.rf_switch = 2 if antenna == 0 else 3
             receiver._input_queue.put_nowait((0, SensorMessage(1, antenna, p)))
     receiver._run(0)
@@ -73,11 +75,31 @@ def test_csi_backlog_from_two_receivers(split):
     for antenna, route in ((0, 2), (7, 3)):
         row, col = board.revision.sensor_index_to_row_col(antenna)
         assert feeds[0, 0, row, col] == route
+        assert backlog.get_latest("timestamp")[0, row, col] == (((1 << 39) + antenna) * 12.5 - 20800) / 1e9
     assert channels.shape == (1, 1, 2, 4, 53)
     assert mac.tobytes() == MAC
     assert np.isfinite(channels[0, 0, expected]).all()
     assert np.isnan(channels[0, 0, ~expected]).all()
     np.testing.assert_allclose(*channels[0, 0, expected])
+
+
+def test_late_rx_timestamp_updates_only_the_matching_capture():
+    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock(), subscribe=Mock(), unsubscribe=Mock())
+    receiver = WiFiIQReceiver(connected_pool([board]))
+
+    def deliver(ticks=None, end=10000):
+        packet = WiFiIQPacket(record(b"WFN2", end, ticks=ticks))
+        return receiver._add_sensor_message(0, SensorMessage(1, 0, packet))
+
+    cluster = deliver()[2]
+    first = cluster.snapshot(None, receiver._expected)
+    assert np.isfinite(first.capture_timestamps).sum() == 1
+    assert np.isnan(first.sensor_timestamps).all()
+    assert deliver(800000, end=10001) is None
+    assert deliver(800001)[2] is cluster
+    assert np.isnan(first.sensor_timestamps).all()
+    assert np.nanmax(cluster.sensor_timestamps) == (800001 * 12.5 - 20800) / 1e9
+    assert deliver(800001) is None
 
 
 def test_delayed_datagram_after_reboot_and_generation_wrap():

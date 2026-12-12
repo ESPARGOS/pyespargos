@@ -176,7 +176,7 @@ class WiFiIQCluster(SensorCluster):
         self._clocked = set()
         self.source_mac = self.frame.source_mac
         self.host_timestamp = time.time()
-        self.sensor_timestamps = np.full(self.shape, np.nan)
+        self.capture_timestamps = np.full(self.shape, np.nan)
         self.rx_gain = np.full(self.shape, np.nan)
         self.cfo = np.full(self.shape, np.nan)
         self.rf_switch_state = np.full(self.shape, 255, dtype=np.uint8)
@@ -230,7 +230,15 @@ class WiFiIQCluster(SensorCluster):
             self.source_mac = p.source_mac
             self.frame = replace(self.frame, source_mac=p.source_mac, sequence_control=p.sequence_control, length=p.length, prefix=p.prefix)
         elif self.completion[pos]:
-            return False
+            # The software decoder may have identified this capture before
+            # its hardware verdict. Enrich only the identical capture and
+            # keep packets in previously delivered snapshots unchanged.
+            previous = self._packets[pos]
+            if previous.rx_start_ticks is not None or p.rx_start_ticks is None or previous.local_end_us != p.local_end_us or _token(previous) != _token(p):
+                return False
+            self._packets[pos] = copy(previous)
+            self._packets[pos].rx_start_ticks = p.rx_start_ticks
+            return True
         start, cfo, gain, channel = p.training_measurement
         if board_index not in self._contexts:
             boot = p.boot_us if p.evidence & (1 << 18) else None
@@ -257,7 +265,7 @@ class WiFiIQCluster(SensorCluster):
         self._packets[pos] = p
         self._spatial = None
         self._refined = None
-        self.sensor_timestamps[pos] = (p.time_us + (start - p.end) / 20) * 1e-6
+        self.capture_timestamps[pos] = (p.time_us + (start - p.end) / 20) * 1e-6
         self.rx_gain[pos] = p.normal_table_gain(gain)
         self.epochs[pos] = p.receiver_epoch
         self._tokens[pos] = _token(p)
@@ -265,6 +273,33 @@ class WiFiIQCluster(SensorCluster):
         self.rf_switch_state[pos] = p.rf_switch
         self._mark_sensor_position_complete(pos)
         return True
+
+    @property
+    def sensor_timestamps(self):
+        """Sensor-local hardware RX times in seconds, NaN where the modem did not report.
+
+        For the approximate timing of the IQ training window, including
+        captures without a hardware verdict, use :attr:`capture_timestamps`.
+        """
+        times = np.full(self.shape, np.nan)
+        for pos, packet in self._packets.items():
+            times[pos] = packet.get_hardware_rx_timestamp_ns() / 1e9
+        return times
+
+    @property
+    def clock_offsets(self):
+        """Offsets in seconds to subtract from sensor_timestamps for a common clock."""
+        if self.calibration is None:
+            return None
+        states = self.states
+        groups = self.calibration.partition(states.values())
+        if len(groups) != 1 or not groups[0].sample_clock_offsets_s:
+            return None
+        offsets = np.full(self.shape, np.nan)
+        for sensor, offset in groups[0].sample_clock_offsets_s.items():
+            if sensor in states:
+                offsets[self.get_sensor_position(self._hosts.index(sensor.host), sensor.index)] = offset
+        return offsets
 
     @property
     def iq_packets(self):
@@ -563,6 +598,7 @@ class WiFiIQReceiver(ClusterAssembler):
                 p.training = max(0, verdict.training + shift) if verdict.training != 65535 else 0
                 p.frame = max(0, min(len(p.raw), verdict.frame + shift))
                 p.phy, p.evidence, p.length = verdict.phy, verdict.evidence, verdict.length
+                p.rx_start_ticks = verdict.rx_start_ticks
                 p.half_rate = verdict.half_rate
                 p.source_mac, p.sequence_control = verdict.source_mac, verdict.sequence_control
                 p.prefix, p.crc_valid = verdict.prefix, verdict.crc_valid
@@ -668,6 +704,7 @@ class WiFiIQReceiver(ClusterAssembler):
             apart = abs(when - instant)
             # Most cached packets are well outside the timing window. Discard
             # those before comparing MAC headers or decoding PHY signalling.
+            # Shared triggers allow 500 us of skew plus 3 us arrival jitter.
             if apart > (5000 if is_reference else 503):
                 return False
             same_frame = cluster.frame == frame
@@ -872,7 +909,7 @@ class WiFiIQReceiver(ClusterAssembler):
         paths = compute_reference_path_delays(self.boards, cables["cable_lengths"], cables["cable_velocity_factors"])
         offset = measured.get("center_offset_hz", 0)
         frequency = float(measured["frequency"] + offset)
-        corrections, gains, removed = [], {}, {}
+        corrections, gains, removed, offsets = [], {}, {}, {}
         for board_index in sorted(measured["generations"]):
             board = self.boards[board_index]
             for a in range(8):
@@ -886,7 +923,9 @@ class WiFiIQReceiver(ClusterAssembler):
                 corrections.append(SensorCorrection(state, -phase - 2 * np.pi * frequency * path, path - delay))
                 gains[state.sensor] = float(measured["gains"][position])
                 removed[state.sensor] = path
-        return CalibrationGroup(tuple(corrections), clock_group=clock, method="wifi-iq-reference", details={"rx_gain": gains, "center_offset_hz": offset}, reference_path_s=removed)
+                if position in measured.get("clock_deltas", {}):
+                    offsets[state.sensor] = measured["clock_deltas"][position] - path
+        return CalibrationGroup(tuple(corrections), clock_group=clock, method="wifi-iq-reference", details={"rx_gain": gains, "center_offset_hz": offset}, reference_path_s=removed, sample_clock_offsets_s=offsets)
 
     def _measure_reference(self, clock, selection, timeout, restore):
         """Measure the selected sensors of one clock group on the same reference packets.
@@ -921,6 +960,7 @@ class WiFiIQReceiver(ClusterAssembler):
         sensors = list(zip(*np.where(expected)))
         anchor = sensors[0]
         observations = [deque(maxlen=8) for _ in sensors]
+        clock_deltas = [deque(maxlen=8) for _ in sensors]
         epochs = np.zeros(self.shape, dtype=np.uint32)
         gains = np.full(self.shape, np.nan)
         result = []
@@ -963,7 +1003,7 @@ class WiFiIQReceiver(ClusterAssembler):
             # All phases are relative to the same sensor, but different
             # pairs can hear different transmissions of the reference packet.
             if epochs[anchor] != cluster.epochs[anchor] or gains[anchor] != cluster.rx_gain[anchor]:
-                for history in observations:
+                for history in observations + clock_deltas:
                     history.clear()
             offset = cluster.frame.center_offset_hz
             tones = _SUBCARRIERS
@@ -978,11 +1018,15 @@ class WiFiIQReceiver(ClusterAssembler):
                     return
             else:
                 channels = cluster.deserialize_csi_lltf()
-            for pos, history in zip(sensors, observations):
+            timestamps = cluster.sensor_timestamps
+            for pos, history, deltas in zip(sensors, observations, clock_deltas):
                 if not valid[pos]:
                     continue
                 if epochs[pos] != cluster.epochs[pos] or gains[pos] != cluster.rx_gain[pos]:
                     history.clear()
+                    deltas.clear()
+                if np.isfinite(timestamps[pos]) and np.isfinite(timestamps[anchor]):
+                    deltas.append(timestamps[pos] - timestamps[anchor])
                 epochs[pos], gains[pos] = cluster.epochs[pos], cluster.rx_gain[pos]
                 relative = channels[pos] * channels[anchor].conj()
                 history.append(relative / np.maximum(np.abs(relative), 1e-12))
@@ -994,7 +1038,10 @@ class WiFiIQReceiver(ClusterAssembler):
             clock_epochs = {b: cluster._contexts[b][0] for b in boards if b in cluster._contexts}
             if len(clock_epochs) != len(boards):
                 return
-            result.append(dict(mean=dict(zip(sensors, mean)), tones=tones, center_offset_hz=offset, epochs=epochs.copy(), gains=gains.copy(), frequency=cluster.frame.frequency, clock_epochs=clock_epochs, generations=generations))
+            offsets = {pos: float(np.mean(deltas)) for pos, deltas in zip(sensors, clock_deltas) if deltas}
+            result.append(
+                dict(clock_deltas=offsets, mean=dict(zip(sensors, mean)), tones=tones, center_offset_hz=offset, epochs=epochs.copy(), gains=gains.copy(), frequency=cluster.frame.frequency, clock_epochs=clock_epochs, generations=generations)
+            )
             done.set()
 
         handle = self.measurements.subscribe(observe)
