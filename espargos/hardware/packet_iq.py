@@ -14,7 +14,7 @@ def unpack_words(data, offset, packed):
     return raw
 
 
-def complex_samples(raw, *, conjugate=False):
+def complex_samples(raw, *, conjugate=False, dtype=np.complex64):
     i = ((raw & 1023).astype(np.int32) ^ 512) - 512
     q = (((raw >> 10) & 1023).astype(np.int32) ^ 512) - 512
-    return (i + (-1j if conjugate else 1j) * q).astype(np.complex64)
+    return (i + (-1j if conjugate else 1j) * q).astype(dtype, copy=False)

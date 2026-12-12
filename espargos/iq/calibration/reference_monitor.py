@@ -3,10 +3,14 @@
 from collections import deque
 from operator import index
 import math
+import struct
 import threading
 import time
 import numpy as np
+from espargos.hardware.packet_iq import complex_samples
 from espargos.iq.tx.control import _rpc
+
+_HEADER = struct.Struct("<16I")
 
 
 class ReferenceMonitor:
@@ -20,27 +24,30 @@ class ReferenceMonitor:
         self.subscription = board.subscribe_controller_messages(0x314D5149, self.receive)
 
     def receive(self, data):
-        if len(data) < 64:
+        if len(data) < _HEADER.size or self.closed:
             return
-        h = np.frombuffer(data[:64], dtype="<u4")
-        total, offset, count = map(int, h[7:10])
-        if not (256 <= total <= 8188 and count == min(256, total - offset) and offset % 256 == 0 and 0 < count and offset + count <= total and len(data) == 64 + 4 * count):
+        h = _HEADER.unpack_from(data)
+        total, offset, count = h[7:10]
+        if not (256 <= total <= 8188 and offset < total and offset % 256 == 0 and count == min(256, total - offset) and len(data) == _HEADER.size + 4 * count):
             return
-        key = tuple(h[[1, 2, 3, 7, 12, 13]])
-        # UDP fragments from successive captures can arrive interleaved.
+        capture, generation, rate = h[1:4]
+        key = capture, generation, rate, total, h[12], h[13]
+        # UDP fragments can be interleaved or repeated. Keep incomplete
+        # bursts packed and unpack the IQ only once all offsets are present.
         if key not in self.parts and len(self.parts) == 4:
             del self.parts[next(iter(self.parts))]
         parts = self.parts.setdefault(key, {})
-        w = np.frombuffer(data[64:], dtype="<u4").astype(np.int32)
-        i, q = w & 1023, (w >> 10) & 1023
-        # Controller ADC Q has opposite polarity to conventional complex IQ.
-        parts[offset] = np.where(i >= 512, i - 1024, i) - 1j * np.where(q >= 512, q - 1024, q)
-        if len(parts) == math.ceil(total / 256):
-            with self.changed:
-                self.latest = np.concatenate([parts[k] for k in sorted(parts)])
-                self.bursts.append((int(h[2]), int(h[1]), int(h[3]), self.latest))
+        parts[offset] = data[_HEADER.size :]
+        if len(parts) != (total + 255) // 256:
+            return
+        del self.parts[key]
+        payload = b"".join(parts[k] for k in range(0, total, 256))
+        samples = complex_samples(np.frombuffer(payload, dtype="<u4"), conjugate=True, dtype=np.complex128)
+        with self.changed:
+            if not self.closed:
+                self.latest = samples
+                self.bursts.append((generation, capture, rate, samples))
                 self.changed.notify_all()
-            del self.parts[key]
 
     def collect(self, count=6, timeout=10):
         """Wait for complete, fresh bursts from the current monitor configuration."""
