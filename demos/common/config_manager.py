@@ -128,11 +128,6 @@ class ConfigManager(PyQt6.QtCore.QObject):
             self._ui_ack.stop()
             self._schedule_apply()
 
-    def _split_path(self, key: str):
-        if key is None:
-            return []
-        return [p for p in str(key).split(".") if p]
-
     def _get_path(self, cfg: dict, path_parts: list):
         cur = cfg
         # If path_parts is empty, return the whole cfg
@@ -143,16 +138,6 @@ class ConfigManager(PyQt6.QtCore.QObject):
                 return False, None
             cur = cur[part]
         return True, cur
-
-    def _set_path(self, cfg: dict, path_parts: list, value):
-        if not path_parts:
-            return
-        cur = cfg
-        for part in path_parts[:-1]:
-            if part not in cur or not isinstance(cur[part], dict):
-                cur[part] = {}
-            cur = cur[part]
-        cur[path_parts[-1]] = value
 
     def emitShowError(self, title: str, message: str):
         self.showError.emit(title, message)

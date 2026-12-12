@@ -27,7 +27,6 @@ from espargos.calibration import Calibration, CalibrationError
 from .measurements import IQMeasurements
 from espargos.iq.calibration import reference as iq_reference
 from espargos.hardware.control_legacy import check_iq_rx_settings
-from espargos.iq.calibration import tone as iq_tone
 from .accum_cluster import IQAccumCluster
 from .stream import IQ_RX_STREAM_RATES, IQStreamCluster, IQStreamPacket, receive_sample_rate
 from .cluster import CHUNK_SAMPLES, IQCluster
@@ -621,27 +620,6 @@ class IQReceiver(ClusterAssembler):
             bi = self._owner.hosts.index(antenna.host)
             row, col = self.boards[bi].revision.sensor_index_to_row_col(antenna.index)
             model.phase_offsets[bi, row, col] = np.nan
-
-    def _fanout(self, fn, only=None):
-        """Run fn(board) on all (or selected) boards concurrently and return the
-        per-board exceptions (None where fn succeeded)."""
-        indices = range(len(self.boards)) if only is None else [i for i, selected in enumerate(only) if selected]
-        errors = [None] * len(self.boards)
-
-        def run(i):
-            try:
-                fn(self.boards[i])
-            except Exception as e:
-                errors[i] = e
-
-        threads = [threading.Thread(target=run, args=(i,)) for i in indices]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-        return errors
-
-    # ---- master board / reference tone ----
 
     def _fit(self, clock_group=None):
         group = clock_group or self._owner._operation_clock()

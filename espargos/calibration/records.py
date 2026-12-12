@@ -354,10 +354,6 @@ def _key(state):
     return state.sensor, state.mode, state.frequency_hz
 
 
-def _wrap(phase):
-    return (phase + math.pi) % (2 * math.pi) - math.pi
-
-
 def _identity(state):
     return state, state.sample_origin_ns
 
