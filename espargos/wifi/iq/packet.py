@@ -177,7 +177,9 @@ class WiFiIQPacket:
         anchored = self.training != 65535 and (self.training_words or self.evidence & 1)
         begin = max(0, self.training - 96) if anchored else 0
         end = self.training + 512 if anchored else self.raw.size
-        h = wifi(self.raw[begin:end], stage="extended_header")
+        # Pass the packed words in one buffer. Iterating NumPy scalars in the
+        # decoder binding costs more than decoding the header itself.
+        h = wifi(self.raw[begin:end].astype("=u4", copy=False).tobytes(), stage="extended_header")
         if h is None or (h["phy"], len(h["prefix"])) not in ((2, 6), (4, 7)):
             return None
         start = h["training_start"] + begin

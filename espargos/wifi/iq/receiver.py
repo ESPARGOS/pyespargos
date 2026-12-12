@@ -666,14 +666,17 @@ class WiFiIQReceiver(ClusterAssembler):
             if (clock_epoch, generation) != context:
                 return False
             apart = abs(when - instant)
-            if cluster.frame == frame and frame.source_mac:
-                if is_reference:
-                    return apart <= 5000
-                if apart <= frame.timing_window_us:
+            # Most cached packets are well outside the timing window. Discard
+            # those before comparing MAC headers or decoding PHY signalling.
+            if apart > (5000 if is_reference else 503):
+                return False
+            same_frame = cluster.frame == frame
+            if same_frame and frame.source_mac:
+                if is_reference or apart <= frame.timing_window_us:
                     return True
                 if not unique or apart > 500:
                     return False
-            elif cluster.frame != frame:
+            elif not same_frame:
                 # A PHY-only report and a MAC verdict can describe the same
                 # transmission. Require matching signalling AND sample timing.
                 other = cluster.frame
@@ -692,7 +695,7 @@ class WiFiIQReceiver(ClusterAssembler):
                 return abs(boot - trigger) <= 500 and abs((instant - boot) - (when - trigger)) <= 3
             # A wide capture wraps every 409.6 us. Never widen the time
             # window on the strength of a repeating PHY header alone.
-            return (apart <= 250 or (unique and cluster.frame == frame)) and ring_agreement(cluster, local=True) is True
+            return (apart <= 250 or (unique and same_frame)) and ring_agreement(cluster, local=True) is True
 
         def other_board(cluster):
             """Whether a packet that only other boards reported so far is this one."""
@@ -711,7 +714,9 @@ class WiFiIQReceiver(ClusterAssembler):
             return None
         if matches:
             return matches[0]
-        matches = [k for k, c in cache.items() if c.frame == frame and board_index not in c._contexts and other_board(c)]
+        if len(self.boards) == 1:
+            return key
+        matches = [k for k, c in cache.items() if board_index not in c._contexts and c.frame == frame and other_board(c)]
         return matches[0] if len(matches) == 1 else key
 
     def _create_cluster(self, name, key, board_index, message):
