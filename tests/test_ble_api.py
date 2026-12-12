@@ -368,7 +368,7 @@ class ReceiverTests(unittest.TestCase):
             pool.ble.measurements.subscribe(on_first=seen.append, accept_when=lambda c: c.expected_sensors_present)
 
             # An advertiser repeats its packet unchanged and delays each advertising event by a random time.
-            jitter = [0, 3100, 7400, 1200, 5600]
+            jitter = [0, 3100, 7400, 1200, 5600, 2700, 9400]
 
             def advertise(event):
                 for a in range(8):
@@ -377,17 +377,55 @@ class ReceiverTests(unittest.TestCase):
                 pool.run(0)
 
             # Until the offset is known, each board keeps its own events.
-            for event in range(1, 4):
+            for event in range(1, 6):
                 advertise(event)
             self.assertFalse(seen)
             events = pool.ble._get_cluster_cache_snapshot("packets")
             self.assertTrue(all(len(c.boards) == 1 for c in events))
-            # Three events agreed on the offset, and no other pairing did as often.
-            advertise(4)
+            # Five events agreed on the offset.
+            advertise(6)
             self.assertEqual(len(seen), 1)
             self.assertEqual(seen[0].boards, (0, 1))
             self.assertTrue(seen[0].complete and seen[0].completion.sum() == 16)
             self.assertEqual({s.host for s in seen[0].states}, {self.board.host, "other"})
+
+    def test_board_can_lag_by_an_entire_advertising_interval(self):
+        other = FakeBoard("other")
+        with Pool([self.board, other]) as pool:
+            seen = []
+            pool.ble.measurements.subscribe(on_first=seen.append, accept_when=lambda c: len(c.boards) > 1)
+            times = [100_000, 206_000, 307_000, 414_000, 518_000, 627_000, 730_000, 835_000]
+            for i, t in enumerate(times):
+                self.board.emit(0, sequence=i + 1, time_us=t)
+                if i:
+                    other.emit(0, sequence=i, time_us=times[i - 1] + 9_000_000)
+                pool.run(0)
+            pool.ble.settle_timeout = 0
+            pool.run(0)
+            self.assertTrue(seen)
+            for packet in seen:
+                self.assertEqual(packet.get_packet(0, 0).sequence, packet.get_packet(1, 0).sequence)
+
+    def test_missing_periodic_packets_do_not_turn_a_one_event_shift_into_a_clock_offset(self):
+        from espargos.delivery.board_clocks import BoardClocks
+
+        clocks = BoardClocks()
+        for event in (0, 2, 5, 7, 8, 11):
+            # One board lost the original report. Its following repetition
+            # looks like an excellent match even with timestamp jitter.
+            instant = event * 20_000
+            clocks.observe(0, instant, 1, instant + 5_020_000 + event, certain=False, now=event * 0.02)
+            self.assertIsNone(clocks.difference(0, 0, 1, 5_000_000, now=event * 0.02))
+
+    def test_old_offset_needs_new_evidence_even_before_the_next_lookup(self):
+        from espargos.delivery.board_clocks import BoardClocks
+
+        clocks = BoardClocks(lifetime_s=1)
+        for t in (0, 0.1, 2):
+            clocks.observe(0, t * 1e6, 1, t * 1e6 + 4000, now=t)
+        self.assertIsNone(clocks.difference(0, 0, 1, 4000, now=2))
+        clocks.observe(0, 2_100_000, 1, 2_104_000, now=2.1)
+        self.assertEqual(clocks.difference(0, 0, 1, 4000, now=2.1)[0], 0)
 
     def test_strictly_periodic_repetitions_do_not_decide_the_counter_offset(self):
         from espargos.delivery.board_clocks import BoardClocks

@@ -140,8 +140,8 @@ class RawBacklogTests(unittest.TestCase):
             backlog = BLEBacklog(pool.ble.measurements, delivery="first", accept_when=lambda c: c.expected_sensors_present, size=2)
             # Board "two" counts time from another start. Events join once that offset is known.
             # An advertiser delays each advertising event by a random time, which tells its repetitions apart.
-            jitter = [0, 3100, 7400, 1200, 5600, 9300]
-            for event in range(1, 6):
+            jitter = [0, 3100, 7400, 1200, 5600, 9300, 2600, 6700]
+            for event in range(1, len(jitter)):
                 for index, board in enumerate(boards):
                     for antenna in range(8):
                         board.emit(antenna, sequence=event, time_us=100_000 + event * 50_000 + jitter[event] + index * 7_000_000)
@@ -149,7 +149,7 @@ class RawBacklogTests(unittest.TestCase):
             packets, completion = backlog.get_multiple(("packets", "completion"))
             self.assertEqual(packets.shape, (2, 2, 2, 4))
             self.assertTrue(completion.all())
-            self.assertEqual({p.sequence for p in packets[1].ravel()}, {5})
+            self.assertEqual({p.sequence for p in packets[1].ravel()}, {7})
             backlog.close()
 
 

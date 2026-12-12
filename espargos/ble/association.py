@@ -72,10 +72,10 @@ def packet_candidates(clusters, board_index, message, clocks=None):
             other_time = board_time(cluster, other)
             difference = clocks.difference(other, other_time, board_index, p.time_us)
             if difference is None:
-                # Each event votes once for the counter offset it would imply.
-                if (other, board_index) not in cluster._voted:
-                    cluster._voted.add((other, board_index))
-                    clocks.observe(other, other_time, board_index, p.time_us, certain=False)
+                # The first report of a new local event can match any
+                # retained peer event. The nearest arrival may belong to a
+                # different repetition if the two streams have unequal lag.
+                clocks.observe(other, other_time, board_index, p.time_us, certain=False)
             else:
                 apart.append(difference)
         if apart and all(abs(difference) <= window + WINDOW_US for difference, window in apart):

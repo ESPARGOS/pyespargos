@@ -34,7 +34,6 @@ class BLECluster(SensorCluster):
         # Sorted timestamps let us check the span and find the median without
         # slicing every cached event's NumPy arrays for each incoming report.
         self._board_times = {}
-        self._voted = set()
         self._clocked = set()
         self.settled = False
         self._host_timestamp = time.time()

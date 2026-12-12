@@ -8,10 +8,46 @@ the offset tells whether two reports of different boards can belong to the
 same packet.
 """
 
+from dataclasses import dataclass, field
+from math import remainder
 import threading
 import time
 
 __all__ = ["BoardClocks"]
+
+
+@dataclass(slots=True)
+class _Offset:
+    offset: float
+    updated: float
+    support: int = 0
+    certain: bool = False
+    last_stamp: float | None = None
+    gaps: list[float] = field(default_factory=list)
+
+    def add(self, offset, now, stamp, certain, tolerance):
+        if not certain and self.last_stamp is not None:
+            gap = abs(stamp - self.last_stamp)
+            if gap <= tolerance:
+                return
+            self.gaps.append(gap)
+            del self.gaps[:-8]
+        self.last_stamp = stamp
+        self.offset = offset
+        self.updated = now
+        self.support += 2 if certain else 1
+        self.certain |= certain
+
+    def periodic(self, tolerance):
+        # If all observed spacings fit a regular train, shifting one board
+        # by a period would explain the observations just as well. Allow
+        # up to two missing events even in the shortest observed gap.
+        shortest = min(self.gaps)
+        for periods in range(1, 4):
+            period = shortest / periods
+            if all(abs(remainder(gap, period)) <= tolerance * (1 + gap / shortest) for gap in self.gaps):
+                return True
+        return False
 
 
 class BoardClocks:
@@ -21,7 +57,8 @@ class BoardClocks:
     names its transmission, such as a WiFi frame with a sequence number, is a
     certain observation, and two of them suffice. A packet that an advertiser
     repeats unchanged can pair with the wrong repetition. Such observations
-    are votes: an offset needs three, and two more than any other offset.
+    are votes. Require five votes, more than twice the strongest rival's
+    support, and irregular spacing to resolve the repetition ambiguity.
     """
 
     def __init__(self, tolerance_us=300.0, drift=200e-6, lifetime_s=20.0, memory_s=5.0):
@@ -46,22 +83,26 @@ class BoardClocks:
         offset = time_b - time_a
         with self._lock:
             trusted = self._trusted.get((a, b))
-            if trusted is not None and abs(offset - trusted[0]) <= self._window(now - trusted[1]):
+            if trusted is not None and now - trusted[1] <= self.lifetime_s and abs(offset - trusted[0]) <= self._window(now - trusted[1]):
                 if certain:
                     self._trusted[a, b] = offset, now
                 return
-            candidates = [c for c in self._candidates.get((a, b), ()) if now - c[1] <= self.memory_s][-63:]
+            candidates = [c for c in self._candidates.get((a, b), ()) if now - c.updated <= self.memory_s]
             for candidate in candidates:
-                if abs(offset - candidate[0]) <= self._window(now - candidate[1]):
-                    candidate[:] = offset, now, candidate[2] + (2 if certain else 1), candidate[3] or certain
+                if abs(offset - candidate.offset) <= self._window(now - candidate.updated):
                     break
             else:
-                candidate = [offset, now, 2 if certain else 1, certain]
+                if len(candidates) >= 64:
+                    candidates.remove(min(candidates, key=lambda c: c.updated))
+                candidate = _Offset(offset, now)
                 candidates.append(candidate)
-            support = candidate[2]
-            rivals = max((c[2] for c in candidates if c is not candidate), default=0)
-            # Two certain observations suffice. Votes must clearly outnumber every other offset.
-            if (candidate[3] and support >= 4) or (support >= 3 and support >= rivals + 2):
+            candidate.add(offset, now, time_a, certain, self.tolerance_us)
+            rivals = max((c.support for c in candidates if c is not candidate), default=0)
+            if candidate.certain:
+                confirmed = candidate.support >= 4
+            else:
+                confirmed = candidate.support >= 5 and candidate.support > 2 * rivals and not candidate.periodic(self.tolerance_us)
+            if confirmed:
                 self._trusted[a, b] = offset, now
                 candidates = []
             self._candidates[a, b] = candidates
