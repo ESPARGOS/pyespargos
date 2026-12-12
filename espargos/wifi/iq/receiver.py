@@ -98,20 +98,24 @@ class _WindowTiming:
 
     @staticmethod
     def _initial_shift(a, b):
-        # Common training locates the two FFT windows before their counters
-        # have a shared origin. Only accept a coherent whole-sample match.
+        # A half-sample delay can put both integer peaks below the coherence
+        # threshold even on REF. Zero-pad to test half steps, then keep the
+        # stronger adjacent integer window. Calibration handles the residual.
         k = np.arange(len(a)) - len(a) // 2
         use = (k != 0) & np.isfinite(a) & np.isfinite(b)
         if not use.any():
             return None
         x, y = a[use], b[use]
         power = np.linalg.norm(x) * np.linalg.norm(y)
-        cross = np.zeros(64, dtype=complex)
-        cross[k[use] % 64] = x.conj() * y
-        lags = np.arange(-16, 17)
-        scores = np.abs(np.fft.fft(cross)[lags])
+        cross = np.zeros(128, dtype=complex)
+        cross[k[use] % 128] = x.conj() * y
+        scores = np.abs(np.fft.fft(cross)[np.arange(-32, 33)])
         peak = scores.argmax()
-        return int(lags[peak]) if power and scores[peak] >= 0.8 * power else None
+        if not power or scores[peak] < 0.8 * power:
+            return None
+        if peak % 2:
+            peak += 1 if scores[peak + 1] > scores[peak - 1] else -1
+        return int(peak // 2 - 16)
 
     def shifts(self, positions, epochs, channels=None):
         present = positions >= 0

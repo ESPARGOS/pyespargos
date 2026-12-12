@@ -228,6 +228,16 @@ def test_calibrated_channel_tracks_gain_changes_and_excludes_unknown_gains():
     assert correction.for_cluster(cluster) is correction
 
 
+def test_fft_window_timing_between_samples():
+    from espargos.wifi.iq.receiver import _WindowTiming
+
+    tones = np.arange(-26, 27)
+    for lag in (-15, -3, 0, 4, 15):
+        for fraction in (-0.49, 0.49):
+            channel = np.exp(2j * np.pi * tones * (lag + fraction) / 64)
+            assert _WindowTiming._initial_shift(np.ones_like(channel), channel) == lag
+
+
 def test_fft_window_timing_preserves_channel_delay_and_missing_antennas():
     from espargos.wifi.iq.receiver import _WindowTiming, _WINDOW_ROTATION
 
