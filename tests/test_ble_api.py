@@ -324,6 +324,23 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(seen[-1].packet.generation, 4)
         self.assertEqual(seen[-1].completion.sum(), 1)
 
+    def test_leaving_ble_forgets_reported_receiver_states(self):
+        self.board.emit(0)
+        self.pool.run(0)
+        self.assertTrue(self.receiver._tracked_states())
+        self.receiver.modes_changed(0, ["ble"] * 8, ["wifi"] * 8)
+        self.assertFalse(self.receiver._tracked_states())
+
+    def test_first_complete_event_after_external_settings_change(self):
+        seen = []
+        self.receiver.measurements.subscribe(seen.append)
+        for generation in (3, 4):
+            for antenna in range(8):
+                self.board.emit(antenna, generation=generation)
+                self.pool.run(0)
+        self.assertEqual([c.packet.generation for c in seen], [3, 4])
+        self.assertTrue(all(c.complete for c in seen))
+
     def test_controller_reboot_restarts_generation_and_discards_old_datagrams(self):
         seen = []
         self.receiver.measurements.subscribe(on_first=seen.append)

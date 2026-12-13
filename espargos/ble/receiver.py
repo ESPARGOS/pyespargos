@@ -127,12 +127,13 @@ class BLEReceiver(ClusterAssembler):
                     self._board_clocks.forget(board_index)
                     self._invalidate_board(board_index)
                     self._generations.pop(board_index, None)
-                    self._epochs = {k: v for k, v in self._epochs.items() if k[0] != board_index}
+                    self._reset_reports(board_index)
             generation = self._generations.get(board_index)
             if generation is not None and p.generation != generation:
                 if not 0 < (p.generation - generation) & 0xFFFFFFFF < 0x80000000:
                     return None
                 self._invalidate_board(board_index)
+                self._reset_reports(board_index)
             self._generations[board_index] = p.generation
             key = board_index, message.sensor_index
             current = p.clock_epoch, p.receiver_epoch, p.generation, p.settings
@@ -187,10 +188,14 @@ class BLEReceiver(ClusterAssembler):
         """Caller holds state lock. Do not mix receiver epochs or retain calibration."""
         if self._calibrated_epochs.pop(board_index, None) is not None:
             self._owner.calibrations.forget(self._board_sensors(board_index), mode="ble")
-        with self._cluster_lock:
-            cache = self._cluster_caches.get("packets", {})
-            for key in [k for k, c in cache.items() if board_index in c._contexts]:
-                cache.pop(key)
+        self._drop_events(board_index)
+
+    def _reset_reports(self, board_index):
+        # A board-wide change starts all sensor sequences together. Leaving
+        # individual old epochs here would discard the new event once for
+        # every antenna reporting its first packet.
+        self._epochs = {k: v for k, v in self._epochs.items() if k[0] != board_index}
+        self._last_states = {k: v for k, v in self._last_states.items() if k[0] != board_index}
 
     def modes_changed(self, board_index, before, after):
         if any(old != new and "ble" in (old, new) for old, new in zip(before, after)):
@@ -203,6 +208,7 @@ class BLEReceiver(ClusterAssembler):
             for b, board in enumerate(self.boards):
                 if hosts is None or board.host in hosts:
                     self._invalidate_board(b)
+                    self._reset_reports(b)
 
     def _tracked_states(self):
         """Current state of each BLE sensor from its latest packet, without hardware I/O."""
@@ -225,10 +231,7 @@ class BLEReceiver(ClusterAssembler):
                     self._measured_states[b] = states
 
     def _drop_events(self, board_index):
-        with self._cluster_lock:
-            cache = self._cluster_caches.get("packets", {})
-            for key in [k for k, c in cache.items() if board_index in c._contexts]:
-                cache.pop(key)
+        self._clear_cluster_cache("packets", matching=lambda cluster: board_index in cluster._contexts)
 
     def _apply_settings(self, config, board_indices):
         """Write board-wide live BLE settings, keeping the reference where the change allows it.
@@ -269,8 +272,7 @@ class BLEReceiver(ClusterAssembler):
                     else:
                         self._invalidate_board(b)
                     self._generations[b] = state["generation"]
-                    self._epochs = {k: v for k, v in self._epochs.items() if k[0] != b}
-                    self._last_states = {k: v for k, v in self._last_states.items() if k[0] != b}
+                    self._reset_reports(b)
 
     def packet_iq(self, cluster):
         """Time-align this packet across receivers and return its uncalibrated IQ."""
