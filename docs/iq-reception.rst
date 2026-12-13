@@ -289,15 +289,17 @@ the output interval in units of 256 received samples. For example::
    })
    receiver.measurements["accumulate"].subscribe(handle_average, accept_when=lambda w: w.coverage_consistent)
 
-This produces 1024-sample vectors at intervals of 32768 chunks.
-``receiver.measurements["accumulate"]``
-delivers :class:`IQAccumCluster <espargos.iq.rx.accum_cluster.IQAccumCluster>` objects. The :attr:`iq <espargos.iq.rx.accum_cluster.IQAccumCluster.iq>` attribute contains the averages.
-With this predicate, the callback receives a window only when all active receivers have
-accumulated matching source chunks. This keeps their measurements comparable
-when packets are lost or acquisition falls behind. At high input rates the
-firmware selects a common stride between repetitions so all sensors can drain
-their partial sums. Each packet reports the nominal and actual count per lane
-and a hash of the source chunks used.
+Each :class:`IQAccumCluster <espargos.iq.rx.accum_cluster.IQAccumCluster>`
+contains one 1024-sample average per sensor in
+:attr:`iq <espargos.iq.rx.accum_cluster.IQAccumCluster.iq>`. If the waveform
+repeats every 256 samples, use ``vector_chunks=1`` to average more repetitions
+in the same interval.
+
+At high sample rates the sensors can only process a fraction of the input.
+They select the same repetitions throughout each window. Check
+``input_coverage`` for the fraction each sensor used. The predicate above
+checks ``coverage_consistent`` so the callback only receives averages based
+on the same nonempty set of repetitions across all active receivers.
 
 A sensor delivers up to 180 chunks of averaged vectors per second, which is
 180 vectors with ``vector_chunks`` of 1. With a shorter interval it delivers
