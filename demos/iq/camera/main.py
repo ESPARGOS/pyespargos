@@ -119,7 +119,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             "gain_mode": "manual",
             "rx_gain": 35,
             "feed": "antenna_r",
-            "trigger": {"mode": "auto", "threshold": 64, "antennas": list(range(8)), "holdoff_ms": 10, "capture_chunks": 56, "quiet_threshold": 0},
+            "trigger": {"mode": "auto", "threshold": 64, "antennas": list(range(8)), "holdoff_ms": 1, "capture_chunks": 56, "quiet_threshold": 0},
         },
         "receiver": {
             "auto_threshold": True,

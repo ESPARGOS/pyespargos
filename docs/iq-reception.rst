@@ -237,7 +237,7 @@ For example:
        "mode": "signal",
        "threshold": 64,
        "antennas": list(range(8)),
-       "holdoff_ms": 300,
+       "holdoff_ms": 1,
        "capture_chunks": 56,
        "quiet_threshold": 0,
    })

@@ -74,7 +74,7 @@ GridLayout {
 		{ name: "Signal", mode: "signal", fields: [
 			{k: "threshold", l: "Threshold", v: "64"},
 			{k: "antennas", l: "Trigger antennas", v: "0,1,2,3,4,5,6,7"},
-			{k: "holdoff_ms", l: "Holdoff ms", v: "10"},
+			{k: "holdoff_ms", l: "Holdoff ms", v: "1"},
 			{k: "capture_chunks", l: "Capture chunks (56–112)", v: "56"},
 			{k: "quiet_threshold", l: "Quiet threshold", v: "0"}
 		]}
