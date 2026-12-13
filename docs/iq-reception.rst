@@ -245,9 +245,19 @@ For example:
 These are also the Signal defaults. ``antennas`` lists the indices of the
 sensors that may request a capture. Every active IQ receiver records the event, including those
 outside the trigger mask. Other sensor positions contain NaN in the SDK capture.
-A threshold is measured in ADC counts (I or Q). Set
-``quiet_threshold`` above zero to require a quiet period before the next onset.
-Unknown fields and settings for a different mode are rejected.
+
+Set ``threshold`` in ADC counts. Either I or Q can trigger a capture. The
+detector checks a subset of the samples. To reject isolated spikes, it
+requires a second nearby sample to reach the threshold.
+Very short pulses can slip between checks.
+If several antennas receive the signal, include them in ``antennas`` so they
+can check different samples.
+
+Use ``quiet_threshold`` above zero to require a quiet period before the next
+burst. Set it above the noise floor and below ``threshold``. Leave it at zero
+to allow repeated captures of a continuous signal. ``holdoff_ms`` sets the
+minimum wait after a capture. The array can take longer to rearm if it is
+still transferring samples.
 
 .. _iq-accumulate:
 
