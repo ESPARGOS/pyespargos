@@ -314,15 +314,22 @@ class ClusterAssembler(ABC):
             else:
                 self._remove_cluster_if_current(cache_name, cluster_key, sensor_cluster)
 
-    def _clear_cluster_cache(self, cache_name: str) -> None:
-        """Clear a named cache if it exists."""
-
+    def _clear_cluster_cache(self, cache_name: str, *, matching: Callable[[SensorCluster], bool] | None = None) -> None:
+        """Discard matching clusters and their pending callbacks, leaving other measurements alone."""
         with self._cluster_lock:
             cache = self._cluster_caches.get(cache_name)
-            if cache is not None:
+            if cache is None:
+                return
+            if matching is None:
+                for cluster in cache.values():
+                    self._deferred_updates.pop(id(cluster), None)
                 cache.clear()
                 self._on_cluster_cache_cleared(cache_name)
-        self._deferred_updates.clear()
+            else:
+                for key in [key for key, cluster in cache.items() if matching(cluster)]:
+                    cluster = cache.pop(key)
+                    self._deferred_updates.pop(id(cluster), None)
+                    self._on_cluster_removed(cache_name, key, cluster)
 
     def _get_cluster_cache_snapshot(self, cache_name: str) -> list[SensorCluster]:
         """Return a stable list of clusters currently in a named cache."""

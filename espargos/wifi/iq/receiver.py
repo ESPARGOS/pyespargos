@@ -790,7 +790,7 @@ class WiFiIQReceiver(ClusterAssembler):
         self._tracked = {sensor: state for sensor, state in self._tracked.items() if sensor.host != host}
         if self._sessions.pop(board_index, None) is not None:
             self._owner.calibrations.forget(self._board_sensors(board_index), mode="wifi_iq")
-        self._clear_cluster_cache("packets")
+        self._clear_cluster_cache("packets", matching=lambda cluster: board_index in cluster._contexts)
 
     def _invalidate(self, sensors=None):
         hosts = None if sensors is None else {s.host for s in sensors}

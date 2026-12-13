@@ -197,6 +197,15 @@ def test_leaving_wifi_iq_forgets_only_that_boards_receiver_states():
     assert len(receiver._tracked_states()) == 2
 
 
+def test_changing_one_board_keeps_another_boards_partial_packet():
+    receiver = _two_boards()
+    _, _, other = _deliver(receiver, 1, 0, 10000)
+    _deliver(receiver, 0, 0, 11000, sequence=48)
+    receiver.modes_changed(0, ["wifi_iq"] * 8, ["wifi"] * 8)
+    assert receiver._get_cluster_cache_snapshot("packets") == [other]
+    assert _deliver(receiver, 1, 1, 10000)[2] is other
+
+
 def test_reference_sequence_groups_reports_despite_uart_clock_offset():
     board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock(), subscribe=Mock(), unsubscribe=Mock())
     receiver = WiFiIQReceiver(connected_pool([board]))
