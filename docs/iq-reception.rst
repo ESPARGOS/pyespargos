@@ -322,14 +322,15 @@ repetition to the next. For example::
    pool.configure(trigger={
        "mode": "batched_accumulate",
        "profile_length_chunks": 4,
-       "profile_period_chunks": 24,
-       "profiles_per_batch": 256,
-       "batch_period_chunks": 24000,
+       "profile_period_chunks": 96,
+       "profiles_per_batch": 64,
+       "batch_period_chunks": 0,
    })
    receiver.measurements["batched_accumulate"].subscribe(handle_average, accept_when=lambda w: w.coverage_consistent)
 
-This captures 256 profiles spaced 24 source chunks apart in each batch. Each
-callback delivers one profile of 1024 averaged complex samples per sensor.
+This requests 64 profiles per batch. At 20 MSa/s, the 96 chunks between
+profiles correspond to 1.2288 ms. Each callback delivers one profile of
+1024 complex samples per sensor.
 Set the batch period to zero for automatic scheduling. With an explicit period,
 divide the profile's ``source_chunk_start`` by the batch period using integer
 division to identify its batch on the current chunk grid. Check source indices
@@ -337,6 +338,12 @@ for missing profiles before processing a batch. The fraction of input chunks
 represented for each sensor is available as ``profile.input_coverage``. It is
 the sum of its section counts divided by the profile period, counting missing
 sections as zero. This excludes inter-batch gaps.
+
+A shorter profile period gives you finer time resolution but leaves less time
+to average repetitions. At high sample rates a profile may contain only one
+repetition. If profiles go missing or ``coverage_consistent`` is often false,
+increase the profile period or reduce the sample rate. Increasing the gap
+between batches only gives the sensors more time to send the results.
 
 Receiver options
 ----------------
