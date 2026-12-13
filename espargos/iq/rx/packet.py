@@ -7,6 +7,8 @@ import zlib
 
 import numpy as np
 
+from espargos.hardware.packet_iq import complex_samples
+
 __all__ = [
     "IQ_CHUNK_SAMPLE_WORDS",
     "IQ_CHUNK_TYPE_HEADER",
@@ -121,13 +123,8 @@ class IQChunkPacket:
         """Complex baseband samples. Each 32-bit dump word packs I in bits 0-9 and
         Q in bits 10-19 (both 10-bit signed two's complement). Bits 20-31 carry
         rx_gain / AGC state."""
-        words = np.asarray(self.samples, dtype=np.uint32)
-        samples = np.empty(words.shape, dtype=np.complex64)
-        # Move the ten-bit sign bit to bit 31, then shift back with sign
-        # extension. Negate Q to match CSI's baseband orientation.
-        samples.real = (words << 22).view(np.int32) >> 22
-        samples.imag = -((words << 12).view(np.int32) >> 22)
-        return samples
+        # The ADC dump has the opposite Q polarity to CSI.
+        return complex_samples(self.samples, conjugate=True)
 
     def sample_rx_gain(self):
         """Effective gain-table index stored alongside every ADC sample.

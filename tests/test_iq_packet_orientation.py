@@ -2,10 +2,20 @@ import unittest
 
 import numpy as np
 
+from espargos.hardware.packet_iq import complex_samples, unpack_words
 from espargos.iq.rx.packet import IQChunkPacket
 
 
 class IQPacketOrientationTests(unittest.TestCase):
+    def test_packed_words_share_the_middle_byte(self):
+        # Unaligned payload, including both signed extremes in both positions.
+        values = [(511, -512), (-512, 511), (-1, 0), (0, -1)]
+        words = [(i & 1023) | ((q & 1023) << 10) for i, q in values]
+        payload = sum(word << (20 * k) for k, word in enumerate(words)).to_bytes(10, "little")
+        raw = unpack_words(b"X" + payload, 1, packed=True)
+        np.testing.assert_array_equal(raw, words)
+        np.testing.assert_array_equal(complex_samples(raw), [complex(i, q) for i, q in values])
+
     def test_dump_q_polarity_is_converted_to_conventional_complex_baseband(self):
         packet = IQChunkPacket.__new__(IQChunkPacket)
         # Hardware dump word: I=+3, raw Q=+4. Raw Q has the opposite polarity

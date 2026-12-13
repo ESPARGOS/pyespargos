@@ -11,6 +11,8 @@ import math
 
 import numpy as np
 
+from espargos.hardware.packet_iq import complex_samples
+
 __all__ = ["Waveform", "CW", "TwoTone", "LFM", "Noise", "QPSK", "IQSamples"]
 
 SAMPLE_RATE = 80_000_000
@@ -42,9 +44,7 @@ class Waveform:
             raise ValueError("sample_rate_hz must be positive")
         recipe = self.recipe(samples, sample_rate_hz=sample_rate_hz)
         if isinstance(self, IQSamples):
-            i = (self._words & 1023).astype(np.int32)
-            q = ((self._words >> 10) & 1023).astype(np.int32)
-            return ((i ^ 512) - 512 + 1j * ((q ^ 512) - 512)) / 511
+            return complex_samples(self._words, dtype=np.complex128) / 511
         t = np.arange(samples, dtype=np.int64)
         quarter = np.floor(32767 * np.sin(np.arange(1025) * np.pi / 2048) + 0.5).astype(np.int64)
 
