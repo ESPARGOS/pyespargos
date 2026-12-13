@@ -185,6 +185,18 @@ def _deliver(receiver, board_index, antenna, time_us, *, sequence=None, switch=N
     return receiver._add_sensor_message(board_index, SensorMessage(1, antenna, p))
 
 
+def test_leaving_wifi_iq_forgets_only_that_boards_receiver_states():
+    receiver = _two_boards()
+    for b in (0, 1):
+        for a in (1, 4):
+            receiver._on_cluster_updated(*_deliver(receiver, b, a, 10000))
+    assert len(receiver._tracked_states()) == 4
+    receiver.modes_changed(0, ["wifi_iq"] * 8, ["wifi"] * 8)
+    assert {(s.host, s.index) for s in receiver._tracked_states()} == {("second", 1), ("second", 4)}
+    receiver._on_cluster_updated(*_deliver(receiver, 0, 1, 20000, switch=1))
+    assert len(receiver._tracked_states()) == 2
+
+
 def test_reference_sequence_groups_reports_despite_uart_clock_offset():
     board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock(), subscribe=Mock(), unsubscribe=Mock())
     receiver = WiFiIQReceiver(connected_pool([board]))

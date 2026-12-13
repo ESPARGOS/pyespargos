@@ -5,6 +5,7 @@ from contextlib import ExitStack
 from copy import copy
 from espargos.calibration import Sensor, Calibration, CalibrationGroup, CalibrationState, SensorCorrection, fit_phase_delay, selected_receivers
 from dataclasses import dataclass, replace
+from functools import lru_cache
 import threading
 import time
 
@@ -357,18 +358,12 @@ def _token(packet):
     return (int(packet.clock_epoch) & 0xFFFFFFFF) << 32 | (int(packet.receiver_epoch) & 0xFFFFFFFF)
 
 
-_STATES = {}
 _SUBCARRIERS = np.arange(-26, 27) * 312500.0
 
 
-def _state(host, sensor_index, frequency, clock_epoch, receiver_epoch, generation, offset=0):
-    key = host, sensor_index, frequency, clock_epoch, receiver_epoch, generation, offset
-    state = _STATES.get(key)
-    if state is None:
-        if len(_STATES) > 4096:
-            _STATES.clear()
-        state = _STATES[key] = CalibrationState(Sensor(host, sensor_index), "wifi_iq", float(frequency + offset), 40e6 if offset else 20e6, int(clock_epoch), int(receiver_epoch), (("generation", int(generation)),))
-    return state
+@lru_cache(maxsize=4096)
+def _state(host, sensor_index, frequency, clock_epoch, receiver_epoch, generation, offset):
+    return CalibrationState(Sensor(host, sensor_index), "wifi_iq", float(frequency + offset), 40e6 if offset else 20e6, int(clock_epoch), int(receiver_epoch), (("generation", int(generation)),))
 
 
 class _PhaseCorrection:
@@ -502,7 +497,6 @@ class WiFiIQReceiver(ClusterAssembler):
         self._sessions = {}
         self._models = {}
         self._tracked = {}
-        self._tracked_key = {}
         self._hosts = tuple(b.host for b in self.boards)
         self._applied_settings = {}
         self._settings_lock = threading.Lock()
@@ -609,6 +603,12 @@ class WiFiIQReceiver(ClusterAssembler):
         if updated is not None:
             cluster = updated[2]
             frame = cluster.frame
+            # A partial packet updates only its reporting sensor. Rebuilding
+            # every sensor's calibration state for each arrival is quadratic.
+            if frame.rf_switch != 1:
+                state = _state(self._hosts[board_index], message.sensor_index, frame.frequency, p.clock_epoch, p.receiver_epoch, p.generation, frame.center_offset_hz)
+                if self._tracked.get(state.sensor) is not state:
+                    self._tracked = {**self._tracked, state.sensor: state}
             if len(cluster._contexts) > 1 and board_index not in cluster._clocked and frame.source_mac is not None and (frame.timing_window_us == 250 or frame.rf_switch == 1):
                 # A packet that several boards identified shows the offset between their timestamp counters.
                 cluster._clocked.add(board_index)
@@ -769,16 +769,6 @@ class WiFiIQReceiver(ClusterAssembler):
     def _on_cluster_updated(self, name, key, cluster):
         if self._stale(cluster):
             return True
-        if cluster.frame.rf_switch != 1:
-            # Track each sensor's current state for pool.calibrations.covers(), only when it changes.
-            changed = False
-            for b, (clock_epoch, generation, _, _) in cluster._contexts.items():
-                key = generation, clock_epoch, cluster.frame.frequency, cluster.epochs[b][cluster.completion[b]].tobytes(), cluster.completion[b].tobytes()
-                if self._tracked_key.get(b) != key:
-                    self._tracked_key[b] = key
-                    changed = True
-            if changed:
-                self._tracked = {**self._tracked, **cluster.states}
         cluster.window_shifts = cluster.timing.shifts(cluster.ring_positions, cluster._tokens, cluster._channel)
         self._try_callbacks(cluster, final=self._complete(cluster))
         return False
@@ -796,6 +786,8 @@ class WiFiIQReceiver(ClusterAssembler):
 
     def _invalidate_board(self, board_index):
         """Discard the phase correction when a board loses its clock reference or retunes."""
+        host = self._hosts[board_index]
+        self._tracked = {sensor: state for sensor, state in self._tracked.items() if sensor.host != host}
         if self._sessions.pop(board_index, None) is not None:
             self._owner.calibrations.forget(self._board_sensors(board_index), mode="wifi_iq")
         self._clear_cluster_cache("packets")
@@ -861,7 +853,6 @@ class WiFiIQReceiver(ClusterAssembler):
         store = self._owner.calibrations
         store.update(lambda current: current.rebind({c.state: moved(c.state) for g in current.groups if g.mode == "wifi_iq" for c in g.corrections if c.state.sensor in sensors and dict(c.state.settings).get("generation") == session.generation}))
         self._tracked = {sensor: (moved(state) if sensor in sensors and dict(state.settings).get("generation") == session.generation else state) for sensor, state in self._tracked.items()}
-        self._tracked_key.pop(board_index, None)
         session.generation = int(generation)
 
     def _calibrate(self, sensors, *, timeout=10):
