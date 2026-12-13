@@ -125,7 +125,7 @@ class _BoardSignalTransport:
         with self._signal_recovery_lock:
             self._signal_epoch_mismatch_streak = 0
 
-    def _signal_capture_rejected(self, reason):
+    def _signal_capture_rejected(self, reason, generation):
         """Recover fail-closed Signal state without accepting bad data.
 
         One mismatch can be a transient bank-boundary race and is safely
@@ -159,19 +159,9 @@ class _BoardSignalTransport:
 
         def recover():
             try:
-                if epoch_mismatch:
-                    self._logger.warning(
-                        "Signal source banks diverged for %d consecutive " "events; resetting the array-wide capture barrier",
-                        _SIGNAL_EPOCH_MISMATCH_RECOVERY_THRESHOLD,
-                    )
-                else:
-                    self._logger.warning("Signal event had an incomplete sensor set; resetting " "the array-wide capture barrier")
-                # Event validation stays on this host. Ask the controller only
-                # to perform the physical all-sensor boundary: hold BOOT low,
-                # broadcast a fresh generation, then release the shared net.
-                self._signal_try_rearm("dropped-event recovery")
-            except Exception as error:
-                self._logger.warning("automatic Signal recovery failed: %s", error)
+                context = "repeated source bank mismatches" if epoch_mismatch else "incomplete sensor set"
+                if self._signal_try_rearm(context, generation):
+                    self._logger.warning("Reset the Signal capture barrier after %s", context)
             finally:
                 with self._signal_recovery_lock:
                     self._signal_epoch_mismatch_streak = 0
@@ -183,24 +173,18 @@ class _BoardSignalTransport:
             daemon=True,
         ).start()
 
-    def _signal_try_rearm(self, context) -> bool:
-        """Config-checked, retried barrier rearm. True when the rearm was sent.
-
-        ``set_iq_control {"rearm_signal": true}`` is only valid while the
-        stored configuration is Signal mode. A mode change racing the recovery
-        thread must be a silent skip, not a one-shot failure that leaves a
-        genuinely wedged barrier stalled forever.
-        """
+    def _signal_try_rearm(self, context, generation, *, silent_since=None) -> bool:
+        """A delayed rejection or watchdog retry must not reset a new capture session."""
 
         for attempt in range(3):
             try:
                 config = iq_control.get_config(self.board)
                 trigger = config.get("trigger", {})
                 if trigger.get("mode") != "signal" or not trigger.get("antennas"):
-                    self._logger.info(
-                        "Signal rearm (%s) skipped: array no longer in Signal mode",
-                        context,
-                    )
+                    return False
+                if generation is not None and config.get("config_generation", generation) != generation:
+                    return False
+                if silent_since is not None and (self.last_chunk_at != silent_since or config.get("boot_line_high") or not config.get("boot_released")):
                     return False
                 iq_control.rearm_signal_capture(self.board)
                 return True
@@ -244,16 +228,19 @@ class _BoardSignalTransport:
                 # temporarily unreachable controller) more than every 2 s.
                 self._signal_recovery_not_before = time.monotonic() + 2.0
             try:
-                self._signal_watchdog_check(quiet)
+                self._signal_watchdog_check(stamp)
             finally:
                 with self._signal_recovery_lock:
                     self._signal_recovery_running = False
 
-    def _signal_watchdog_check(self, quiet):
+    def _signal_watchdog_check(self, stamp):
         try:
             config = iq_control.get_config(self.board)
         except Exception:
             return
+        if self.last_chunk_at != stamp:
+            return
+        quiet = time.monotonic() - stamp
         trigger = config.get("trigger", {})
         if trigger.get("mode") != "signal" or not trigger.get("antennas"):
             # No longer in Signal mode: disarm until Signal traffic returns.
@@ -271,18 +258,15 @@ class _BoardSignalTransport:
         # Signal mode, holdoff long expired, zero chunk traffic, and a sensor
         # holds the shared BOOT net low: the fail-closed barrier is wedged
         # (e.g. an ACK lost in transit, or a local capture fault). Reset it.
-        self._logger.warning(
-            "Signal capture pipeline silent for %.1f s with the BOOT net held " "low; resetting the array-wide capture barrier",
-            quiet,
-        )
-        self._signal_try_rearm("liveness watchdog")
-        self.last_chunk_at = time.monotonic()
+        if self._signal_try_rearm("liveness watchdog", config.get("config_generation"), silent_since=stamp):
+            self._logger.warning("Reset the Signal capture barrier after %.1f s with BOOT held low", quiet)
+            self.last_chunk_at = time.monotonic()
 
     def _signal_event_rejected(self, generation, capture_id, reason):
         """Internal assembler rejection hook: transport hygiene + recovery."""
         self.acknowledge(generation, capture_id, f"rejection ({reason})")
         if self.auto_maintenance:
-            self._signal_capture_rejected(reason)
+            self._signal_capture_rejected(reason, generation)
 
     def feed(self, cluster, receivers=None):
         """Validate one board-local chunk and retire completed captures."""

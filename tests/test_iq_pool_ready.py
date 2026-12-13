@@ -76,10 +76,10 @@ class IQPoolReadyTests(unittest.TestCase):
         rearmed = []
         pool.board.iq.rearm_signal_capture = lambda: rearmed.append(True)
         reason = "array source epoch mismatch in Signal event 12"
-        pool._signal_capture_rejected(reason)
-        pool._signal_capture_rejected(reason)
+        pool._signal_capture_rejected(reason, 12)
+        pool._signal_capture_rejected(reason, 12)
         self.assertFalse(called.is_set())
-        pool._signal_capture_rejected(reason)
+        pool._signal_capture_rejected(reason, 12)
         # The worker may still be completing its transport reset.
         for _ in range(100):
             if rearmed:
@@ -94,12 +94,25 @@ class IQPoolReadyTests(unittest.TestCase):
         called = threading.Event()
         pool.calibrate = called.set
         reason = "array source epoch mismatch in Signal event 20"
-        pool._signal_capture_rejected(reason)
-        pool._signal_capture_rejected(reason)
+        pool._signal_capture_rejected(reason, 12)
+        pool._signal_capture_rejected(reason, 12)
         pool._signal_capture_accepted()
-        pool._signal_capture_rejected(reason)
-        pool._signal_capture_rejected(reason)
+        pool._signal_capture_rejected(reason, 12)
+        pool._signal_capture_rejected(reason, 12)
         self.assertFalse(called.wait(0.02))
+
+    def test_recovery_skips_new_settings_and_resumed_traffic(self):
+        transport = self._recovery_pool()
+        config = transport.board.iq.get_config()
+        config.update(config_generation=13, boot_released=True, boot_line_high=False)
+        transport.board.iq.get_config = lambda: config
+        reset = threading.Event()
+        transport.board.iq.rearm_signal_capture = reset.set
+        self.assertFalse(transport._signal_try_rearm("old event", 12))
+        self.assertFalse(transport._signal_try_rearm("watchdog", 13, silent_since=transport.last_chunk_at - 10))
+        self.assertFalse(reset.is_set())
+        self.assertTrue(transport._signal_try_rearm("watchdog", 13, silent_since=transport.last_chunk_at))
+        self.assertTrue(reset.is_set())
 
     def test_incomplete_signal_event_resets_barrier_without_resync(self):
         pool = self._recovery_pool()
@@ -107,7 +120,7 @@ class IQPoolReadyTests(unittest.TestCase):
         reset = threading.Event()
         pool.calibrate = synced.set
         pool.board.iq.rearm_signal_capture = reset.set
-        pool._signal_capture_rejected("settled incomplete sensor set in Signal event 7, offset 0")
+        pool._signal_capture_rejected("settled incomplete sensor set in Signal event 7, offset 0", 12)
         self.assertTrue(reset.wait(1.0))
         self.assertFalse(synced.is_set())
 
@@ -115,7 +128,7 @@ class IQPoolReadyTests(unittest.TestCase):
         pool = self._recovery_pool()
         reset = threading.Event()
         pool.board.iq.rearm_signal_capture = reset.set
-        pool._signal_capture_rejected("Signal event 187 incomplete when event 188 completed")
+        pool._signal_capture_rejected("Signal event 187 incomplete when event 188 completed", 12)
         self.assertTrue(reset.wait(1.0))
 
 
