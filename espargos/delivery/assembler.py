@@ -285,24 +285,19 @@ class ClusterAssembler(ABC):
                 self._on_cluster_removed(cache_name, cluster_key, sensor_cluster)
 
     def _expire_cluster_caches(self) -> None:
-        with self._cluster_lock:
-            cache_names = tuple(self._cluster_caches)
-
-        cache_timeouts = {cache_name: timeout for cache_name in cache_names if (timeout := self._get_cluster_cache_timeout(cache_name)) is not None}
-        if not cache_timeouts:
-            return
-
-        # Only inspect expiring caches. In particular, retained calibration
-        # clusters can be numerous and must not be copied on every run() call.
         expired: list[tuple[str, Hashable, SensorCluster]] = []
         with self._cluster_lock:
-            for cache_name, timeout in cache_timeouts.items():
-                cache = self._cluster_caches.get(cache_name)
-                if not cache:
+            for name, cache in self._cluster_caches.items():
+                timeout = self._get_cluster_cache_timeout(name)
+                if timeout is None:
                     continue
-                expired_keys = [cluster_key for cluster_key, sensor_cluster in cache.items() if sensor_cluster.age > timeout]
-                for cluster_key in expired_keys:
-                    expired.append((cache_name, cluster_key, cache[cluster_key]))
+                # Clusters enter in creation order. A retained cluster moves
+                # to the end when its timeout restarts, so the first live
+                # entry also tells us that all subsequent entries are live.
+                for key, cluster in cache.items():
+                    if cluster.age <= timeout:
+                        break
+                    expired.append((name, key, cluster))
 
         # Notify outside the cluster lock: the hook may offer the cluster to
         # consumer callbacks, which are free to call back into the pool. Most
@@ -315,6 +310,7 @@ class ClusterAssembler(ABC):
                     cache = self._cluster_caches.get(cache_name)
                     if cache is not None and cache.get(cluster_key) is sensor_cluster:
                         sensor_cluster._restart_age()
+                        cache[cluster_key] = cache.pop(cluster_key)
             else:
                 self._remove_cluster_if_current(cache_name, cluster_key, sensor_cluster)
 
