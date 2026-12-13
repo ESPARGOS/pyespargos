@@ -69,6 +69,18 @@ class _WindowTiming:
         """Learn the origins of these sensors again from the next packet they share."""
         self._relearn = mask.copy()
 
+    def window_difference(self, first, second):
+        """Signed sample difference, if both ADC origins are known on the same clock."""
+        a, epoch_a, index_a = first
+        b, epoch_b, index_b = second
+        if index_a is None or index_b is None or self.groups[a] < 0 or self.groups[a] != self.groups[b]:
+            return None
+        if self.epochs[a] != epoch_a or self.epochs[b] != epoch_b:
+            return None
+        difference = (index_b - self.origins[b]) - (index_a - self.origins[a])
+        half = self.period // 2
+        return (difference + half) % self.period - half
+
     def compare_packet(self, first, second, *, learn=False, header_time_us=None):
         """Compare two training positions in the sensors' 16K-sample ADC rings."""
         if first[0] > second[0]:
@@ -246,13 +258,20 @@ class WiFiIQCluster(SensorCluster):
             self._contexts[board_index] = p.clock_epoch, p.generation, p.time_us + (start - p.end) / 20, boot
         if self.is_11b:
             if self._barker_reference is None:
-                self._barker_reference = p.barker
+                self._barker_reference = p.barker, (pos, _token(p), None if p.ring_start is None else p.ring_start + start)
             else:
-                alignment = p.barker.align(self._barker_reference)
+                reference, origin = self._barker_reference
+                alignment = p.barker.align(reference)
                 if alignment is None:
                     return False
                 offset, rotation = alignment
                 start += offset
+                # Short sign sequences can agree at the wrong symbol. A
+                # residual of half a symbol or more contradicts the ADC timing.
+                if p.ring_start is not None:
+                    error = self.timing.window_difference(origin, (pos, _token(p), p.ring_start + start))
+                    if error is not None and abs(error) >= 10:
+                        return False
                 channel = channel * rotation
         self._channel[pos] = channel
         if p.ring_start is not None:

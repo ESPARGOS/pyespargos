@@ -400,6 +400,34 @@ def test_barker_channel_and_symbols_from_recorded_cck_packet():
     assert not symbols["Pilots"]
 
 
+def test_barker_sign_match_must_agree_with_learned_adc_timing():
+    from espargos.packet_decoders import wifi
+
+    with np.load(FIXTURE.with_name("wifi_cck_iq.npz")) as fixture:
+        raw = fixture["native_rate7"]
+    decoded = wifi(raw)
+    board = SimpleNamespace(host="board", revision=EspargosOne(), wifi_iq=Mock(), subscribe=Mock(), unsubscribe=Mock())
+    rx = WiFiIQReceiver(connected_pool([board]))
+
+    def deliver(sensor, time, ring):
+        p = WiFiIQPacket(record(b"WFN2", time))
+        p.raw, p.phy, p.ring_start = raw, 1, ring
+        p.training, p.training_words, p.cfo = decoded["training_start"], decoded["training_words"], decoded["cfo_hz"]
+        result = rx._add_sensor_message(0, SensorMessage(1, sensor, p))
+        if result:
+            rx._on_cluster_updated(*result)
+        return result
+
+    # Learn the origins across a counter wrap. Even an exact SYNC sign
+    # match must not move one sensor's channel by a whole symbol.
+    deliver(0, 10000, 16380)
+    assert deliver(1, 10000, 12)[2].completion.sum() == 2
+    cluster = deliver(0, 20000, 100)[2]
+    deliver(1, 20000, 136)
+    assert cluster.completion.sum() == 1
+    assert deliver(1, 20000, 117)[2].completion.sum() == 2
+
+
 def test_rejoining_receiver_learns_a_new_ring_origin():
     from espargos.wifi.iq.receiver import _WindowTiming
 
