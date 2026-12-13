@@ -215,6 +215,10 @@ class ClusterAssembler(ABC):
                     updated_clusters[id(sensor_cluster)] = updated
 
             for cache_name, cluster_key, sensor_cluster in updated_clusters.values():
+                # A later report in the batch can invalidate earlier packets
+                # (for example after a receiver restart or settings change).
+                if not self._is_cached(cache_name, cluster_key, sensor_cluster):
+                    continue
                 if self._on_cluster_updated(cache_name, cluster_key, sensor_cluster):
                     self._remove_cluster_if_current(cache_name, cluster_key, sensor_cluster)
 
@@ -272,6 +276,10 @@ class ClusterAssembler(ABC):
             return None
         return cache_name, cluster_key, sensor_cluster
 
+    def _is_cached(self, cache_name, key, cluster):
+        with self._cluster_lock:
+            return self._cluster_caches[cache_name].get(key) is cluster
+
     def _remove_cluster_if_current(
         self,
         cache_name: str,
@@ -304,6 +312,8 @@ class ClusterAssembler(ABC):
         # clusters are then evicted. A subclass may retain the same object for
         # one fresh timeout interval when late transport repair must add to it.
         for cache_name, cluster_key, sensor_cluster in expired:
+            if not self._is_cached(cache_name, cluster_key, sensor_cluster):
+                continue
             retain = self._on_cluster_expired(cache_name, cluster_key, sensor_cluster)
             if retain:
                 with self._cluster_lock:

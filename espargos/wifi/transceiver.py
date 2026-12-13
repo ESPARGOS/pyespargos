@@ -309,13 +309,9 @@ class WiFiTransceiver(ClusterAssembler):
                     self._wifi_calibration_epochs[a] = epoch
             for a in affected:
                 self._association_last_timestamp_us.pop((self._owner.hosts.index(a.host), a.index), None)
-            cache = self._cluster_caches.get(_CACHE_OTA, {})
-            timestamp_clusters = [(key, cluster) for key, cluster in cache.items() if not retired.isdisjoint(cluster._clock_anchors)]
+        self._clear_cluster_cache(_CACHE_OTA, matching=lambda cluster: not retired.isdisjoint(cluster._clock_anchors))
         if invalidate_scoped:
             self._owner._forget_calibration(affected, mode="wifi")
-        # Removing directly from the cache would leave stale keys in the candidate index.
-        for key, cluster in timestamp_clusters:
-            self._remove_cluster_if_current(_CACHE_OTA, key, cluster)
         if had_calibration and warn:
             self._logger.warning("Timestamp-based frame association disabled: %s; run calibration again", reason)
 

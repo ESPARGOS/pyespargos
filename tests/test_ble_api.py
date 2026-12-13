@@ -324,6 +324,14 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(seen[-1].packet.generation, 4)
         self.assertEqual(seen[-1].completion.sum(), 1)
 
+    def test_settings_change_discards_pending_events_in_same_batch(self):
+        seen = []
+        self.receiver.measurements.subscribe(on_first=seen.append)
+        self.board.emit(0, generation=3)
+        self.board.emit(1, generation=4)
+        self.pool.run(0)
+        self.assertEqual([c.packet.generation for c in seen], [4])
+
     def test_leaving_ble_forgets_reported_receiver_states(self):
         self.board.emit(0)
         self.pool.run(0)
