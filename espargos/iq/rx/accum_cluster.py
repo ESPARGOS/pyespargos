@@ -181,12 +181,16 @@ class IQAccumCluster(SensorCluster):
 
     @property
     def coverage_consistent(self):
-        """Whether every sensor accumulated the same source chunks per lane."""
+        """Whether all expected sensors averaged the same nonempty set of source chunks per lane."""
 
         if not self.expected_sensors_present:
             return False
         expected = getattr(self, "expected", self.completion)
         flat_counts = self._counts[expected]
+        # Empty profiles can arrive from every receiver with matching
+        # hashes, but dividing by a zero count leaves the IQ undefined.
+        if not (flat_counts > 0).all():
+            return False
         flat_hashes = self._coverage_hashes[expected]
         return bool(np.all(flat_counts == flat_counts[0:1]) and np.all(flat_hashes == flat_hashes[0:1]))
 

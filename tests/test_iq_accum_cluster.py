@@ -67,6 +67,16 @@ def test_complete_cluster_requires_identical_coverage_across_sensors():
     assert not cluster.coverage_consistent
 
 
+def test_matching_empty_sections_do_not_produce_a_usable_average():
+    cluster = IQAccumCluster(_packet(0), [_Revision()])
+    for sensor_index in range(8):
+        for lane in range(2):
+            cluster.add_message(0, _message(sensor_index, _packet(lane, sensor_index, count=0)))
+    assert cluster.complete
+    assert not cluster.coverage_consistent
+    assert not cluster.input_coverage.any()
+
+
 def test_raw_and_accumulation_callbacks_do_not_block_each_other():
     pool = iq_receiver()
     pool._expected = np.ones((1, 2, 4), dtype=bool)
