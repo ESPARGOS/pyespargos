@@ -169,6 +169,22 @@ def test_prepared_table_is_resident_sparse_and_reusable(scene):
     assert p.period_samples == 160
 
 
+def test_check_repeating_sweep_reports_a_single_failed_sensor(scene):
+    tx, beam, _, _, b = scene
+    run = tx.prepare_steering([(160_000, {beam: Weights({})})]).start(passes=None)
+    run.check()
+    assert not run.finished
+    tx.boards[1].state["sensors"][b.index]["steer_error"] = 0x107
+    with pytest.raises(RuntimeError, match="right antenna 4: steering error"):
+        run.check()
+    tx.boards[1].state["muted"] = True
+    with pytest.raises(RuntimeError, match="right: IQ transmission was muted"):
+        run.check()
+    run.stop()
+    with pytest.raises(RuntimeError, match="closed"):
+        run.check()
+
+
 def test_interactive_update_leaves_other_beams_sweeping(scene):
     tx, scanning, tracking, _, _ = scene
     run = tx.prepare_steering([(160_000, {scanning: Weights({})})]).start(passes=None)

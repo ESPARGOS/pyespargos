@@ -110,6 +110,8 @@ requests cancellation across the participants and reports the failure.
 Pass ``at_sample=t`` to use a particular future sample.
 ``run.start_sample`` records the chosen start. ``run.wait()`` checks
 completion through the final dwell. The last weights stay in effect.
+For a repeating sweep, call ``run.check()`` periodically to check each
+sensor for playback errors while the sweep continues.
 ``run.stop()`` holds the last applied weights and leaves the table available
 for another start. Closing the pool shuts down its transmission.
 
