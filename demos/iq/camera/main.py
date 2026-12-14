@@ -676,7 +676,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
     def onAboutToQuit(self):
         if self._stop.is_set():
             return
-        # Capture management must not reconfigure the array while it returns to WiFi mode
+        # Stop capture management before closing the pool.
         self._stop.set()
         if self._manager.is_alive():
             self._manager.join()

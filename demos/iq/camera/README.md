@@ -20,7 +20,7 @@ rate, capture path and filter settings are available directly in RX.
 If a controller reboots, the camera restores its capture settings. If another
 client switches a board out of IQ mode, **Sync + Calibration** restores the
 last requested settings across the array. Press it to resume direction
-estimates in either case. Exiting the demo returns the sensors to WiFi mode.
+estimates in either case. Closing the camera leaves the array in its current mode.
 
 **App** controls beamforming, direction labels, the waterfall and the camera.
 The signal trigger threshold in **RX** controls when the hardware starts a capture.

@@ -40,3 +40,16 @@ def test_wifi_startup_with_mixed_firmware_generations():
     current.set_controller_mode.assert_called_once_with("wifi")
     pool.select.assert_called_once_with(boards=[sensor_only.host, current.host])
     pool.select.return_value.configure.assert_called_once_with(mode="wifi")
+
+
+def test_iq_shutdown_closes_pool_without_reconfiguring_the_array():
+    app = IQCaptureApplication.__new__(IQCaptureApplication)
+    app._iq_controllers = []
+    app.backlog = Mock()
+    app.engine = Mock()
+    app.pool = Mock(boards=[Mock(api_version=(6, 0))])
+    app.receiver = Mock()
+    app.onAboutToQuit()
+    app.pool.close.assert_called_once()
+    app.pool.configure.assert_not_called()
+    app.pool.boards[0].set_controller_mode.assert_not_called()

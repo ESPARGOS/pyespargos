@@ -9,7 +9,6 @@ QML. Capture settings use ``pool.configure(...)`` names and reference tones use
 
 import json
 import logging
-import signal
 import threading
 import time
 
@@ -434,19 +433,6 @@ class IQCaptureApplication(ESPARGOSIQApplication):
 
     SENSOR_MODE = "iq_rx"
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        # Ctrl+C must take the regular shutdown path, which returns the array
-        # to WiFi mode. Python only notices the signal while it executes, hence
-        # the idle timer.
-        # A Python signal can run inside a Qt video-frame callback. Calling
-        # quit() there synchronously emits aboutToQuit and can tear down the
-        # camera while its FFmpeg socket notifier is still delivering a frame.
-        signal.signal(signal.SIGINT, lambda *_: PyQt6.QtCore.QMetaObject.invokeMethod(self, "quit", PyQt6.QtCore.Qt.ConnectionType.QueuedConnection))
-        self._interrupt_timer = PyQt6.QtCore.QTimer(self)
-        self._interrupt_timer.timeout.connect(lambda: None)
-        self._interrupt_timer.start(200)
-
     def _create_receiver(self, owner) -> IQReceiver:
         self.request_mode(owner)
         return owner.iq_rx
@@ -484,10 +470,4 @@ class IQCaptureApplication(ESPARGOSIQApplication):
             # application teardown stops the transport, but IQ applications
             # also own a separate cluster-processing worker.
             self.pool.stop_processing()
-            # Hand the array back to WiFi/CSI mode on exit (the firmware
-            # force-disables a running reference tone on that transition).
-            try:
-                self.restore_wifi(self.pool)
-            except Exception as error:
-                self.logger.warning("Could not restore WiFi mode: %s", error)
         super().onAboutToQuit()

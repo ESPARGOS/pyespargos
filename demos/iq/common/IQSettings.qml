@@ -12,7 +12,7 @@ import QtQuick.Layouts
  * (ADC decimation), analog RX filter bandwidth, RF switch, gain and trigger
  * configuration (Interval / Accumulate / Signal, including holdoff), plus the time-sync
  * and phase-calibration actions. Mode handling is not exposed: the
- * application enters IQ mode at startup and restores WiFi/CSI mode on exit.
+ * application selects IQ mode at startup and leaves the mode unchanged on exit.
  *
  * The controller is the source of truth: values are loaded from it on
  * completion and every change is pushed immediately. Settings use the names

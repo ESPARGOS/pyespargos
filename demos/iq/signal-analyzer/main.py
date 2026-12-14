@@ -615,7 +615,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
 
     def onAboutToQuit(self):
         self.render_running = False
-        super().onAboutToQuit()  # IQCaptureApplication restores WiFi mode
+        super().onAboutToQuit()
 
     # ---- entry point ----
 
