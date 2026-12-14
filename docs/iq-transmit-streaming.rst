@@ -102,18 +102,18 @@ to convert your audio to complex samples at the Raw IQ input rate. Send the
 Stream a file from the command line
 -----------------------------------
 
-On the **IQ Transmission** page of the controller's web interface, turn on
-**TX Streaming**. This adds a separate beam and selects 16 MSa/s playback
-automatically. Set its amplitude and initial direction there. For beamforming,
-calibrate the transmitting sensors if they are not already aligned.
-On **TX Streaming**, select **Raw IQ** and **8 kSa/s** for the test file above.
-Run the client on the host computer::
+The command-line client sends data to an existing stream beam. For the
+file above, configure the beam for raw IQ at 8 kSa/s and set the playback
+rate to 16 MSa/s. The next example shows how to configure and calibrate
+the beam in Python.
+
+To send the file to a prepared beam, run::
 
    python -m espargos.iq.tx 192.168.1.2 --file samples.cs8
 
-The client uses the prepared beam and current modulation settings. It reads
-standard input if you omit ``--file``. UDP is the default transport. For a
-multi-board beam, pass the controller addresses as separate arguments.
+The client reads standard input if you omit ``--file``. UDP is the default
+transport. For a multi-board beam, pass the controller addresses as
+separate arguments.
 
 Stream a file from Python
 -------------------------

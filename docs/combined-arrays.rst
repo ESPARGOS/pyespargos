@@ -96,6 +96,8 @@ then **Reference signal settings**, and select the source for each board:
    The reference role must match the wiring. A slave without a clock on
    SYNC IN cannot boot its sensors. Leave standalone boards on **Internal**.
 
+.. _reference-policy-setup:
+
 Set the reference policy to Manual
 ----------------------------------
 

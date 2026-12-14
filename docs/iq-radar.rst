@@ -11,8 +11,7 @@ IQ radar
 
    **Authorization to transmit is required.**
 
-   Enable transmit authorization in the settings of the controller's web interface
-   only after
+   Enable :term:`transmit authorization` on each board only after
    confirming that you are legally permitted to transmit with the selected
    frequency, bandwidth, power and antenna configuration. IQ transmission is
    experimental and can produce high EIRP. Use this feature at your own risk.

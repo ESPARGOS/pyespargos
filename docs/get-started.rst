@@ -3,8 +3,8 @@ Getting started
 
 ESPARGOS One is a 2.4 GHz array with eight antennas. Each antenna has a
 radio called a sensor. The controller connects the sensors to your
-computer. You can open its IP address in a browser to configure the
-array, or connect to the same address from Python with *pyespargos*.
+computer. Use the controller’s IP address to connect to the array from
+Python.
 
 Follow the `installation instructions <https://github.com/ESPARGOS/pyespargos#user-content-installation>`_
 for your operating system. Use your controller's address in place of

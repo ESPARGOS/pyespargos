@@ -321,14 +321,9 @@ In contrast, ``offset_chunks`` shifts the entire accumulation window.
 The vector must fit within its period and the window must contain a whole
 number of periods. Set both fields to zero to return to consecutive vectors.
 
-On the IQ reception page, select **Edit schedule** to adjust the timing.
-Each green block represents one continuous vector. For example, a two-chunk
-vector contains 512 samples. Adding these vectors sample by sample gives a
-single 512-sample result. Gray marks samples skipped within a repetition.
-Orange marks dead time between captures. The stream carries the sums in blue.
-For batched accumulation,
-select **Auto** to let the sensors set the batch period. Select **Apply schedule**
-to update the array.
+With ``vector_chunks=2``, each vector contains 512 consecutive samples.
+The sensor adds corresponding samples across repetitions and returns one
+512-sample result per window.
 
 The controller and sensors must both support these settings. Older sensors
 ignore the selection even when the controller accepts it.

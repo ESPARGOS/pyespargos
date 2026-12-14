@@ -21,10 +21,9 @@ to the board's reference network (``"reference"``) or to nothing
 for the electrical details of the antenna and its feeds.
 
 The **controller** is the ninth radio on the board. It connects the
-sensors to your computer over Ethernet or USB and serves the web
-interface. It also generates the **reference**, a signal that reaches all
-sensors over paths of known length. Calibration measures how each sensor
-receives this reference.
+sensors to your computer over Ethernet or USB. It also generates the
+**reference**, a signal that reaches all sensors over paths of known
+length. Calibration measures how each sensor receives this reference.
 
 The sensors of one board share a clock, so their measurements can be
 compared in phase. Several boards can share a clock too, see
@@ -205,8 +204,8 @@ Glossary
       One antenna with its radio. A board has eight, with indices 0–7.
 
    Transmit authorization
-      A setting in the controller's web interface that permits the board
-      to transmit.
+      Permission to transmit from a board. Check it with
+      ``board.transmit_authorized``.
 
    TX–RX link
       A measurement in which a transmitter sends to a receiver over a path

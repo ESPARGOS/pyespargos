@@ -95,10 +95,9 @@ boards side by side in the same layout. In a layout file, the top-level
 The board that supplies the clock
 ---------------------------------
 
-Each controller has a reference-source setting, which you choose in the
-Settings of its web interface. When the pool opens, it reads that setting.
-A standalone board can use **Internal** or **Master**. In a group with
-several controllers, one must be set to **Master** and the others to
+When you open a pool, pyespargos reads the clock source configured on
+each controller. A standalone board can use **Internal** or **Master**.
+In a group with several controllers, set one to **Master** and the rest to
 **Slave**. A slave can report its setting, but it cannot tell which
 master its cable leads to. This is why you describe the groups yourself
 and can usually let pyespargos identify the master.

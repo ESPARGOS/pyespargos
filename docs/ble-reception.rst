@@ -67,14 +67,10 @@ transmission across sensors.
 Find nearby advertisers
 -----------------------
 
-In the controller's web interface, select array mode **BLE** and open
-**Bluetooth LE**. Select **LE 1M / Coded** and one of the primary
-advertising channels (37, 38 or 39). Use an antenna feed for over-the-air
-packets.
-
-Leave the sample rate on Auto to start. It uses 4 MSa/s for
-**LE 1M / Coded** and 8 MSa/s for **LE 2M**. This Python example listens
-on channel 37 and prints the address and name of each advertiser it sees.
+BLE devices advertise on channels 37, 38 and 39. This example listens on
+channel 37 and prints the address and name of each advertiser it sees.
+With ``decimation=0``, the receiver chooses the sample rate automatically.
+It uses 4 MSa/s for LE 1M and Coded PHYs and 8 MSa/s for LE 2M.
 
 .. code-block:: python
 

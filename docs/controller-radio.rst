@@ -28,17 +28,9 @@ The reference policy
 --------------------
 
 Each board has a saved reference policy for WiFi and one for Bluetooth LE.
-It says who switches the controller's reference packets on and off. Always
-set it to **Manual**, on every board. You find it in the web interface
-under **Settings**, in **WiFi settings** and in **Bluetooth LE settings**,
-as **Reference Generation**.
-
-.. figure:: _static/web-reference-policy.png
-   :alt: Reference Generation set to Manual in the WiFi settings
-   :align: center
-   :width: 600
-
-   **Manual** reference generation in the WiFi settings.
+This policy determines whether ``pool.calibrate()`` can switch the reference
+packets on and off. Choose **Manual** on each board. For setup instructions,
+see :ref:`reference-policy-setup`.
 
 * **Manual** leaves the generator to whoever controls the board. During a
   measurement ``calibrate()`` tunes it, switches it on, and afterwards puts
@@ -47,9 +39,6 @@ as **Reference Generation**.
   They still work and are deprecated. ``calibrate()`` logs a warning when a
   board uses one of them.
 * **Never** keeps the generator off, and ``calibrate()`` raises an error.
-
-Controllers older than API 6.3 have no **Manual** policy. Update their
-firmware on the **Update** page of the web interface.
 
 ``calibrate()`` never changes the policy. When the policy prevents a
 measurement, the error names the board and the setting to change. With

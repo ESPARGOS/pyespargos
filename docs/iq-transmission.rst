@@ -267,8 +267,7 @@ reflections because it uses the measured channel.
 
 The array calculates steering phases at the radio's center frequency. Away from
 boresight, a tone offset from that frequency points at a slightly different
-angle. This shift is called beam squint. In the web interface, enable **Beam
-squint compensation** to apply a delay to the waveform at each sensor.
+angle. This shift is called beam squint.
 
 If the direction changes as part of the transmission, use :doc:`iq-beam-steering`.
 For example, a sensor can sweep the same tone through a list of angles, or

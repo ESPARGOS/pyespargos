@@ -32,8 +32,9 @@ Receivers are then ready for direction finding, and transmitters for
 beamforming. Calibrate again after changing the configuration, see
 :ref:`calibration-validity` for the changes that require it.
 
-Calibration needs the reference policy of every board set to **Manual**.
-You set it once in the web interface, see :ref:`reference-policy`.
+For WiFi and BLE calibration, set each board’s :ref:`reference policy
+<reference-policy>` to **Manual** so that ``pool.calibrate()`` can control
+the reference signal.
 
 For a wired kit, create the pool with
 ``Pool.from_config("config/aperture-kit-8x4.yml")`` so that calibration can
@@ -173,8 +174,7 @@ with the states of the sensors and absolute RF frequencies.
 IQ tuning accepts 2310–2640 MHz. Near the edges, individual sensors can lose
 frequency lock even when the reference signal is strong. If several attempts
 fail at the same sensor, try a center frequency closer to the 2.4 GHz WiFi
-band. Python does not import calibration from the
-web interface. See :doc:`iq-reception` for capture and trigger setup.
+band. See :doc:`iq-reception` for capture and trigger setup.
 
 For IQ transmission, we first configure sensor modes and source waveforms.
 ``pool.calibrate()`` then also calibrates the transmitters. It measures them
@@ -193,8 +193,6 @@ measurements. TX calibration applies the corrections on the sensors, so do
 not apply them again to uploaded waveforms. Within each clock group, transmitters need a common
 frequency and replay length. On an aperture kit with an amplifying splitter,
 use reciprocity. The amplifier only passes the reference in one direction.
-Calibrate multi-board transmitters from Python. The web interface supports
-TX calibration on standalone arrays.
 
 When calibrated transmitters and receivers share a clock group,
 ``pool.calibrate()`` also measures the delay between them, which a radar
