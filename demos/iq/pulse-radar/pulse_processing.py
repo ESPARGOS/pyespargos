@@ -1,0 +1,264 @@
+"""Pulse compression and coherent integration."""
+
+import numpy as np
+from scipy import fft
+from scipy.signal.windows import tukey
+
+from espargos.algorithms.beamforming import steering_vector
+from espargos.iq.tx.waveforms import IQSamples, LFM
+from demos.iq.radar.processing import COUNTER_MODULUS, DOPPLER_OVERSAMPLING, RATE, SAMPLES, RadarProcessor
+
+
+def panel_halves(positions):
+    """Use physical aperture rows, independent of board order and rotation."""
+    y = positions[:, 1]
+    if not np.isfinite(positions).all() or np.any(y == 0):
+        raise ValueError("Pulse radar needs a panel split between two rows")
+    top, bottom = np.flatnonzero(y > 0), np.flatnonzero(y < 0)
+    if not len(top) or len(top) != len(bottom):
+        raise ValueError("Pulse radar needs equally populated upper and lower halves")
+    return top, bottom
+
+
+class PulseProcessor(RadarProcessor):
+    pulse = True
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.blank_samples:
+            # At the far end of the period only the leading part of an
+            # echo survives. Normalize by the remaining filter norm so
+            # the noise level stays comparable across range bins.
+            taps = fft.fft(self.delay_matrix.T * self.matched, axis=1)[:, self.blank_samples :]
+            taps -= taps.mean(axis=1, keepdims=True)
+            norm = np.linalg.norm(taps, axis=1)
+            # Limit gain to 12 dB as the observable energy vanishes.
+            self.range_matrices[0][:] *= norm.max() / np.maximum(norm, 0.25 * norm.max())
+
+    def _setup_aperture(self, positions, sample_rate):
+        self.tx_indices, self.rx_indices = panel_halves(positions)
+        # Keep pulse duty cycle and recovery time in RX samples constant.
+        # The transmitter always replays at 80 MSa/s for kit calibration.
+        length = self.pulse_samples * self.sampling.sample_step
+        edge = self.sampling.sweep_hz / 2
+        chirp = LFM(-edge, edge, duration_s=length / RATE).synthesize(samples=self.tx_samples)
+        # Smooth both edges to reduce out-of-band energy.
+        chirp[:length] *= tukey(length + 2, 0.5)[1:-1]
+        self.waveforms = [IQSamples(chirp)]
+        self.virtual_positions = positions[self.rx_indices].copy()
+        self.virtual_positions[:, 1] = 0
+
+    def _setup_filter(self):
+        # Keep most pulses at full weight for weak echoes while softening
+        # the edges of the coherent integration interval.
+        self.slow_window = tukey(self.history, 0.35)
+        self.doppler_phases = np.exp(-2j * np.pi * np.arange(self.doppler_bins) / self.doppler_bins).astype(np.complex64)
+        self.masks = (abs(self.offsets[None]) <= 0.75 * self.sampling.sweep_hz) & (self.offsets[None] != 0)
+        pilot = self.pilots[0] * self.masks[0]
+        self.matched = pilot.conj() / np.vdot(pilot, pilot).real
+
+    _mask_response = None
+
+    def _listening_mask(self, correction):
+        # Calibration gives each RX its own delay. The capture callback
+        # and matched filter must exclude the same raw ADC samples.
+        if correction is not self._mask_response:
+            response = np.broadcast_to(correction, (self.receiver_count, SAMPLES))
+            advance = np.argmax(abs(fft.ifft(response, axis=-1)), axis=-1)
+            phase = (np.arange(SAMPLES) + advance[:, None]) % SAMPLES
+            self._listen = phase >= self.blank_samples
+            self._mask_response = correction
+        return self._listen
+
+    def listening_peak(self, iq, correction):
+        # Gain-phase correction rotates I and Q. Magnitude gives a
+        # conservative bound on either ADC rail and retains DC overload.
+        return float(np.max(abs(iq), where=self._listening_mask(correction), initial=0))
+
+    def channels(self, iq, correction):
+        if self.blank_samples:
+            # Remove the DC offset before the FFT. A hard edge on a
+            # drifting offset looks like an echo near the end of the gate.
+            listen = self._listening_mask(correction)
+            dc = iq.sum(axis=-1, keepdims=True, where=listen) / (SAMPLES - self.blank_samples)
+            iq = np.where(listen, iq - dc, 0)
+        spectrum = fft.fft(iq, axis=-1) * correction
+        return (spectrum * self.matched).astype(np.complex64)
+
+    def capture_window(self, zero_doppler_filter=True):
+        window = super().capture_window()
+        if window is None:
+            return None
+        valid, bands = window
+        return valid, bands[0], zero_doppler_filter
+
+    def background_power(self, range_doppler):
+        # Recovery noise and the truncated final echoes vary with range.
+        # Estimate each row from independent Doppler bins. Never boost a
+        # row below the common noise floor, especially at the blind edges.
+        rows = np.median(range_doppler[:, ::DOPPLER_OVERSAMPLING], axis=1)
+        floor = max(float(np.median(rows[self.ranges >= self.blind_range])), 1e-20)
+        return np.maximum(rows, floor)[:, None]
+
+    def _profiles(self, valid, tones, zero_doppler_filter):
+        """Integrate one direction or a stack of individual receiver histories."""
+        weight = self.slow_window * valid
+        weight /= weight.sum()
+        if zero_doppler_filter:
+            stationary = np.einsum("t,...tf->...f", weight, tones)
+            tones = (tones - stationary[..., None, :]).astype(np.complex64)
+        profiles = tones @ self.range_matrices[0]
+        profiles *= weight[:, None]
+        return profiles
+
+    def _doppler(self, profiles):
+        power = abs(fft.fft(np.ascontiguousarray(profiles.T), n=self.doppler_bins, axis=-1)) ** 2
+        power[self.ranges < self.blind_range] = 0
+        return power
+
+    def _window_maps(self, valid, tones, zero_doppler_filter):
+        profiles = self._profiles(valid, tones, zero_doppler_filter)
+        # Sum coherently at boresight before the Doppler FFT. For each
+        # range estimate azimuth at the strongest velocity in this beam.
+        # This avoids maximizing over unrelated noise at every angle.
+        rd = self._doppler(profiles.mean(axis=0))
+        peaks = rd.argmax(axis=1)
+        phases = self.doppler_phases[np.outer(np.arange(self.history), peaks) % self.doppler_bins]
+        paths = np.einsum("ptr,tr->pr", profiles, phases)
+        columns = np.zeros((len(self.ranges), self.aperture_shape[1]), np.complex64)
+        np.add.at(columns.T, self.aperture_x, paths / self.receiver_count)
+        ra = abs(fft.fft(columns, n=len(self.angles), axis=1)) ** 2
+        ra[self.ranges < self.blind_range] = 0
+        return np.fft.fftshift(rd, axes=1), np.fft.fftshift(ra, axes=1)
+
+
+class AzimuthSweep:
+    """One coherent burst per direction, timed entirely by the array clock."""
+
+    def __init__(self, processor, step, limit=60):
+        self.p = p = processor
+        self.angles = np.arange(-limit, limit + 1, step)
+        self.weights = steering_vector(p.virtual_positions, p.frequency, np.sin(np.deg2rad(self.angles)), 0).T.astype(np.complex64)
+        self.weights /= p.receiver_count
+        # A TX replay spans one RX chunk, even when the sample rates differ.
+        # A replay can now span several RX chunks. Steering timestamps
+        # stay on the DAC clock irrespective of the repetition period.
+        self.chunk_samples = SAMPLES * p.sampling.sample_step
+        self.window_samples = p.interval_chunks * self.chunk_samples
+        self.dwell_samples = (p.history + 2) * self.window_samples
+        self.burst = np.zeros((p.history, p.masks[0].sum()), np.complex64)
+        self.valid = np.zeros(p.history, bool)
+        self.empty = np.full((len(p.ranges), p.doppler_bins), -200.0, np.float32)
+        self.doppler = (self.empty,) * len(self.angles)
+        # The polar plot samples uniform sin(azimuth). Paint only the
+        # measured sector and keep each bin centred on its actual pointing.
+        azimuth = np.rad2deg(np.arcsin(np.arange(-256, 256) / 256))
+        self.sector = abs(azimuth) <= limit
+        position = (azimuth[self.sector] + limit) / step
+        self.left = np.floor(position).astype(int)
+        self.right = np.minimum(self.left + 1, len(self.angles) - 1)
+        self.fraction = (position - self.left).astype(np.float32)
+        self.peaks = np.full((len(self.angles), len(p.ranges)), -200.0, np.float32)
+        self.polar = np.full((len(p.ranges), len(azimuth)), -200.0, np.float32)
+        self.number = -1
+        self.angle = None
+        self.filter_enabled = None
+
+    def start(self, sample):
+        self.start_sample = sample
+        self.chunk = sample // self.chunk_samples
+
+    def push(self, index, channels, zero_doppler_filter):
+        # Extend the 32-bit accumulation counter near the last known
+        # position. Packet arrival order cannot advance the scan cursor.
+        half = COUNTER_MODULUS // 2
+        chunk = self.chunk + ((index - self.chunk + half) % COUNTER_MODULUS - half)
+        self.chunk = max(self.chunk, chunk)
+        elapsed = chunk * self.chunk_samples - self.start_sample
+        # The TX start need not align with an accumulation boundary.
+        # Leave at least half a window on both sides of each switch.
+        number, offset = divmod(elapsed - self.window_samples // 2, self.dwell_samples)
+        if number < 0 or number < self.number:
+            return None
+        result = None
+        if self.filter_enabled != zero_doppler_filter:
+            self.doppler = (self.empty,) * len(self.angles)
+            self.peaks.fill(-200)
+            self.filter_enabled = zero_doppler_filter
+        if number != self.number:
+            if self.number >= 0:
+                result = self._finish(number)
+            self.number = number
+            self.valid.fill(False)
+        slot = offset // self.window_samples
+        if slot < self.p.history:
+            self.burst[slot] = self.weights[number % len(self.angles)] @ channels[:, self.p.masks[0]]
+            self.valid[slot] = True
+        return result
+
+    def _finish(self, next_number):
+        p = self.p
+        beam = self.number % len(self.angles)
+        skipped = next_number - self.number - 1
+        p.missing += p.history * (1 + skipped) - int(self.valid.sum())
+        # Replace one map at a time. The GUI can safely inspect the
+        # previous tuple while the next burst is being processed.
+        maps = list(self.doppler)
+        if self.valid.mean() >= 0.8 and skipped < len(maps):
+            profiles = p._profiles(self.valid, self.burst, self.filter_enabled)
+            power = np.fft.fftshift(p._doppler(profiles), axes=1)
+            reference = p.background_power(power)
+            maps[beam] = 10 * np.log10(np.maximum(power[:, ::-1] / reference, 1e-20))
+            self.angle = int(self.angles[beam])
+        else:
+            maps[beam] = self.empty
+            self.angle = None
+
+        # Erase skipped pointings instead of leaving old echoes.
+        for n in range(self.number, min(next_number, self.number + len(maps))):
+            i = n % len(maps)
+            if i != beam:
+                maps[i] = self.empty
+            self.peaks[i] = maps[i].max(axis=1)
+
+        # Smooth only the displayed profile between two measured directions.
+        # Leave missing sectors dark and keep the cursor on actual data.
+        left, right = self.peaks[self.left], self.peaks[self.right]
+        fraction = self.fraction[:, None]
+        blend = left + fraction * (right - left)
+        nearest = np.where(fraction < 0.5, left, right)
+        self.polar[:, self.sector] = np.where((left > -200) & (right > -200), blend, nearest).T
+
+        rd = self.empty.copy()
+        for values in maps:
+            if values is not self.empty:
+                np.maximum(rd, values, out=rd)
+        self.doppler = tuple(maps)
+        return rd, self.polar
+
+    def inspect(self, polar, distance, coordinate, velocity_width=0):
+        """Look up the third coordinate of a point in either projection."""
+        p = self.p
+        if not p.blind_range <= distance <= p.ranges[-1]:
+            return {}
+        maps = self.doppler
+        r = round(distance / p.ranges[-1] * (len(p.ranges) - 1))
+        velocities = p.velocities[::-1]
+        if polar:
+            if abs(coordinate) > self.angles[-1]:
+                return {}
+            beam = np.argmin(abs(self.angles - coordinate))
+            d = maps[beam][r].argmax()
+        else:
+            # Match the shader when several velocity bins share one pixel.
+            lo, hi = np.searchsorted(velocities, [coordinate - velocity_width / 2, coordinate + velocity_width / 2])
+            if hi <= lo:
+                lo = np.argmin(abs(velocities - coordinate))
+                hi = lo + 1
+            powers = np.stack([values[r, lo:hi] for values in maps])
+            beam, offset = np.unravel_index(powers.argmax(), powers.shape)
+            d = lo + offset
+        level = maps[beam][r, d]
+        if level <= -200:
+            return {}
+        return dict(distance=float(p.ranges[r]), velocity=float(velocities[d]), angle=int(self.angles[beam]), level=float(level))

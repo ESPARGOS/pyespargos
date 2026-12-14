@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+import pathlib
+import sys
+import time
+
+import numpy as np
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from demos.iq.radar.application import RadarApplication, run
+from demos.iq.radar.processing import PULSE_RATES, PULSE_SAMPLES, RATE, Sampling
+from PyQt6 import QtCore
+from espargos.steering import Bartlett, Beamspace
+from pulse_processing import AzimuthSweep, PulseProcessor
+
+
+class PulseRadar(RadarApplication):
+    processor_type = PulseProcessor
+    supported_rates = PULSE_RATES
+    # Leave margin for drift and peaks hidden by coherent averaging.
+    GAIN_TARGET_DBFS = -4.0
+    DEFAULT_CONFIG = dict(
+        RadarApplication.DEFAULT_CONFIG,
+        sample_rate=40.0,
+        amplitude=0.12,
+        automatic_gain=False,
+        rx_gain=50,
+        tx_gain_a=3,
+        tx_gain_b=1,
+        pulse_samples=PULSE_SAMPLES,
+        pulse_period_chunks=2,
+        blank_samples=-1,
+        sweep_step=0,
+        sweep_limit=60,
+        sweep_integration_time=0.2,
+        integration_time=2.0,
+        ceiling_db=18.0,
+        linear_scale=False,
+        zero_doppler_filter=True,
+    )
+    SWEEP_SETTINGS = ("sweep_step", "sweep_limit", "sweep_integration_time")
+    RADAR_SETTINGS = RadarApplication.RADAR_SETTINGS + ("tx_gain_a", "tx_gain_b", "blank_samples", "pulse_samples", "pulse_period_chunks") + SWEEP_SETTINGS
+    RECALIBRATION_SETTINGS = RadarApplication.RECALIBRATION_SETTINGS + ("pulse_period_chunks",)
+    PROCESSING_SETTINGS = RadarApplication.PROCESSING_SETTINGS + ("pulse_samples",) + SWEEP_SETTINGS
+    _run = None
+    _sweep = None
+
+    @classmethod
+    def validate_config(cls, config):
+        super().validate_config(config)
+        period = config["pulse_period_chunks"]
+        if isinstance(period, bool) or period not in (1, 2, 4):
+            raise ValueError("app.pulse_period_chunks must be 1, 2 or 4")
+        if not isinstance(config["zero_doppler_filter"], bool):
+            raise ValueError("app.zero_doppler_filter must be a boolean")
+
+        step = config["sweep_step"]
+        if isinstance(step, bool) or step not in (0, 5, 10, 20):
+            raise ValueError("app.sweep_step must be 0 (fixed), 5, 10 or 20 degrees")
+        if config["sweep_limit"] not in (20, 40, 60):
+            raise ValueError("app.sweep_limit must be 20, 40 or 60 degrees")
+        minimum = 8 * Sampling(config["sample_rate"] * 1e6, True).dt
+        seconds = config["sweep_integration_time"]
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not minimum <= seconds <= 4:
+            raise ValueError(f"app.sweep_integration_time must be between {minimum:.7f} seconds (8 windows) and 4 seconds")
+
+    @property
+    def _history(self):
+        if self._settings["sweep_step"]:
+            return self._sampling.history(self._settings["sweep_integration_time"])
+        return super()._history
+
+    def _make_processor(self):
+        p = super()._make_processor()
+        if self.sweepStep:
+            p.beamspace_period = 2.0
+        return p
+
+    def _use_calibration(self, calibration):
+        super()._use_calibration(calibration)
+        if self._settings["pulse_period_chunks"] == 1:
+            return
+        # The receiver discards the next chunk. Correcting a late pulse in
+        # software alone would lose the end of the range profile. Advance
+        # all transmitters together and retain only the residual RX delay.
+        advance = round(np.mean(list(self._tx_rx_delays.values())) * RATE)
+        (beam,) = self._pool.iq_tx.signals
+        delays = dict.fromkeys(self._tx_antennas, -advance)
+        if beam.delay_samples != delays:
+            beam.delay_samples = delays
+        self._correction *= np.exp(-2j * np.pi * self._processor.offsets * advance / RATE)
+
+    def _start_sweep(self):
+        if not self.sweepStep or not self._capturing:
+            return
+        tx = self._pool.iq_tx
+        (beam,) = tx.signals
+        sweep = AzimuthSweep(self._processor, self.sweepStep, self.sweepLimit)
+        program = tx.prepare_steering((sweep.dwell_samples, {beam: Bartlett(Beamspace.from_angles(angle))}) for angle in sweep.angles)
+        self._run = program.start(passes=None)
+        sweep.start(self._run.start_sample)
+        self._sweep = sweep
+        self._next_check = time.monotonic() + 2
+
+    def _stop_sweep(self):
+        if self._run is not None:
+            self._run.stop()
+            self._run = self._sweep = None
+
+    def _set_running(self, running):
+        if not running:
+            self._stop_sweep()
+        super()._set_running(running)
+        if running:
+            self._start_sweep()
+
+    def _update_live_settings(self, config):
+        self._stop_sweep()
+        if self.sweepStep and not config["sweep_step"]:
+            # Stopping a table holds the last weights. Restore boresight
+            # before accepting another fixed-beam accumulation.
+            tx = self._pool.iq_tx
+            (beam,) = tx.signals
+            tx.steer({beam: Bartlett(Beamspace.from_angles(0))}).wait()
+            self._capture_boundary()
+        super()._update_live_settings(config)
+        self._start_sweep()
+
+    def _close_radar(self):
+        # The pool mutes TX before cancelling its steering programs.
+        # Let it handle both, including when a sensor has stopped answering.
+        try:
+            super()._close_radar()
+        finally:
+            self._run = self._sweep = None
+
+    def _next_frame(self, timeout=1):
+        # A TX fault may leave RX running or interrupt it. Check the
+        # autonomous program even while waiting for the next capture.
+        if self._run is not None and time.monotonic() >= self._next_check:
+            self._run.check()
+            self._next_check = time.monotonic() + 2
+        return super()._next_frame(timeout)
+
+    def _process_frame(self, index, channels):
+        if self._sweep is not None:
+            return self._sweep.push(index, channels, self._requested_settings["zero_doppler_filter"])
+        return super()._process_frame(index, channels)
+
+    @QtCore.pyqtSlot(bool, float, float, float, result="QVariantMap")
+    def inspectEcho(self, polar, distance, coordinate, velocity_width):
+        sweep = self._sweep
+        return sweep.inspect(polar, distance, coordinate, velocity_width) if sweep is not None else {}
+
+    def _plot_window(self):
+        return self._processor.capture_window(self._requested_settings["zero_doppler_filter"])
+
+
+if __name__ == "__main__":
+    run(PulseRadar)
