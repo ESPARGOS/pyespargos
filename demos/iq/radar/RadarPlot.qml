@@ -7,6 +7,15 @@ Rectangle {
     radius: 6
     property string title
     property string textureName
+    property var echo
+    readonly property real velocityPerPixel: (maximum - minimum) / (cursor.width * Screen.devicePixelRatio)
+    readonly property var probe: {
+        if (!cursor.containsMouse || !cursor.enabled)
+            return null
+        const pixel = Math.floor(cursor.mouseX * Screen.devicePixelRatio)
+        return Qt.point((1 - cursor.mouseY / cursor.height) * rangeMaximum,
+                        minimum + (pixel + 0.5) * velocityPerPixel)
+    }
     property string axisLabel
     property real minimum: -70
     property real maximum: 70
@@ -53,6 +62,20 @@ Rectangle {
             vertexShader: "heatmap.vert.qsb"
             fragmentShader: "heatmap.frag.qsb"
         }
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: parent.height * backend.blindRange / plot.rangeMaximum
+            visible: height > 0
+            color: "#384f6070"
+            Rectangle { width: parent.width; height: 1; color: "#afbed0" }
+            Label {
+                anchors.centerIn: parent
+                visible: parent.height > height + 4
+                color: "#c5d3e2"
+                text: "Blind range  0–" + backend.blindRange.toFixed(1) + " m"
+            }
+        }
         Repeater {
             model: 5
             Item {
@@ -84,6 +107,19 @@ Rectangle {
                     font.pixelSize: 15
                 }
             }
+        }
+        MouseArea {
+            id: cursor
+            objectName: "dopplerCursor"
+            anchors.fill: parent
+            enabled: backend.sweepStep > 0
+            hoverEnabled: true
+            cursorShape: Qt.CrossCursor
+        }
+        EchoMarker {
+            visible: !!plot.echo && plot.echo.velocity >= plot.minimum && plot.echo.velocity <= plot.maximum
+            x: visible ? chart.width * (plot.echo.velocity - plot.minimum) / (plot.maximum - plot.minimum) - width / 2 : 0
+            y: visible ? chart.height * (1 - plot.echo.distance / plot.rangeMaximum) - height / 2 : 0
         }
     }
     Label {

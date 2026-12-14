@@ -5,10 +5,11 @@ import "../../common" as Common
 
 Common.ESPARGOSApplication {
     id: window
-    title: "MIMO Radar"
+    title: backend.pulse ? "Pulse compression radar" : "MIMO Radar"
     width: 1500
     height: 900
     receiverDrawerLabel: "⚙ Radar"
+    property bool suppressStationary: true
     property real floorDb: 12
     property real ceilingDb: 24
     property bool linearScale: true
@@ -18,10 +19,27 @@ Common.ESPARGOSApplication {
     property bool fullVelocityRange: false
     readonly property real velocitySpan: fullVelocityRange ? backend.velocityLimit : Math.min(2, backend.velocityLimit)
 
+    readonly property var echo: {
+        if (!backend.sweepStep || !backend.revision)
+            return null
+        const point = polarPlot.probe || velocityPlot.probe
+        if (!point)
+            return null
+        const result = backend.inspectEcho(!!polarPlot.probe, point.x, point.y, velocityPlot.velocityPerPixel)
+        return result.level === undefined ? null : result
+    }
+
     Common.ConfigManager {
         id: settings
         endpoint: appconfig
         Component.onCompleted: fetchAndApply()
+    }
+    QtObject {
+        property string configKey: "zero_doppler_filter"
+        property string configProp: "value"
+        property alias value: window.suppressStationary
+        Component.onCompleted: if (backend.pulse) settings.register(this)
+        onValueChanged: if (backend.pulse) settings.onControlChanged(this)
     }
     QtObject {
         property string configKey: "floor_db"
@@ -131,15 +149,68 @@ Common.ESPARGOSApplication {
                 Component.onCompleted: settings.register(this)
                 onEdited: settings.onControlChanged(this)
             }
-            Label { text: "Integration time (s)" }
+            Label { visible: backend.pulse; text: "Azimuth" }
+            ComboBox {
+                objectName: "sweepSelector"
+                visible: backend.pulse
+                Layout.fillWidth: true
+                enabled: !backend.busy
+                model: ["Fixed at 0°", "Sweep in 5° steps", "Sweep in 10° steps", "Sweep in 20° steps"]
+                property string configKey: "sweep_step"
+                property string configProp: "currentIndex"
+                function decode(v) { return [0, 5, 10, 20].indexOf(v) }
+                function encode(i) { return [0, 5, 10, 20][i] }
+                Component.onCompleted: if (backend.pulse) settings.register(this)
+                onActivated: settings.onControlChanged(this)
+            }
+            Label { visible: backend.sweepStep > 0; text: "Scan sector" }
+            ComboBox {
+                objectName: "sectorSelector"
+                visible: backend.sweepStep > 0
+                Layout.fillWidth: true
+                enabled: !backend.busy
+                model: ["−20° to +20°", "−40° to +40°", "−60° to +60°"]
+                property string configKey: "sweep_limit"
+                property string configProp: "currentIndex"
+                function decode(v) { return v / 20 - 1 }
+                function encode(i) { return (i + 1) * 20 }
+                Component.onCompleted: if (backend.pulse) settings.register(this)
+                onActivated: settings.onControlChanged(this)
+            }
+            Label { visible: backend.sweepStep > 0; text: "Windows per angle" }
+            Common.GainSlider {
+                id: sweepWindows
+                objectName: "sweepTimeInput"
+                visible: backend.sweepStep > 0
+                Layout.fillWidth: true
+                enabled: !backend.busy
+                title: "Integration windows per angle"
+                from: 8
+                to: Math.round(4 / backend.windowSeconds)
+                stepSize: 1
+                valueWidthSample: "698"
+                function decode(seconds) { return Math.round(seconds / backend.windowSeconds) }
+                function encode(count) { return Math.min(4, Math.round(count) * backend.windowSeconds) }
+                property string configKey: "sweep_integration_time"
+                property string configProp: "value"
+                Component.onCompleted: if (backend.pulse) settings.register(this)
+                onEdited: settings.onControlChanged(this)
+            }
+            Label {
+                visible: backend.sweepStep > 0
+                Layout.columnSpan: 2
+                text: Math.round(sweepWindows.value * backend.windowSeconds * 1000) + " ms integration · " + (2 * backend.sweepLimit / Math.max(1, backend.sweepStep) + 1) + " angles in " + backend.sweepSeconds.toFixed(2) + " s"
+            }
+            Label { visible: !backend.sweepStep; text: "Integration time (s)" }
             Common.GainSlider {
                 objectName: "integration_timeInput"
+                visible: !backend.sweepStep
                 Layout.fillWidth: true
                 enabled: !backend.busy
                 title: "Integration time"
                 unit: "s"
                 from: 0.1
-                to: 2
+                to: backend.pulse ? 4 : 2
                 stepSize: 0.05
                 valueText: value.toFixed(2) + " s"
                 valueWidthSample: "0.00 s"
@@ -172,6 +243,84 @@ Common.ESPARGOSApplication {
                 property string configKey: "rx_gain"
                 property string configProp: "value"
                 Component.onCompleted: settings.register(this)
+                onEdited: settings.onControlChanged(this)
+            }
+            Label { visible: backend.pulse; text: "TX gain A" }
+            Common.GainSlider {
+                objectName: "tx_gain_aInput"
+                Layout.fillWidth: true
+                visible: backend.pulse
+                enabled: !backend.busy
+                title: "TX gain A"
+                from: 0
+                to: 7
+                stepSize: 1
+                property string configKey: "tx_gain_a"
+                property string configProp: "value"
+                Component.onCompleted: if (backend.pulse) settings.register(this)
+                onEdited: settings.onControlChanged(this)
+            }
+            Label { visible: backend.pulse; text: "TX gain B" }
+            Common.GainSlider {
+                objectName: "tx_gain_bInput"
+                Layout.fillWidth: true
+                visible: backend.pulse
+                enabled: !backend.busy
+                title: "TX gain B"
+                from: 0
+                to: 7
+                stepSize: 1
+                property string configKey: "tx_gain_b"
+                property string configProp: "value"
+                Component.onCompleted: if (backend.pulse) settings.register(this)
+                onEdited: settings.onControlChanged(this)
+            }
+            Label { visible: backend.pulse; text: "TX pulse (RX samples)" }
+            Common.GainSlider {
+                objectName: "pulseSamplesInput"
+                Layout.fillWidth: true
+                visible: backend.pulse
+                enabled: !backend.busy
+                title: "TX pulse length in RX samples"
+                from: 1
+                to: 24
+                toolTipText: "Very short pulses carry less energy and can spread beyond the selected chirp bandwidth."
+                stepSize: 1
+                property string configKey: "pulse_samples"
+                property string configProp: "value"
+                Component.onCompleted: if (backend.pulse) settings.register(this)
+                onEdited: settings.onControlChanged(this)
+            }
+            Label { visible: backend.pulse; text: "Pulse period" }
+            ComboBox {
+                objectName: "pulsePeriodInput"
+                Layout.fillWidth: true
+                visible: backend.pulse
+                enabled: !backend.busy
+                model: ["256 RX samples", "512 RX samples", "1024 RX samples"]
+                property string configKey: "pulse_period_chunks"
+                property string configProp: "currentIndex"
+                function decode(value) { return [1, 2, 4].indexOf(value) }
+                function encode(value) { return [1, 2, 4][value] }
+                Component.onCompleted: if (backend.pulse) settings.register(this)
+                onActivated: settings.onControlChanged(this)
+            }
+            Label { visible: backend.pulse; text: "Blanking (samples)" }
+            Common.GainSlider {
+                objectName: "blank_samplesInput"
+                Layout.fillWidth: true
+                visible: backend.pulse
+                enabled: !backend.busy
+                title: "Blanking (samples)"
+                from: -1
+                valueText: value < 0 ? "Auto" : Math.round(value).toString()
+                valueWidthSample: "Auto"
+                toolTipText: "Auto blanks the pulse plus six RX samples. Slide fully left to select Auto."
+                to: 231
+                stepSize: 1
+                property string configKey: "blank_samples"
+                property string configProp: "value"
+                Component.onCompleted: if (backend.pulse) settings.register(this)
                 onEdited: settings.onControlChanged(this)
             }
             Label { text: "RX sample rate" }
@@ -233,6 +382,18 @@ Common.ESPARGOSApplication {
             title: "Radar display"
             contentLayout.width: Math.max(0, displayDrawer.width - 40)
             Label {
+                visible: backend.pulse
+                text: "Zero-Doppler filter"
+            }
+            Switch {
+                checked: window.suppressStationary
+                objectName: "zeroDopplerFilter"
+                visible: backend.pulse
+                Layout.alignment: Qt.AlignLeft
+                Accessible.name: "Zero-Doppler filter"
+                onToggled: window.suppressStationary = checked
+            }
+            Label {
                 text: "Max range (m)"
                 Layout.preferredWidth: 105
                 Layout.maximumWidth: 105
@@ -256,7 +417,8 @@ Common.ESPARGOSApplication {
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: "0 = automatic. Showing 0–" + backend.rangeMaximum.toFixed(1)
+                text: backend.pulse ? "Showing " + backend.blindRange.toFixed(1) + " to " + backend.rangeMaximum.toFixed(1) + " m. Set blanking to zero to see close echoes."
+                    : "0 = automatic. Showing 0–" + backend.rangeMaximum.toFixed(1)
                     + " m. Limited to the unambiguous range ("
                     + backend.unambiguousRange.toFixed(1) + " m)."
                 font.pixelSize: 12
@@ -348,10 +510,13 @@ Common.ESPARGOSApplication {
             Layout.fillHeight: true
             spacing: 18
             RadarPlot {
+                id: velocityPlot
+                echo: window.echo
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
-                title: "Range–Doppler"
+                title: backend.sweepStep ? "Range–Doppler across the sweep"
+                                         : backend.pulse ? "Range–Doppler at boresight" : "Range–Doppler"
                 textureName: "doppler"
                 rangeMaximum: backend.rangeMaximum
                 axisLabel: "Radial velocity (m/s, positive receding)"
@@ -364,6 +529,8 @@ Common.ESPARGOSApplication {
                 linearScale: window.linearScale
             }
             RadarPolarPlot {
+                id: polarPlot
+                echo: window.echo
                 rangeMaximum: backend.rangeMaximum
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -397,7 +564,11 @@ Common.ESPARGOSApplication {
         }
         Label {
             Layout.alignment: Qt.AlignHCenter
-            text: "Move toward or away from the array. Stationary returns are suppressed."
+            objectName: "echoReadout"
+            text: window.echo ? window.echo.distance.toFixed(1) + " m · " + window.echo.angle + "° · "
+                                + window.echo.velocity.toFixed(2) + " m/s · " + window.echo.level.toFixed(1) + " dB above estimated noise"
+                  : backend.pulse ? backend.pulseDescription + " · Blind range: " + backend.blindRange.toFixed(1) + " m · " + (window.suppressStationary ? "Moving echoes only" : "Stationary echoes included")
+                                : "Move toward or away from the array. Stationary returns are suppressed."
             color: "#bac6cc"
         }
     }

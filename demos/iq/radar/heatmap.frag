@@ -43,8 +43,22 @@ void main() {
             uv = vec2(fract(direction / beamspacePeriod + 0.5), radius);
         }
         uv = uv * texelScale.xy + texelScale.zw;
-        vec3 encoded = texture(source, uv).rgb;
-        value = dot(encoded.rg, displayScale.xy) + displayScale.z;
+        // Long integrations can put several Doppler bins into one pixel.
+        // Sampling only its centre would miss narrow peaks between pixels.
+        float binWidth = 2.0 * texelScale.z;
+        float pixelWidth = abs(dFdx(uv.x));
+        if (polar < 0.5 && pixelWidth > binWidth) {
+            float first = ceil((uv.x - 0.5 * pixelWidth) / binWidth - 0.5);
+            float end = ceil((uv.x + 0.5 * pixelWidth) / binWidth - 0.5);
+            value = 0.0;
+            for (float bin = first; bin < end; bin += 1.0) {
+                vec2 at = vec2((bin + 0.5) * binWidth, uv.y);
+                value = max(value, dot(texture(source, at).rg, displayScale.xy));
+            }
+        } else {
+            value = dot(texture(source, uv).rg, displayScale.xy);
+        }
+        value += displayScale.z;
         value = clamp(value, 0.0, 1.0);
         if (linearScale > 0.5)
             value = (exp2((value - 1.0) * displayScale.w) - powerScale.x) * powerScale.y;

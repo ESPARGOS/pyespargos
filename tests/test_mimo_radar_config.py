@@ -91,9 +91,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 import main
 
-main.ProcessPoolExecutor = Mock()
+from demos.iq.radar import application
+application.ProcessPoolExecutor = Mock()
 radar = SimpleNamespace(
-    _settings=dict(main.MIMORadar.DEFAULT_CONFIG),
+    processor_type=main.MIMOProcessor, _settings=dict(main.MIMORadar.DEFAULT_CONFIG),
     RECALIBRATION_SETTINGS=main.MIMORadar.RECALIBRATION_SETTINGS,
     provider=Mock(), workerState=Mock(), workerError=Mock(), logger=Mock(),
     stopping=threading.Event(), commands=queue.Queue(),
@@ -154,12 +155,14 @@ for running in (False, True):
         processor = SimpleNamespace()
         main.MIMOProcessor = Mock(return_value=processor)
         radar = SimpleNamespace(
-            RADAR_SETTINGS=main.MIMORadar.RADAR_SETTINGS,
+            processor_type=main.MIMOProcessor, RADAR_SETTINGS=main.MIMORadar.RADAR_SETTINGS,
+            PROCESSING_SETTINGS=main.MIMORadar.PROCESSING_SETTINGS,
             _settings=config, _pool=pool, _capturing=running,
             _processor=previous, _frequency=2385e6, _history=20,
             _rx_antennas=['rx'], _transmitters=Mock(),
             _capture_boundary=Mock(), _clear_history=Mock(), _check_transmitters=Mock(), _tune_gain=Mock(), _rx_gain=25,
         )
+        radar._make_processor = lambda: main.MIMORadar._make_processor(radar)
         radar._apply_radar_settings = lambda cfg: main.MIMORadar._apply_radar_settings(radar, cfg)
         radar._set_gain = lambda gain: main.MIMORadar._set_gain(radar, gain)
         main.MIMORadar._update_live_settings(radar, dict(config, **{key:value}))
@@ -183,6 +186,7 @@ for running in (False, True):
         radar._clear_history.assert_called_once()
 
 radar._peak_dbfs = -6.0206
+radar._sampling = SimpleNamespace(pulse=False)
 text = main.MIMORadar._headroom_text(radar)
 assert '6.0 dB' in text and '-6.0 dBFS' in text and 'RX gain 30' in text and 'automatic' not in text
 radar._peak_dbfs = None

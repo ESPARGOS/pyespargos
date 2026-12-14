@@ -52,7 +52,7 @@ rates extend the range at the cost of range resolution.
 
 See [IQ Radar](../../../docs/iq-radar.rst) for background and API documentation,
 and [mimo_processing.py](mimo_processing.py) for processing code. After editing
-shaders, run `./demos/iq/mimo-radar/compile_shader.sh`.
+shaders, run `./demos/iq/radar/compile_shader.sh`.
 
 Set **Max range (m)** in the right drawer to search farther away. Both plots
 and the range processing grid update without recalibration. `0` keeps the

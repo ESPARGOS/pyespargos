@@ -1,107 +1,27 @@
-"""Processing for this demo's two interleaved OFDM transmitters.
+"""Interleaved OFDM waveforms and MIMO clutter rejection."""
 
-Uses corner transmitters on a regular planar grid, 256-sample receive windows
-and repeating band-limited OFDM pilots. TX runs at 80 MSa/s, with a selectable
-receive rate. The library handles waveforms, capture and calibration. This
-module owns the demo's channel model,
-clutter rejection and range/Doppler/angle displays.
-"""
-
-from collections import deque
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 from functools import lru_cache
-import math
+from concurrent.futures import ThreadPoolExecutor
 import os
-
+import math
 import numpy as np
 from scipy import fft
 from scipy.signal import resample
-
 from espargos.iq.tx.waveforms import IQSamples
-
-SAMPLES = 256
-EDGE_BINS = 8  # Leave 2.5 MHz at each band edge at 80 MSa/s.
-RATE = 80e6
-C = 299792458.0
-DOPPLER_WINDOWS = 72
-DOPPLER_OVERSAMPLING = 4
-COUNTER_MODULUS = 1 << 24  # Counter units are 256 received samples.
-# Accumulation windows per RX rate, in 256-sample chunks. A sensor delivers up
-# to 180 accumulated records per second, so each window is as long as that
-# allows (5.7 ms) and one window follows the next. The sensor averages as many
-# repetitions of a window as it can process, which sets the noise floor.
-ACCUMULATION_CHUNKS = {80e6: 1792, 40e6: 896, 20e6: 448, 10e6: 224, 8e6: 180, 4e6: 90}
-SAMPLE_RATES = tuple(ACCUMULATION_CHUNKS)
-
-
-@dataclass(frozen=True)
-class Sampling:
-    """Sample-rate-dependent settings shared by waveform, capture and display.
-
-    TX runs at 80 MSa/s and RX vectors always contain 256 samples. The pilot
-    period divides both the TX buffer and the RX vector duration, including
-    at 8/4 MSa/s where the firmware requires a longer power-of-two buffer.
-    """
-
-    rate: float = RATE
-
-    def __post_init__(self):
-        if self.rate not in SAMPLE_RATES:
-            raise ValueError(f"Unsupported RX sample rate: {self.rate}")
-
-    @property
-    def sample_step(self):
-        return round(RATE / self.rate)
-
-    @property
-    def tx_samples(self):
-        return 1 << (SAMPLES * self.sample_step - 1).bit_length()
-
-    @property
-    def pilot_period(self):
-        return math.gcd(self.tx_samples, SAMPLES * self.sample_step)
-
-    @property
-    def bin_stride(self):
-        return SAMPLES * self.sample_step // self.pilot_period
-
-    @property
-    def accumulation_chunks(self):
-        return ACCUMULATION_CHUNKS[self.rate]
-
-    @property
-    def interval_chunks(self):
-        # Doppler uses the distance between delivered windows. A sensor would
-        # skip windows if more than 180 per second were requested.
-        offered = int(self.rate) // SAMPLES // self.accumulation_chunks
-        stride = max(1, math.ceil(offered / 180))
-        return stride * self.accumulation_chunks
-
-    @property
-    def dt(self):
-        return self.interval_chunks * SAMPLES / self.rate
-
-    @property
-    def range_maximum(self):
-        return 15 * RATE / self.rate
-
-    @property
-    def unambiguous_range(self):
-        # Each transmitter occupies every second pilot tone.
-        return C * SAMPLES / (4 * self.bin_stride * self.rate)
-
-    def display_range(self, requested=0):
-        if isinstance(requested, bool) or not math.isfinite(requested) or requested < 0:
-            raise ValueError("Range maximum must be a finite nonnegative number (metres)")
-        # Keep the endpoint below the repeated zero-delay response.
-        return min(requested or self.range_maximum, math.floor(self.unambiguous_range))
-
-    def history(self, seconds):
-        return round(seconds / self.dt)
-
-
-INTERVAL = Sampling().interval_chunks
+from demos.iq.radar.processing import (
+    C,
+    DOPPLER_WINDOWS,
+    COUNTER_MODULUS,
+    DOPPLER_OVERSAMPLING,
+    EDGE_BINS,
+    INTERVAL,
+    RATE,
+    SAMPLES,
+    SAMPLE_RATES,
+    RadarProcessor,
+    Sampling,
+    render_maps,
+)
 
 
 def corner_transmitters(positions):
@@ -148,79 +68,9 @@ def pilots(sample_rate=RATE):
     return result
 
 
-class MIMOProcessor:
-    """Channel estimation and radar maps for the two OFDM transmitters."""
-
-    def __init__(self, positions, frequency=2385e6, history=DOPPLER_WINDOWS, sample_rate=RATE, range_maximum=0):
-        positions = np.asarray(positions).reshape(-1, 2)
-        self.plot_config = (tuple(map(tuple, positions)), frequency, history, sample_rate, range_maximum)
-        self.tx_indices = corner_transmitters(positions)
-        self.rx_indices = np.array([i for i in range(len(positions)) if i not in self.tx_indices])
-        self.receiver_count = len(self.rx_indices)
-        self.path_count = 2 * self.receiver_count
-
-        self.frequency = frequency
-        self.sample_rate = sample_rate
-        self.sampling = Sampling(sample_rate)
-        self.tx_samples = self.sampling.tx_samples
-        self.interval_chunks = self.sampling.interval_chunks
-        self.history = history
-        self.dt = self.sampling.dt
-        self.ranges = np.linspace(0, self.sampling.display_range(range_maximum), 121)
-        self.doppler_bins = history * DOPPLER_OVERSAMPLING
-        self.processing_doppler_bins = 2 * history
-        self.velocities = -np.fft.fftshift(np.fft.fftfreq(self.doppler_bins, self.dt)) * C / (2 * frequency)
-
-        self.slow_time = np.linspace(-1, 1, history)
-        self.slow_window = np.hanning(history)
-        self.clutter_basis = np.polynomial.polynomial.polyvander(self.slow_time, 2)
-        self._complete_window_terms = self._slow_time_terms(self.slow_window)
-
-        self.offsets = np.fft.fftfreq(SAMPLES, 1 / sample_rate)
-        indices = np.arange(SAMPLES) * self.sampling.sample_step % self.tx_samples
-        self.pilots = np.stack([np.fft.fft(p.synthesize(samples=self.tx_samples)[indices]) for p in pilots(sample_rate)])
-        bins = np.rint(self.offsets / (sample_rate / SAMPLES)).astype(int)
-        stride = self.sampling.bin_stride
-        self.masks = np.stack([(bins % stride == 0) & ((bins // stride) % 2 == i) for i in range(2)])
-        self.masks[:, abs(bins) > SAMPLES // 2 - EDGE_BINS] = False
-
-        # Discard DC: receiver offset drift would appear at every range.
-        self.masks[:, 0] = False
-        self.channel_weights = np.zeros((2, SAMPLES), np.complex64)
-        for t, mask in enumerate(self.masks):
-            pilot = self.pilots[t, mask]
-            # Estimate the channel, including removal of the pilot envelope.
-            # The clutter and range templates model a flat transmitted spectrum.
-            self.channel_weights[t, mask] = ((SAMPLES / 2) / np.count_nonzero(mask)) / pilot
-
-        self.virtual_positions = (positions[self.tx_indices, None, :] + positions[None, self.rx_indices, :]).reshape(self.path_count, 2)
-        self.delay_matrix = np.exp(2j * np.pi * self.offsets[:, None] * (2 * self.ranges[None, :] / C)).astype(np.complex64)
-        # Each TX uses only its own tones. Keep compact matrices ready for the
-        # range transform, including the sparse tone sets at 8/4 MSa/s.
-        self.range_matrices = tuple(self.delay_matrix[mask] for mask in self.masks)
-
-        # Find the grid coordinates of each virtual antenna.
-        coordinates = []
-        spacings = []
-        for axis in range(2):
-            values = np.unique(np.round(self.virtual_positions[:, axis], 9))
-            spacing = np.min(np.diff(values)) if len(values) > 1 else C / (2 * frequency)
-            indices = (self.virtual_positions[:, axis] - values[0]) / spacing
-            if not np.allclose(indices, np.rint(indices), atol=1e-6):
-                raise ValueError("MIMO radar requires a regular antenna grid")
-            coordinates.append(np.rint(indices).astype(int))
-            spacings.append(spacing)
-
-        self.aperture_spacing = spacings[0]
-        self.aperture_x, self.aperture_y = coordinates
-        self.aperture_shape = (int(self.aperture_y.max()) + 1, int(self.aperture_x.max()) + 1)
-        self.spatial_fft_shape = (self.aperture_shape[0], max(128, 2 * self.aperture_shape[1]))
-        self.beam_directions = np.fft.fftshift(np.fft.fftfreq(self.spatial_fft_shape[1], spacings[0])) * C / frequency
-        self.beamspace_period = C / (frequency * self.aperture_spacing)
-        self.angles = np.rad2deg(np.arcsin(np.clip(self.beam_directions, -1, 1)))
-        visible = np.flatnonzero(abs(self.beam_directions) <= 1)
-        self.visible_beams = slice(visible[0], visible[-1] + 1)
-
+class MIMOProcessor(RadarProcessor):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         # Translating a row changes its beam phase but preserves its power.
         # Batch rows of equal width so the lag sums skip unused aperture cells.
         rows_by_width = {}
@@ -236,8 +86,34 @@ class MIMOProcessor:
             ids = np.concatenate([ids for _, ids in rows])
             self.row_groups.append(((width, len(rows)), (x, y), ids))
         self.has_coincident_paths = len(np.unique(np.column_stack((self.aperture_x, self.aperture_y)), axis=0)) < self.path_count
-        self.range_weights = np.ones(SAMPLES)
-        self.reset()
+
+    def _setup_aperture(self, positions, sample_rate):
+        self.tx_indices = corner_transmitters(positions)
+        self.rx_indices = np.array([i for i in range(len(positions)) if i not in self.tx_indices])
+        self.waveforms = pilots(sample_rate)
+        self.virtual_positions = (positions[self.tx_indices, None, :] + positions[None, self.rx_indices, :]).reshape(-1, 2)
+
+    def _setup_filter(self):
+        sample_rate, history = self.sample_rate, self.history
+        self.slow_time = np.linspace(-1, 1, history)
+        self.slow_window = np.hanning(history)
+        self.clutter_basis = np.polynomial.polynomial.polyvander(self.slow_time, 2)
+        self._complete_window_terms = self._slow_time_terms(self.slow_window)
+
+        bins = np.rint(self.offsets / (sample_rate / SAMPLES)).astype(int)
+        stride = self.sampling.bin_stride
+        n = len(self.waveforms)
+        self.masks = np.stack([(bins % stride == 0) & ((bins // stride) % n == i) for i in range(n)])
+        self.masks[:, abs(bins) > SAMPLES // 2 - EDGE_BINS] = False
+
+        # Discard DC: receiver offset drift would appear at every range.
+        self.masks[:, 0] = False
+        self.channel_weights = np.zeros_like(self.pilots, dtype=np.complex64)
+        for t, mask in enumerate(self.masks):
+            pilot = self.pilots[t, mask]
+            # Estimate the channel, including removal of the pilot envelope.
+            # The clutter and range templates model a flat transmitted spectrum.
+            self.channel_weights[t, mask] = ((SAMPLES / 2) / np.count_nonzero(mask)) / pilot
 
     def set_range_response(self, reference):
         """Compensate smooth band-edge rolloff, with at most 3.5 dB boost."""
@@ -253,40 +129,11 @@ class MIMOProcessor:
         peak = amplitude.max()
         self.range_weights = np.fft.ifftshift(np.clip(peak / np.maximum(amplitude, 1e-20), 1, 1.5))
 
-    def reset(self):
-        self.frames = deque(maxlen=self.history)
-        self.last_index = None
-        self.missing = 0
-
     def channels(self, iq, correction):
         spectrum = fft.fft(iq, axis=-1) * correction
-        result = np.empty((2, self.receiver_count, SAMPLES), np.complex64)
+        result = np.empty((len(self.waveforms), self.receiver_count, SAMPLES), np.complex64)
         np.multiply(spectrum[None], self.channel_weights[:, None], out=result)
         return result.reshape(self.path_count, SAMPLES)
-
-    def push(self, channels, chunk_index):
-        if self.last_index is not None:
-            delta = (chunk_index - self.last_index) % COUNTER_MODULUS
-            if delta == 0:
-                return False
-            if delta >= COUNTER_MODULUS // 2:
-                age = (self.last_index - chunk_index) % COUNTER_MODULUS
-                slot = len(self.frames) - 1 - age // self.interval_chunks
-                if age % self.interval_chunks or slot < 0 or self.frames[slot] is not None:
-                    return False
-                self.frames[slot] = channels.copy()
-                self.missing -= 1
-                return True
-            if delta % self.interval_chunks or delta > self.interval_chunks * self.history:
-                self.frames.clear()
-            else:
-                for _ in range(delta // self.interval_chunks - 1):
-                    self.frames.append(None)
-                    self.missing += 1
-
-        self.last_index = chunk_index
-        self.frames.append(channels.copy())
-        return True
 
     def _slow_time_terms(self, weight):
         """Clutter fit and Doppler normalization for one capture-coverage mask."""
@@ -302,31 +149,6 @@ class MIMOProcessor:
         response = 1 - projected_energy / weight.sum()
         scale = np.divide(1, response, out=np.zeros_like(response), where=response > 1e-6)
         return fit, scale
-
-    def capture_window(self):
-        """Copy just the measured OFDM tones into a self-contained plot window."""
-        if len(self.frames) < self.history:
-            return None
-        valid = np.array([frame is not None for frame in self.frames])
-        if valid.mean() < 0.8:
-            return None
-        dtype = np.result_type(*(frame.dtype for frame in self.frames if frame is not None))
-        bands = []
-        for tx, mask in enumerate(self.masks):
-            paths = slice(tx * self.receiver_count, (tx + 1) * self.receiver_count)
-            data = np.zeros((self.receiver_count, self.history, np.count_nonzero(mask)), dtype)
-            for t, frame in enumerate(self.frames):
-                if frame is not None:
-                    data[:, t] = frame[paths, :][:, mask]
-            bands.append(data)
-        return valid, bands
-
-    def maps(self):
-        """Compute both power maps from the same capture window."""
-        window = self.capture_window()
-        if window is None:
-            return None
-        return self._window_maps(*window)
 
     def _window_maps(self, valid, bands):
         weight = self.slow_window * valid
@@ -355,29 +177,6 @@ class MIMOProcessor:
         windowed *= weight / weight.sum()
         windowed *= path_scale[:, :, None]
         return fft.fft(windowed, n=self.processing_doppler_bins, axis=-1).transpose(2, 0, 1)
-
-    def _display_power(self, doppler, doppler_scale, workers):
-        rd = np.empty((len(self.ranges), self.doppler_bins), np.float32)
-        ra = np.empty((len(self.ranges), len(self.angles)), np.float32)
-        scale = doppler_scale / self.path_count**2
-        # The visible angles straddle the wrap in the unshifted FFT.
-        positive_end = self.visible_beams.stop - len(self.angles) // 2
-        negative_start = self.visible_beams.start + len(self.angles) // 2
-
-        # Eight ranges at the default integration time, fewer for longer FFTs
-        # so each thread's beamspace cube still fits in cache.
-        cells_per_block = 8 * DOPPLER_WINDOWS * DOPPLER_OVERSAMPLING
-        block_size = max(2, min(16, cells_per_block // self.doppler_bins))
-
-        def render_block(start):
-            ranges = slice(start, start + block_size)
-            block = doppler[:, :, ranges].transpose(0, 2, 1)
-            power = self._beam_power(block, self.doppler_bins, scale)
-            rd[ranges] = np.maximum(power[..., :positive_end].max(axis=-1), power[..., negative_start:].max(axis=-1)).T
-            ra[ranges] = power.max(axis=0)
-
-        list(workers.map(render_block, range(0, len(self.ranges), block_size)))
-        return np.fft.fftshift(rd, axes=1), np.fft.fftshift(ra, axes=1)
 
     def _range_profile(self, tx, tones, weight, fit):
         """Filter one transmitter's active tones and match them to range templates."""
@@ -437,6 +236,29 @@ class MIMOProcessor:
         data -= (coefficients * alpha.astype(np.float32)[:, None]) @ basis
         return basis, alpha
 
+    def _display_power(self, doppler, doppler_scale, workers):
+        rd = np.empty((len(self.ranges), self.doppler_bins), np.float32)
+        ra = np.empty((len(self.ranges), len(self.angles)), np.float32)
+        scale = doppler_scale / self.path_count**2
+        # The visible angles straddle the wrap in the unshifted FFT.
+        positive_end = self.visible_beams.stop - len(self.angles) // 2
+        negative_start = self.visible_beams.start + len(self.angles) // 2
+
+        # Eight ranges at the default integration time, fewer for longer FFTs
+        # so each thread's beamspace cube still fits in cache.
+        cells_per_block = 8 * DOPPLER_WINDOWS * DOPPLER_OVERSAMPLING
+        block_size = max(2, min(16, cells_per_block // self.doppler_bins))
+
+        def render_block(start):
+            ranges = slice(start, start + block_size)
+            block = doppler[:, :, ranges].transpose(0, 2, 1)
+            power = self._beam_power(block, self.doppler_bins, scale)
+            rd[ranges] = np.maximum(power[..., :positive_end].max(axis=-1), power[..., negative_start:].max(axis=-1)).T
+            ra[ranges] = power.max(axis=0)
+
+        list(workers.map(render_block, range(0, len(self.ranges), block_size)))
+        return np.fft.fftshift(rd, axes=1), np.fft.fftshift(ra, axes=1)
+
     def _beam_power(self, block, doppler_bins=None, scale=None):
         # Correlate antennas within each row, then add row powers.
         # Interpolation near the clutter notch subtracts nearly equal terms.
@@ -463,25 +285,3 @@ class MIMOProcessor:
             correlations *= scale
         angular = np.ascontiguousarray(correlations.transpose(2, 1, 0), dtype=np.complex64)
         return np.maximum(fft.hfft(angular, n=self.spatial_fft_shape[1], axis=-1), 0)
-
-    def background_power(self, range_doppler):
-        """Measure the noise floor outside typical hand and walking speeds."""
-        outer = range_doppler[:, abs(self.velocities) > 2.5]
-        return max(float(np.median(np.median(outer, axis=1))), 1e-20)
-
-    def display_maps(self, maps):
-        """Power in dB, using one background reference for both plots."""
-        reference = self.background_power(maps[0])
-        result = [10 * np.log10(np.maximum(power / reference, 1e-20)) for power in maps]
-        return result[0][:, ::-1], result[1]
-
-
-# Each plotting process retains only the model for its current settings.
-_plot_processor = lru_cache(maxsize=1)(MIMOProcessor)
-
-
-def render_maps(config, range_weights, window):
-    """Compute one display frame in the plotting process."""
-    processor = _plot_processor(*config)
-    processor.range_weights = range_weights
-    return processor.display_maps(processor._window_maps(*window))

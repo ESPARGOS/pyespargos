@@ -251,6 +251,7 @@ def test_radar_rejects_buffered_pre_start_windows_across_boards():
     pytest.importorskip("PyQt6")
     MIMORadar = importlib.import_module("demos.iq.mimo-radar.main").MIMORadar
     s = SimpleNamespace()
+    s.pulse = False
     s._processor = SimpleNamespace(sample_rate=radar.RATE, interval_chunks=1792)
     s._capturing = True
     s._peak_hold = -np.inf
