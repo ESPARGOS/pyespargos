@@ -73,7 +73,7 @@ class ControllerTests(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(len(board.writes), writes)
 
-    def test_aperture_calibrates_its_boards_together_and_restores_each_board(self):
+    def test_aperture_calibrates_together_and_keeps_settings_on_close(self):
         master, follower = FakeBoard("master"), FakeBoard("follower")
         master.config["reference_source"] = 1
         follower.config.update(reference_source=2, rx_gain=27)
@@ -97,9 +97,10 @@ class ControllerTests(unittest.TestCase):
             controller.configureReceiver({"channel": 38})
             self.wait_idle(controller)
             self.assertEqual([b.config["channel"] for b in (master, follower)], [38, 38])
+            writes = [len(b.writes) for b in (master, follower)]
             controller.close()
-            self.assertEqual([b.config["channel"] for b in (master, follower)], [37, 37])
-            self.assertEqual(follower.config["rx_gain"], 27)
+            self.assertEqual([len(b.writes) for b in (master, follower)], writes)
+            self.assertEqual([b.config["channel"] for b in (master, follower)], [38, 38])
 
     def test_attached_controller_preserves_existing_processing(self):
         board, pool, controller = self.setup_controller(processing=True)
@@ -126,15 +127,15 @@ class ControllerTests(unittest.TestCase):
         controller.close()
         self.assertEqual(len(pool.ble._cluster_callbacks), 0)
 
-    def test_start_failure_still_restores_snapshot(self):
+    def test_close_after_start_failure_does_not_write_to_board(self):
         board, pool, controller = self.setup_controller()
-        before = dict(board.config)
         with patch.object(board.ble, "set_config", side_effect=OSError("lost reply")):
             controller.start(lambda: pool, calibrate=False)
             self.wait_idle(controller)
         self.assertEqual(controller.status, "lost reply")
+        writes = len(board.writes)
         controller.close()
-        self.assertEqual(board.config["gain_mode"], before["gain_mode"])
+        self.assertEqual(len(board.writes), writes)
 
 
 @unittest.skipIf(QtWidgets is None, "Optional Qt dependencies unavailable")

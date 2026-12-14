@@ -99,9 +99,8 @@ resolution. A planar array has front/back ambiguity. Calibrate the camera's
 field of view and mounting offsets in App using known transmitter positions.
 No CTE is required. The demo does not follow connections or channel hopping.
 
-On normal exit, the demo restores the previous controller role, per-sensor
-modes and BLE receiver settings, and releases its stream. An interrupted process
-cannot restore hardware settings.
+Closing the camera releases the stream and leaves the array in its current
+mode with the selected receiver settings.
 
 The demo uses the public `board.subscribe()` and `pool.ble` APIs. Packet discovery, raw
 captures, event association, phase estimation and reference calibration are

@@ -43,6 +43,6 @@ The CLI equivalents are `-o app.backlog.size=8 -o app.backlog.max_age=0.5`. The 
 do not repeatedly resize the plot. It clears when the last usable measurement exceeds Max age.
 
 The demo uses the same full-packet alignment and shared phase/time calibration
-model as the BLE camera. Receiver settings are restored when the demo closes.
+model as the BLE camera. Closing the demo leaves the receiver settings unchanged.
 Use `-o app.nfft=256` for a denser frequency grid, at the cost of fewer spectral
 averages per packet. Reference calibration requires LE 1M or LE 2M.

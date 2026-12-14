@@ -1,6 +1,6 @@
 """Reusable asynchronous BLE receiver controls for Qt demos.
 
-Owns the settings it changes and restores them on close. No camera, advertiser
+Closing the controller leaves the array configured. No camera, advertiser
 selection, beamforming or rendering dependencies are required.
 """
 
@@ -9,7 +9,6 @@ from concurrent.futures import ThreadPoolExecutor
 import logging
 from PyQt6 import QtCore
 import espargos
-from espargos.ble import control as ble_control
 
 
 class BLEController(QtCore.QObject):
@@ -30,7 +29,6 @@ class BLEController(QtCore.QObject):
         self.pool = self.receiver = None
         self._last_calibrated = False
         self._saved_buffer_policy = None
-        self._saved = {}
         self._started_processing = False
         self._closed = False
         self._ready = self._busy = self._calibrating = False
@@ -48,6 +46,9 @@ class BLEController(QtCore.QObject):
         settings.update(rx_gain=round(config["gain"]), feed=cls.FEEDS[config["polarization"]])
         return settings
 
+    def _board_indices(self):
+        return range(len(self.pool.boards)) if self.board_index is None else (self.board_index,)
+
     def _selection(self, board_index=None):
         """The sensors of one board, or of every board this controller configures."""
         if board_index is None:
@@ -57,7 +58,7 @@ class BLEController(QtCore.QObject):
     def _calibrated(self):
         """Whether every controlled board holds a BLE reference measurement."""
         stored = self.pool.calibrations
-        return all(stored.select(sensors=self._selection(i).sensors, mode="ble").groups for i in self._saved)
+        return all(stored.select(sensors=self._selection(i).sensors, mode="ble").groups for i in self._board_indices())
 
     def _submit(self, action, status, *, calibrating=False):
         if self._closed or self._busy:
@@ -117,11 +118,7 @@ class BLEController(QtCore.QObject):
 
             self.pool = pool_factory()
             self.pool.open()
-            indices = range(len(self.pool.boards)) if self.board_index is None else [self.board_index]
-            for i in indices:
-                board = self.pool.boards[i]
-                self._saved[i] = (board.get_controller_mode(), board.sensor_modes(), ble_control.get_config(board))
-            ESPARGOSBluetoothApplication.request_mode(self.pool, boards=[self.pool.boards[i] for i in indices])
+            ESPARGOSBluetoothApplication.request_mode(self.pool, boards=[self.pool.boards[i] for i in self._board_indices()])
             self.receiver = self.pool.ble
             if self.buffering is not None:
                 self._saved_buffer_policy = self.receiver.buffer_policy
@@ -177,8 +174,7 @@ class BLEController(QtCore.QObject):
 
     def _calibrate(self):
         # One call covers the boards together: the boards of a clock group share a reference.
-        selection = self.pool.select(boards=[self.pool.hosts[i] for i in self._saved])
-        selection.calibrate(espargos.BLEReference(reference_address=self._config.get("reference_address")))
+        self._selection().calibrate(espargos.BLEReference(reference_address=self._config.get("reference_address")))
 
     def report_error(self, message):
         if not self._closed and message != self._status:
@@ -214,36 +210,16 @@ class BLEController(QtCore.QObject):
         return self._status
 
     def close(self):
-        """Wait for in-flight control, restore settings and reject late UI actions."""
+        """Finish pending operations and release only the processing resources we own."""
         if self._closed:
             return
         self._closed = True
         self._calibration_timer.stop()
         self._executor.shutdown(wait=True, cancel_futures=True)
-        errors = []
-        if self._started_processing:
-            try:
-                self.pool.stop_processing()
-            except Exception as error:
-                errors.append(error)
-        for i, (controller, modes, config) in self._saved.items():
-            board = self.pool.boards[i]
-            for restore in (lambda: ble_control.set_config(board, {k: config[k] for k in ble_control.CONFIG_KEYS if k in config}), lambda: board.set_sensor_modes(dict(enumerate(modes))), lambda: board.set_controller_mode(controller)):
-                try:
-                    restore()
-                except Exception as error:
-                    errors.append(error)
-            if self.receiver is not None:
-                self.pool.calibrations.forget(self._selection(i).sensors, mode="ble")
-        if self._saved:
-            self._saved.clear()
-            try:
-                self.pool._refresh_endpoints()
-            except Exception as error:
-                errors.append(error)
-        if self._saved_buffer_policy is not None:
-            self.receiver.configure_buffering(self._saved_buffer_policy)
-            self._saved_buffer_policy = None
         self._ready = False
-        if errors:
-            raise ExceptionGroup("Could not restore BLE receiver settings", errors)
+        try:
+            if self._started_processing:
+                self.pool.stop_processing()
+        finally:
+            if self._saved_buffer_policy is not None:
+                self.receiver.configure_buffering(self._saved_buffer_policy)
