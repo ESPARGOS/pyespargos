@@ -194,7 +194,9 @@ class IQAccumPacket:
         if self.vector_chunk_index >= self.vector_chunks:
             raise ValueError("Invalid accumulation vector section index")
         window_chunks = (self.source_chunk_end - self.source_chunk_start) & 0xFFFFFFFF
-        if window_chunks == 0 or window_chunks % self.vector_chunks:
+        # Windows contain whole repetition periods, which can include a
+        # gap after each vector. Only the vector length is in the packet.
+        if window_chunks < self.vector_chunks:
             raise ValueError("Invalid accumulation source window")
         if not 1 <= self.nominal_chunks <= window_chunks // self.vector_chunks:
             raise ValueError("Invalid nominal accumulation count")

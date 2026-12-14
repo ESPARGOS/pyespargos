@@ -194,6 +194,13 @@ class IQRxMode(_IQMode):
             if implied == "downsample" and trigger != settings["trigger"]:
                 raise ValueError("The downsample trigger's sample rate is set by sample_rate_hz")
             settings["trigger"] = dict(trigger)
+            # Older controllers reject unknown fields. The default timing
+            # needs no write unless a previous selection has to be cleared.
+            previous = _iq_config(ctx).get("trigger", {})
+            if trigger.get("mode") in ("accumulate", "batched_accumulate"):
+                for key in ("vector_period_chunks", "vector_offset_chunks"):
+                    if trigger.get(key) == 0 and key not in previous:
+                        settings["trigger"].pop(key)
             if receive_sample_rate(_iq_config(ctx) | settings) != receive_sample_rate(_iq_config(ctx)):
                 invalidated.update(identities(ctx))
         # Changing how samples are taken moves the sample epoch. Gain and feed do not.

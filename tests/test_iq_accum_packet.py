@@ -7,7 +7,7 @@ import pytest
 from espargos.iq.rx.packet import IQAccumPacket
 
 
-def make_packet(count=4, flags=0, dtype="<i4"):
+def make_packet(count=4, flags=0, dtype="<i4", window=4096, nominal=None):
     i_sum = np.arange(256, dtype=np.int32) * count
     q_sum = -np.arange(256, dtype=np.int32) * count
     interleaved = np.column_stack((i_sum, q_sum)).astype(dtype).tobytes()
@@ -15,10 +15,10 @@ def make_packet(count=4, flags=0, dtype="<i4"):
         7,  # sequence
         9,  # window index
         4096,
-        8192,
+        4096 + window,
         2,  # vector chunks
         1,  # vector section
-        64 if dtype == "<i2" else 2048,
+        nominal if nominal is not None else (64 if dtype == "<i2" else 2048),
         count,
         0x12345678,
         1,
@@ -49,6 +49,12 @@ def test_accumulation_packet_decodes_exact_sums_and_normalized_iq():
     np.testing.assert_array_equal(packet.q_sum, -np.arange(256, dtype=np.int32) * 4)
     expected = np.arange(256, dtype=np.float32) * (1 + 1j)
     np.testing.assert_allclose(packet.decode_iq(), expected)
+
+
+def test_two_chunk_vectors_in_thirteen_five_chunk_periods():
+    assert IQAccumPacket(make_packet(window=65, nominal=13)).nominal_chunks == 13
+    with pytest.raises(ValueError, match="nominal"):
+        IQAccumPacket(make_packet(window=65, nominal=33))
 
 
 def test_accumulation_packet_rejects_corrupt_crc():

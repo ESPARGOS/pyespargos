@@ -277,8 +277,9 @@ After moving sensors from another mode into IQ reception, call
 ``pool.calibrate()`` before collecting array averages. A sensor that has not
 joined the sample grid can be present on the board but absent from the averages.
 
-Choose ``vector_chunks`` so that ``vector_chunks * 256`` received samples cover
-one waveform repetition, or an integer multiple of it. ``interval_chunks`` sets
+Choose ``vector_chunks`` to set the length of the result. By default the
+sensor adds consecutive vectors, so each vector should cover one full
+waveform repetition or a whole number of repetitions. ``interval_chunks`` sets
 the output interval in units of 256 received samples. For example::
 
    pool.configure(trigger={
@@ -295,11 +296,52 @@ contains one 1024-sample average per sensor in
 repeats every 256 samples, use ``vector_chunks=1`` to average more repetitions
 in the same interval.
 
+.. _iq-pulse-timing:
+
+**Selecting part of each repetition**
+
+To average just part of each repetition, set ``vector_period_chunks`` and
+``vector_offset_chunks``. For example, a signal repeats every 1024 samples
+but only the first 256 samples are of interest::
+
+   pool.configure(trigger={
+       "mode": "accumulate",
+       "vector_chunks": 1,
+       "vector_period_chunks": 4,
+       "vector_offset_chunks": 0,
+       "interval_chunks": 896,
+       "offset_chunks": 0,
+   })
+
+The sensor adds chunks 0, 4, 8 and so on, skipping the three chunks after
+each one. Set ``vector_offset_chunks`` to 2 to select chunks 2, 6, 10 and
+so on instead. The offset is measured from the start of **each repetition**.
+In contrast, ``offset_chunks`` shifts the entire accumulation window.
+
+The vector must fit within its period and the window must contain a whole
+number of periods. Set both fields to zero to return to consecutive vectors.
+
+On the IQ reception page, select **Edit schedule** to adjust the timing.
+Each green block represents one continuous vector. For example, a two-chunk
+vector contains 512 samples. Adding these vectors sample by sample gives a
+single 512-sample result. Gray marks samples skipped within a repetition.
+Orange marks dead time between captures. The stream carries the sums in blue.
+For batched accumulation,
+select **Auto** to let the sensors set the batch period. Select **Apply schedule**
+to update the array.
+
+The controller and sensors must both support these settings. Older sensors
+ignore the selection even when the controller accepts it.
+
 At high sample rates the sensors can only process a fraction of the input.
 They select the same repetitions throughout each window. Check
 ``input_coverage`` for the fraction each sensor used. The predicate above
 checks ``coverage_consistent`` so the callback only receives averages based
 on the same nonempty set of repetitions across all active receivers.
+
+Coverage includes deliberately skipped samples. In the example above,
+224 contributions from 896 chunks give 25% input coverage even when
+every selected vector was used.
 
 A sensor delivers up to 180 chunks of averaged vectors per second, which is
 180 vectors with ``vector_chunks`` of 1. With a shorter interval it delivers
@@ -333,6 +375,12 @@ repetition to the next. For example::
 This requests 64 profiles per batch. At 20 MSa/s, the 96 chunks between
 profiles correspond to 1.2288 ms. Each callback delivers one profile of
 1024 complex samples per sensor.
+The same vector timing settings apply here. For example, with
+``profile_length_chunks=1``, ``vector_period_chunks=4`` and
+``vector_offset_chunks=2``, each 96-chunk profile sums up to 24 inputs,
+starting at chunks 2, 6, 10 and so on within that profile.
+``profile_period_chunks`` determines when a new sum starts.
+
 Set the batch period to zero for automatic scheduling. With an explicit period,
 divide the profile's ``source_chunk_start`` by the batch period using integer
 division to identify its batch on the current chunk grid. Check source indices

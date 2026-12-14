@@ -215,10 +215,11 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
 
     @PyQt6.QtCore.pyqtProperty("QVariantMap", constant=True)
     def triggerDefaults(self):
+        timing = {"vector_period_chunks": 0, "vector_offset_chunks": 0}
         return {
             "interval": {"interval_chunks": 4096, "burst_chunks": 1, "offset_chunks": 0},
-            "accumulate": {"interval_chunks": 4096, "vector_chunks": 4, "offset_chunks": 0},
-            "batched_accumulate": {"profile_length_chunks": 1, "profile_period_chunks": 24, "profiles_per_batch": 256, "batch_period_chunks": 0},
+            "accumulate": {"interval_chunks": 4096, "vector_chunks": 4, "offset_chunks": 0, **timing},
+            "batched_accumulate": {"profile_length_chunks": 1, "profile_period_chunks": 24, "profiles_per_batch": 256, "batch_period_chunks": 0, **timing},
             "downsample": {"sample_rate_hz": 16000},
             "signal": self.DEFAULT_CONFIG["capture"]["trigger"],
         }

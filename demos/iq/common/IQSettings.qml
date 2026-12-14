@@ -54,6 +54,10 @@ GridLayout {
 	readonly property bool streaming: triggerModes[triggerCombo.currentIndex]?.mode === "downsample"
 
 	// Named fields of the "trigger" setting.
+	readonly property var vectorTiming: [
+		{k: "vector_period_chunks", l: "Vector period (0 = consecutive)", v: "0"},
+		{k: "vector_offset_chunks", l: "Vector offset (chunks)", v: "0"}
+	]
 	property var triggerModes: [
 		{ name: "Interval", mode: "interval", fields: [
 			{k: "interval_chunks", l: "Interval chunks", v: "16384"},
@@ -63,13 +67,15 @@ GridLayout {
 		{ name: "Accumulate", mode: "accumulate", fields: [
 			{k: "vector_chunks", l: "Vector chunks", v: "4"},
 			{k: "interval_chunks", l: "Interval chunks", v: "32768"},
-			{k: "offset_chunks", l: "Offset chunks", v: "0"}
+			{k: "offset_chunks", l: "Offset chunks", v: "0"},
+			...vectorTiming
 		]},
 		{ name: "Batched accumulate", mode: "batched_accumulate", fields: [
 			{k: "profile_length_chunks", l: "Profile length (chunks)", v: "1"},
 			{k: "profile_period_chunks", l: "Profile period (chunks)", v: "24"},
 			{k: "profiles_per_batch", l: "Profiles per batch", v: "256"},
-			{k: "batch_period_chunks", l: "Batch period (chunks, 0 = auto)", v: "0"}
+			{k: "batch_period_chunks", l: "Batch period (chunks, 0 = auto)", v: "0"},
+			...vectorTiming
 		]},
 		{ name: "Signal", mode: "signal", fields: [
 			{k: "threshold", l: "Threshold", v: "64"},

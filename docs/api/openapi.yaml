@@ -2634,6 +2634,18 @@ components:
         sample_rate_hz: {type: integer, enum: [16000, 32000, 64000, 80000, 100000]}
         threshold: {type: integer}
         vector_chunks: {type: integer, minimum: 1, maximum: 4}
+        vector_period_chunks:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          default: 0
+          description: Spacing between inputs in either accumulation mode. Zero uses the vector length. The accumulation window must contain a whole number of periods.
+        vector_offset_chunks:
+          type: integer
+          minimum: 0
+          maximum: 65534
+          default: 0
+          description: Chunks skipped at the start of each vector period. The full vector must fit after the offset.
         profile_length_chunks:
           type: integer
           description: Length of each folded profile in 256-sample chunks.
