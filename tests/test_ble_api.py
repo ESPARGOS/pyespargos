@@ -384,6 +384,24 @@ class ReceiverTests(unittest.TestCase):
         self.assertTrue(all(c.settled for c in partial))
         self.assertFalse(complete)
 
+    def test_periodic_numbered_references_align_boards_before_ordinary_advertisements(self):
+        other = FakeBoard("other")
+        with Pool([self.board, other]) as pool:
+            seen = []
+            pool.ble.measurements.subscribe(on_first=seen.append, accept_when=lambda c: len(c.boards) == 2)
+            for i in (1, 2):
+                prefix = bytes.fromhex("42190504030201000201060fffffff") + b"ESPB"
+                prefix += i.to_bytes(4, "little") + (0xFFFFFFFF ^ i).to_bytes(4, "little")
+                for board, offset in ((self.board, 0), (other, 9_000_000)):
+                    for antenna in range(8):
+                        board.emit(antenna, prefix=prefix, settings=37 | 1 << 8, sequence=i, time_us=offset + i * 100_000)
+                    pool.run(0)
+                self.assertEqual(pool.ble._board_clocks.difference(0, 0, 1, 9_000_000) is None, i == 1)
+            self.board.emit(sequence=3, time_us=300_000)
+            other.emit(sequence=3, time_us=9_300_000)
+            pool.run(0)
+            self.assertEqual([c.packet.sequence for c in seen], [1, 2, 3])
+
     def test_boards_share_an_event_once_their_counter_offset_is_known(self):
         other = FakeBoard("other")
         # The timestamp counters of two boards are unrelated.

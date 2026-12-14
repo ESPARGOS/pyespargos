@@ -157,8 +157,9 @@ class BLEReceiver(ClusterAssembler):
             updated = super()._add_sensor_message(board_index, message)
             if updated is not None:
                 cluster = updated[2]
-                if len(cluster._contexts) > 1 and board_index not in cluster._clocked:
-                    # The counter offset placed this capture in the event. The event in turn keeps the offset current.
+                if board_index not in cluster._clocked:
+                    # Record each board pair once per transmission, even if
+                    # more sensors from the first board arrive later.
                     cluster._clocked.add(board_index)
                     for other in cluster._contexts:
                         if other != board_index:

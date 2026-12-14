@@ -65,19 +65,22 @@ def packet_candidates(clusters, board_index, message, clocks=None):
             peers.append(cluster)
     if own:
         return own
+    # The reference counter is part of the packet identity. Equal counters
+    # identify the same transmission even when the generator is periodic.
+    numbered = len(peers) == 1 and p.is_numbered_reference and peers[0].packet.is_numbered_reference
     others = []
     for cluster in peers:
         apart = []
         for other in cluster._contexts:
             other_time = board_time(cluster, other)
             difference = clocks.difference(other, other_time, board_index, p.time_us)
-            if difference is None:
+            if difference is not None:
+                apart.append(difference)
+            elif not numbered:
                 # The first report of a new local event can match any
                 # retained peer event. The nearest arrival may belong to a
                 # different repetition if the two streams have unequal lag.
                 clocks.observe(other, other_time, board_index, p.time_us, certain=False)
-            else:
-                apart.append(difference)
-        if apart and all(abs(difference) <= window + WINDOW_US for difference, window in apart):
+        if (numbered or apart) and all(abs(difference) <= window + WINDOW_US for difference, window in apart):
             others.append(cluster)
     return others

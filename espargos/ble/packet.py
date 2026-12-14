@@ -140,6 +140,20 @@ class BLEPacket:
         return (self.access_address, self.phy, self.prefix, self.packet_crc) if self.qualified else None
 
     @property
+    def is_numbered_reference(self):
+        """The controller includes a counter and its complement in each reference advertisement."""
+        p = self.prefix
+        return (
+            self.rf_switch_mode == 1
+            and self.is_advertisement
+            and len(p) == 27
+            and p[0] & 15 == 2
+            and p[1] == 25
+            and p[8:19] == b"\x02\x01\x06\x0f\xff\xff\xffESPB"
+            and int.from_bytes(p[19:23], "little") ^ int.from_bytes(p[23:27], "little") == 0xFFFFFFFF
+        )
+
+    @property
     def advertiser(self):
         if not self.crc_valid or self.access_address != ADVERTISING_ACCESS_ADDRESS:
             return None
