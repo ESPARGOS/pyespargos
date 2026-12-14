@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
+import math
 import pathlib
+import queue
 import sys
 import time
 
@@ -18,13 +20,15 @@ from pulse_processing import AzimuthSweep, PulseProcessor
 class PulseRadar(RadarApplication):
     processor_type = PulseProcessor
     supported_rates = PULSE_RATES
-    # Leave margin for drift and peaks hidden by coherent averaging.
-    GAIN_TARGET_DBFS = -4.0
+    # Leave margin for variation between pulses and steering directions.
+    GAIN_TARGET_DBFS = -2.0
+    SATURATION_DBFS = -0.3
     DEFAULT_CONFIG = dict(
         RadarApplication.DEFAULT_CONFIG,
         sample_rate=40.0,
+        rx_bandwidth=0,
         amplitude=0.12,
-        automatic_gain=False,
+        automatic_gain=True,
         rx_gain=50,
         tx_gain_a=3,
         tx_gain_b=1,
@@ -40,8 +44,8 @@ class PulseRadar(RadarApplication):
         zero_doppler_filter=True,
     )
     SWEEP_SETTINGS = ("sweep_step", "sweep_limit", "sweep_integration_time")
-    RADAR_SETTINGS = RadarApplication.RADAR_SETTINGS + ("tx_gain_a", "tx_gain_b", "blank_samples", "pulse_samples", "pulse_period_chunks") + SWEEP_SETTINGS
-    RECALIBRATION_SETTINGS = RadarApplication.RECALIBRATION_SETTINGS + ("pulse_period_chunks",)
+    RADAR_SETTINGS = RadarApplication.RADAR_SETTINGS + ("tx_gain_a", "tx_gain_b", "blank_samples", "pulse_samples", "pulse_period_chunks", "rx_bandwidth") + SWEEP_SETTINGS
+    RECALIBRATION_SETTINGS = RadarApplication.RECALIBRATION_SETTINGS + ("pulse_period_chunks", "rx_bandwidth")
     PROCESSING_SETTINGS = RadarApplication.PROCESSING_SETTINGS + ("pulse_samples",) + SWEEP_SETTINGS
     _run = None
     _sweep = None
@@ -49,6 +53,8 @@ class PulseRadar(RadarApplication):
     @classmethod
     def validate_config(cls, config):
         super().validate_config(config)
+        if isinstance(config["rx_bandwidth"], bool) or config["rx_bandwidth"] not in (0, 13, 20, 30, 40):
+            raise ValueError("app.rx_bandwidth must be 0 (wide open), 13, 20, 30 or 40 MHz")
         period = config["pulse_period_chunks"]
         if isinstance(period, bool) or period not in (1, 2, 4):
             raise ValueError("app.pulse_period_chunks must be 1, 2 or 4")
@@ -90,6 +96,69 @@ class PulseRadar(RadarApplication):
         if beam.delay_samples != delays:
             beam.delay_samples = delays
         self._correction *= np.exp(-2j * np.pi * self._processor.offsets * advance / RATE)
+
+    def _raw_listening_peak(self, windows, timeout):
+        peaks = queue.SimpleQueue()
+        idx = self._index
+
+        def capture(cluster):
+            if not np.array_equal(cluster.fire_time_ns[idx], self._epochs) or not np.array_equal(cluster.config_generation[idx], self._generations):
+                return
+            iq = cluster.iq[idx]
+            if np.all(np.isfinite(iq)):
+                peaks.put(self._processor.listening_peak(iq, self._correction))
+
+        subscription = self._pool.iq_rx.measurements["interval"].subscribe(capture)
+        try:
+            peak = 0
+            for _ in range(windows):
+                if self.stopping.is_set():
+                    return None
+                peak = max(peak, peaks.get(timeout=timeout))
+                # Once saturated, more samples cannot tell us how far
+                # above full scale the signal was.
+                if peak >= 512 * 10 ** (self.SATURATION_DBFS / 20):
+                    break
+        except queue.Empty as error:
+            raise RuntimeError("No complete raw IQ captures while adjusting RX gain. Check the array and recalibrate.") from error
+        finally:
+            subscription.close()
+        if peak <= 0:
+            raise RuntimeError("No signal while adjusting RX gain. Check the receivers.")
+        return 20 * math.log10(peak / 512)
+
+    def _tune_gain(self, windows=64, timeout=3):
+        """Check individual pulses before coherent averaging can hide overload."""
+        # All supported pulse periods divide this interval. Capture the first
+        # chunk of each sampled period, using the same timing as accumulation.
+        interval = {"mode": "interval", "interval_chunks": 2048, "burst_chunks": 1, "offset_chunks": 0}
+        self._capturing = False
+        try:
+            self._receivers.configure(trigger=interval)
+            ceiling = 76
+            for _ in range(16):
+                self._capture_boundary()
+                dbfs = self._raw_listening_peak(windows, timeout)
+                if dbfs is None:
+                    return
+                self.logger.info("RX gain %d, raw listening peak %.1f dBFS", self._rx_gain, dbfs)
+                # Never revisit a gain that failed the headroom check.
+                if dbfs > self.GAIN_TARGET_DBFS:
+                    ceiling = self._rx_gain - 1
+                    if ceiling < 0:
+                        raise RuntimeError("RX overload at minimum gain. Reduce TX power.")
+                step = -6 if dbfs >= self.SATURATION_DBFS else math.floor(self.GAIN_TARGET_DBFS - dbfs)
+                gain = min(max(self._rx_gain + step, 0), ceiling)
+                if gain == self._rx_gain:
+                    break
+                self._set_gain(gain)
+            else:
+                raise RuntimeError("RX levels did not settle. Try a lower manual gain.")
+        finally:
+            self._receivers.configure(trigger=self._accumulation_trigger)
+            self._capture_boundary()
+            self._clear_history()
+        self._capturing = True
 
     def _start_sweep(self):
         if not self.sweepStep or not self._capturing:

@@ -449,7 +449,7 @@ class RadarApplication(ESPARGOSIQApplication):
             rx_gain=self._settings["rx_gain"],
             capture_path="wifi",
             sample_rate_hz=self._sampling.rate,
-            bandwidth_hz=0,
+            bandwidth_hz=self._settings.get("rx_bandwidth", 0) * 1e6,
             feed=("antenna_l", "antenna_r")[self._rx_feed],
         )
         self._pool.configure(trigger={"mode": "interval"})
@@ -495,6 +495,7 @@ class RadarApplication(ESPARGOSIQApplication):
             if period > 1 and error.status == 400 and "unknown field for trigger mode" in (error.body or ""):
                 raise RuntimeError("This controller cannot skip chunks between pulses. Choose a 256-sample pulse period " "(-o app.pulse_period_chunks=1) or update the controller and sensor firmware.") from error
             raise
+        self._accumulation_trigger = trigger
         self._callback = self._pool.iq_rx.measurements["accumulate"].subscribe(self._capture, accept_when=lambda w: w.coverage_consistent)
         self._set_running(True)
 
@@ -702,7 +703,7 @@ class RadarApplication(ESPARGOSIQApplication):
             return "Est. RX headroom: —"
         gain = f"RX gain {self._rx_gain}{' (automatic)' if self._settings['automatic_gain'] else ''}"
         if self._sampling.pulse:
-            return f"{gain} · Listening peak {self._peak_dbfs:.1f} dBFS"
+            return f"{gain} | Averaged listening peak {self._peak_dbfs:.1f} dBFS"
         return f"{gain} · Est. RX headroom {-self._peak_dbfs:.1f} dB (peak {self._peak_dbfs:.1f} dBFS)"
 
     def _next_frame(self, timeout=1):

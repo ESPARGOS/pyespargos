@@ -337,6 +337,21 @@ Common.ESPARGOSApplication {
                 Component.onCompleted: settings.register(this)
                 onActivated: settings.onControlChanged(this)
             }
+            Label { visible: backend.pulse; text: "RX analog filter" }
+            ComboBox {
+                objectName: "rxBandwidthInput"
+                Layout.fillWidth: true
+                visible: backend.pulse
+                enabled: !backend.busy
+                model: ["Wide open", "13 MHz", "20 MHz", "30 MHz", "40 MHz"]
+                property string configKey: "rx_bandwidth"
+                property string configProp: "currentIndex"
+                readonly property var widths: [0, 13, 20, 30, 40]
+                function decode(value) { return widths.indexOf(value) }
+                function encode(value) { return widths[value] }
+                Component.onCompleted: if (backend.pulse) settings.register(this)
+                onActivated: settings.onControlChanged(this)
+            }
             Label { text: "TX antenna feed" }
             ComboBox {
                 objectName: "txFeedSelector"
