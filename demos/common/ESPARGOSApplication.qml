@@ -335,7 +335,7 @@ ApplicationWindow {
 				Material.foreground: "#ffffff"
 				onClicked: {
 					kioskExitDialog.close()
-					Qt.quit()
+					root.close()
 				}
 			}
 
