@@ -27,21 +27,28 @@ complex number per antenna, are the *steering vector* of that direction.
 The steering vectors of all directions we want to test form the *array
 manifold*.
 
-Imagine two transmitters sending independent signals. One sample taken at
-all antennas at the same time is a mixture of the two steering vectors.
-The mixture changes from sample to sample, but it always stays in the plane
-that the two vectors span. Receiver noise scatters the samples around that
-plane. We estimate the plane from the two strongest eigenvectors of the
-sample covariance matrix. It is called the *signal subspace*.
+Imagine two transmitters sending independent signals from fixed directions.
+One sample taken at all antennas at the same time is a *snapshot*. Without
+noise, each snapshot is a weighted sum of the two steering vectors. The
+weights change from snapshot to snapshot, but the vectors span the same
+plane, called the *signal subspace*. Receiver noise scatters the snapshots
+around this plane. We estimate it from the two dominant eigenvectors of
+the sample covariance matrix.
 
 .. figure:: _static/direction-finding.svg
-   :alt: Noisy snapshots lie near a plane. The steering-vector curve crosses that plane at two bearings. MUSIC separates the two peaks that Bartlett merges.
+   :width: 100%
+   :alt: A trial steering vector points above the fitted signal plane. Bartlett shows one broad peak, while MVDR and MUSIC resolve arrivals at −17° and +17°.
 
-   Two simulated signals arrive at −16° and +16° on a three-antenna row.
-   The edge-on view shows the scatter about the fitted plane. In the middle
-   panel, the dotted segment measures how far a trial steering vector lies
-   from the plane. The right panel shows the resulting peaks, with each
-   curve scaled to its own maximum.
+   Left, the dots show snapshots and the green plane shows the estimated
+   signal subspace. The arrow points to a trial steering vector on the blue
+   array manifold. The dashed segment marks its distance :math:`d` from
+   the plane. This is a three-dimensional illustration. Each snapshot
+   contains one complex value per antenna.
+
+   Right, the dotted lines mark the two simulated arrivals at −17° and +17°.
+   All three methods use the same 48 snapshots from three antennas spaced
+   6 cm apart at 2.45 GHz, with 15 dB SNR per source at each antenna.
+   Each curve is in decibels relative to its own peak.
 
 The SDK offers four methods:
 
@@ -55,8 +62,9 @@ The SDK offers four methods:
   lowers them at the cost of a wider main lobe. ``taper="hamming"`` is the
   second choice.
 * **MUSIC** looks for directions whose steering vector lies close to the
-  estimated subspace. The dotted segment becomes short at both bearings,
-  which gives two sharp peaks.
+  estimated subspace. As the arrow follows the blue curve, the distance
+  :math:`d` reaches a minimum near each arrival. Plotting :math:`1/d^2`
+  gives the two sharp peaks in the figure.
 * **Root-MUSIC** uses the same principle but solves for the bearings
   directly, so the result is not limited to grid points. It requires a
   filled rectangular layout with at least two rows and two columns.
@@ -65,6 +73,12 @@ The SDK offers four methods:
   suppress both of them. When it looks at a source, it has to let that
   source through, which produces a peak. MVDR does not need to know the
   number of sources.
+
+The figure shows the spectra before subtracting their minima and uses
+MVDR without diagonal loading. For peak finding, the SDK subtracts the
+minimum of each MUSIC and MVDR scan and uses :math:`1/d` for MUSIC.
+These changes preserve the peak locations. The default MVDR diagonal
+loading can change the shape and location of the peaks.
 
 MUSIC and Root-MUSIC need the number of sources. With enough independent
 observations they can estimate it from the data. Set ``source_count=1`` to

@@ -39,18 +39,86 @@ class Diagram:
         (OUT / name).write_text("\n".join(self.parts + ["</g></svg>"]) + "\n")
 
 
-d = Diagram(520, "Relationships between calibration levels", "F implies FR plus FT. FR plus FT implies FR, FT and R. The arrows indicate known information, not measurement steps.")
-d.heading(25, 35, "What does each calibration tell us?")
-d.box(300, 62, 400, "F", ["RX and TX phases, including", "their common TX–RX phase relation"])
-d.line("M500,168 V208", True)
-d.box(300, 220, 400, "FR + FT", ["RX and TX each aligned", "Common TX–RX offset unspecified"])
-d.line("M500,326 V357 H180 V386", True)
-d.line("M500,326 V386", True)
-d.line("M500,357 H820 V386", True)
-d.box(30, 398, 300, "FR", ["Relative RX phases", "Receive in known directions"])
-d.box(350, 398, 300, "R", ["Relative TX/RX combination", "Beamforming from RX pilots"], PALE)
-d.box(670, 398, 300, "FT", ["Relative TX phases", "Transmit in known directions"])
-d.save("calibration-levels.svg")
+def calibration_levels():
+    d = Diagram(
+        462, "Relationships between calibration levels",
+        "F gives a common reference for all chains. FR plus FT gives separate receive and transmit "
+        "references and implies reciprocity calibration. R alone gives relative TX/RX response ratios.",
+    )
+    blue = "#388bd2"
+    d.heading(25, 35, "What does each calibration tell us?")
+    d.parts.append(f'<defs><marker id="implies" markerUnits="userSpaceOnUse" markerWidth="17" '
+                   f'markerHeight="13" refX="16" refY="6.5" orient="auto">'
+                   f'<path d="M0,0 L17,6.5 L0,13 Z" fill="{DARK}"/></marker></defs>')
+
+    def arrow(path):
+        d.parts.append(f'<path d="{path}" fill="none" stroke="{DARK}" stroke-width="2" marker-end="url(#implies)"/>')
+
+    def dashed(path):
+        d.parts.append(f'<path d="{path}" fill="none" stroke="{DARK}" stroke-width="2" stroke-dasharray="6 4"/>')
+
+    def chain(x, y, color):
+        d.parts.append(f'<circle cx="{x}" cy="{y}" r="8" fill="{color}" stroke="{DARK}" stroke-width="1.6"/>')
+
+    def array(x, y, level):
+        for offset, connected in ((-24, level in ("F", "FR + FT", "FR")),
+                                  (24, level in ("F", "FR + FT", "FT"))):
+            if connected:
+                d.line(f"M{x},{y + offset} h144")
+        for i in range(4):
+            cx = x + 48 * i
+            if level == "F":
+                d.line(f"M{cx},{y - 24} v48")
+            elif level in ("FR + FT", "R"):
+                dashed(f"M{cx},{y - 18} v36")
+            chain(cx, y - 24, GREEN)
+            chain(cx, y + 24, blue)
+
+    def quantity(x, y, formula):
+        width = 166 if "(" in formula else 92
+        d.rect(x - width / 2, y - 15, width, 30, "#f2f6f4", "#b2c4ba")
+        # Explicit offsets also render in SVG viewers without baseline-shift support.
+        label = "".join(f'<tspan dy="5" font-size="14">{c}</tspan><tspan dy="-5"> </tspan>'
+                        if c in "ij" else c for c in formula)
+        d.parts.append(f'<text x="{x}" y="{y + 6}" text-anchor="middle" font-family="serif" '
+                       f'font-style="italic" font-size="20">{label}</text>')
+
+    rx, tx, reciprocity = "rj−ri", "tj−ti", "(tj+rj)−(ti+ri)"
+    for center, title, extra in ((138, "F", "ri−ti"), (414, "FR + FT", reciprocity)):
+        d.rect(center - 114, 110, 228, 212)
+        d.text(center, 141, title, 23, True)
+        array(center - 72, 191, title)
+        quantity(center - 52, 254, rx)
+        quantity(center + 52, 254, tx)
+        quantity(center, 294, extra)
+
+    for y, title, formula in ((105, "FR", rx), (216, "R", reciprocity), (327, "FT", tx)):
+        d.rect(602, y - 48, 374, 96)
+        array(620, y, title)
+        d.text(868, y - 10, title, 23, True)
+        quantity(868, y + 18, formula)
+
+    arrow("M252,216 H299")
+    arrow("M528,216 H601")
+    arrow("M565,216 V105 H601")
+    arrow("M565,216 V327 H601")
+
+    chain(44, 403, GREEN)
+    d.text(65, 409, "Receive chain", anchor="start")
+    chain(288, 403, blue)
+    d.text(309, 409, "Transmit chain", anchor="start")
+    d.rect(524, 393, 38, 20, "#f2f6f4", "#b2c4ba")
+    d.text(575, 409, "Known quantity", anchor="start")
+    arrow("M795,403 H849")
+    d.text(865, 409, "Implies", anchor="start")
+    d.line("M25,440 H82")
+    d.text(96, 446, "Known phase difference", anchor="start")
+    dashed("M400,440 H457")
+    d.text(471, 446, "Known phase difference up to a common offset", anchor="start")
+    d.save("calibration-levels.svg")
+
+
+calibration_levels()
 
 
 d = Diagram(

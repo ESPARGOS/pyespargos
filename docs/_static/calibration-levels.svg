@@ -1,31 +1,110 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="520" viewBox="0 0 1000 520" role="img" aria-labelledby="title desc">
-<title id="title">Relationships between calibration levels</title><desc id="desc">F implies FR plus FT. FR plus FT implies FR, FT and R. The arrows indicate known information, not measurement steps.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="462" viewBox="0 0 1000 462" role="img" aria-labelledby="title desc">
+<title id="title">Relationships between calibration levels</title><desc id="desc">F gives a common reference for all chains. FR plus FT gives separate receive and transmit references and implies reciprocity calibration. R alone gives relative TX/RX response ratios.</desc>
 <defs><marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="10" refX="10" refY="5" orient="auto-start-reverse"><path d="M0,0 L11,5 L0,10 L2.5,5 Z" fill="#293135"/></marker></defs>
-<rect width="1000" height="520" fill="white"/><g font-family="Carlito, Calibri, Arial, sans-serif" font-size="19" fill="#293135">
+<rect width="1000" height="462" fill="white"/><g font-family="Carlito, Calibri, Arial, sans-serif" font-size="19" fill="#293135">
 <rect x="25" y="14" width="5" height="26" rx="0" fill="#37c964" stroke="#37c964" stroke-width="1.5"/>
 <text x="42" y="35" text-anchor="start" font-size="23" font-weight="700" fill="#293135">What does each calibration tell us?</text>
-<rect x="300" y="62" width="400" height="106" rx="4" fill="#d7f4e0" stroke="#293135" stroke-width="1.5"/>
-<text x="500.0" y="92" text-anchor="middle" font-size="23" font-weight="700" fill="#293135">F</text>
-<text x="500.0" y="123" text-anchor="middle" font-size="19" font-weight="400" fill="#293135">RX and TX phases, including</text>
-<text x="500.0" y="148" text-anchor="middle" font-size="19" font-weight="400" fill="#293135">their common TX–RX phase relation</text>
-<path d="M500,168 V208" fill="none" stroke="#293135" stroke-width="2" marker-end="url(#arrow)"/>
-<rect x="300" y="220" width="400" height="106" rx="4" fill="#d7f4e0" stroke="#293135" stroke-width="1.5"/>
-<text x="500.0" y="250" text-anchor="middle" font-size="23" font-weight="700" fill="#293135">FR + FT</text>
-<text x="500.0" y="281" text-anchor="middle" font-size="19" font-weight="400" fill="#293135">RX and TX each aligned</text>
-<text x="500.0" y="306" text-anchor="middle" font-size="19" font-weight="400" fill="#293135">Common TX–RX offset unspecified</text>
-<path d="M500,326 V357 H180 V386" fill="none" stroke="#293135" stroke-width="2" marker-end="url(#arrow)"/>
-<path d="M500,326 V386" fill="none" stroke="#293135" stroke-width="2" marker-end="url(#arrow)"/>
-<path d="M500,357 H820 V386" fill="none" stroke="#293135" stroke-width="2" marker-end="url(#arrow)"/>
-<rect x="30" y="398" width="300" height="106" rx="4" fill="#d7f4e0" stroke="#293135" stroke-width="1.5"/>
-<text x="180.0" y="428" text-anchor="middle" font-size="23" font-weight="700" fill="#293135">FR</text>
-<text x="180.0" y="459" text-anchor="middle" font-size="19" font-weight="400" fill="#293135">Relative RX phases</text>
-<text x="180.0" y="484" text-anchor="middle" font-size="19" font-weight="400" fill="#293135">Receive in known directions</text>
-<rect x="350" y="398" width="300" height="106" rx="4" fill="#dcefee" stroke="#293135" stroke-width="1.5"/>
-<text x="500.0" y="428" text-anchor="middle" font-size="23" font-weight="700" fill="#293135">R</text>
-<text x="500.0" y="459" text-anchor="middle" font-size="19" font-weight="400" fill="#293135">Relative TX/RX combination</text>
-<text x="500.0" y="484" text-anchor="middle" font-size="19" font-weight="400" fill="#293135">Beamforming from RX pilots</text>
-<rect x="670" y="398" width="300" height="106" rx="4" fill="#d7f4e0" stroke="#293135" stroke-width="1.5"/>
-<text x="820.0" y="428" text-anchor="middle" font-size="23" font-weight="700" fill="#293135">FT</text>
-<text x="820.0" y="459" text-anchor="middle" font-size="19" font-weight="400" fill="#293135">Relative TX phases</text>
-<text x="820.0" y="484" text-anchor="middle" font-size="19" font-weight="400" fill="#293135">Transmit in known directions</text>
+<defs><marker id="implies" markerUnits="userSpaceOnUse" markerWidth="17" markerHeight="13" refX="16" refY="6.5" orient="auto"><path d="M0,0 L17,6.5 L0,13 Z" fill="#293135"/></marker></defs>
+<rect x="24" y="110" width="228" height="212" rx="4" fill="white" stroke="#293135" stroke-width="1.5"/>
+<text x="138" y="141" text-anchor="middle" font-size="23" font-weight="700" fill="#293135">F</text>
+<path d="M66,167 h144" fill="none" stroke="#293135" stroke-width="2"/>
+<path d="M66,215 h144" fill="none" stroke="#293135" stroke-width="2"/>
+<path d="M66,167 v48" fill="none" stroke="#293135" stroke-width="2"/>
+<circle cx="66" cy="167" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="66" cy="215" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<path d="M114,167 v48" fill="none" stroke="#293135" stroke-width="2"/>
+<circle cx="114" cy="167" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="114" cy="215" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<path d="M162,167 v48" fill="none" stroke="#293135" stroke-width="2"/>
+<circle cx="162" cy="167" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="162" cy="215" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<path d="M210,167 v48" fill="none" stroke="#293135" stroke-width="2"/>
+<circle cx="210" cy="167" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="210" cy="215" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<rect x="40.0" y="239" width="92" height="30" rx="4" fill="#f2f6f4" stroke="#b2c4ba" stroke-width="1.5"/>
+<text x="86" y="260" text-anchor="middle" font-family="serif" font-style="italic" font-size="20">r<tspan dy="5" font-size="14">j</tspan><tspan dy="-5"> </tspan>−r<tspan dy="5" font-size="14">i</tspan><tspan dy="-5"> </tspan></text>
+<rect x="144.0" y="239" width="92" height="30" rx="4" fill="#f2f6f4" stroke="#b2c4ba" stroke-width="1.5"/>
+<text x="190" y="260" text-anchor="middle" font-family="serif" font-style="italic" font-size="20">t<tspan dy="5" font-size="14">j</tspan><tspan dy="-5"> </tspan>−t<tspan dy="5" font-size="14">i</tspan><tspan dy="-5"> </tspan></text>
+<rect x="92.0" y="279" width="92" height="30" rx="4" fill="#f2f6f4" stroke="#b2c4ba" stroke-width="1.5"/>
+<text x="138" y="300" text-anchor="middle" font-family="serif" font-style="italic" font-size="20">r<tspan dy="5" font-size="14">i</tspan><tspan dy="-5"> </tspan>−t<tspan dy="5" font-size="14">i</tspan><tspan dy="-5"> </tspan></text>
+<rect x="300" y="110" width="228" height="212" rx="4" fill="white" stroke="#293135" stroke-width="1.5"/>
+<text x="414" y="141" text-anchor="middle" font-size="23" font-weight="700" fill="#293135">FR + FT</text>
+<path d="M342,167 h144" fill="none" stroke="#293135" stroke-width="2"/>
+<path d="M342,215 h144" fill="none" stroke="#293135" stroke-width="2"/>
+<path d="M342,173 v36" fill="none" stroke="#293135" stroke-width="2" stroke-dasharray="6 4"/>
+<circle cx="342" cy="167" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="342" cy="215" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<path d="M390,173 v36" fill="none" stroke="#293135" stroke-width="2" stroke-dasharray="6 4"/>
+<circle cx="390" cy="167" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="390" cy="215" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<path d="M438,173 v36" fill="none" stroke="#293135" stroke-width="2" stroke-dasharray="6 4"/>
+<circle cx="438" cy="167" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="438" cy="215" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<path d="M486,173 v36" fill="none" stroke="#293135" stroke-width="2" stroke-dasharray="6 4"/>
+<circle cx="486" cy="167" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="486" cy="215" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<rect x="316.0" y="239" width="92" height="30" rx="4" fill="#f2f6f4" stroke="#b2c4ba" stroke-width="1.5"/>
+<text x="362" y="260" text-anchor="middle" font-family="serif" font-style="italic" font-size="20">r<tspan dy="5" font-size="14">j</tspan><tspan dy="-5"> </tspan>−r<tspan dy="5" font-size="14">i</tspan><tspan dy="-5"> </tspan></text>
+<rect x="420.0" y="239" width="92" height="30" rx="4" fill="#f2f6f4" stroke="#b2c4ba" stroke-width="1.5"/>
+<text x="466" y="260" text-anchor="middle" font-family="serif" font-style="italic" font-size="20">t<tspan dy="5" font-size="14">j</tspan><tspan dy="-5"> </tspan>−t<tspan dy="5" font-size="14">i</tspan><tspan dy="-5"> </tspan></text>
+<rect x="331.0" y="279" width="166" height="30" rx="4" fill="#f2f6f4" stroke="#b2c4ba" stroke-width="1.5"/>
+<text x="414" y="300" text-anchor="middle" font-family="serif" font-style="italic" font-size="20">(t<tspan dy="5" font-size="14">j</tspan><tspan dy="-5"> </tspan>+r<tspan dy="5" font-size="14">j</tspan><tspan dy="-5"> </tspan>)−(t<tspan dy="5" font-size="14">i</tspan><tspan dy="-5"> </tspan>+r<tspan dy="5" font-size="14">i</tspan><tspan dy="-5"> </tspan>)</text>
+<rect x="602" y="57" width="374" height="96" rx="4" fill="white" stroke="#293135" stroke-width="1.5"/>
+<path d="M620,81 h144" fill="none" stroke="#293135" stroke-width="2"/>
+<circle cx="620" cy="81" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="620" cy="129" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<circle cx="668" cy="81" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="668" cy="129" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<circle cx="716" cy="81" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="716" cy="129" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<circle cx="764" cy="81" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="764" cy="129" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<text x="868" y="95" text-anchor="middle" font-size="23" font-weight="700" fill="#293135">FR</text>
+<rect x="822.0" y="108" width="92" height="30" rx="4" fill="#f2f6f4" stroke="#b2c4ba" stroke-width="1.5"/>
+<text x="868" y="129" text-anchor="middle" font-family="serif" font-style="italic" font-size="20">r<tspan dy="5" font-size="14">j</tspan><tspan dy="-5"> </tspan>−r<tspan dy="5" font-size="14">i</tspan><tspan dy="-5"> </tspan></text>
+<rect x="602" y="168" width="374" height="96" rx="4" fill="white" stroke="#293135" stroke-width="1.5"/>
+<path d="M620,198 v36" fill="none" stroke="#293135" stroke-width="2" stroke-dasharray="6 4"/>
+<circle cx="620" cy="192" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="620" cy="240" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<path d="M668,198 v36" fill="none" stroke="#293135" stroke-width="2" stroke-dasharray="6 4"/>
+<circle cx="668" cy="192" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="668" cy="240" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<path d="M716,198 v36" fill="none" stroke="#293135" stroke-width="2" stroke-dasharray="6 4"/>
+<circle cx="716" cy="192" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="716" cy="240" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<path d="M764,198 v36" fill="none" stroke="#293135" stroke-width="2" stroke-dasharray="6 4"/>
+<circle cx="764" cy="192" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="764" cy="240" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<text x="868" y="206" text-anchor="middle" font-size="23" font-weight="700" fill="#293135">R</text>
+<rect x="785.0" y="219" width="166" height="30" rx="4" fill="#f2f6f4" stroke="#b2c4ba" stroke-width="1.5"/>
+<text x="868" y="240" text-anchor="middle" font-family="serif" font-style="italic" font-size="20">(t<tspan dy="5" font-size="14">j</tspan><tspan dy="-5"> </tspan>+r<tspan dy="5" font-size="14">j</tspan><tspan dy="-5"> </tspan>)−(t<tspan dy="5" font-size="14">i</tspan><tspan dy="-5"> </tspan>+r<tspan dy="5" font-size="14">i</tspan><tspan dy="-5"> </tspan>)</text>
+<rect x="602" y="279" width="374" height="96" rx="4" fill="white" stroke="#293135" stroke-width="1.5"/>
+<path d="M620,351 h144" fill="none" stroke="#293135" stroke-width="2"/>
+<circle cx="620" cy="303" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="620" cy="351" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<circle cx="668" cy="303" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="668" cy="351" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<circle cx="716" cy="303" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="716" cy="351" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<circle cx="764" cy="303" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<circle cx="764" cy="351" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<text x="868" y="317" text-anchor="middle" font-size="23" font-weight="700" fill="#293135">FT</text>
+<rect x="822.0" y="330" width="92" height="30" rx="4" fill="#f2f6f4" stroke="#b2c4ba" stroke-width="1.5"/>
+<text x="868" y="351" text-anchor="middle" font-family="serif" font-style="italic" font-size="20">t<tspan dy="5" font-size="14">j</tspan><tspan dy="-5"> </tspan>−t<tspan dy="5" font-size="14">i</tspan><tspan dy="-5"> </tspan></text>
+<path d="M252,216 H299" fill="none" stroke="#293135" stroke-width="2" marker-end="url(#implies)"/>
+<path d="M528,216 H601" fill="none" stroke="#293135" stroke-width="2" marker-end="url(#implies)"/>
+<path d="M565,216 V105 H601" fill="none" stroke="#293135" stroke-width="2" marker-end="url(#implies)"/>
+<path d="M565,216 V327 H601" fill="none" stroke="#293135" stroke-width="2" marker-end="url(#implies)"/>
+<circle cx="44" cy="403" r="8" fill="#37c964" stroke="#293135" stroke-width="1.6"/>
+<text x="65" y="409" text-anchor="start" font-size="19" font-weight="400" fill="#293135">Receive chain</text>
+<circle cx="288" cy="403" r="8" fill="#388bd2" stroke="#293135" stroke-width="1.6"/>
+<text x="309" y="409" text-anchor="start" font-size="19" font-weight="400" fill="#293135">Transmit chain</text>
+<rect x="524" y="393" width="38" height="20" rx="4" fill="#f2f6f4" stroke="#b2c4ba" stroke-width="1.5"/>
+<text x="575" y="409" text-anchor="start" font-size="19" font-weight="400" fill="#293135">Known quantity</text>
+<path d="M795,403 H849" fill="none" stroke="#293135" stroke-width="2" marker-end="url(#implies)"/>
+<text x="865" y="409" text-anchor="start" font-size="19" font-weight="400" fill="#293135">Implies</text>
+<path d="M25,440 H82" fill="none" stroke="#293135" stroke-width="2"/>
+<text x="96" y="446" text-anchor="start" font-size="19" font-weight="400" fill="#293135">Known phase difference</text>
+<path d="M400,440 H457" fill="none" stroke="#293135" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="471" y="446" text-anchor="start" font-size="19" font-weight="400" fill="#293135">Known phase difference up to a common offset</text>
 </g></svg>

@@ -147,9 +147,12 @@ documentation calls them **calibration levels**:
 .. figure:: _static/calibration-levels.svg
    :alt: F implies FR plus FT, which in turn provides FR, FT and R. Arrows point from more information to less information.
 
-   An arrow means that the level it starts from also provides the level it
-   points to, for the same sensors and operating configuration.
-   The reverse does not generally hold.
+   Each column of dots represents one antenna. Following Larsson and Vieira,
+   :math:`r_i` and :math:`t_i` denote its receive and transmit phasor angles.
+   Solid lines indicate known differences between these angles. Dashed
+   lines denote the phase :math:`-(t_i+r_i)` of the TX/RX response ratio,
+   known up to an offset common to all antennas. Arrows indicate which
+   levels follow from a given calibration for the same sensors and settings.
 
 The SDK uses these names for the levels a selection of sensors has reached:
 ``"FR"``, ``"FT"``, ``"R"`` and ``"F"``. It adds the level ``"F-delay"``,
