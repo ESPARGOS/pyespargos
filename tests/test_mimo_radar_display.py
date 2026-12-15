@@ -2,6 +2,8 @@ import importlib.util
 from pathlib import Path
 
 import numpy as np
+import pytest
+from scipy.signal import resample
 
 path = Path(__file__).resolve().parents[1] / "demos/iq/mimo-radar/mimo_processing.py"
 spec = importlib.util.spec_from_file_location("mimo_radar_processing", path)
@@ -145,9 +147,11 @@ def test_bounded_band_edge_correction_narrows_a_filtered_return():
     np.testing.assert_allclose(p.range_weights, 1)
 
 
-def test_quantized_pilots_remain_orthogonal_and_have_equal_channel_gain():
-    p = radar.MIMOProcessor(np.zeros((8, 2)))
-    waveforms = [wave.synthesize(samples=radar.SAMPLES) for wave in radar.pilots()]
+@pytest.mark.parametrize("rate", radar.SAMPLE_RATES)
+def test_quantized_pilots_remain_orthogonal_and_have_equal_channel_gain(rate):
+    p = radar.MIMOProcessor(np.zeros((8, 2)), sample_rate=rate)
+    indices = np.arange(radar.SAMPLES) * p.sampling.sample_step
+    waveforms = [wave.synthesize(samples=p.tx_samples)[indices] for wave in p.waveforms]
     responses = (0.7 * np.exp(0.3j), 0.4 * np.exp(-0.8j))
     for active in ((0,), (1,), (0, 1)):
         iq = np.broadcast_to(sum(responses[t] * waveforms[t] for t in active), (6, radar.SAMPLES))
@@ -170,17 +174,31 @@ def test_display_preserves_power_ratios_between_ranges():
         np.testing.assert_allclose(image[10] - image[80], 20)
 
 
-def test_pilots_alternate_across_the_occupied_band():
-    p = radar.MIMOProcessor(np.zeros((8, 2)))
+@pytest.mark.parametrize("rate", radar.SAMPLE_RATES)
+def test_pilots_alternate_across_the_occupied_band(rate):
+    p = radar.MIMOProcessor(np.zeros((8, 2)), sample_rate=rate)
     masks = abs(p.pilots) > 0.1
     bins = np.rint(np.fft.fftfreq(radar.SAMPLES) * radar.SAMPLES).astype(int)
-    occupied = abs(bins) <= radar.SAMPLES // 2 - radar.EDGE_BINS
+    stride = p.sampling.bin_stride
+    occupied = (bins != 0) & (bins % stride == 0) & (abs(bins) <= radar.SAMPLES // 2 - radar.EDGE_BINS)
+    np.testing.assert_array_equal(masks, p.masks)
     np.testing.assert_array_equal(masks.sum(axis=0), occupied)
-    np.testing.assert_array_equal(np.argmax(masks[:, occupied], axis=0), bins[occupied] % 2)
+    np.testing.assert_array_equal(np.argmax(masks[:, occupied], axis=0), (bins[occupied] // stride) % 2)
     for t in range(2):
         assert np.min(abs(p.pilots[t, masks[t]])) > 0.1
         # Ten-bit replay samples introduce quantization energy in guard bins.
         assert np.max(abs(p.pilots[t, ~masks[t]])) < 0.002 * np.min(abs(p.pilots[t, masks[t]]))
+
+
+@pytest.mark.parametrize("rate", radar.SAMPLE_RATES)
+def test_quantized_pilots_limit_peaks_between_dac_samples(rate):
+    sampling = radar.Sampling(rate)
+    for waveform in radar.pilots(rate):
+        samples = waveform.synthesize(samples=sampling.tx_samples)
+        # Reconstruct a full period more finely than the design grid.
+        continuous = resample(samples[: sampling.pilot_period], 32 * radar.SAMPLES)
+        papr = np.max(abs(continuous) ** 2) / np.mean(abs(continuous) ** 2)
+        assert 10 * np.log10(papr) < (1.3 if sampling.bin_stride == 1 else 1.8)
 
 
 def test_receiver_dc_offsets_do_not_enter_radar_channels():

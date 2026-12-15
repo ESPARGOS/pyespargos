@@ -3,7 +3,6 @@
 from functools import lru_cache
 from concurrent.futures import ThreadPoolExecutor
 import os
-import math
 import numpy as np
 from scipy import fft
 from scipy.signal import resample
@@ -43,27 +42,40 @@ def pilots(sample_rate=RATE):
     """
     sampling = Sampling(sample_rate)
     period, stride = sampling.pilot_period, sampling.bin_stride
-    bins = np.arange(math.ceil(-SAMPLES / (2 * stride)), math.ceil(SAMPLES / (2 * stride)))
-    bins = bins[abs(bins * stride) <= SAMPLES // 2 - EDGE_BINS]
+    edge = (SAMPLES // 2 - EDGE_BINS) // stride
+    bins = np.arange(-edge, edge + 1)
+    # Optimize on a finer time grid to catch peaks between DAC samples.
+    # All supported replay periods divide this grid.
+    grid = 8 * SAMPLES
     result = []
     for parity in range(2):
         active = bins[bins % 2 == parity]
-        spectrum = np.zeros(period, complex)
-        n = np.arange(len(active))
-        spectrum[active % period] = np.exp(1j * np.pi * n * (n + 1) / len(n))
+        magnitude = 1 + 0.5 * (2 * active * stride / SAMPLES) ** 2
+        # The receiver rejects DC. Keep its slot in the phase calculation
+        # so the frequency spacing across the gap stays correct.
+        magnitude[active == 0] = 0
 
-        # Boost the edges to offset some analog filter loss.
-        spectrum[active % period] *= 1 + 0.5 * (2 * active * stride / SAMPLES) ** 2
-        magnitude = abs(spectrum)
+        # Schroeder phases spread the tone energy over one period. The
+        # phase increment between tones follows the power up to that tone.
+        power = magnitude**2
+        increments = np.cumsum(power) - power
+        phase = 2 * np.pi * np.cumsum(increments) / power.sum()
+        spectrum = np.zeros(grid, complex)
+        spectrum[active] = magnitude * np.exp(1j * phase)
 
-        # Adjust phases to reduce peaks while keeping the subcarrier amplitudes.
-        for _ in range(128):
+        # Alternate peak limiting and restoring the desired tone amplitudes.
+        # Parseval gives the same RMS on every iteration.
+        limit = 1.1 * np.sqrt(power.sum()) / grid
+        for _ in range(256):
             samples = np.fft.ifft(spectrum)
-            limit = 1.15 * np.sqrt(np.mean(abs(samples) ** 2))
             clipped = samples * np.minimum(1, limit / np.maximum(abs(samples), 1e-20))
-            spectrum = magnitude * np.exp(1j * np.angle(np.fft.fft(clipped)))
+            spectrum[active] = magnitude * np.exp(1j * np.angle(np.fft.fft(clipped)[active]))
 
-        samples = np.fft.ifft(spectrum)
+        samples = np.fft.ifft(spectrum)[:: grid // period]
+        # Both envelopes repeat twice per period. Stagger them so that the
+        # strongest parts of the two filtered signals arrive at different times.
+        if parity:
+            samples = np.roll(samples, period // 4)
         result.append(IQSamples(np.tile(samples / np.max(abs(samples)), sampling.tx_samples // period)))
     return result
 

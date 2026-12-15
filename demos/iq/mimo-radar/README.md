@@ -11,7 +11,16 @@ In the case of this demo, we have two transmitters in the top left and bottom ri
 | **Row 1** |  TX 1 |  RX   |  RX   |  RX   |
 | **Row 2** |  RX   |  RX   |  RX   |  TX 2 |
 
-The two transmitters both send OFDM waveforms, but with subcarrier interlacing (i.e., subcarrier 1 belongs to TX 1, subcarrier 2 to TX 2, subcarrier 3 to TX 1, and so on), so that the waveforms are orthogonal (in frequency).
+The two transmitters send OFDM waveforms at the same time. They use
+alternating subcarriers so each receiver can separate their signals.
+Both leave the center frequency unused because receiver DC offsets would
+distort that measurement.
+
+The demo chooses the subcarrier phases to limit peaks, including those
+between transmit samples. It also shifts the second waveform by a quarter
+of a period to reduce peaks when the two signals overlap at the receivers.
+The receiver uses the exact transmitted sample sequences to estimate the
+channels, so this shift does not change the measured range.
 
 The receivers observe changes in the OFDM subcarrier channel coefficients (due to reflections from moving objects) and visualize those. The MIMO radar principle provides a higher angular resolution that we could otherwise achieve with just the physical aperture.
 
