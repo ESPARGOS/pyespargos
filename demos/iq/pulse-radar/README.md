@@ -35,6 +35,6 @@ The line marks the last direction measured. Both plots retain the most recent me
 * Automatic blanking follows the pulse and adds six receive samples for recovery. Slide the blanking control fully left to restore **Auto** after setting a manual total.
 * The shaded area marks the blind range. **Radar → Blanking** sets its duration in received samples. Lower sample rates increase both the blind range and the displayed range limit.
 * Turn off **App → Zero-Doppler filter** to see stationary reflections, including clutter. You can also start with `-o app.zero_doppler_filter=false`. In either setting, the demo estimates and subtracts a repeating 200 ns interference pattern from each receiver after blanking. This reduces the bright vertical line that can otherwise obscure stationary echoes.
-* In fixed mode, the default integration time is two seconds. Try `-o app.integration_time=4` for weak echoes at steady velocity. Shorter windows follow changes in speed more closely.
+* At boresight the demo integrates for two seconds by default. This helps reveal weak echoes at nearly constant radial velocity. When an object speeds up or slows down, a long integration can spread its echo across several velocities. Try `-o app.integration_time=1` in that case.
 
 See [IQ radar](../../../docs/iq-radar.rst) for gain settings, calibration and timing. For a wider field of view with orthogonal waveforms, see [MIMO radar](../mimo-radar).

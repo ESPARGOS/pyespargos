@@ -49,9 +49,9 @@ class PulseProcessor(RadarProcessor):
         self.virtual_positions[:, 1] = 0
 
     def _setup_filter(self):
-        # Keep most pulses at full weight for weak echoes while softening
-        # the edges of the coherent integration interval.
-        self.slow_window = tukey(self.history, 0.35)
+        # Suppress the first Doppler sidelobes of stronger moving echoes.
+        # A modest taper keeps the peak narrow for short sweep dwells.
+        self.slow_window = np.kaiser(self.history, 3.0)
         self.doppler_phases = np.exp(-2j * np.pi * np.arange(self.doppler_bins) / self.doppler_bins).astype(np.complex64)
         self.masks = (abs(self.offsets[None]) <= 0.75 * self.sampling.sweep_hz) & (self.offsets[None] != 0)
         pilot = self.pilots[0] * self.masks[0]

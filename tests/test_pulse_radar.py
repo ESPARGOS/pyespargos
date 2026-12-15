@@ -259,6 +259,21 @@ class PulseRadarTests(unittest.TestCase):
                 self.assertEqual((r, p.velocities[d]), (146, 0))
                 self.assertAlmostEqual(np.sqrt(rd[r, d]), 0.001, delta=1e-5)
 
+    def test_moving_echo_sidelobes_stay_below_minus_20_db(self):
+        for history in (35, 174):
+            with self.subTest(history=history):
+                p = PulseProcessor(SINGLE_BOARD, blank_samples=30, history=history)
+                echo = np.roll(p.waveforms[0].synthesize(samples=256), 120)
+                channels = p.channels(np.tile(echo, (4, 1)), 1)
+                for i in range(history):
+                    phase = np.exp(2j * np.pi * 21 * i / p.doppler_bins)
+                    p.push(channels * phase, i * p.interval_chunks)
+                rd, _ = p.maps()
+                row = rd[120]
+                # Exclude the main lobe on the fourfold oversampled grid.
+                outside = abs(np.arange(len(row)) - row.argmax()) > 6
+                self.assertLess(row[outside].max(), 0.01 * row.max())
+
     def test_slow_echo_in_a_short_dwell_with_a_missing_window(self):
         p = PulseProcessor(SINGLE_BOARD, blank_samples=30, history=8)
         echo = np.roll(p.waveforms[0].synthesize(samples=256), 120)
