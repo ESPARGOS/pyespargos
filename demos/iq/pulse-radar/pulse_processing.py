@@ -103,7 +103,17 @@ class PulseProcessor(RadarProcessor):
             dc = iq.sum(axis=-1, keepdims=True, where=listen) / self._lengths.clip(min=1)
             return np.where(listen, iq - dc, 0)
         blocks = iq[..., np.arange(self.receiver_count)[:, None, None], self._pattern_indices]
-        pattern = np.median(blocks.real, axis=-2) + 1j * np.median(blocks.imag, axis=-2)
+
+        # Sorting these short, finite vectors is faster than two general
+        # np.median calls per capture. I and Q need independent medians.
+        def median(values):
+            ordered = np.sort(values, axis=-2)
+            mid = cycles // 2
+            if cycles % 2:
+                return ordered[..., mid, :]
+            return (ordered[..., mid - 1, :] + ordered[..., mid, :]) * 0.5
+
+        pattern = median(blocks.real) + 1j * median(blocks.imag)
         residual = iq.reshape(*iq.shape[:-1], -1, period) - pattern[..., None, :]
         return np.where(listen, residual.reshape(iq.shape), 0)
 
