@@ -7,38 +7,36 @@ little earlier than its neighbour, and that small time difference shows up
 as a phase difference between the two received signals. Steering a
 transmit beam works the same way in reverse.
 
-The comparison only works if the phase differences come from the wave and
-not from the receivers. Each ESPARGOS sensor is a separate radio with its
-own frequency synthesizer, filters and signal paths, so two sensors report
-different phases even for exactly the same input. Calibration measures these
-differences so that they can be removed from the measurements.
+Since each ESPARGOS sensor has its own frequency synthesizer, filters
+and signal paths, the measured phase difference also contains a contribution
+from the receivers. To separate the two contributions, we first have to
+ensure that the relative phase of the receivers remains stable during the
+measurement.
 
-Two things have to be in place for that.
+**A shared clock.** Even a small frequency difference causes the relative
+phase to drift. The eight sensors of one board therefore share a clock.
+Several boards can share the same clock via their SYNC ports. We call the
+resulting set of boards a :doc:`clock group <clock-groups>`. Within the
+SDK, each clock group is calibrated independently.
 
-**A shared clock.** Radios with independent clocks drift against each
-other all the time, and no single measurement can remove a drift. The
-eight sensors of a board share one clock. Several boards share one when
-you connect their SYNC ports. Sensors on the same clock form a
-:doc:`clock group <clock-groups>`. Phase can only be calibrated and
-compared within a clock group. Boards in different clock groups can be
-used side by side, but each group has its own calibration, and the phase
-between the groups stays unknown.
+**A common reference signal.** Even if two oscillators operate at exactly
+the same frequency, their phases need not coincide. The controller
+therefore distributes a reference signal via the REF network. By comparing
+the received signals and accounting for the path delays of the traces and
+cables, we obtain the relative receiver offsets. The phase of the source
+itself is common to all receivers and cancels in the comparison.
 
-**A common reference signal.** The clock stops the drift, but each sensor
-still has a fixed phase and delay of its own. To measure them, the
-controller sends a known signal to all sensors over the reference network
-(REF), a set of traces and cables of known length. What each sensor
-receives, minus the known path delay, is its own offset.
-:meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>` performs
-this measurement, see :doc:`calibration`.
-
-The rest of this page describes the offsets, the model the SDK fits to
-them, and the ways of measuring them for reception and transmission.
+The accuracy of this correction depends on how well we know the reference
+path. For example, an error in the cable delay becomes an error in the
+receive correction. The antenna feeds can also introduce offsets that the
+reference signal never passes through. You can measure these offsets over
+the air and store them as an :ref:`installation residual <installation-residual>`.
+See :doc:`combined-arrays` for the cable settings when using several boards.
 
 The four offsets
 ----------------
 
-Two radios can disagree in four ways:
+We distinguish four timing and phase offsets between two radios.
 
 .. list-table::
    :header-rows: 1
@@ -118,11 +116,16 @@ does not equalize receiver gains, transmit power or antenna patterns.
 Calibration levels
 ------------------
 
-The paper `Phase Calibration of Distributed Antenna Arrays
-<https://arxiv.org/html/2304.05144v1>`_ by Larsson and Vieira (2023) is a good
-first overview of array calibration. We use the names from its Sections II
-and III for what a calibration tells us about a set of sensors. This
-documentation calls them **calibration levels**:
+Which of these differences do we actually have to measure? For example,
+to estimate the angle of arrival of a WiFi packet, we do not need to
+know anything about the transmit chains of the array. Conversely, when
+using an uplink pilot to calculate downlink precoding weights, we need
+to know how the transmit and receive responses are related.
+
+We follow the phase calibration terminology of Larsson and Vieira in
+`Phase Calibration of Distributed Antenna Arrays
+<https://arxiv.org/html/2304.05144v1>`_ (Sections II and III).
+For wideband signals the SDK checks the corresponding delays as well.
 
 .. list-table::
    :header-rows: 1
@@ -138,7 +141,7 @@ documentation calls them **calibration levels**:
      - Relative transmit-chain phases
      - Transmit beams in a chosen physical direction
    * - R
-     - Relative TX/RX relationships between sensors
+     - Phase of each TX/RX response ratio up to one common offset
      - Derive transmit weights from a received pilot using reciprocity
    * - F
      - FR and FT, plus the TX–RX phase relationship within each sensor
@@ -152,110 +155,19 @@ documentation calls them **calibration levels**:
    Solid lines indicate known differences between these angles. Dashed
    lines denote the phase :math:`-(t_i+r_i)` of the TX/RX response ratio,
    known up to an offset common to all antennas. Arrows indicate which
-   levels follow from a given calibration for the same sensors and settings.
+   levels follow for the same antennas and settings.
 
-The SDK uses these names for the levels a selection of sensors has reached:
-``"FR"``, ``"FT"``, ``"R"`` and ``"F"``. It adds the level ``"F-delay"``,
-which is F restricted to delay: the delay from every transmitter to every receiver is
-known, but the carrier phase between the two sides is not. That is enough to
-place zero on a radar's range axis.
-:meth:`selection.require_calibration("FR+FT") <espargos.pool.SensorSelection.require_calibration>`
-checks a level and
-:meth:`selection.calibration_provides() <espargos.pool.SensorSelection.calibration_provides>`
-lists the reached ones, see :ref:`calibration-levels`.
+The distinction between ``FR`` plus ``FT`` and ``F`` is the phase
+between the two references. With separate references we can already
+compare the TX/RX ratios of any two antennas, since the unknown offset
+cancels. This explains the arrow to ``R``. It assumes that both chains
+of each antenna have been characterized.
 
-How to measure calibration
---------------------------
+The SDK also distinguishes **F-delay**. For example, even after aligning
+the receivers with one another and the transmitters with one another, we
+still need to know the hardware delay between the two sides to place zero
+on a radar's range axis. F-delay provides this delay for every TX–RX pair
+without requiring a known carrier phase between the two sides.
 
-Receive calibration
-~~~~~~~~~~~~~~~~~~~
-
-The controller sends a reference through the REF network.
-We measure it at the sensors and subtract the modeled cable and distribution
-delays to obtain **FR calibration**. WiFi uses reference packets, IQ uses a
-broadband signal.
-
-Combined arrays need a shared clock, a common RF reference and the correct
-cable lengths. See :doc:`combined-arrays` for wiring and configuration.
-
-Transmit calibration
-~~~~~~~~~~~~~~~~~~~~
-
-We can measure the transmit offsets in two ways. In both cases, we start with
-receive calibration.
-
-.. figure:: _static/calibration-paths.svg
-   :alt: Forward reference calibration followed by controller-monitor measurements or reciprocal sensor pilot exchanges
-
-   Arrows show calibration signals. The shared clock and control connections
-   are omitted.
-
-**Controller monitor.** Sensors transmit pilots back through REF to the
-controller, whose radio receives them. Its response is common to all measurements. Subtracting
-the modeled REF delays gives the relative TX phase and delay. This needs a
-bidirectional RF path.
-
-.. warning::
-
-   Aperture kits use a unidirectional amplifier-splitter in the REF network,
-   so we cannot use controller-monitor TX calibration with these kits. Use
-   reciprocal sensor calibration instead.
-
-**Reciprocal sensor links.** Sensors exchange pilots in both directions,
-either over the air or through coupling between REF ports. Comparing the two
-directions cancels the coupling, provided it is reciprocal and stable during
-the measurement. After removing the measured RX response, we obtain the
-relative TX response. The selected sensors need enough usable links to connect
-them. The procedure tries additional reference sensors if needed and validates
-the result with fresh captures.
-
-Both measurements start with forward REF receive calibration and provide **FR + FT**.
-That is enough for receive processing and geometric transmit steering.
-
-TX–RX link
-~~~~~~~~~~
-
-FR and FT leave open how the transmitters relate to the receivers. To measure
-it, a transmitter sends a pilot to a receiver over a path whose delay is
-known. What the receiver measures, minus the path, is the delay of the
-transmit chain plus the receive chain. Together with FR and FT, one such
-measurement relates every transmitter to every receiver in delay. This is
-level **F-delay**. The carrier phase of the path is not known, so the common
-carrier-phase offset between TX and RX remains unknown and level **F** is not
-reached. A path with known phase would provide it.
-
-From measurements to levels
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Every measurement above gives delays and phases of receive and transmit
-chains, either relative to a common reference or as a relation between
-particular sensors. The SDK stores the measurements and solves the chain
-values from all of them by weighted least squares. A level holds when the
-measurements determine the quantity it names. Measurements of different
-sensor selections therefore add up. :doc:`calibration-solver` explains this
-with a worked example.
-
-.. list-table::
-   :header-rows: 1
-   :widths: 34 66
-
-   * - Measurement
-     - :ref:`Procedure <calibration-procedures>` and level
-   * - Reference to the receivers
-     - ``WiFiReference``, ``WiFiIQReference``, ``BLEReference`` and
-       ``IQReference`` give FR.
-   * - Controller monitor
-     - ``IQMonitor`` gives FT, and FR for the selected receivers.
-   * - Reciprocal sensor links
-     - ``IQReciprocity`` gives FT, and FR for the selected receivers.
-   * - Transmitter to receiver over a known path
-     - ``IQTxRxLink`` and ``WiFiTxRxLink`` give F-delay.
-
-R on its own and the phase part of F have no built-in procedure. The stored
-records can express both, see :ref:`calibration-relations`.
-
-Accuracy depends on the reference-path model. A wrong cable delay becomes a
-calibration error, and differences between the REF and antenna routes can
-leave residual offsets. Measure those offsets once over the air and store
-them in the layout file as an :ref:`installation residual <installation-residual>`.
-The pool adds it to every measured receive correction.
+See :doc:`calibration-procedures` to choose a measurement and
+:ref:`check which levels it provides <calibration-levels>`.

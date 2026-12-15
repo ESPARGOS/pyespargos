@@ -96,8 +96,8 @@ Glossary
       represented by :class:`Board <espargos.board.Board>`.
 
    Calibration
-      The measured phase and delay corrections of a set of sensors. The
-      pool keeps them in ``pool.calibrations``.
+      A collection of measurements against common references and relations
+      between sensor chains. See :doc:`calibration-objects`.
 
    Calibration group
       The sensors that one measurement against a common reference covered.
@@ -105,9 +105,9 @@ Glossary
       See :doc:`calibration-groups`.
 
    Calibration level
-      What a calibration tells about a set of sensors: ``FR`` (receivers
-      aligned), ``FT`` (transmitters aligned), ``R``, ``F-delay`` and ``F``
-      (transmitters related to receivers). See :ref:`calibration-levels`.
+      The phase or delay information available for a particular selection
+      of sensors. See :doc:`calibration-methods` for the definitions and
+      :ref:`calibration-levels` for checking a selection.
 
    Calibration procedure
       One kind of calibration measurement with its options, such as

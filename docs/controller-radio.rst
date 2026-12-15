@@ -119,4 +119,4 @@ The sensors' signals only reach the controller when the reference network
 passes signals in both directions. A single board does. An Aperture Kit
 does not, because its splitter amplifies in one direction only. For the same
 reason ``IQMonitor`` works on a single board and ``IQReciprocity`` is the
-method for a kit, see :doc:`calibration-methods`.
+method for a kit, see :ref:`calibration-tx-choice`.

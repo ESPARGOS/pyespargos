@@ -1,27 +1,23 @@
 Calibration objects
 ===================
 
-:meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>` returns
-its result as Python objects and also keeps them in the pool. Most programs
-only pass captures to ``receiver.apply_calibration()``, as described in
-:doc:`calibration`. Read this page when you want to inspect a calibration,
-evaluate the corrections yourself, watch the pool's store for changes or add
-a measurement of your own. :doc:`calibration-solver` explains how the stored
-measurements turn into corrections.
+When we call ``pool.calibrate()`` twice, the second measurement may
+complement the first one. For example, we might first calibrate the
+receivers and transmitters and subsequently measure the delay between
+them. The return value of the second call then contains only the new
+TX–RX relations. To use both measurements, we need the pool's store.
 
 .. _calibration-store:
 
 The calibration store
 ---------------------
 
-The pool keeps every measurement in one store,
-:attr:`pool.calibrations <espargos.pool.Pool.calibrations>`. One call measures
-sensors in any mode: :meth:`selection.calibrate() <espargos.pool.SensorSelection.calibrate>`
-runs its procedures on the selected sensors, stores what they measured and
-returns it. ``pool``, ``pool.select(...)`` and
-``pool.apertures[name]`` are all selections.
-
-The store is a :class:`CalibrationStore <espargos.calibration.CalibrationStore>`:
+:attr:`pool.calibrations <espargos.pool.Pool.calibrations>` is a
+:class:`CalibrationStore <espargos.calibration.CalibrationStore>`. Its
+``snapshot`` is an immutable :class:`Calibration <espargos.calibration.Calibration>`
+containing the groups and relations currently stored. Keep a snapshot if
+several calculations must use exactly the same measurements while the
+pool continues to acquire data.
 
 .. list-table::
    :header-rows: 1
@@ -72,48 +68,14 @@ The reading members of ``Calibration``, such as ``groups``, ``relations``,
 ``resolve()``, ``response()`` and ``select()``, are available directly on the
 store and act on the current snapshot.
 
-Calibration groups
-------------------
+Groups, states and corrections
+-------------------------------
 
-A :class:`Pool <espargos.pool.Pool>` manages one or more boards. Its store can hold
-several calibration groups, such as receivers on different WiFi channels or
-separate IQ RX and TX groups.
-
-.. figure:: _static/calibration-coverage.svg
-   :alt: Calibration can cover both arrays together, just three sensors, two groups at different frequencies, or separate RX and TX groups.
-
-   Each color marks one group within an example. Matching colors across the
-   two arrays mean that those sensors share one calibration measurement. Gray sensors
-   are not covered. The examples are independent of one another.
-
-A :class:`Calibration <espargos.calibration.Calibration>` is an immutable
-collection of measurements. Its ``groups`` are
-:class:`CalibrationGroup <espargos.calibration.CalibrationGroup>`
-objects, oldest first, and its ``relations`` are described in
-:ref:`calibration-relations`. A group is one measurement. Its sensors share a
-phase reference, mode, frequency and sample rate. Any subset of a group keeps
-its reference. Each group has a ``reference_id``, the ``method`` that
-measured it, its ``measured_at`` time, mode-specific ``details`` and one
-:class:`SensorCorrection <espargos.calibration.SensorCorrection>` per sensor.
-A correction holds a phase and a delay for one ``CalibrationState``. Use
-``correction.response(frequencies_hz)`` or
-``group.response(frequencies_hz, sensors)`` to evaluate it at absolute RF
-frequencies.
-
-To use several boards as one coherent array, calibrate them in one
-measurement against a common reference or connect their groups through a shared sensor. Storing
-unconnected measurements in the same object does not align them.
-
-A selection can leave out sensors that receive other signals or perform
-another role. Calibrating two selections independently gives each its own
-phase reference. To compare phases across those selections, measure them in
-one call or connect their references as described in :ref:`calibration-joining`.
-
-Groups and corrections
-----------------------
-
-The result of :meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>` holds the corrections for each sensor.
-The same objects are stored in :attr:`pool.calibrations <espargos.pool.Pool.calibrations>`.
+A measurement against a common reference gives us one correction per
+sensor. The SDK keeps these corrections together in a
+:class:`CalibrationGroup <espargos.calibration.CalibrationGroup>`.
+``snapshot.groups`` lists the measured groups, oldest first. See
+:doc:`calibration-groups` for examples of how to select and combine them.
 
 .. figure:: _static/calibration-objects.svg
    :alt: Calibration contains CalibrationGroups, each containing SensorCorrections with a CalibrationState and Sensor identity.
@@ -125,10 +87,14 @@ A :class:`Sensor <espargos.calibration.Sensor>` identifies a controller address 
 These indices are not row/column indices. Use
 ``board.revision.sensor_index_to_row_col(index)`` when indexing array-shaped
 CSI or IQ data. A :class:`CalibrationState <espargos.calibration.CalibrationState>`
-adds the mode, frequency and radio lock that a correction was measured in,
-see :ref:`calibration-validity`.
+identifies the signal path (``mode``, ``frequency_hz``, ``sample_rate_hz``
+and mode-specific ``settings``) and the radio session (``boot_id`` and
+``epoch``). For IQ, ``sample_origin_ns`` also records the timing of the
+sample grid when available. Thus, the same sensor tuned to the same
+frequency after a reboot has a different state. See
+:ref:`calibration-validity` for when to repeat a measurement.
 
-A :class:`CalibrationGroup <espargos.calibration.CalibrationGroup>` records one measurement:
+The following attributes describe a group.
 
 .. list-table::
    :header-rows: 1
@@ -154,6 +120,8 @@ A :class:`CalibrationGroup <espargos.calibration.CalibrationGroup>` records one 
        or the reference gain.
    * - ``reference_path_s``
      - The reference-path delay (traces and cables) removed for each sensor.
+   * - ``sample_clock_offsets_s``
+     - Per-sensor clock offsets where available, e.g. for WiFi scheduling.
    * - ``sources``, ``residual``
      - For a group returned by ``resolve()`` that combines several
        measurements: their reference IDs and the largest deviation of a
@@ -204,64 +172,73 @@ determines it, that the same sum of chain phases equals ``phase_rad``.
    * - ``kind``, ``method``, ``measured_at``
      - What was measured, how and when.
 
-Two forms are common.
-:meth:`Relation.tx_rx(transmitter, receiver, delay_s, phase_rad=None) <espargos.calibration.Relation.tx_rx>`
-is the delay of a transmit chain plus a receive chain, which a one-way
-measurement over a known path leaves after the path has been removed. The
-TX–RX link procedures store this form with a delay only. With a phase it
-relates the two sides completely, which is what level ``"F"`` needs.
-:meth:`Relation.reciprocity(first, second, delay_s, phase_rad) <espargos.calibration.Relation.reciprocity>`
-is the transmit-minus-receive chain of one sensor relative to another, which
-a two-way pilot exchange measures without knowing the path. It gives level
-``"R"``.
+The SDK provides two constructors for common measurements.
 
-A relation is valid while its sensors stay in the states it names. The pool
-drops it when one of them is measured again in a different state and moves
-it along when an IQ sensor restarts capture or replay at the same frequency.
+* :meth:`Relation.tx_rx() <espargos.calibration.Relation.tx_rx>` records
+  the sum of a transmit and a receive delay after subtracting the known
+  propagation delay. The built-in link procedures leave ``phase_rad``
+  unset. If the phase of the path is also known, you can supply the
+  corresponding chain phase sum.
+* :meth:`Relation.reciprocity() <espargos.calibration.Relation.reciprocity>`
+  records the difference between the TX and RX responses of one sensor
+  relative to another. A reciprocal pilot exchange can determine this
+  quantity without prior knowledge of the propagation path.
+
+A relation is tied to the states of the sensors it names. When the pool
+can :ref:`transfer IQ corrections to a new sample origin <iq-delay-reuse>`,
+it updates the corresponding relations as well.
 
 The chain delays and phases follow from all groups and relations together,
 as explained in :doc:`calibration-solver`.
-:meth:`result.provides(states) <espargos.calibration.Calibration.provides>`
-and :meth:`result.require(states, levels) <espargos.calibration.Calibration.require>`
+:meth:`snapshot.provides(states) <espargos.calibration.Calibration.provides>`
+and :meth:`snapshot.require(states, levels) <espargos.calibration.Calibration.require>`
 tell which :ref:`levels <calibration-levels>` hold for given states.
-:meth:`result.tx_rx_offset(transmitter, receivers) <espargos.calibration.Calibration.tx_rx_offset>`
+:meth:`snapshot.tx_rx_offset(transmitter, receivers) <espargos.calibration.Calibration.tx_rx_offset>`
 returns the delay and phase that remain from a transmitter state to corrected
 receiver states. The phase is ``None`` while only the delay is measured.
 
-Use stored corrections
-----------------------
+.. _calibration-response:
 
-:meth:`result.select() <espargos.calibration.Calibration.select>` extracts a
-subset by sensors, direction, frequency or mode.
-:meth:`older.merge(newer) <espargos.calibration.Calibration.merge>`
-adds newer groups and keeps the groups oldest first. It drops an older
-correction when a newer group measured the same sensor, mode and frequency in
-a different state, and drops an older group when one newer group measured all
-of its sensors again in unchanged states. Otherwise both groups stay.
+Inspect and evaluate corrections
+---------------------------------
 
-Groups that share a sensor in the same state are combined when you ask for
-sensors of both.
-:meth:`result.resolve(states) <espargos.calibration.Calibration.resolve>`
-returns one coherent group for the states of one direction, and
-:meth:`result.partition(states) <espargos.calibration.Calibration.partition>`
-returns one group per independent reference. See :ref:`calibration-joining`.
+Suppose we want to evaluate the correction for a recorded packet at
+a few absolute RF frequencies. Use the packet's snapshot to retain any
+measurements connecting the reporting sensors through other sensors.
 
-For custom processing,
-:meth:`result.response(states, frequencies_hz) <espargos.calibration.Calibration.response>`
-returns one row per supplied state and one column per **absolute RF frequency
-in Hz**. Missing or stale corrections raise ``KeyError``. Mixing independent
-references for the same RX/TX role raises ``ValueError``. Process those groups
-separately, calibrate them in one measurement or connect them. This method does not read the hardware.
+.. code-block:: python
 
-For one sensor, use
-:meth:`result.correction(state) <espargos.calibration.Calibration.correction>`
-and its :meth:`response() <espargos.calibration.SensorCorrection.response>`.
-``result.group_of(state)`` returns the measured group that contains a state,
-and ``result.require(states, "FR")`` raises unless the receiver states have
-current corrections with a single reference.
-Apply RX corrections once. TX calibration is already applied on the sensors.
-:attr:`result.diagnostics <espargos.calibration.Calibration.diagnostics>` holds
-the measurement method and available fit results.
+   snapshot = packet.calibration
+   states = tuple(packet.states.values())
+   group = snapshot.resolve(states)
+   print(group.reference_id, group.sources, group.residual)
+   weights = snapshot.response(states, frequencies_hz)
+
+Here we assume a calibrated packet with one receive reference.
+:meth:`resolve() <espargos.calibration.Calibration.resolve>` returns a
+group in the oldest connected reference of the requested direction.
+For a joined result, ``method`` is ``"joined"`` and ``residual`` gives
+the largest discrepancies in radians (``phase_rad``) and seconds
+(``delay_s``). A missing state raises ``KeyError`` and independent
+references raise ``ValueError``. To process independent references
+separately, use :meth:`partition() <espargos.calibration.Calibration.partition>`.
+It omits states without a correction.
+
+:meth:`response() <espargos.calibration.Calibration.response>` returns
+one row per state in the supplied order and one column per **absolute RF
+frequency in Hz**. Apply these factors to uncorrected spectra only.
+For one state, ``snapshot.correction(state)`` and
+``snapshot.group_of(state)`` retrieve the correction and group from
+the oldest measurement containing that state.
+
+:meth:`select() <espargos.calibration.Calibration.select>` restricts the
+measurements by sensor, mode, frequency or direction. A relation survives
+only if all its terms are retained. When combining snapshots with
+:meth:`older.merge(newer) <espargos.calibration.Calibration.merge>`,
+a new measurement supersedes a group it covers completely. A partial
+overlap in unchanged states connects the groups. Measuring a sensor in
+a different state at the same frequency and in the same mode replaces
+its old correction and drops relations that depended on that state.
 
 To fit the model to your own measurement,
 :func:`espargos.calibration.fit_phase_delay(response, offsets_hz) <espargos.calibration.fit_phase_delay>`
@@ -275,9 +252,13 @@ magnitude of the response.
 Write your own procedure
 ------------------------
 
-A measurement that the SDK does not provide is a subclass of
+If an external instrument measures a delay after both corrections and
+the known propagation delay have been removed, use
+:meth:`tx_rx_relations() <espargos.calibration.Calibration.tx_rx_relations>`.
+It converts the remaining delay back to a relation between the original
+chains. For a single measurement, ``store.add_relations(relations)``
+suffices. To integrate the measurement into ``pool.calibrate()``, subclass
 :class:`CalibrationProcedure <espargos.calibration.CalibrationProcedure>`.
-``calibrate()`` runs it like the built-in ones.
 
 .. list-table::
    :header-rows: 1
@@ -311,10 +292,13 @@ A measurement that the SDK does not provide is a subclass of
        function run inside one session. The IQ procedures use it to capture
        at fixed intervals while they measure.
 
-``context`` has the ``pool``, the ``clock_group`` being measured and
-``roles``, a mapping from every sensor to its mode. The following procedure
-stores a transmitter delay that was measured with an external instrument
-after the pool's corrections were applied::
+``context`` supplies the ``pool``, the current ``clock_group`` and the
+sensor modes in ``roles``. In this example we supply the exact states
+used by the instrument. A sensor may have stored corrections for both
+directions, so collecting every correction with a matching sensor index
+would be ambiguous.
+
+.. code-block:: python
 
    from espargos import Calibration, CalibrationProcedure
 
@@ -323,26 +307,38 @@ after the pool's corrections were applied::
        needs_reference = False
        extends = True
 
-       def __init__(self, *, delay_s):
-           if not delay_s > 0:
-               raise ValueError("delay_s must be positive")
-           self.delay_s = delay_s
+       def __init__(self, *, delays_s, receivers):
+           self.delays_s = dict(delays_s)  # TX state -> residual delay in seconds
+           self.receivers = tuple(receivers)
+
+       def check(self, context, sensors):
+           states = (*self.delays_s, *self.receivers)
+           if not self.delays_s or not self.receivers:
+               raise ValueError("Both TX and RX states are required")
+           if any(t.mode != "iq_tx" for t in self.delays_s) or any(
+               r.mode != "iq_rx" for r in self.receivers
+           ):
+               raise ValueError("Expected IQ transmitter and receiver states")
+           if {s.sensor for s in states} != set(sensors) or any(
+               context.roles[s.sensor] != s.mode for s in states
+           ):
+               raise ValueError("Select exactly the measured sensors in their original roles")
+           context.pool.calibrations.require(states, "FR+FT")
 
        def run(self, context, sensors):
            store = context.pool.calibrations
-           states = [group.states for group in store.groups]
-           receivers = [s for group in states for s in group if s.direction == "rx" and s.sensor in sensors]
-           transmitters = [s for group in states for s in group if s.direction == "tx" and s.sensor in sensors]
-           relations = store.tx_rx_relations({t: self.delay_s for t in transmitters}, receivers)
+           relations = store.tx_rx_relations(self.delays_s, self.receivers)
            store.add_relations(relations)
            return Calibration(relations=relations)
 
-   pool.calibrate(ExternalTxRxDelay(delay_s=950e-9))
+   link = ExternalTxRxDelay(delays_s={tx_state: 950e-9}, receivers=rx_states)
+   selection.calibrate(link)
 
-:meth:`tx_rx_relations() <espargos.calibration.Calibration.tx_rx_relations>`
-turns delays that remained after the corrections into relations. A procedure
-that measures sensors against a common reference builds a
-``CalibrationGroup`` instead and stores it with ``store.publish(group)``.
+Here ``selection`` contains the measured transmitter and receivers in one
+clock group. Use the procedure before changing their configuration.
+For a measurement against a common reference, build a ``CalibrationGroup``
+instead and return ``store.publish(Calibration(groups=(group,)))``. Publishing through the pool
+also applies the installation residual to receive corrections.
 
 A mode names the procedures that ``calibrate()`` runs without arguments in
 :meth:`Mode.default_procedures(context, sensors) <espargos.modes.Mode.default_procedures>`.

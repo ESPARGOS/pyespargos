@@ -1,26 +1,84 @@
 Calibration groups and sensor subsets
 =====================================
 
-A reference measurement covers a set of sensors, which then form a
-:term:`calibration group`. This page shows what you can do with part of a
-group, how calibration follows the clock groups of a pool, and how separate
-measurements combine into one coherent calibration.
+If we calibrate an eight-element array and subsequently use only four
+of its antennas, we still know the relative phases of these four antennas.
+The converse is less obvious. If we calibrate two sets of four antennas
+independently, what do we know about the phase difference between an
+antenna in the first set and one in the second?
+
+.. _calibration-clock-groups:
+
+Clock groups and calibration groups
+------------------------------------
+
+A :doc:`clock group <clock-groups>` tells us which sensors share a physical
+clock. A :term:`calibration group` tells us which sensors we measured
+against a common reference. Even with a shared clock, two independent
+measurements can have an unknown phase and delay offset between them.
+
+.. figure:: _static/calibration-coverage.svg
+   :alt: Calibration can cover both arrays together, just three sensors, two groups at different frequencies, or separate RX and TX groups.
+
+   Each color marks one group within an example. Matching colors across the
+   two arrays mean that those sensors share one calibration measurement. Gray sensors
+   are not covered. The examples are independent of one another.
+
+For example, consider the six boards in :doc:`clock-groups`, all receiving
+on the same WiFi channel. With one call we obtain three independent groups,
+one for the 32 sensors of the kit and one for each standalone board.
+
+.. code-block:: python
+
+   result = pool.calibrate()
+   for group in result.groups:
+       print(group.mode, group.clock_group.hosts, group.sensors)
+
+The pool checks the required reference roles before starting. Each clock
+group is measured independently, so a loss of synchronization in one group
+leaves the others usable. To process each group separately, select its
+boards with ``pool.select(boards=group.hosts)`` for each ``group`` in
+``pool.clock_groups``.
 
 .. _calibration-sensor-selection:
 
-Sensor subsets and groups
--------------------------
+Use a subset or measure it again?
+-----------------------------------
 
-**One group per clock group.** In every mode, the selected receivers of a
-clock group on one channel are measured on the same reference signal and
-form one calibration group. A shared-clock kit is therefore calibrated as one array,
-and level ``FR`` holds across its boards.
+Selecting sensors does not change a measurement. For example, on a
+single board we can use four receivers from a previously calibrated array.
 
-A later measurement of the same sensors replaces their corrections for
-future packets. Saved packets keep the calibration they were received with.
+.. code-block:: python
 
-**Recalibrate whole IQ groups.** An IQ measurement relocks its sensors, so it
-cannot replace part of an existing IQ group. After measuring ``[0, 1, 2]`` as one IQ group:
+   half = pool.select(sensors=[0, 1, 2, 3])
+   half.require_calibration("FR")
+   subset = pool.calibrations.select(sensors=half)
+
+``subset`` retains the original reference. To use these sensors in a
+subscription, pass ``sensors=half``. Call ``half.calibrate()`` only if
+you want a new measurement.
+
+Likewise, we can measure two boards of a kit or a named aperture.
+
+.. code-block:: python
+
+   pair = pool.select(boards=["192.168.1.3", "192.168.1.4"])
+   result = pair.calibrate()
+
+If the kit master is ``192.168.1.5``, it still supplies the reference
+signal, although only the 16 selected sensors enter the measurement.
+For a named aperture, use ``pool.apertures["panel"].calibrate()``.
+
+One selection can include several modes. If sensors 0 and 1 receive WiFi
+and sensors 2, 3 and 6 receive BLE, calling
+``pool.select(sensors=[0, 1, 2, 3, 6]).calibrate()`` produces separate
+WiFi and BLE groups.
+
+Recalibrate IQ groups
+----------------------
+
+Measuring a new IQ reference relocks the selected radios, so the SDK
+cannot replace part of an existing IQ group. Suppose the first group contains sensors 0, 1 and 2.
 
 .. list-table::
    :header-rows: 1
@@ -37,175 +95,67 @@ cannot replace part of an existing IQ group. After measuring ``[0, 1, 2]`` as on
    * - Calibrate ``[1, 2]`` or ``[1, 2, 3]``
      - Rejected before hardware changes. Include sensor ``0`` too.
    * - Calibrate a separate set, such as ``[4, 5]``
-     - Creates an independent group.
+     - Creates an independent group, subject to the timing requirement below.
 
-The rule applies separately to RX and TX at each frequency. Native WiFi
-groups have no such restriction. A WiFi measurement that overlaps an existing
-group in unchanged states is stored next to it and joins it, as described in
-:ref:`calibration-joining`. A measurement that covers all sensors of an older
-group in unchanged states replaces that group.
+The rule applies separately to RX and TX at each frequency. A TX–RX
+link measurement uses the existing corrections and does not replace
+either group.
 
-WiFi calibration can visit several channels in one call. Within each clock group, selected IQ
-sensors need one center frequency and the receivers need one sample rate. TX sensors also need prepared
-waveforms of equal replay length and rate. Reciprocity requires at least two
-selected transmitters at 80 MSa/s. Below 80 MSa/s, use ``IQMonitor()``
-and recalibrate after any replay restart. Timestamps alone do not resolve
-the replay start ambiguity.
+Suppose sensors 4 and 5 share a board with sensors 0 to 2. Establishing
+the sample grid for sensors 4 and 5 would also restart sensors 0 to 2,
+since the board synchronizes all IQ sensors together. We can therefore
+calibrate sensors 4 and 5 separately only if their samples are already
+synchronized and the board operates at 80 MSa/s. Otherwise, include all
+active IQ sensors on the board in the calibration.
+
+Within a clock group, select one IQ center frequency and one RX sample
+rate. The transmitters need prepared waveforms of equal replay length and
+rate. See :ref:`calibration-tx-choice` for the additional requirements
+of each TX procedure.
 
 IQ calibration changes modes and tuning only within the selection. Shared
 reference and capture controls briefly interrupt normal reception and pause
 transmission on participating boards. These settings are restored afterward.
-A signal trigger would fire on the calibration pilots, so boards that use one
-capture at fixed intervals for the whole ``calibrate()`` call and get their
-trigger back at the end.
-
-.. note::
-
-   IQ subgroups sharing a board need an existing synchronized sample grid at
-   80 MSa/s. Establish it by calibrating all participating IQ sensors once.
-   That measurement also creates a group, which must be recalibrated in full
-   while it is retained. Closing and reopening a pool keeps the hardware grid
-   but starts with an empty calibration store. Creating a new grid during
-   subgroup calibration is rejected because it would restart other sensors.
-
-.. _calibration-clock-groups:
-
-Calibration within a clock group
---------------------------------
-
-Phase and timing can only be calibrated between sensors that share a clock.
-If your pool contains several :ref:`clock groups <pool-clock-groups>`,
-``pool.calibrate()`` measures each group independently. The relative phase
-and time offsets between groups remain unknown.
-
-A **clock group** describes a physical connection. A **calibration group**
-records a measurement of particular sensors at particular settings. One
-clock group can have separate measurements for RX and TX, for different
-WiFi channels, or for sensor subsets calibrated separately. Sharing a clock
-makes a joint measurement possible. The sensors still need a usable
-reference signal to measure their relative phase and delay.
-
-The ``Calibration`` returned by ``pool.calibrate()`` is a collection.
-In the six-board example in :doc:`clock-groups`, all receivers use the same
-WiFi channel, so ``result.groups`` contains three independent calibration
-groups. One holds corrections for the 32 sensors in the kit. Each of the
-other two holds corrections for the eight sensors on one standalone board.
-You can see which boards and sensors each measurement covers::
-
-   result = pool.calibrate()
-   for group in result.groups:
-       print(group.mode, group.clock_group.hosts, group.sensors)
-
-Each measurement uses its clock group's master as the reference source.
-To select the sensors mounted on one panel, use
-``pool.apertures["panel"].calibrate()``.
-
-On a fresh pool you can also calibrate just two boards from the kit::
-
-   pair = pool.select(boards=["192.168.1.3", "192.168.1.4"])
-   result = pair.calibrate()
-
-If ``192.168.1.5`` is the kit master, it supplies the reference even though its
-sensors are outside the selection. Only the 16 selected sensors enter the
-result. See :ref:`calibration-sensor-selection` for recalibrating part of an
-existing group.
-
-When you select several clock groups, the pool checks their reference roles
-before starting any measurement. To handle groups independently, call
-``pool.select(boards=group.hosts).calibrate()`` for each group in
-``pool.clock_groups``. A lost timing reference invalidates measurements that
-depend on it. Calibrations in other clock groups remain usable.
-
-For example, with sensors 0 and 1 already in WiFi mode and 2, 3 and 6
-in BLE mode, you can measure just those receivers::
-
-   selected = pool.select(sensors=[0, 1, 2, 3, 6])
-   result = selected.calibrate()
-
-The WiFi measurement and BLE packet reference appear separately in ``result.groups``. The other
-sensors keep their roles. A board's reference routing and capture settings
-can change briefly during acquisition.
+Since the pilots would fire a signal trigger, the SDK temporarily
+switches such boards to interval capture.
 
 .. _calibration-joining:
 
-Combine separate measurements
------------------------------
+Join native WiFi measurements
+------------------------------
 
-The store keeps measurements, and corrections are solved from them when they
-are needed. There are two kinds of measurement. A **group** holds sensors
-measured against one common reference. A **relation** holds a measured
-relation between particular sensors, such as the delay from a transmitter to
-a receiver. The pool solves the corrections from all measurements that are
-valid for the sensors' current hardware states. :doc:`calibration-solver`
-explains how, with a worked example.
-
-Measurements of different selections therefore combine when they share a
-sensor in the same hardware state. No additional call is needed: measure a
-set of sensors that overlaps both groups, and a consumer that asks for
-sensors of both receives one coherent correction.
+Unlike an IQ reference measurement, a native WiFi reference measurement
+leaves the radios locked. We can therefore measure a receiver twice and
+use it to relate two references, provided that its hardware state stays
+the same.
 
 For example, on a single-board pool with WiFi reference generation
 enabled, calibrate the two halves separately and then measure one sensor of
 each half in a third calibration::
 
-   from espargos import Pool
+   from espargos import Pool, WiFiReference
 
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="wifi", channel=5, secondary_channel=0)
-       pool.select(sensors=[0, 1, 2, 3]).calibrate()
-       pool.select(sensors=[4, 5, 6, 7]).calibrate()
-       pool.select(sensors=[3, 4]).calibrate()
+       pool.select(sensors=[0, 1, 2, 3]).calibrate(WiFiReference())
+       pool.select(sensors=[4, 5, 6, 7]).calibrate(WiFiReference())
+       print(pool.calibrations.covers(pool))    # True
+       print("FR" in pool.calibration_provides())  # False
+
+       pool.select(sensors=[3, 4]).calibrate(WiFiReference())
        pool.require_calibration("FR")
 
-       def receive(packet):
-           csi = pool.wifi.apply_calibration(packet, "lltf")
-           print(csi.shape, pool.wifi.reference_id(packet))
+After the first two measurements, every receiver has a correction. We
+still cannot compare sensors 0 and 7, since each correction refers to a
+different set of four receivers. The third measurement gives us the
+missing difference between sensors 3 and 4. We can now compare 0 with 3,
+3 with 4 and finally 4 with 7.
 
-       pool.wifi.measurements.subscribe(receive, accept_when=lambda p: p.expected_sensors_present and p.has_lltf)
-       for _ in range(100):
-           pool.run()
+All three measurements remain in the store. The receiver combines them
+automatically when correcting a packet. Keep the intermediate sensors
+in the store even if you only process signals from the two outer sensors.
+Restricting the stored measurements to 0 and 7 would remove the connection.
 
-After the first two measurements, ``pool.require_calibration("FR")`` would
-raise and name the two halves. The third measurement connects them. Sharing
-several sensors instead of one averages their measurement noise.
-
-All three groups stay in ``pool.calibrations``. The receivers resolve them
-when correcting a capture. To inspect the result yourself, call
-:meth:`Calibration.resolve() <espargos.calibration.Calibration.resolve>` with the states
-of the sensors you want to use, for example ``capture.states.values()``::
-
-   group = pool.calibrations.resolve(packet.states.values())
-   print(group.reference_id, group.sources, group.residual)
-
-``resolve()`` returns one ``CalibrationGroup`` covering these states.
-
-* The result is expressed in the reference of the oldest connected group and
-  keeps that group's ``reference_id``.
-* When several measurements were combined, ``method`` is ``"joined"``,
-  ``sources`` lists the reference IDs of the connected groups, and ``residual``
-  reports the largest deviation of a measurement from the solution as
-  ``{"phase_rad": ..., "delay_s": ...}``. A large residual means that the
-  measurements disagree, for example because the shared sensors changed
-  between them.
-* Measurements can chain: A connects to B through one sensor and B to C
-  through another.
-* A missing or stale state raises ``KeyError``. Sensors without a common
-  reference raise ``ValueError``.
-
-:meth:`Calibration.partition() <espargos.calibration.Calibration.partition>`
-returns one resolved group per independent reference and leaves out states
-without a current correction. Use it to process each coherent set separately.
-
-Connecting needs the shared sensor in the same state in both measurements.
-That means the same mode, frequency, sample rate, mode-specific settings,
-boot and lock of the radio, within one clock group. This holds for native
-WiFi, where a measurement does not relock the sensors. An IQ measurement
-relocks the sensors it measures, so IQ groups cannot be extended this way.
-See :ref:`calibration-sensor-selection`.
-
-The same solution relates the two directions. A chain of measurements can
-reach from one receive group over a shared sensor to a second receive group,
-and from there over a TX–RX link to a transmit group. ``"F-delay"`` then
-holds for the receivers of the first group and those transmitters, although
-they were never part of the same measurement. :doc:`calibration-solver` works through
-exactly this case.
+To inspect the resulting reference, see :ref:`calibration-response`.
+:doc:`calibration-solver` works through a numerical example that also
+includes a TX–RX link.

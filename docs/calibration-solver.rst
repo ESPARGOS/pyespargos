@@ -1,27 +1,20 @@
 How the calibration solver works
 =================================
 
-The pool does not store one finished correction per sensor. It stores what
-was measured, and computes corrections from all measurements when they are
-needed. The part that does this is the calibration solver. You never call it
-directly: ``apply_calibration()``, ``require_calibration()`` and
-``tx_rx_delay()`` use it. This page explains what it does, so that you can
-tell which measurements a setup needs and why a calibration level is or is
-not reached. It ends with a worked example.
+How can we determine the delay between two sensors that we never
+measured together? Suppose we first measure receivers 0 and 1 and
+subsequently receivers 1 and 2. Provided that receiver 1 remains in the
+same state, the two measured differences add up to the delay between
+receivers 0 and 2. With more measurements we may obtain several, slightly
+different estimates of the same delay. The calibration solver combines
+these observations and determines which quantities we can recover.
 
-Chains
-------
-
-Every sensor has a receive chain and a transmit chain. Each chain adds a
-delay and a phase to the signal that passes through it. These chain values
-are the unknowns of calibration. We write :math:`r_n` for the receive chain
-of sensor :math:`n` and :math:`t_n` for its transmit chain. Each stands for
-two numbers, a delay and a phase.
-
-No measurement sees a single chain alone. Every signal passes through a
-source, a path and a chain, so a measurement always gives a combination of
-several unknowns. The solver exists to work back from those combinations to
-the quantities you need.
+We write :math:`r_n` and :math:`t_n` for the contributions of the receive
+and transmit chains of sensor :math:`n`. We use the same equations
+separately for delay and phase. For phase, both symbols here denote
+**additive response phases**. In the phasor convention of the diagram in
+:doc:`calibration-methods`, the TX response has phase :math:`-t_n`.
+This sign change explains why the TX/RX ratio below involves a difference.
 
 Measurements are equations
 --------------------------
@@ -60,39 +53,35 @@ A **relation** is a measurement between particular sensors, see
      - :math:`(t_a - r_a) - (t_b - r_b) = m`
      - :meth:`Relation.reciprocity() <espargos.calibration.Relation.reciprocity>`
 
-The solver only sees equations between delays and phases. It does not know
-whether a measurement came from WiFi packets, a broadband reference or a
-pilot exchange.
+The first row contributes a delay equation only. In the second row, the
+propagation channel cancels if it is reciprocal and remains constant
+during the exchange.
 
 Solving
 -------
 
-The solver collects the equations of all stored measurements that are valid
-for the sensors' current hardware states. It treats delay and phase as two
-separate systems with the same structure, and solves each as follows.
+The solver sets up one system for delay and another for phase. A link
+with a known propagation delay but unknown phase contributes only to the
+first system. Two groups can therefore be connected in delay while their
+relative phase remains undetermined.
 
-1. **Split into connected parts.** Unknowns that no equation links to each
-   other belong to different parts. Two receive groups without a common
-   sensor are two parts. Nothing can be said about a quantity that spans two
-   parts.
-2. **Fix what cannot be known.** Adding the same value to all chains of a
-   group and to its reference changes no equation, so the absolute values
-   are open. The solver sets the reference of the oldest group in each part
-   to zero. That is why a combined result is expressed in the reference of
-   the oldest connected group.
-3. **Choose the branch of periodic values.** A phase is only known modulo
-   one turn, and some delays only modulo a period, such as a delay measured
-   on every eighth subcarrier. Starting from the fixed reference, the solver
-   follows the equations from sensor to sensor to get first values, and
-   moves each periodic measurement to the repetition nearest to them.
-4. **Solve by weighted least squares.** With more equations than unknowns,
-   the solution is the one that deviates least from all measurements. Each
-   equation counts with the inverse of its standard deviation, so a precise
-   measurement counts more than a noisy one. A measurement without a stated
-   standard deviation counts as 0.1 ns and 0.05 rad.
+1. **Find connected components.** Equations that share unknowns belong
+   to the same component. We can solve independent components separately.
+2. **Choose a reference.** For a receive group, adding a common delay to
+   the receivers and their reference leaves all differences unchanged.
+   The solver starts with the oldest group reference at zero and chooses
+   additional origins if needed to obtain initial values.
+3. **Resolve periodic ambiguities.** The solver propagates these initial
+   values through the equations. For a phase measured modulo :math:`2\pi`
+   or a delay measured modulo a pilot period, it selects the repetition
+   closest to the predicted value.
+4. **Fit the measurements.** The solver divides each residual by its
+   standard deviation and minimizes the sum of the squared results.
+   The default standard deviations are 0.1 ns and 0.05 rad when a
+   measurement supplies none.
 
-The solution also yields a standard deviation for every quantity and the
-**residual**, the largest deviation of a single equation from the solution.
+For a determined quantity the solver also estimates its uncertainty. The
+**residual** is the largest deviation of a single equation from the solution.
 A large residual means that the measurements disagree, for example because
 a shared sensor changed between two of them.
 
@@ -103,11 +92,13 @@ A correction, a level or a delay you ask for is always a combination of
 chain values. The delay between two receivers is :math:`r_a - r_b`. The
 delay from a transmitter to a receiver is :math:`t_a + r_b`.
 
-Such a combination is **determined** when every way of changing the unknowns
-that leaves all equations untouched also leaves the combination untouched.
-The difference :math:`r_a - r_b` of two members of a group is determined:
-shifting the whole group shifts both. The single value :math:`r_a` is not,
-and it never is, because no measurement sees one chain alone.
+Choosing an origin gives a numerical value even to an unknown such as
+:math:`r_a`. This does not imply that we have measured it. The solver
+therefore checks which changes to the unknowns leave all the equations
+unchanged, i.e. it computes the null space of the measurement matrix.
+A quantity is determined if none of these changes affects it. For example,
+a common shift of two receivers changes :math:`r_a` but leaves
+:math:`r_a-r_b` unchanged.
 
 The :term:`calibration levels <Calibration level>` are statements about
 determined combinations:
@@ -117,7 +108,7 @@ determined combinations:
    :widths: 14 40 46
 
    * - Level
-     - Determined in delay and phase
+     - Required measurements
      - Meaning
    * - ``FR``
      - :math:`r_a - r_b` for all selected receivers
@@ -139,8 +130,8 @@ determined combinations:
 :meth:`require_calibration() <espargos.pool.SensorSelection.require_calibration>`
 asks exactly these questions about the selected sensors, and
 :meth:`resolve() <espargos.calibration.Calibration.resolve>` returns the
-determined differences as corrections. Neither depends on which sensors
-were part of the same measurement, only on whether the equations connect them.
+determined differences as corrections. A connection alone is insufficient if the equations leave the requested
+combination undetermined.
 
 A worked example
 ----------------
@@ -258,30 +249,15 @@ close to the precise ones: the resolved corrections become 0.003, −2.003
 and −5.009 ns. The residual of 0.29 ns shows how far the noisy measurement
 is from the solution. Read it from ``resolve(...).residual``.
 
-Which measurements take part
-----------------------------
+Using the example with real measurements
+-----------------------------------------
 
-A measurement is tied to the :ref:`hardware states <calibration-validity>`
-of its sensors. The solver uses the equations whose states match what the
-sensors are in now. A retune or reboot makes the equations of that sensor
-stale, and the pool drops them.
+The code constructs IQ states by hand to illustrate the arithmetic.
+On hardware, measuring a fresh IQ reference relocks the radios, so the
+shared receiver would change state. For a practical example with native
+WiFi, see :ref:`calibration-joining`. For IQ mode switches that preserve
+the radio lock, see :ref:`iq-delay-reuse`.
 
-Two measurements only connect through a sensor that is in the same state in
-both. A native WiFi measurement leaves the sensors locked, so WiFi groups
-can be joined through shared sensors, see :ref:`calibration-joining`. An IQ
-measurement relocks the sensors it measures, which gives them a new state.
-IQ groups therefore cannot be extended sensor by sensor and are recalibrated
-as a whole, see :ref:`calibration-sensor-selection`. The example above writes
-its states by hand to show the arithmetic. On hardware, its two receive
-measurements would be WiFi measurements.
-
-When an IQ sensor switches between receiving and transmitting at the same
-frequency, capture or replay restarts at another sample time. The pool
-moves the stored equations to the new start time, so the measurements stay
-connected, see :ref:`calibration-range-zero`.
-
-For hands-on use, see :ref:`calibration-joining` for combining
-measurements on real hardware and :ref:`calibration-levels` for checking
-levels. The solver itself is
-:class:`CalibrationSystem <espargos.calibration.CalibrationSystem>`,
-available as ``pool.calibrations.snapshot.system``.
+The :class:`CalibrationSystem <espargos.calibration.CalibrationSystem>`
+is available as ``pool.calibrations.snapshot.system``. In most applications
+it suffices to :ref:`check the required levels <calibration-levels>`.

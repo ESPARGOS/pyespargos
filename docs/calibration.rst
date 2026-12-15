@@ -1,130 +1,59 @@
 Calibrating an array
 ====================
 
-The sensors of an array each add their own phase shift and delay to a
-signal. Calibration measures these offsets so that the SDK can remove
-them. Without it, phase differences between sensors say nothing about the
-direction of a signal, and transmitting sensors cannot form a beam.
-:doc:`calibration-methods` explains the background.
-
-Calibration in short
---------------------
-
-Calibrating an array takes two steps:
-
-1. Put the sensors into the mode and on the frequency you want to use, with
-   :meth:`pool.configure() <espargos.pool.SensorSelection.configure>` or, for
-   some of the sensors, ``pool.select(...).configure()``.
-2. Call :meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>`.
-   It runs every measurement that this configuration allows and gives the
-   sensors the most complete calibration they can have.
-
-For a single board that receives WiFi, this looks as follows::
-
-   from espargos import Pool
-
-   with Pool("192.168.1.2") as pool:
-       pool.configure(mode="wifi", channel=6)
-       result = pool.calibrate()
-
-The same two steps apply to every mode and to arrays of several boards.
-Receivers are then ready for direction finding, and transmitters for
-beamforming. Calibrate again after changing the configuration, see
-:ref:`calibration-validity` for the changes that require it.
-
-For WiFi and BLE calibration, set each board’s :ref:`reference policy
-<reference-policy>` to **Manual** so that ``pool.calibrate()`` can control
-the reference signal.
-
-For a wired kit, create the pool with
-``Pool.from_config("config/aperture-kit-8x4.yml")`` so that calibration can
-account for the reference cables.
-
-Most applications need nothing more than this. The rest of this page shows
-how to apply a calibration to received WiFi and IQ data, which changes
-require a new measurement and how to save calibrations. The other pages of
-this chapter cover more advanced uses, such as measuring only part of what is
-possible:
-
-* :doc:`calibration-procedures` shows how to choose the measurements and
-  their options and how to check what a calibration provides.
-* :doc:`calibration-groups` covers sensor subsets, arrays with several clock
-  groups and combining separate measurements.
-* :doc:`iq-timing` covers the delay between transmission and reception.
-* :doc:`calibration-solver` explains how the SDK computes corrections from
-  the stored measurements.
-* :doc:`calibration-objects` describes the result objects and the store that
-  holds them, and :doc:`controller-radio` the radio that sends the
-  reference signal and monitors the transmitters.
+Suppose we collect the channel state information (CSI) of a WiFi packet
+with all eight sensors of an ESPARGOS board. Even if we feed exactly the
+same signal to all eight receivers, we will generally measure eight
+different phases. Since we would like to attribute phase differences to
+the propagation channel, we first have to measure the contribution of the
+receivers themselves. This is what :meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>`
+does for us. See :doc:`calibration-methods` for the underlying signal model.
 
 Measure and apply a WiFi calibration
 ------------------------------------
 
-For WiFi, :meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>` measures each
-configured channel without retuning the sensors. The measurement is the
-procedure :class:`WiFiReference <espargos.wifi.calibration_procedures.WiFiReference>`.
-Its ``duration`` is the capture time per channel in seconds, counted from the
-first complete reference packet. Sensors
-receive nothing for a few seconds after a channel change, so a calibration that
-follows ``configure(channel=...)`` waits up to ten seconds for reception to
-resume. CSI backlogs use the same packet correction as
-``receiver.apply_calibration()``. Sensors that resolve to one reference on one
-channel also share a timebase, which supports timestamp-based frame
-association and WiFi transmit scheduling. Sensors on different channels keep
-separate groups.
+Set the WiFi :ref:`reference policy <reference-policy>` to **Manual** on
+each board so that the SDK can control the reference generator. The same
+setting exists separately for Bluetooth LE. For a wired kit, use
+``Pool.from_config("config/aperture-kit-8x4.yml")`` with the layout of
+your installation. The cable delays and any :ref:`installation residual
+<installation-residual>` then enter the correction.
 
-.. code-block:: python
-
-   from espargos import Pool, WiFiReference
-
-   with Pool("192.168.1.3") as pool:
-       pool.configure(mode="wifi", channel=6, secondary_channel=0,
-                      csi_acquisition={"acquire_csi_force_lltf": True})
-       pool.select(sensors=[0, 1, 2, 3]).configure(channel=1)
-       receiver = pool.wifi
-       result = pool.calibrate(WiFiReference(duration=2))
-
-       def receive(cluster):
-           calibrated = receiver.apply_calibration(cluster, "lltf")
-           # Shape: (boards, rows, columns, subcarriers).
-           # Missing or unselected sensors contain NaN.
-           print(calibrated.shape)
-
-       receiver.measurements.subscribe(
-           receive,
-           sensors=pool.select(sensors=[0, 1, 2, 3]),
-           accept_when=lambda c: c.lltf.valid_count == 4,
-       )
-       for _ in range(100):
-           pool.run(timeout=0.05)
-
-The receiver uses the calibration recorded with the packet, including for
-callbacks processed after a retune. No HTTP request is needed to correct CSI.
-If the reporting sensors on the packet's channel span independent references,
-``apply_calibration()`` raises ``CalibrationError``. Select one group in
-the subscription or join the groups, see :ref:`calibration-joining`.
-
-We can use a subset of an existing measurement without recalibrating::
-
-   from espargos import Sensor
-
-   subset = result.select(sensors=[Sensor("192.168.1.3", a) for a in [0, 2]])
-
-WiFi receivers that share a clock and a channel are calibrated in one measurement.
-:meth:`Pool.from_config() <espargos.pool.Pool.from_config>` also supplies
-the cable lengths used to correct for reference propagation delays and the
-:ref:`installation residual <installation-residual>` that is added to
-measured receive corrections.
+Configure the channel before calibrating. In the following example, we
+measure the receivers on channel 6 and use the long training field
+(L-LTF) of subsequent packets to obtain calibrated CSI.
 
 .. code-block:: python
 
    from espargos import Pool
 
-   with Pool.from_config("config/aperture-kit-8x4.yml") as pool:
-       pool.configure(mode="wifi", channel=6, secondary_channel=0)
-       result = pool.calibrate()
+   with Pool("192.168.1.2") as pool:
+       pool.configure(mode="wifi", channel=6, secondary_channel=0,
+                      csi_acquisition={"acquire_csi_force_lltf": True})
+       pool.calibrate()
+       pool.require_calibration("FR")
 
-Both 20 MHz and bonded 40 MHz WiFi channels are supported.
+       def receive(packet):
+           csi = pool.wifi.apply_calibration(packet, "lltf")
+           print(csi.shape)  # Boards, rows, columns, subcarriers
+
+       pool.wifi.measurements.subscribe(
+           receive, accept_when=lambda p: p.expected_sensors_present and p.has_lltf
+       )
+       for _ in range(100):
+           pool.run(timeout=0.05)
+
+``calibrate()`` stores the corrections in the pool. We can therefore
+discard its return value here. With ``require_calibration("FR")`` we check
+that all receivers share a phase and delay reference. This distinction
+becomes important when we :doc:`calibrate parts of the array separately
+<calibration-groups>`.
+
+Native WiFi supports 20 and 40 MHz channels. If the sensors are tuned to
+different channels, the controller sends reference packets on each channel
+in turn. The sensors keep their tuning and each channel has its own
+reference. See :doc:`calibration-procedures` to select a procedure or
+change the measurement duration.
 
 .. figure:: _static/calibration-csi.svg
    :alt: Measured reference CSI phase before and after phase and delay calibration
@@ -135,12 +64,15 @@ Both 20 MHz and bonded 40 MHz WiFi channels are supported.
 Measure and apply an IQ calibration
 -----------------------------------
 
-For IQ reception, :meth:`pool.calibrate() <espargos.pool.SensorSelection.calibrate>`
-synchronizes the sample grids and measures phase and delay with the broadband
-REF source. It chooses the reference receive gain automatically.
+For raw IQ data, we also have to align the sample grids of the receivers.
+The SDK synchronizes them and uses a broadband reference signal to estimate
+the relative phases and delays.
 
-Apply the receive corrections to the samples or to a spectrum. The call
-raises ``IQCalibrationError`` when the calibration does not match the capture:
+If we need the corrected samples, we can simply call
+``receiver.apply_calibration(capture)``. Often, however, the next step
+in our processing is an FFT. Since the SDK applies the correction in the
+frequency domain anyway, we can save a pair of transforms by passing the
+spectrum directly.
 
 .. code-block:: python
 
@@ -150,102 +82,71 @@ raises ``IQCalibrationError`` when the calibration does not match the capture:
    with Pool("192.168.1.2") as pool:
        pool.configure(mode="iq_rx", frequency_hz=2437e6,
                       sample_rate_hz=80e6, feed="antenna_r")
+       pool.configure(trigger={"mode": "interval", "interval_chunks": 16384,
+                               "offset_chunks": 0, "burst_chunks": 4})
        receiver = pool.iq_rx
-       result = pool.calibrate()
+       pool.calibrate()
 
-       def receive(cluster):
-           if receiver.reference_id(cluster) is None:
+       def receive(capture):
+           if receiver.reference_id(capture) is None:
                return
-           spectrum = np.fft.fftshift(np.fft.fft(cluster.iq, axis=-1), axes=-1)
-           spectrum = receiver.apply_calibration(cluster, spectrum=spectrum)
+           spectrum = np.fft.fftshift(np.fft.fft(capture.iq, axis=-1), axes=-1)
+           spectrum = receiver.apply_calibration(capture, spectrum=spectrum)
            print(spectrum.shape)
 
        receiver.measurements["interval"].subscribe(receive)
        for _ in range(100):
            pool.run(timeout=0.05)
 
-``apply_calibration(capture)`` without a spectrum returns corrected time-domain
-samples. A supplied spectrum must be FFT-shifted and shaped
-``(boards, rows, columns, ..., bins)``. Intermediate axes can hold several FFT
-windows from the same capture. For stored groups or a different sensor order, use
-:meth:`Calibration.response() <espargos.calibration.Calibration.response>`
-with the states of the sensors and absolute RF frequencies.
+Pass an FFT-shifted spectrum with shape
+``(boards, rows, columns, ..., bins)``. The intermediate axes can, for
+example, hold several FFT windows from the same capture. For a different
+sensor order, see :ref:`calibration-response`.
 
-IQ tuning accepts 2310–2640 MHz. Near the edges, individual sensors can lose
+The broadband reference supports center frequencies from 2310 to 2640 MHz. Near the edges, individual sensors can lose
 frequency lock even when the reference signal is strong. If several attempts
 fail at the same sensor, try a center frequency closer to the 2.4 GHz WiFi
 band. See :doc:`iq-reception` for capture and trigger setup.
 
-For IQ transmission, we first configure sensor modes and source waveforms.
-``pool.calibrate()`` then also calibrates the transmitters. It measures them
-with the controller's monitor receiver when the pool is a single board that
-is its own clock master, and by exchanging pilots between the sensors otherwise. Pass a
-procedure to choose the method yourself::
+Calibrate IQ transmitters
+-------------------------
 
-   from espargos import IQMonitor, IQReciprocity
+Prepare the waveforms as described in :doc:`iq-transmission` before
+calling ``pool.calibrate()``. Close any TX stream writer and stop steering sweeps first.
+The replay length and sample rate determine
+the timing of the transmitted signal. The sensors themselves apply the TX
+corrections during replay, so upload the original waveforms.
 
-   result = pool.calibrate(IQMonitor())
-   # Or exchange pilots between sensors:
-   result = pool.calibrate(IQReciprocity(path="reference"))
+For transmit beamforming, check ``pool.require_calibration("FT")``.
+If you also measure propagation delays between transmitters and receivers,
+you need an additional measurement to establish :doc:`range zero <iq-timing>`.
+The :doc:`procedure overview <calibration-procedures>` explains when the
+SDK makes this measurement by default.
 
-With reciprocity, choose ``path="antenna_l"`` or ``"antenna_r"`` for OTA
-measurements. TX calibration applies the corrections on the sensors, so do
-not apply them again to uploaded waveforms. Within each clock group, transmitters need a common
-frequency and replay length. On an aperture kit with an amplifying splitter,
-use reciprocity. The amplifier only passes the reference in one direction.
+Which calibration applies to a capture?
+---------------------------------------
 
-When calibrated transmitters and receivers share a clock group,
-``pool.calibrate()`` also measures the delay between them, which a radar
-needs for its range axis. See :doc:`iq-timing`. To choose the measurements
-and their options yourself, see :doc:`calibration-procedures`.
+Suppose we receive a packet, retune the array and only then process the
+packet. The pool's current calibration may already refer to a different
+channel. For this reason, the receiver records the calibration in effect
+when the first sensor reports the event. ``capture.calibration`` holds
+this snapshot and ``capture.states`` maps the reporting sensors to their
+hardware states.
 
-See :doc:`iq-transmission` for a complete :class:`Pool <espargos.pool.Pool>` example, waveform
-selection and steering for single and combined arrays.
+``receiver.apply_calibration(capture)`` uses the recorded calibration by
+default. Pass ``calibration=other`` to supply a matching calibration
+yourself. If no common reference is available, the call raises
+:class:`CalibrationError <espargos.calibration.CalibrationError>`.
+The raw measurements remain available.
 
-Apply a calibration to a capture
---------------------------------
+When averaging measurements, use ``receiver.reference_id(capture)`` to
+keep different references separate. It returns ``None`` if no matching
+reference exists, as in the IQ example above. A common receiver reference
+alone cannot compensate for phase drift of an external transmitter.
 
-The pool keeps every measured calibration in
-:attr:`pool.calibrations <espargos.pool.Pool.calibrations>`, described in
-:ref:`calibration-store`. The receiver associates each capture with the
-calibration that was active when the first sensor reported the event. A capture carries its sensors
-(``capture.sensors``), their hardware states (``capture.states``, a mapping
-from :class:`Sensor <espargos.calibration.Sensor>` to ``CalibrationState``)
-and that calibration (``capture.calibration``). You can therefore process a
-saved capture after retuning the array or measuring another reference. An
-event received before calibration remains available as raw data.
-
-Call ``receiver.apply_calibration(capture)`` when you need corrected data.
-The result follows the signal you received.
-
-* Native WiFi and WiFi IQ return channel coefficients. Pass a format such
-  as ``"ht20"`` for native CSI or ``"spatial"`` for WiFi IQ spatial streams.
-* Raw IQ returns complex samples. If you already computed an FFT, pass its
-  shifted bins as ``spectrum=values`` to correct the spectrum directly. The
-  first three axes are boards, rows and columns and the last is frequency.
-* BLE returns aligned full-packet IQ. Call ``.phase()`` on the result for
-  relative sensor phase or ``.channel_response()`` for its frequency response.
-
-The receiver uses the calibration recorded with the capture. Pass
-``calibration=other`` to use a different ``Calibration``, for example one
-loaded from a file. When no applicable reference exists,
-``apply_calibration()`` raises :class:`CalibrationError <espargos.calibration.CalibrationError>`. Raw measurements
-are still available.
-
-``receiver.reference_id(capture)`` returns the ID of the phase reference
-that the correction of this capture uses, or ``None`` without a matching
-calibration. Captures with equal IDs can be combined coherently. Use it to
-check for a calibration before processing and to keep averages from mixing
-references::
-
-   def receive(capture):
-       reference = receiver.reference_id(capture)
-       if reference is None:
-           return
-       history.setdefault(reference, []).append(receiver.apply_calibration(capture))
-
-For transmission, the SDK checks the active transmitters when applying a
-beam. The command depends on the replay engines' current sample origins.
+The same principle applies to WiFi IQ and BLE. For WiFi IQ, select the CSI
+format, e.g. ``"spatial"`` for spatial streams. For BLE, the corrected
+packet provides ``.phase()`` and ``.channel_response()``.
 
 .. _calibration-validity:
 
@@ -266,10 +167,10 @@ and keeps the others.
    * - Use fewer sensors from a measured group
      - Yes.
    * - Change receive gain or the feed through the pool
-     - Yes. BLE expert gain words are the exception.
+     - Yes, except when changing BLE expert gain words or entering or leaving expert gain mode.
    * - Switch IQ RX/TX at the same frequency through the pool
-     - Yes, if that sensor already has calibration for the other role (RX or TX). The pool updates the timing correction automatically.
-   * - Change frequency, IQ sample rate or the number of samples in the repeating TX waveform
+     - Only if the new role was calibrated and the sample timing can be recovered. See :ref:`iq-delay-reuse`.
+   * - Retune, change the IQ capture path, sample rate or TX replay length
      - No. Recalibrate the group whose sensors you want to combine.
    * - Switch between WiFi and IQ, or reboot
      - No. Recalibrate.
@@ -282,25 +183,9 @@ indicator. To check that the sensors also share a reference, use
 :meth:`selection.require_calibration() <espargos.pool.SensorSelection.require_calibration>`,
 see :ref:`calibration-levels`.
 
-Switching between IQ RX and TX restarts sample capture or waveform playback.
-The first sample may then occur at a different time. The pool reads that start
-time and adjusts the stored delay correction, without measuring the radio
-chain again. This cannot create a TX correction from RX calibration, or the
-reverse. See :ref:`calibration-range-zero` for keeping the same zero point
-on a radar's range axis, and for the one-tick error that a replay restart
-can add to a transmitter.
-
-A :class:`CalibrationState <espargos.calibration.CalibrationState>` describes
-what a correction is valid for. Three parts decide how two states relate:
-
-* the path: ``mode``, ``frequency_hz``, ``sample_rate_hz`` and mode-specific ``settings``,
-* the session: ``boot_id`` and ``epoch``, which identify one lock of the radio,
-* the timing: ``sample_origin_ns``, for IQ only.
-
-A correction applies to a state with the same path and session. With the
-same path and boot, a changed epoch and known sample origins, an IQ
-correction can be retimed. Any other state is stale. Gain and waveform
-amplitude are not part of the state.
+For native WiFi, setting the channel through ``configure()`` invalidates
+the selected sensors' calibration even if you specify the same channel.
+Omit the channel arguments when changing only the gain or antenna feed.
 
 The receiver records the applicable states when assembling a capture. When
 another client retunes a sensor away and back, the final frequency alone
@@ -323,14 +208,13 @@ them back. Diagnostics are not stored::
    pool.calibrations.save("session.json")
    calibration = Calibration.load("session.json")
 
-A loaded calibration corrects recorded captures, which carry the states they
-were received in. It is not valid for a later session of the same hardware,
-because the RF phase is not restored after a relock.
+Save the capture objects separately, including their hardware states.
+A loaded calibration can still
+correct those recordings after a reboot, even though it no longer applies
+to new packets.
 
-To correct recordings without a pool, each mode has an ``apply_calibration``
-function with the signature ``(capture, calibration=None, ...)``. It takes
-the same additional arguments as the receiver method. ``calibration``
-defaults to the one the capture was received with:
+For offline processing, pass the calibration as the second argument of
+the module function. Omit it to use the snapshot in the capture.
 
 .. list-table::
    :header-rows: 1

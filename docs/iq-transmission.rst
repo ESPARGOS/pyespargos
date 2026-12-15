@@ -95,7 +95,7 @@ To send a live waveform or a sequence of symbols from your computer, see
 :doc:`iq-transmit-streaming`.
 
 An individual array can also use ``pool.calibrate(espargos.IQMonitor())`` for calibration.
-See :doc:`calibration-methods` for the two methods and their requirements.
+See :ref:`calibration-tx-choice` for the two methods and their requirements.
 
 To transmit through an antenna feed, configure ``feed="antenna_r"`` or
 ``"antenna_l"`` instead. ``"isolated"`` disconnects both antenna feeds and Reference.
