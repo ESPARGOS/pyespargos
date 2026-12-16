@@ -78,9 +78,7 @@ view = np.array([np.cos(az) * across + np.sin(az) * along, np.sin(el) * (np.sin(
 
 def plane(halfwidth, depth):
     ax = fig.add_axes([0, 0, 2.62 / 6.4, 1])
-    corners = [
-        view @ (i * across + j * along) for i, j in [(-halfwidth, -depth), (halfwidth, -depth), (halfwidth, depth), (-halfwidth, depth)]
-    ]
+    corners = [view @ (i * across + j * along) for i, j in [(-halfwidth, -depth), (halfwidth, -depth), (halfwidth, depth), (-halfwidth, depth)]]
     ax.add_patch(Polygon(corners, facecolor="#e5f1e8", edgecolor=green, linewidth=0.85))
     ax.set_aspect("equal")
     ax.axis("off")
@@ -100,9 +98,7 @@ manifold.scatter(*curve[:, [0, -1]], s=8, facecolor=blue, edgecolor="none", zord
 for angle in angles:
     point = view @ steering(angle)
     manifold.plot(*point, "o", ms=4.5, mfc=blue, mec=ink, mew=0.6, zorder=5)
-    manifold.annotate(
-        f"{angle:+.0f}°".replace("-", "−"), point, xytext=((-16, -19) if angle < 0 else (15, -16)), ha="center", textcoords="offset points"
-    )
+    manifold.annotate(f"{angle:+.0f}°".replace("-", "−"), point, xytext=((-16, -19) if angle < 0 else (15, -16)), ha="center", textcoords="offset points")
 
 trial = steering(49)
 foot = trial - (normal @ trial) * normal
@@ -111,9 +107,7 @@ manifold.plot(*np.column_stack((point, projected)), color=ink, ls=(0, (2, 1.5)),
 manifold.plot(*projected, marker="o", ms=4, mfc="white", mec=ink, mew=0.85)
 manifold.text(*((point + projected) / 2 + [-0.15, -0.146]), r"$d$", fontsize=11, va="center")
 manifold.plot([0, 0.91 * point[0]], [0, 0.91 * point[1]], color="white", lw=2.65, zorder=4)
-manifold.annotate(
-    "", point, (0, 0), arrowprops=dict(arrowstyle="-|>", color=ink, shrinkA=0, shrinkB=0, lw=1.15, mutation_scale=11), zorder=6
-)
+manifold.annotate("", point, (0, 0), arrowprops=dict(arrowstyle="-|>", color=ink, shrinkA=0, shrinkB=0, lw=1.15, mutation_scale=11), zorder=6)
 manifold.plot(0, 0, "o", color=ink, ms=3, zorder=7)
 manifold.text(0.12, 0.535, r"$\mathbf{a}(\varphi)$", ha="center", fontsize=10)
 manifold.text(-1.0, 0.746, "Array\nmanifold", color=blue, ha="center", va="center", linespacing=1)
