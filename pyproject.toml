@@ -1,5 +1,6 @@
 [tool.black]
 line-length = 250
+extend-exclude = '^/external/espargos-packet-decoders/'
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
