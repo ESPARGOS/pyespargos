@@ -13,6 +13,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from demos.iq.radar.application import RadarApplication, run
 from demos.iq.radar.processing import PULSE_RATES, PULSE_SAMPLES, RATE, Sampling
 from PyQt6 import QtCore
+from espargos import IQBlanking
 from espargos.steering import Bartlett, Beamspace
 from pulse_processing import AzimuthSweep, PulseProcessor
 
@@ -27,14 +28,16 @@ class PulseRadar(RadarApplication):
         RadarApplication.DEFAULT_CONFIG,
         sample_rate=40.0,
         rx_bandwidth=0,
-        amplitude=0.12,
+        amplitude=0.09,
         automatic_gain=True,
         rx_gain=50,
-        tx_gain_a=3,
-        tx_gain_b=1,
+        tx_gain_a=6,
+        tx_gain_b=5,
         pulse_samples=PULSE_SAMPLES,
         pulse_period_chunks=2,
         blank_samples=-1,
+        tx_blanking=True,
+        rx_blanking=True,
         sweep_step=0,
         sweep_limit=60,
         sweep_integration_time=0.2,
@@ -44,8 +47,8 @@ class PulseRadar(RadarApplication):
         zero_doppler_filter=True,
     )
     SWEEP_SETTINGS = ("sweep_step", "sweep_limit", "sweep_integration_time")
-    RADAR_SETTINGS = RadarApplication.RADAR_SETTINGS + ("tx_gain_a", "tx_gain_b", "blank_samples", "pulse_samples", "pulse_period_chunks", "rx_bandwidth") + SWEEP_SETTINGS
-    RECALIBRATION_SETTINGS = RadarApplication.RECALIBRATION_SETTINGS + ("pulse_period_chunks", "rx_bandwidth")
+    RADAR_SETTINGS = RadarApplication.RADAR_SETTINGS + ("tx_gain_a", "tx_gain_b", "tx_blanking", "rx_blanking", "blank_samples", "pulse_samples", "pulse_period_chunks", "rx_bandwidth") + SWEEP_SETTINGS
+    RECALIBRATION_SETTINGS = RadarApplication.RECALIBRATION_SETTINGS + ("pulse_period_chunks", "rx_bandwidth", "tx_blanking", "rx_blanking")
     PROCESSING_SETTINGS = RadarApplication.PROCESSING_SETTINGS + ("pulse_samples",) + SWEEP_SETTINGS
     _run = None
     _sweep = None
@@ -58,8 +61,9 @@ class PulseRadar(RadarApplication):
         period = config["pulse_period_chunks"]
         if isinstance(period, bool) or period not in (1, 2, 4):
             raise ValueError("app.pulse_period_chunks must be 1, 2 or 4")
-        if not isinstance(config["zero_doppler_filter"], bool):
-            raise ValueError("app.zero_doppler_filter must be a boolean")
+        for key in ("zero_doppler_filter", "tx_blanking", "rx_blanking"):
+            if not isinstance(config[key], bool):
+                raise ValueError(f"app.{key} must be a boolean")
 
         step = config["sweep_step"]
         if isinstance(step, bool) or step not in (0, 5, 10, 20):
@@ -83,18 +87,52 @@ class PulseRadar(RadarApplication):
             p.beamspace_period = 2.0
         return p
 
+    def _needs_calibration(self, config):
+        return super()._needs_calibration(config) or ((config["tx_blanking"] or config["rx_blanking"]) and config["pulse_samples"] != self._settings["pulse_samples"])
+
+    def _prepare_blanking(self):
+        self._timings = None
+        self._blanking_supported = all(b.api_version >= (6, 5) for b in self._pool.boards)
+        # All sensors still receive here. Measure the switches before assigning
+        # transmitters so their final phase and range calibration stays intact.
+        self._period_ns = round(self._processor.tx_samples * 1e9 / RATE)
+        self._pulse_ns = self._settings["pulse_samples"] * 1e9 / self._sampling.rate
+        window = 25 * round((self._pulse_ns + 500) / 25)
+        if self._settings["tx_blanking"] or self._settings["rx_blanking"]:
+            self.workerState.emit("Measuring RF switch timing…", False, True)
+            self._timings = self._pool.calibrate(IQBlanking(blank_ns=window, active_ns=self._period_ns - window, inverted=self._tx_antennas))
+
+    def _apply_blanking(self, arrival_ns):
+        if not self._blanking_supported:
+            return
+        # TX connects 500 ns early and reaches half power on the falling
+        # edge of the chirp. RX isolates 350 ns early and reconnects
+        # 150 ns after the chirp to avoid the TX switching transient.
+        schedules = {}
+        for side, group, offset in (("tx", self._transmitters, self._pulse_ns), ("rx", self._receivers, -350)):
+            for sensor in group.sensors:
+                if self._settings[side + "_blanking"]:
+                    timing = self._timings.blanking_timing(sensor)
+                    schedules[sensor] = timing.schedule(offset_ns=arrival_ns + offset)
+                else:
+                    schedules[sensor] = None
+        self._pool.configure(blanking=schedules)
+
     def _use_calibration(self, calibration):
         super()._use_calibration(calibration)
+        delay = np.mean(list(self._tx_rx_delays.values()))
         if self._settings["pulse_period_chunks"] == 1:
+            self._apply_blanking(delay * 1e9)
             return
         # The receiver discards the next chunk. Correcting a late pulse in
         # software alone would lose the end of the range profile. Advance
         # all transmitters together and retain only the residual RX delay.
-        advance = round(np.mean(list(self._tx_rx_delays.values())) * RATE)
+        advance = round(delay * RATE)
         (beam,) = self._pool.iq_tx.signals
         delays = dict.fromkeys(self._tx_antennas, -advance)
         if beam.delay_samples != delays:
             beam.delay_samples = delays
+        self._apply_blanking((delay - advance / RATE) * 1e9)
         self._correction *= np.exp(-2j * np.pi * self._processor.offsets * advance / RATE)
 
     def _raw_listening_peak(self, windows, timeout):

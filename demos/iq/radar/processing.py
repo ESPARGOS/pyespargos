@@ -53,10 +53,6 @@ class Sampling:
         return 1 << (SAMPLES * self.sample_step - 1).bit_length()
 
     @property
-    def sweep_hz(self):
-        return min(20e6, self.rate / 2)
-
-    @property
     def pilot_period(self):
         return math.gcd(self.tx_samples, SAMPLES * self.sample_step)
 
