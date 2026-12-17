@@ -102,6 +102,8 @@ To transmit through an antenna feed, configure ``feed="antenna_r"`` or
 Stopping transmission replaces the samples with silence while replay keeps
 running, preserving calibration timing. Closing the pool also stops TX.
 
+See :doc:`iq-blanking` to disconnect the RF output between pulses while playback continues.
+
 Choose a waveform
 -----------------
 

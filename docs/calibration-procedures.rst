@@ -83,6 +83,11 @@ TX-only IQ selection obtains ``FT``, with no receive group.
      - None
      - ``FR``
      - Bluetooth LE reference advertisements.
+   * - :class:`IQBlanking <espargos.iq.calibration_procedures.IQBlanking>`
+     - ``iq_rx``
+     - None
+     - Switch timing
+     - :doc:`RF blanking <iq-blanking>` delays for reception and transmission.
    * - :class:`IQReference <espargos.iq.calibration_procedures.IQReference>`
      - ``iq_rx``
      - None
