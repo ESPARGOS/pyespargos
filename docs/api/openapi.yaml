@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ESPARGOS Controller REST API
-  version: '6.3'
+  version: '6.6'
   description: Control and inspect one ESPARGOS array over HTTP.
 servers:
 - url: http://{controller}
@@ -492,6 +492,45 @@ paths:
               schema: {type: string}
         '400':
           description: Invalid request fields or payload.
+  /api/v6/trigger:
+    get:
+      tags: [Device and network]
+      summary: Read the board-wide trigger source and discovery result
+      operationId: getTrigger
+      responses:
+        '200':
+          description: The network is present when all eight local reports agree and are stable.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TriggerState'}
+    post:
+      tags: [Device and network]
+      summary: Select the line used by shared WiFi IQ and IQ Signal
+      description: Clients resolve automatic selection across the acquisition group before writing.
+      operationId: setTrigger
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [source]
+              properties:
+                source: {type: string, enum: [legacy, network]}
+                browser: {type: boolean}
+      responses:
+        '200':
+          description: Updated board state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TriggerState'}
+        '400':
+          description: Invalid source or field.
+        '409':
+          description: Discovery incomplete or another client owns the stream.
+        '503':
+          description: Trigger handover failed.
   /api/v6/wifi_iq/rx:
     get:
       tags:
@@ -1379,6 +1418,20 @@ components:
       - api-major
       - api-minor
       - control_api
+    TriggerState:
+      type: object
+      required: [source, active]
+      properties:
+        source: {type: string, enum: [legacy, network]}
+        active: {type: string, enum: ['off', legacy, network]}
+        network: {$ref: '#/components/schemas/TriggerNetwork'}
+    TriggerNetwork:
+      type: object
+      description: Last trigger discovery result, cached during IQ or BLE operation.
+      required: [id, participants]
+      properties:
+        id: {type: string, pattern: '^[0-9a-f]{16}$'}
+        participants: {type: integer, minimum: 1, maximum: 129, description: Includes the reporting sensor.}
     DeviceFirmware:
       type: object
       properties:
@@ -1402,6 +1455,7 @@ components:
               build_date: {type: string}
               idf_version: {type: string}
               gain_table_valid: {type: boolean}
+              trigger_network: {$ref: '#/components/schemas/TriggerNetwork'}
       required:
       - controller
       - sensors

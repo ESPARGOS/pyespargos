@@ -117,6 +117,10 @@ class SensorSelection:
         ``"isolated"``, for receivers also ``"random"``). ``None`` leaves a
         setting unchanged. See :doc:`/modes` for the settings of each mode.
 
+        The board-wide option trigger_source selects "auto" (default on shared
+        capture entry), "network" or "legacy". Auto checks the entire selection.
+        Use shared_trigger=False for independent WiFi IQ reception.
+
         Everything is validated on every board before the first write.
         Calibration that the change invalidates is forgotten. Calibration that
         survives it is kept. Returns the selection.

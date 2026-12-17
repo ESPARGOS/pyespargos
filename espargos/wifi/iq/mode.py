@@ -8,7 +8,7 @@ from espargos.wifi.iq import control as wifi_iq_control
 
 __all__ = ["WiFiIQMode"]
 
-_WIFI_IQ_NATIVE = ("deadline_us", "ofdm_words", "dsss_words", "max_pps", "filter_bw_mhz", "boot_trigger_mask", "expert_gain_words")
+_WIFI_IQ_NATIVE = ("deadline_us", "ofdm_words", "dsss_words", "max_pps", "filter_bw_mhz", "trigger_mask", "expert_gain_words")
 
 
 class WiFiIQMode(Mode):
@@ -26,7 +26,12 @@ class WiFiIQMode(Mode):
         return (WiFiIQReference(),) if any(context.roles[a] == self.name for a in sensors) else ()
 
     def plan(self, ctx, options):
-        check_names(options, ("channel", "secondary_channel", "frequency_hz", "sample_rate_hz", "rx_gain", "gain_mode", "feed", "boot_sync", *_WIFI_IQ_NATIVE), "wifi_iq")
+        for name, old in wifi_iq_control._WIRE.items():
+            if old in options:
+                if name in options:
+                    raise ValueError(f"{name} specified twice")
+                options[name] = options.pop(old)
+        check_names(options, ("channel", "secondary_channel", "frequency_hz", "sample_rate_hz", "rx_gain", "gain_mode", "feed", "shared_trigger", *_WIFI_IQ_NATIVE), "wifi_iq")
         primary = wifi_channel(options)
         settings = dict(options)
         settings.pop("frequency_hz", None)
@@ -56,8 +61,8 @@ class WiFiIQMode(Mode):
             settings.setdefault("gain_mode", "manual")
         if "gain_mode" in settings and settings["gain_mode"] not in ("manual", "auto", "expert"):
             raise ValueError("Unknown WiFi IQ gain mode")
-        if "boot_sync" in settings and type(settings["boot_sync"]) is not bool:
-            raise ValueError("boot_sync must be a boolean")
+        if "shared_trigger" in settings and type(settings["shared_trigger"]) is not bool:
+            raise ValueError("shared_trigger must be a boolean")
         if "feed" in settings:
             settings["rf_switch"] = selected_paths(ctx, settings.pop("feed"))
         subset = any(mode == "wifi_iq" and a not in ctx.sensors for a, mode in enumerate(ctx.modes))
@@ -79,11 +84,15 @@ class WiFiIQMode(Mode):
             else:
                 receiver._apply_settings(settings, ctx.board_index)
 
-        return ConfigurationUpdate(before_modes=apply if settings else None)
+        entering = "wifi_iq" not in ctx.before
+        enabled = settings.get("shared_trigger")
+        if entering and enabled is None and tuple(ctx.board.api_version) >= (6, 6):
+            enabled = wifi_iq_control.get_config(ctx.board).get("shared_trigger", True)
+        return ConfigurationUpdate(before_modes=apply if settings else None, trigger_endpoint=self.name if (entering and enabled is not False) or enabled else None)
 
     def read(self, ctx):
         config = wifi_iq_control.get_config(ctx.board)
-        common = {k: config[k] for k in ("channel", "boot_sync", *_WIFI_IQ_NATIVE) if k in config and k != "expert_gain_words"}
+        common = {k: config[k] for k in ("channel", "shared_trigger", *_WIFI_IQ_NATIVE) if k in config and k != "expert_gain_words"}
         common["frequency_hz"] = get_center_frequency(config["channel"])
         secondary = config.get("secondary", 0)
         common["secondary_channel"] = -1 if secondary == 2 else secondary

@@ -184,7 +184,7 @@ class _BoardSignalTransport:
                     return False
                 if generation is not None and config.get("config_generation", generation) != generation:
                     return False
-                if silent_since is not None and (self.last_chunk_at != silent_since or config.get("boot_line_high") or not config.get("boot_released")):
+                if silent_since is not None and (self.last_chunk_at != silent_since or config.get("trigger_line_high") or not config.get("trigger_released")):
                     return False
                 iq_control.rearm_signal_capture(self.board)
                 return True
@@ -248,9 +248,9 @@ class _BoardSignalTransport:
             return
         if quiet < trigger["holdoff_ms"] / 1000.0 + _SIGNAL_WATCHDOG_QUIET_SECONDS:
             return  # a long configured holdoff is legitimate dead time
-        if not config.get("boot_released", False):
+        if not config.get("trigger_released", False):
             return  # controller-held start barrier in progress
-        if config.get("boot_line_high", False):
+        if config.get("trigger_line_high", False):
             # Armed with the shared net high: the RF environment is genuinely
             # quiet. Restamp so the next check needs another full quiet window.
             self.last_chunk_at = time.monotonic()
@@ -259,7 +259,7 @@ class _BoardSignalTransport:
         # holds the shared BOOT net low: the fail-closed barrier is wedged
         # (e.g. an ACK lost in transit, or a local capture fault). Reset it.
         if self._signal_try_rearm("liveness watchdog", config.get("config_generation"), silent_since=stamp):
-            self._logger.warning("Reset the Signal capture barrier after %.1f s with BOOT held low", quiet)
+            self._logger.warning("Reset the Signal capture barrier after %.1f s with the trigger held low", quiet)
             self.last_chunk_at = time.monotonic()
 
     def _signal_event_rejected(self, generation, capture_id, reason):
@@ -347,6 +347,7 @@ class IQReceiver(ClusterAssembler):
         self._capture_calibration = None
         self._fits = {group: _ReceiveCalibration() for group in owner.clock_groups}
         self._calibrating = False
+        self._trigger_transition = set()
         self._reference_chunks = {}
         self._reference_lock = threading.Lock()
         self._reference_sequence = time.monotonic_ns() & 0xFFFFFFFF
@@ -354,7 +355,9 @@ class IQReceiver(ClusterAssembler):
         for board_index, board_obj in enumerate(self.boards):
             self._subscribe_sensor_messages(board_index, IQStreamPacket)
             # Reference snapshots belong to the calibration, which subscribes to them itself.
-            self._subscribe_sensor_messages(board_index, IQChunkPacket, accept=lambda message: not message.payload.flags & (IQ_CHUNK_FLAG_REFERENCE | IQ_CHUNK_FLAG_REFERENCE_READY))
+            self._subscribe_sensor_messages(
+                board_index, IQChunkPacket, accept=lambda message, i=board_index: not message.payload.flags & (IQ_CHUNK_FLAG_REFERENCE | IQ_CHUNK_FLAG_REFERENCE_READY) and (i not in self._trigger_transition or not message.payload.is_signal_capture)
+            )
             self._subscribe_sensor_messages(board_index, IQAccumPacket)
 
         self._signal_transports = [_BoardSignalTransport(self, board, i) for i, board in enumerate(self.boards)]

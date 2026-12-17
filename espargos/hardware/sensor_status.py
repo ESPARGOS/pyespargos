@@ -96,6 +96,7 @@ _PREFIX_BYTES = {
     59: 24,
     61: 4,
     60: 12,
+    62: 12,
 }
 
 
@@ -108,6 +109,14 @@ class SensorStatus:
     rx_generation: int | None
     stream_session: int | None
     sections: dict
+
+    @property
+    def trigger_network(self):
+        if 62 in self.sections:
+            network, count = struct.unpack_from("<QI", self.sections[62])
+            if count:
+                return {"id": f"{network:016x}", "participants": count}
+        return None
 
 
 def decode(message):

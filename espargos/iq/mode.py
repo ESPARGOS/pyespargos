@@ -209,7 +209,17 @@ class IQRxMode(_IQMode):
         settings.update(native)
         check_iq_rx_settings(ctx.board.api_version[0], settings)
         # The receivers are tuned before the sensors enter the mode.
-        return ConfigurationUpdate(before_modes=(lambda: iq_control.set_config(ctx.board, settings)) if settings else None, invalidated=invalidated)
+        # A retained Signal configuration also needs selection on mode entry.
+        signal = False
+        if "iq_rx" not in ctx.before or "trigger" in settings:
+            current = _iq_config(ctx).get("trigger", {})
+            signal = settings.get("trigger", {}).get("mode", current.get("mode")) == "signal"
+        return ConfigurationUpdate(
+            before_modes=(lambda: iq_control.set_config(ctx.board, settings)) if settings else None,
+            invalidated=invalidated,
+            trigger_endpoint=self.name if signal else None,
+            rearm=(lambda: iq_control.rearm_signal_capture(ctx.board)) if signal else None,
+        )
 
     def read(self, ctx):
         config = _iq_config(ctx)

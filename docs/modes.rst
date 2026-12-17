@@ -137,6 +137,10 @@ Settings shared by several modes keep one name:
        Packet receivers (``wifi``, ``wifi_iq``, ``ble``) also accept
        ``"random"``.
 
+The board-wide ``trigger_source`` applies to both shared WiFi IQ and Signal
+capture. The pool resolves ``"auto"`` at shared capture startup. Set ``"network"``
+to require the complete connected group or ``"legacy"`` for one trigger per board.
+
 Each mode accepts these settings:
 
 .. list-table::
@@ -158,9 +162,9 @@ Each mode accepts these settings:
        ``expert_gain_words``
    * - ``wifi_iq``
      - ``channel``, ``frequency_hz``, ``sample_rate_hz`` (20 MSa/s),
-       ``rx_gain`` (0–76), ``gain_mode``, ``feed``, ``boot_sync``, and the
+       ``rx_gain`` (0–76), ``gain_mode``, ``feed``, ``shared_trigger``, and the
        capture settings ``deadline_us``, ``ofdm_words``, ``dsss_words``,
-       ``max_pps``, ``filter_bw_mhz``, ``boot_trigger_mask``,
+       ``max_pps``, ``filter_bw_mhz``, ``trigger_mask``,
        ``expert_gain_words``
    * - ``iq_rx``
      - ``frequency_hz``, ``sample_rate_hz``, ``rx_gain``, ``gain_mode``,

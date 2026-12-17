@@ -41,11 +41,11 @@ Drawer {
         gainMode.currentIndex = gainMode.modes.indexOf(cfg.gain_mode)
         if (!gain.pressed && typeof cfg.rx_gain === "number") gain.value = cfg.rx_gain
         feed.value = feeds.indexOf(cfg.feed)
-        shared.checked = cfg.boot_sync
-        triggers.mask = cfg.boot_trigger_mask ?? 255
+        shared.checked = cfg.shared_trigger
+        triggers.mask = cfg.trigger_mask ?? 255
         if (typeof cfg.max_pps === "number") rate.value = cfg.max_pps
         const bonded = !!cfg.secondary_channel
-        const minimum = bonded ? (cfg.boot_sync ? 4096 : 3072) : 1024
+        const minimum = bonded ? (cfg.shared_trigger ? 4096 : 3072) : 1024
         const words = Math.min(4096, Math.max(cfg.ofdm_words, cfg.dsss_words, minimum))
         capture.model = [...new Set([1024, 1536, 2048, 3072, 4096, words])].filter(n => n >= minimum).sort((a,b) => a-b)
         capture.currentIndex = capture.model.indexOf(words)
@@ -169,7 +169,7 @@ Drawer {
             }
             Section { text: "Packet capture" }
             FieldLabel { text: "Shared trigger" }
-            Switch { id: shared; onToggled: wifiIQControls.apply({boot_sync: checked}) }
+            Switch { id: shared; onToggled: wifiIQControls.apply({shared_trigger: checked}) }
             FieldLabel { text: "Trigger sensors" }
             GridLayout {
                 id: triggers
@@ -177,7 +177,7 @@ Drawer {
                 columns: 4
                 columnSpacing: 0
                 rowSpacing: 0
-                enabled: shared.checked && wifiIQControls.settings.boot_trigger_mask !== undefined
+                enabled: shared.checked && wifiIQControls.settings.trigger_mask !== undefined
                 Repeater {
                     model: 8
                     CheckBox {
@@ -185,7 +185,7 @@ Drawer {
                         text: index.toString()
                         checked: Boolean(triggers.mask & (1 << index))
                         enabled: triggers.mask !== (1 << index)
-                        onToggled: { triggers.mask ^= 1 << index; wifiIQControls.apply({boot_trigger_mask: triggers.mask}) }
+                        onToggled: { triggers.mask ^= 1 << index; wifiIQControls.apply({trigger_mask: triggers.mask}) }
                     }
                 }
             }

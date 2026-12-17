@@ -104,7 +104,7 @@ class IQPoolReadyTests(unittest.TestCase):
     def test_recovery_skips_new_settings_and_resumed_traffic(self):
         transport = self._recovery_pool()
         config = transport.board.iq.get_config()
-        config.update(config_generation=13, boot_released=True, boot_line_high=False)
+        config.update(config_generation=13, trigger_released=True, trigger_line_high=False)
         transport.board.iq.get_config = lambda: config
         reset = threading.Event()
         transport.board.iq.rearm_signal_capture = reset.set

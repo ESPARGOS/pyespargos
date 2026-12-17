@@ -53,7 +53,7 @@ during 40 MHz reception. A source MAC filter excludes those measurements.
 
 Start with shared triggering when you need all eight antennas to capture
 the same transmission. On a busy channel, try independent triggering
-(``boot_sync=False``) for a higher packet rate. The first few measurements
+(``shared_trigger=False``) for a higher packet rate. The first few measurements
 can contain just one antenna while the SDK aligns the sample counters.
 
 A capture may include the training fields but end before the payload starts.
@@ -91,9 +91,9 @@ can produce separate waveform and modem reports for the same packet.
 The WiFi IQ settings are arguments of ``selection.configure()``, and
 ``selection.configuration()`` returns them: ``channel``, ``secondary_channel``, ``frequency_hz``,
 ``rx_gain`` (0–76), ``gain_mode`` (``"manual"``, ``"auto"`` or ``"expert"``),
-``feed``, ``boot_sync`` (the shared trigger) and the capture settings
+``feed``, ``shared_trigger`` (the shared trigger) and the capture settings
 ``deadline_us``, ``ofdm_words``, ``dsss_words``, ``max_pps``, ``filter_bw_mhz``,
-``boot_trigger_mask`` and ``expert_gain_words``. The secondary channel determines the sample rate. All WiFi IQ receivers on a board share a channel and trigger, so
+``trigger_mask`` and ``expert_gain_words``. The secondary channel determines the sample rate. All WiFi IQ receivers on a board share a channel and trigger, so
 select every WiFi IQ sensor of the board to change those. Gain and feed
 are set per sensor. For
 example, to set manual gain on sensors 1 and 3 while leaving the other six
@@ -103,6 +103,48 @@ alone::
    pool.select(sensors=[3]).configure(rx_gain=32)
 
 Setting ``rx_gain`` selects manual gain unless ``gain_mode`` is given.
+
+Shared trigger discovery
+------------------------
+
+In WiFi mode, each sensor announces its identity over the trigger network at 460800 baud.
+Read the last network ID and participant count in antenna order with
+``board.trigger_networks()``. The count includes the sensor itself. A missing
+report or an older controller gives ``None``. The MAC table stays on the sensor.
+Membership expires after five seconds of discovery time. BLE, IQ RX, IQ TX
+and WiFi IQ suspend discovery across the board and freeze its last result.
+
+Use one pool for the entire connected trigger network. Wait for discovery
+to converge in WiFi mode before starting a shared capture::
+
+   with Pool(["192.168.1.3", "192.168.1.4", "192.168.1.5", "192.168.1.6"]) as pool:
+       for board in pool.boards:
+           print(board.host, board.trigger_networks())
+       try:
+           pool.configure(mode="wifi_iq", shared_trigger=True, trigger_source="auto")
+           # Collect measurements here.
+       finally:
+           pool.configure(mode="wifi")
+
+The default ``"auto"`` uses the trigger network when all selected boards report the same
+stable network covering exactly those boards. Otherwise it uses the legacy trigger, which synchronizes only sensors on the same board. An extra
+unmanaged board could still send discovery frames during capture.
+Use ``"network"`` to require the trigger network or ``"legacy"`` to force the legacy line.
+``shared_trigger=False`` disables shared synchronization. The browser can select Network
+on an Internal array when it sees exactly its eight sensors. The WiFi IQ
+buttons are Independent, Legacy and Network. Independent leaves the board's
+physical source unchanged. Read ``board.trigger_config()`` for the configured
+source, active source and any common discovery result. The controller accepts
+only physical choices through ``board.set_trigger_source("network")`` or
+``board.set_trigger_source("legacy")``.
+
+The pool checks membership before switching modes. Each board independently
+stops discovery on entering capture and resumes it when all eight sensors
+return to WiFi. The receiver discards packets arriving during shared startup.
+In the web interface, Master and Slave arrays use Legacy single-array.
+Use a pool to share triggers across these arrays. Keep the wiring and powered
+boards unchanged during capture. If a board restarts, stop the capture
+and let the entire pool rediscover the network before restarting.
 
 Collect channel estimates
 -------------------------
@@ -194,7 +236,7 @@ subscribe to the WiFi IQ receiver::
        print(measurement.frequencies_hz)
 
    with Pool("192.168.1.2") as pool:
-       pool.configure(mode="wifi_iq", channel=11, ofdm_words=2048, boot_sync=True)
+       pool.configure(mode="wifi_iq", channel=11, ofdm_words=2048, shared_trigger=True)
        receiver = pool.wifi_iq
        receiver.measurements.subscribe(channels)
        pool.start_processing()

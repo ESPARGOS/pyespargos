@@ -211,18 +211,24 @@ traffic. Use ``receiver.measurements["signal"].subscribe()`` to receive complete
 
 .. note::
 
-   Signal triggering coordinates the IQ receivers on one ESPARGOS board.
-   In a combined multi-array setup, each array triggers independently, even
-   with a shared clock and reference connection. Their captures may therefore
-   cover different events or different parts of the same signal.
+   Set the board-wide ``trigger_source`` to ``"auto"``, ``"network"`` or ``"legacy"``.
+   Auto uses the trigger network when the entire connected group is available.
+   Otherwise each array triggers independently. The network option requires
+   the shared network. Legacy always triggers each array independently.
+   Configure all connected boards together and return them to WiFi after capture.
+   After all arrays switch modes, the pool rearms shared Signal captures in
+   parallel to discard events caused by discovery during startup.
+   The browser uses Legacy single-array in Master and Slave reference modes.
+   A shared trigger requests the same event across boards. Sample alignment
+   still requires timing calibration.
 
    A multi-board :class:`Pool <espargos.pool.Pool>` acknowledges each board's
    Signal events independently, including when consuming raw chunks. Use a
    subscription to ``receiver.measurements["signal"]`` to receive validated events.
    Each capture identifies its originating Board object in ``capture.board``.
    Its IQ array has shape ``(1, rows, columns, samples)``. For live previews, subscribe to ``receiver.measurements["signal"].chunks``.
-   Previews may arrive even if the full event cannot be validated. For synchronized captures
-   across boards, use Interval or Accumulate.
+   Previews may arrive even if the full event cannot be validated. For periodic captures on a shared sample grid,
+   use Interval or Accumulate.
 
    To retire events yourself, pass ``auto_acknowledge=False`` to the Signal
    subscription and call ``receiver.acknowledge_signal_capture(capture)`` after
@@ -233,7 +239,7 @@ For example:
 
 .. code-block:: python
 
-   pool.configure(trigger={
+   pool.configure(trigger_source="auto", trigger={
        "mode": "signal",
        "threshold": 64,
        "antennas": list(range(8)),

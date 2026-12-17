@@ -519,6 +519,7 @@ class WiFiIQReceiver(ClusterAssembler):
         self._hosts = tuple(b.host for b in self.boards)
         self._applied_settings = {}
         self._settings_lock = threading.Lock()
+        self._trigger_transition = set()
         self._shared = OrderedDict()
         self._window_timing = {}
         self._board_clocks = getattr(owner, "_board_clocks", None) or BoardClocks()
@@ -527,7 +528,7 @@ class WiFiIQReceiver(ClusterAssembler):
         self._calibration_reference = None
         try:
             for i, board in enumerate(self.boards):
-                self._subscribe_sensor_messages(i, WiFiIQPacket)
+                self._subscribe_sensor_messages(i, WiFiIQPacket, accept=lambda _, i=i: i not in self._trigger_transition)
         except Exception:
             self._close()
             raise
@@ -991,7 +992,7 @@ class WiFiIQReceiver(ClusterAssembler):
             # than a reference distributed through the kit splitter.
             gain = 15 if config["reference_source"] == 0 else 30
             words = 2048 if config.get("secondary") else 1024
-            reference_config = dict(rf_switch=1, gain_mode="manual", rx_gain=gain, boot_sync=False, ofdm_words=words, dsss_words=words, max_pps=250)
+            reference_config = dict(rf_switch=1, gain_mode="manual", rx_gain=gain, shared_trigger=False, ofdm_words=words, dsss_words=words, max_pps=250)
             if "reference_gains" in config:  # Older controllers apply their own overrides on REF.
                 reference_config["reference_gains"] = [None] * 8
             restore.callback(restore_input, b, {key: config[key] for key in reference_config})

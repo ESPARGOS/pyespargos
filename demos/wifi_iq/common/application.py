@@ -102,7 +102,7 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
 
     def _extend_default_config(self, config):
         super()._extend_default_config(config)
-        config["wifi_iq"] = {"channel": None, "secondary_channel": None, "rx_gain": None, "gain_mode": None, "boot_sync": None, "estimator": "headers"}
+        config["wifi_iq"] = {"channel": None, "secondary_channel": None, "rx_gain": None, "gain_mode": None, "shared_trigger": None, "estimator": "headers"}
 
     def _process_args(self):
         super()._process_args()
@@ -115,8 +115,8 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
 
         if settings["estimator"] not in MODES:
             raise ValueError(f"wifi_iq.estimator must be one of {MODES}")
-        if settings["boot_sync"] is not None and type(settings["boot_sync"]) is not bool:
-            raise ValueError("wifi_iq.boot_sync must be a boolean")
+        if settings["shared_trigger"] is not None and type(settings["shared_trigger"]) is not bool:
+            raise ValueError("wifi_iq.shared_trigger must be a boolean")
         if settings["gain_mode"] not in (None, "auto", "manual"):
             raise ValueError("wifi_iq.gain_mode must be auto or manual")
         for key, choices in (("channel", range(1, 15)), ("secondary_channel", range(-1, 2)), ("rx_gain", range(77))):

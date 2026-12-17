@@ -10,6 +10,11 @@ import math
 import time
 
 
+def _writable(config):
+    # The line monitor is read-only. Accept snapshots from either generation.
+    return {k: v for k, v in config.items() if k not in ("trigger_released", "trigger_line_high")}
+
+
 def set_config(board, config: dict):
     """Apply a partial IQ-capture configuration.
 
@@ -28,7 +33,7 @@ def set_config(board, config: dict):
     defaults on every trigger write. ``get_config()`` returns all applied
     defaults. The controller validates field names, types, and ranges.
     """
-    board.api.write_radio("iq/rx", config)
+    board.api.write_radio("iq/rx", _writable(config))
 
 
 def set_config_and_wait(board, config: dict, timeout: float = 5.0) -> int:
@@ -40,7 +45,7 @@ def set_config_and_wait(board, config: dict, timeout: float = 5.0) -> int:
     """
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("timeout must be positive and finite")
-    response = board.api.write_radio("iq/rx", {**config, "return_generation": True})
+    response = board.api.write_radio("iq/rx", {**_writable(config), "return_generation": True})
     if response is None:
         raise RuntimeError("Controller accepted IQ settings but does not support generation receipts")
     generation = response["config_generation"]
@@ -71,7 +76,11 @@ def get_rx_status(board) -> dict:
 
 def get_config(board) -> dict:
     """Return the controller's canonical eight-receiver IQ configuration."""
-    return board.api.read_radio("iq/rx")
+    result = dict(board.api.read_radio("iq/rx"))
+    for wire, name in (("boot_line_high", "trigger_line_high"), ("boot_released", "trigger_released")):
+        if wire in result:
+            result[name] = result.pop(wire)
+    return result
 
 
 def get_config_json(board) -> str:

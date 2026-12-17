@@ -21,6 +21,7 @@ import sys
 import math
 
 from .board import EspargosAPIVersionError
+from .trigger import trigger_setup
 from .calibration import Sensor
 from .modes import get_mode, registered_modes
 
@@ -62,6 +63,9 @@ class ConfigurationUpdate:
     before_modes: Callable | None = None
     after_modes: Callable | None = None
     invalidated: set = field(default_factory=set)
+    # Modes using the board trigger opt in when starting a shared capture.
+    trigger_endpoint: str | None = None
+    rearm: Callable | None = None
 
 
 def check_names(options, allowed, mode=None):
@@ -217,6 +221,9 @@ def configure(selection, mode=None, **options):
         raise ValueError("Use tx_schedule= instead of schedule= for scheduled WiFi transmission")
     if "feed" in options and options["feed"] not in FEEDS:
         raise ValueError(f"feed must be one of {tuple(FEEDS)}")
+    source = options.pop("trigger_source", None)
+    if source is not None and source not in ("auto", "network", "legacy"):
+        raise ValueError("trigger_source must be auto, network or legacy")
     target = _mode(mode) if mode is not None else None
     owner = selection._pool
     with owner._lock:
@@ -252,15 +259,16 @@ def configure(selection, mode=None, **options):
             for known in registered_modes():
                 known.invalidated(owner, invalidated)
         try:
-            for bi, board, ids, _, modes, updates in plans:
-                for update in updates:
-                    if update.before_modes:
-                        update.before_modes()
-                if mode is not None:
-                    board.set_sensor_modes({a: mode for a in ids})
-                for update in updates:
-                    if update.after_modes:
-                        update.after_modes()
+            with trigger_setup(owner, plans, source):
+                for bi, board, ids, _, modes, updates in plans:
+                    for update in updates:
+                        if update.before_modes:
+                            update.before_modes()
+                    if mode is not None:
+                        board.set_sensor_modes({a: mode for a in ids})
+                    for update in updates:
+                        if update.after_modes:
+                            update.after_modes()
         except Exception:
             owner._forget_calibration(selection.sensors)
             for _, board, *_ in plans:

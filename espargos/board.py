@@ -305,6 +305,32 @@ class Board(object):
         """
         return self.netconf["hostname"]
 
+    def trigger_config(self) -> dict:
+        """Read the board's physical source, active source and discovered network."""
+        if tuple(self.api_version) < (6, 6):
+            raise EspargosAPIVersionError("Trigger selection requires controller API 6.6")
+        return self.api.read("trigger")
+
+    def set_trigger_source(self, source: str) -> dict:
+        """Select network or legacy for this board. Use pool.configure for automatic selection."""
+        if source not in ("legacy", "network"):
+            raise ValueError("A board accepts only legacy or network")
+        if tuple(self.api_version) < (6, 6):
+            raise EspargosAPIVersionError("Trigger selection requires controller API 6.6")
+        return json.loads(self.api.post("trigger", {"source": source}))
+
+    def trigger_networks(self) -> tuple[dict | None, ...]:
+        """Last trigger network ID and participant count per antenna, including self.
+
+        Entries are None for unavailable or legacy sensors. Discovery freezes
+        during BLE and IQ operation, so a report can describe the preceding idle period.
+        """
+        networks = [None] * 8
+        if self.api_version[0] >= 6:
+            for sensor in self.api.read("device/firmware").get("sensors", ()):
+                networks[sensor["antid"]] = sensor.get("trigger_network")
+        return tuple(networks)
+
     def sensor_modes(self) -> tuple[str, ...]:
         """The mode of each of the eight sensors, by sensor index.
 
