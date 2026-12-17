@@ -5,7 +5,7 @@ from espargos.iq.calibration.capture import _Captures
 from espargos.iq.tx.control import _waveform
 from espargos.iq.tx.transmitter import IQTransmitter
 from espargos.array_geometry import ArrayGeometry
-from espargos.calibration import Calibration
+from espargos.calibration import BlankingCalibration, Calibration, CalibrationStore, Sensor
 
 
 class AcknowledgementTests(unittest.TestCase):
@@ -158,7 +158,9 @@ class ReplayPreparationTests(unittest.TestCase):
             s.capture = Mock()
             s.closed = False
             s.signals = TXSignals(s)
-            s.owner = Mock(_lock=RLock(), calibrations=Calibration())
+            s.owner = Mock(_lock=RLock(), calibrations=CalibrationStore())
+            timing = BlankingCalibration(Sensor(b.host, 0), 40e6, 800, 5600, 170e-9, 350e-9)
+            s.owner.calibrations.publish(Calibration(blanking=(timing,)))
             s.sensor_modes = [["iq_tx"] * 8]
             s.states = [{"max_beams": 4, "sensors": [{"samples": samples, "enabled": enabled, "frequency_hz": 2.4e9} for _ in range(8)]}]
             s._parallel = lambda fn: [fn(0, b)]
@@ -176,3 +178,4 @@ class ReplayPreparationTests(unittest.TestCase):
             with patch("espargos.iq.tx.transmitter._waveform"):
                 signal.amplitude = 0.2
             self.assertEqual(seen, [want, False])
+            self.assertEqual(s.owner.calibrations.blanking, (timing,))

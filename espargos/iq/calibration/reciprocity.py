@@ -100,7 +100,9 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
             b = boards[bi]
             selected = [a for j, a in targets if j == bi]
             silence = [a for a, mode in enumerate(roles[bi]) if mode == "iq_tx" and a not in scope.ids[bi]]
-            tx_settings.prepare_board(b, rx_modes[bi], selected, bandwidth_mhz=40, silence=silence, calibration=initial_corrections[bi], steering=steering[bi])
+            tx_settings.prepare_board(b, rx_modes[bi], selected, saved_tx[bi], bandwidth_mhz=40, silence=silence, calibration=initial_corrections[bi], steering=steering[bi])
+
+            scope.suspend_blanking(bi, saved_rx[bi])
 
         _map(prepare, scope.active)
         if rx_gain is None:

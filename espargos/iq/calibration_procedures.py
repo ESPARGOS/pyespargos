@@ -3,9 +3,10 @@
 import logging
 from contextlib import contextmanager
 
-from espargos.calibration import CalibrationProcedure
+from espargos.calibration import CalibrationProcedure, Sensor
+from .blanking import validate_durations
 
-__all__ = ["IQReference", "IQMonitor", "IQReciprocity", "IQTxRxLink"]
+__all__ = ["IQBlanking", "IQReference", "IQMonitor", "IQReciprocity", "IQTxRxLink"]
 
 _PATHS = ("reference", "antenna_r", "antenna_l")
 
@@ -235,3 +236,36 @@ class IQTxRxLink(CalibrationProcedure):
         if measured.diagnostics["rate_changed"]:
             pool._calibrate_sample_origins(self.timeout)
         return measured
+
+
+class IQBlanking(CalibrationProcedure):
+    """Measure RF switch timing on Ref with all selected sensors in IQ RX.
+
+    Sensors listed in ``inverted`` swap the blank and active durations.
+    """
+
+    modes = ("iq_rx",)
+    session = staticmethod(_steady_capture)
+
+    def __init__(self, *, blank_ns, active_ns, inverted=()):
+        validate_durations(blank_ns, active_ns)
+        self.blank_ns = blank_ns
+        self.active_ns = active_ns
+        self.inverted = frozenset(inverted)
+        if not all(isinstance(s, Sensor) for s in self.inverted):
+            raise ValueError("inverted must contain Sensor objects")
+
+    def _durations(self, sensor):
+        if sensor in self.inverted:
+            return self.active_ns, self.blank_ns
+        return self.blank_ns, self.active_ns
+
+    def check(self, context, sensors):
+        for board in context.pool.boards:
+            if any(s.host == board.host for s in sensors) and board.api_version < (6, 5):
+                raise ValueError(f"{board.host}: RF blanking requires controller API 6.5 or later")
+
+    def run(self, context, sensors):
+        from .calibration.blanking import measure
+
+        return measure(context.pool, sensors, self)

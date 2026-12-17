@@ -161,6 +161,45 @@ class ConfigurationTests(unittest.TestCase):
             self.assertEqual(seen, [("plan", "a"), ("plan", "b"), ("apply", "a", 2412e6), ("apply", "b", 2412e6)])
             self.assertFalse(rx._expected.any())
 
+    def test_iq_blanking_only_updates_selected_sensors_and_can_be_cleared(self):
+        board = FakeBoard()
+        board.api_version = (6, 5)
+        board.modes = ["iq_rx"] * 8
+        board.iq.get_config = lambda: {"modes": board.modes, "receivers": [{"rf_freq_hz": 2440e6}] * 8}
+        board.iq.set_config = Mock()
+        with Pool([board]) as pool:
+            rx = pool.select(sensors=[pool.sensors[2]])
+            with self.assertRaises(ValueError):
+                rx.configure(blanking=dict(blank_ns=400, active_ns=6000, offset_ns=6400))
+            board.iq.set_config.assert_not_called()
+            rx.configure(blanking=dict(blank_ns=400, active_ns=6000))
+            board.iq.set_config.assert_called_with({"receivers": [dict(antid=2, blanking=dict(blank_ns=400, active_ns=6000, offset_ns=0))]})
+            rx.configure(blanking=None)
+            board.iq.set_config.assert_called_with({"receivers": [dict(antid=2, blanking=None)]})
+
+    def test_batch_blanking_validates_all_schedules_before_applying_by_role(self):
+        board = FakeBoard()
+        board.api_version = (6, 5)
+        board.modes = ["iq_rx"] * 4 + ["iq_tx"] * 4
+        board.iq.get_config = lambda: {"modes": board.modes, "receivers": [{"rf_freq_hz": 2440e6}] * 8}
+        board.iq.set_config = Mock()
+        with Pool([board]) as pool:
+            schedules = {s: dict(blank_ns=400, active_ns=6000, offset_ns=25 * s.index) for s in pool.sensors}
+            last = pool.sensors[-1]
+            del schedules[last]
+            with self.assertRaises(ValueError):
+                pool.configure(blanking=schedules)
+            schedules[last] = dict(blank_ns=401, active_ns=6000)
+            with self.assertRaises(ValueError):
+                pool.configure(blanking=schedules)
+            board.iq.set_config.assert_not_called()
+            self.assertFalse(board.writes)
+            schedules[last] = None
+            pool.configure(blanking=schedules)
+            rows = [dict(antid=s.index, blanking=schedules[s]) for s in pool.sensors]
+            board.iq.set_config.assert_called_once_with({"receivers": rows[:4]})
+            self.assertEqual(board.writes, [("set_iq_tx", {"transmitters": rows[4:]})])
+
     def test_iq_mode_switch_carries_frequency_and_disables_tx(self):
         board = FakeBoard()
         board.modes = ["iq_rx"] * 8

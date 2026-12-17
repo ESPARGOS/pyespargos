@@ -5,11 +5,13 @@ and the transmitting sensors, and a sensor that switches between them at the
 same frequency keeps its calibration.
 """
 
+from espargos.board import EspargosAPIVersionError
 from espargos.calibration import Sensor
 from espargos.configuration import ConfigurationUpdate, check_names, feed_of, identities, require_all_sensors, selected_paths
 from espargos.hardware.control_legacy import check_iq_rx_settings, iq_tx_settings
 from espargos.modes import Mode
 
+from .blanking import validate_durations
 from .rx.packet import DECIM_TO_FS
 from .rx.stream import IQ_RX_STREAM_RATES, receive_sample_rate
 from .tx.control import _rpc, _wait
@@ -20,6 +22,23 @@ __all__ = ["IQRxMode", "IQTxMode"]
 _IQ_MODES = ("iq_rx", "iq_tx")
 _IQ_RX_SAMPLING = ("adc_source_sel", "bw_mhz", "second_chan", "loopback", "tx_tone_enable", "tx_tone0_step", "loopback_tx_gain", "loopback_rx_gain", "loopback_bb_gain")
 _IQ_RX_NATIVE = ("dc_tracking", *_IQ_RX_SAMPLING)
+
+
+def _blanking(ctx, schedule, index):
+    if ctx.board.api_version < (6, 5):
+        raise EspargosAPIVersionError("RF blanking requires controller API 6.5 or later")
+    if isinstance(schedule, dict):
+        schedule = schedule.get(Sensor(ctx.board.host, index), schedule)
+    if schedule is None:
+        return None
+    if not isinstance(schedule, dict):
+        raise ValueError("Expected a blanking schedule or None")
+    check_names(schedule, ("blank_ns", "active_ns", "offset_ns"), "blanking")
+    period = validate_durations(schedule.get("blank_ns"), schedule.get("active_ns"))
+    offset = schedule.get("offset_ns", 0)
+    if type(offset) is not int or offset % 25 or not 0 <= offset < period:
+        raise ValueError("Blanking offset must lie within one period in multiples of 25 ns")
+    return dict(schedule, offset_ns=offset)
 
 
 def _iq_config(ctx):
@@ -91,7 +110,7 @@ class IQRxMode(_IQMode):
         return tuple(procedures)
 
     def plan(self, ctx, options):
-        check_names(options, ("frequency_hz", "sample_rate_hz", "rx_gain", "gain_mode", "feed", "capture_path", "bandwidth_hz", "bluetooth_filter_mode", "trigger", "expert_gain_words", *_IQ_RX_NATIVE), "iq_rx")
+        check_names(options, ("frequency_hz", "sample_rate_hz", "rx_gain", "gain_mode", "feed", "blanking", "capture_path", "bandwidth_hz", "bluetooth_filter_mode", "trigger", "expert_gain_words", *_IQ_RX_NATIVE), "iq_rx")
         options = dict(options)
         if "bandwidth_hz" in options:
             options["bandwidth_mhz"] = options.pop("bandwidth_hz") / 1e6
@@ -114,6 +133,8 @@ class IQRxMode(_IQMode):
             receivers = {a: dict(antid=a, **receiver) for a in ctx.sensors}
         tx = _rpc(ctx.board, "iq/tx") if any(ctx.before[a] == "iq_tx" for a in ctx.sensors) else None
         for a in ctx.sensors:
+            if "blanking" in options:
+                receivers.setdefault(a, {"antid": a})["blanking"] = _blanking(ctx, options["blanking"], a)
             old = tx["sensors"][a]["frequency_hz"] if ctx.before[a] == "iq_tx" else _iq_config(ctx)["receivers"][a]["rf_freq_hz"]
             if ctx.before[a] == "iq_tx" and "frequency_hz" not in options:
                 receivers.setdefault(a, {"antid": a})["rf_freq_hz"] = old
@@ -226,6 +247,8 @@ class IQRxMode(_IQMode):
         for a in ctx.sensors:
             row = next(r for r in config["receivers"] if r["antid"] == a)
             result[a] = dict(common, frequency_hz=row["rf_freq_hz"], rx_gain=row["rx_gain"], gain_mode=row["gain_mode"], feed=feed_of(config["rf_switch"], a))
+            if "blanking" in row:
+                result[a]["blanking"] = row["blanking"]
             if "expert_gain_words" in row:
                 result[a]["expert_gain_words"] = list(row["expert_gain_words"])
         return result
@@ -317,7 +340,7 @@ class IQTxMode(_IQMode):
             raise errors[0]
 
     def plan(self, ctx, options):
-        check_names(options, ("frequency_hz", "sample_rate_hz", "rf_gain", "bandwidth_hz", "feed"), "iq_tx")
+        check_names(options, ("frequency_hz", "sample_rate_hz", "rf_gain", "bandwidth_hz", "feed", "blanking"), "iq_tx")
         if options.get("feed") == "random":
             raise ValueError("Random RF input is a receiver setting")
         options = dict(options)
@@ -340,6 +363,8 @@ class IQTxMode(_IQMode):
                 invalidated.update(identities(ctx))
         for a in ctx.sensors:
             settings = {k: v for k, v in options.items() if k != "sample_rate_hz"}
+            if "blanking" in settings:
+                settings["blanking"] = _blanking(ctx, settings["blanking"], a)
             if ctx.before[a] != "iq_tx":
                 settings["amplitude"] = 0
                 if ctx.before[a] == "iq_rx" and "frequency_hz" not in options:
@@ -362,4 +387,6 @@ class IQTxMode(_IQMode):
         for a in ctx.sensors:
             row = state["sensors"][a]
             result[a] = dict(frequency_hz=row["frequency_hz"], sample_rate_hz=row.get("sample_rate_hz", 80000000), rf_gain=row["rf_gain"], bandwidth_hz=row["bandwidth_mhz"] * 1e6, feed=row["output"])
+            if "blanking" in row:
+                result[a]["blanking"] = row["blanking"]
         return result

@@ -38,6 +38,12 @@ class CalibrationScope:
         with ThreadPoolExecutor(max_workers=max(1, len(self.boards))) as executor:
             return list(executor.map(lambda board: board.sensor_modes(), self.boards))
 
+    def suspend_blanking(self, bi, saved):
+        """The normal receiver restore also reinstates these schedules."""
+        affected = [dict(antid=a, blanking=None) for a in self.ids[bi] if saved["receivers"][a].get("blanking")]
+        if affected:
+            iq_control.set_config(self.boards[bi], {"receivers": affected})
+
     def apply_rx(self, config):
         """Apply receiver settings only to selected sensors on participating boards."""
         config = dict(config)

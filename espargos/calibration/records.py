@@ -3,14 +3,14 @@
 A :class:`CalibrationGroup` is one measurement of sensors against a common
 reference. A :class:`Relation` is one measured relation between particular
 sensors, such as the delay from a transmitter to a receiver. A
-:class:`Calibration` is an immutable set of both. Corrections for the sensors
+:class:`Calibration` holds both together with independent RF switch timings. Corrections for the sensors
 a consumer asks about are solved from every stored measurement that is still
 valid (see :mod:`espargos.calibration.solver`), so measurements of different
 selections combine when they share a sensor in the same hardware state. The
 pool keeps its measurements in one :class:`CalibrationStore`.
 """
 
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from types import MappingProxyType
 from collections.abc import Mapping
 import json
@@ -19,10 +19,11 @@ from numbers import Integral
 import threading
 import time
 from ..clock_group import ClockGroup
+from ..iq.blanking import validate_durations
 import uuid
 import numpy as np
 
-__all__ = ["Sensor", "CalibrationState", "SensorCorrection", "CalibrationGroup", "Relation", "Calibration", "CalibrationStore", "CalibrationError", "fit_phase_delay"]
+__all__ = ["BlankingCalibration", "Sensor", "CalibrationState", "SensorCorrection", "CalibrationGroup", "Relation", "Calibration", "CalibrationStore", "CalibrationError", "fit_phase_delay"]
 
 
 def fit_phase_delay(response, offsets_hz):
@@ -85,6 +86,43 @@ class Sensor:
     def __post_init__(self):
         if not self.host or not isinstance(self.index, Integral) or not 0 <= self.index < 8:
             raise ValueError("A sensor needs a controller address and ID 0–7")
+
+
+@dataclass(frozen=True)
+class BlankingCalibration:
+    """Reference-path power crossings relative to the IQ grid, independent of phase calibration."""
+
+    sensor: Sensor
+    sample_rate_hz: float
+    blank_ns: int
+    active_ns: int
+    isolate_delay_s: float
+    activate_delay_s: float
+
+    def __post_init__(self):
+        if not isinstance(self.sensor, Sensor) or not math.isfinite(self.sample_rate_hz) or self.sample_rate_hz <= 0:
+            raise ValueError("Invalid blanking sensor or sample rate")
+        if not all(math.isfinite(v) for v in (self.isolate_delay_s, self.activate_delay_s)):
+            raise ValueError("Blanking delays must be finite")
+        validate_durations(self.blank_ns, self.active_ns)
+
+    def schedule(self, *, offset_ns=0, blank_ns=None, active_ns=None, antenna=True):
+        """Return commands for the desired isolation interval. Reusing timing at other durations is approximate."""
+        blank = self.blank_ns if blank_ns is None else blank_ns
+        active = self.active_ns if active_ns is None else active_ns
+        period = blank + active
+        if min(blank, active) <= 0 or period % 25 or period > 65535 * 25:
+            raise ValueError("Use positive durations with a total period of 1 to 65535 ticks of 25 ns")
+        # On the antenna path the additional RF gates reconnect about two ticks later.
+        start = 25 * round((offset_ns - self.isolate_delay_s * 1e9) / 25)
+        end = 25 * round((offset_ns + blank - self.activate_delay_s * 1e9 - (50 if antenna else 0)) / 25)
+        if not 0 < end - start < period:
+            raise ValueError(
+                f"{self.sensor.host}/{self.sensor.index}: Cannot schedule {blank:g} ns blank and {active:g} ns active "
+                f"with measured isolation and activation delays of {self.isolate_delay_s * 1e9:.1f} and {self.activate_delay_s * 1e9:.1f} ns. "
+                "Repeat RF blanking calibration or lengthen the short interval."
+            )
+        return dict(blank_ns=end - start, active_ns=int(period) - (end - start), offset_ns=start % int(period))
 
 
 @dataclass(frozen=True)
@@ -392,7 +430,7 @@ def _origin_shift(old, new):
 
 @dataclass(frozen=True)
 class Calibration:
-    """An immutable collection of measurements: calibration groups, oldest first, and relations.
+    """An immutable collection of calibration groups, relations and RF switch timings.
 
     Looking up an unmeasured or stale state raises KeyError, never silently
     substitutes zero correction. Different frequencies, modes and subsets can
@@ -408,8 +446,19 @@ class Calibration:
     groups: tuple[CalibrationGroup, ...] = ()
     diagnostics: Mapping = field(default_factory=dict)
     relations: tuple = ()
+    blanking: tuple[BlankingCalibration, ...] = ()
+
+    def blanking_timing(self, sensor, *, sample_rate_hz=None, blank_ns=None, active_ns=None):
+        """Return the most recent measurement matching the given conditions."""
+        for b in reversed(self.blanking):
+            if b.sensor == sensor and (sample_rate_hz is None or sample_rate_hz == b.sample_rate_hz) and (blank_ns is None or blank_ns == b.blank_ns) and (active_ns is None or active_ns == b.active_ns):
+                return b
+        raise KeyError(f"No matching RF blanking measurement for {sensor}")
 
     def __post_init__(self):
+        object.__setattr__(self, "blanking", tuple(self.blanking))
+        if not all(isinstance(b, BlankingCalibration) for b in self.blanking):
+            raise TypeError("Expected BlankingCalibration records")
         object.__setattr__(self, "groups", tuple(self.groups))
         object.__setattr__(self, "relations", tuple(self.relations))
         object.__setattr__(self, "diagnostics", MappingProxyType(dict(self.diagnostics)))
@@ -675,16 +724,18 @@ class Calibration:
     # -- derived calibrations -----------------------------------------------------
 
     def _with_groups(self, groups, relations=None):
-        return Calibration(tuple(groups), self.diagnostics, self.relations if relations is None else relations)
+        return Calibration(tuple(groups), self.diagnostics, self.relations if relations is None else relations, self.blanking)
 
-    def without(self, sensors, *, mode=None):
+    def without(self, sensors, *, mode=None, keep_blanking=False):
         """Forget the selected sensors while keeping unrelated measurements and modes."""
         removed = set(getattr(sensors, "sensors", sensors))
 
         def touches(relation):
             return any(state.sensor in removed and (mode is None or state.mode == mode) for state in relation.states)
 
-        if not removed or not any((mode is None or group.mode == mode) and removed.intersection(group.sensors) for group in self.groups) and not any(touches(r) for r in self.relations):
+        blanking = tuple(b for b in self.blanking if keep_blanking or mode is not None or b.sensor not in removed)
+        affected = any((mode is None or group.mode == mode) and removed.intersection(group.sensors) for group in self.groups)
+        if not affected and blanking == self.blanking and not any(touches(r) for r in self.relations):
             return self
         groups = []
         for group in self.groups:
@@ -694,7 +745,7 @@ class Calibration:
                 remaining = tuple(c for c in group.corrections if c.state.sensor not in removed)
                 if remaining:
                     groups.append(group if len(remaining) == len(group.corrections) else replace(group, corrections=remaining))
-        return self._with_groups(groups, tuple(r for r in self.relations if not touches(r)))
+        return Calibration(tuple(groups), self.diagnostics, tuple(r for r in self.relations if not touches(r)), blanking)
 
     def shifted(self, delays_s):
         """Add ``{state: seconds}`` to the stored delay corrections of these states, in every group that holds them.
@@ -804,7 +855,8 @@ class Calibration:
             for r in self.relations
             if all((sensors is None or state.sensor in sensors) and (direction is None or role == direction) and (frequency_hz is None or state.frequency_hz == frequency_hz) and (mode is None or state.mode == mode) for state, role, _ in r.terms)
         )
-        return self._with_groups(groups, relations)
+        blanking = tuple(b for b in self.blanking if (sensors is None or b.sensor in sensors) and mode in (None, "iq_rx", "iq_tx"))
+        return Calibration(tuple(groups), self.diagnostics, relations, blanking)
 
     def merge(self, newer):
         """Add newer measurements. Groups are kept oldest first.
@@ -818,8 +870,8 @@ class Calibration:
         A relation is dropped when one of its sensors was measured again in a
         different state, and replaced by a newer relation of the same sensors.
         """
-        if not newer.groups and not newer.relations:
-            return Calibration(self.groups, newer.diagnostics, self.relations) if newer.diagnostics else self
+        if not newer.groups and not newer.relations and not newer.blanking:
+            return replace(self, diagnostics=newer.diagnostics) if newer.diagnostics else self
         measured = [{_key(c.state): c.state for c in group.corrections} for group in newer.groups]
         latest = {}
         for states in measured:
@@ -834,12 +886,18 @@ class Calibration:
                 groups.append(group if len(remaining) == len(group.corrections) else replace(group, corrections=remaining))
         replaced = {_relation_key(r) for r in newer.relations}
         relations = tuple(r for r in self.relations if _relation_key(r) not in replaced and all(latest.get(_key(state), state) == state for state in r.states))
-        return Calibration((*groups, *newer.groups), newer.diagnostics or self.diagnostics, (*relations, *newer.relations))
+
+        def key(b):
+            return b.sensor, b.sample_rate_hz, b.blank_ns, b.active_ns
+
+        updated = {key(b) for b in newer.blanking}
+        timings = tuple(b for b in self.blanking if key(b) not in updated)
+        return Calibration((*groups, *newer.groups), newer.diagnostics or self.diagnostics, (*relations, *newer.relations), timings + newer.blanking)
 
     # -- persistence ----------------------------------------------------------------
 
     def save(self, path):
-        """Write the groups and relations to a JSON file. Diagnostics are not stored.
+        """Write groups, relations and RF switch timings to a JSON file. Diagnostics are not stored.
 
         A loaded calibration corrects recorded captures, which carry their
         states. It is not valid for a new session of the same hardware: the RF
@@ -848,6 +906,7 @@ class Calibration:
         document = dict(
             format="espargos-calibration",
             version=2,
+            blanking=[asdict(b) for b in self.blanking],
             groups=[
                 dict(
                     reference_id=g.reference_id,
@@ -914,7 +973,8 @@ class Calibration:
             )
             for r in document.get("relations", ())
         ]
-        return cls(tuple(groups), relations=tuple(relations))
+        timings = tuple(BlankingCalibration(**{**b, "sensor": Sensor(**b["sensor"])}) for b in document.get("blanking", ()))
+        return cls(tuple(groups), relations=tuple(relations), blanking=timings)
 
 
 def _state_document(s):
@@ -1015,7 +1075,7 @@ class CalibrationStore:
         """Drop the corrections of these sensors (all sensors when omitted), optionally for one mode."""
         with self._lock:
             if sensors is None:
-                sensors = {s for g in self._current.groups for s in g.sensors}
+                sensors = {s for g in self._current.groups for s in g.sensors} | {b.sensor for b in self._current.blanking}
             return self._replace(self._current.without(sensors, mode=mode))
 
     def update(self, function):

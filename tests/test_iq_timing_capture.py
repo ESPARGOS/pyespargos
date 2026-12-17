@@ -13,7 +13,7 @@ class TimingCaptureTests(TestCase):
     def setUp(self):
         self.tx, self.rx = Sensor("array", 0), Sensor("array", 1)
         self.modes = ["iq_tx", "iq_rx"] + ["off"] * 6
-        self.config = dict(adc_decimation=6, rf_switch=3, receivers=[], trigger={"mode": "accumulate"}, config_generation=1)
+        self.config = dict(adc_decimation=6, rf_switch=3, receivers=[dict(antid=a) for a in range(8)], trigger={"mode": "accumulate"}, config_generation=1)
         self.board = SimpleNamespace(host="array", sensor_modes=lambda: tuple(self.modes), iq=SimpleNamespace(get_config=Mock(return_value=self.config), set_config=Mock()))
         self.states = dict(muted=True, steering={}, sensors=[dict(antid=a, boot_id=1, origin_ns=1000, samples=2048, output="antenna_l", amplitude=0.4, rf_gain={}) for a in range(8)])
         tx = CalibrationState(self.tx, "iq_tx", 2.4e9, 80e6, 1, 1000)
@@ -55,6 +55,10 @@ class TimingCaptureTests(TestCase):
         self.assertEqual(self.board.iq.set_config.call_args.args[0]["trigger"], self.config["trigger"])
 
     def test_probe_failure_restores_rate_and_leaves_tx_muted(self):
+        schedule = dict(blank_ns=400, active_ns=600, offset_ns=0)
+        self.config["receivers"][1]["blanking"] = schedule
+        for sensor in self.states["sensors"]:
+            sensor["blanking"] = schedule if sensor["antid"] == 0 else None
         capture = Mock()
         capture.collect.side_effect = TimeoutError("No IQ")
         with patch("espargos.iq.calibration.delay._rpc", return_value=self.states) as rpc, patch("espargos.iq.calibration.delay._Captures", return_value=capture), patch("espargos.iq.calibration.delay._waveform") as waveform:
@@ -64,6 +68,11 @@ class TimingCaptureTests(TestCase):
         self.assertEqual(waveform.call_args.args[1]["type"], "restore")
         muting = [c.args[2]["muted"] for c in rpc.call_args_list if len(c.args) > 2 and "muted" in c.args[2]]
         self.assertTrue(muting[-1])
+        writes = [c.args[2]["transmitters"] for c in rpc.call_args_list if len(c.args) > 2 and "transmitters" in c.args[2]]
+        self.assertEqual(writes[0], [dict(antid=0, blanking=None)])
+        self.assertEqual(writes[-1][0]["blanking"], schedule)
+        self.assertIsNone(self.board.iq.set_config.call_args_list[0].args[0]["receivers"][0]["blanking"])
+        self.assertEqual(self.board.iq.set_config.call_args.args[0]["receivers"][1]["blanking"], schedule)
         capture.close.assert_called_once()
 
     def test_subgroup_rejected_before_changing_shared_adc_rate(self):

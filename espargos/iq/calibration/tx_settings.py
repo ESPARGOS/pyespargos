@@ -13,9 +13,12 @@ def snapshot(boards):
     return rx, tx, roles
 
 
-def prepare_board(board, modes, sensors, bandwidth_mhz, *, silence=(), **settings):
+def prepare_board(board, modes, sensors, saved, bandwidth_mhz, *, silence=(), **settings):
     _rpc(board, "iq/monitor", {"enabled": False})
     transmitters = [{"antid": a, "rf_gain": {"a": 0, "b": 0}, "bandwidth_mhz": bandwidth_mhz} for a in sensors]
+    for transmitter in transmitters:
+        if saved["sensors"][transmitter["antid"]].get("blanking"):
+            transmitter["blanking"] = None
     transmitters.extend({"antid": a, "amplitude": 0} for a in silence)
     if transmitters:
         settings["transmitters"] = transmitters
@@ -26,6 +29,8 @@ def prepare_board(board, modes, sensors, bandwidth_mhz, *, silence=(), **setting
 
 def restore_tx(board, saved, *, calibration=None):
     keys = ("antid", "frequency_hz", "rf_gain", "bandwidth_mhz", "output", "amplitude")
+    if "blanking" in saved["sensors"][0]:
+        keys += ("blanking",)
     settings = {
         "muted": True,
         "steering": saved["steering"],

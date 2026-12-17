@@ -11,7 +11,7 @@ def test_prepare_rx_only_board_without_transmitter_list():
     board.sensor_modes.return_value = ("iq_tx",) + ("iq_rx",) * 7
     modes = ["iq_rx"] * 8
 
-    prepare_board(board, modes, [], bandwidth_mhz=60)
+    prepare_board(board, modes, [], {"sensors": []}, bandwidth_mhz=60)
 
     # The board is muted before its sensors change their role, and only the sensor that differs is asked to.
     assert board.control.post_json.call_args_list == [
@@ -28,10 +28,10 @@ def test_prepare_only_adjusts_selected_pilots_and_silences_other_transmitters():
     modes = ["iq_rx"] * 7 + ["iq_tx"]
     board.sensor_modes.return_value = tuple(modes)
 
-    prepare_board(board, modes, [2], bandwidth_mhz=40, silence=[7])
+    prepare_board(board, modes, [2], {"sensors": [{}, {}, {"blanking": {"blank_ns": 400, "active_ns": 6000}}]}, bandwidth_mhz=40, silence=[7])
 
     settings = board.control.post_json.call_args.args[1]
     assert settings["transmitters"] == [
-        {"antid": 2, "rf_gain": {"a": 0, "b": 0}, "bandwidth_mhz": 40},
+        {"antid": 2, "rf_gain": {"a": 0, "b": 0}, "bandwidth_mhz": 40, "blanking": None},
         {"antid": 7, "amplitude": 0},
     ]

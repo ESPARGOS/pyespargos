@@ -105,7 +105,7 @@ def calibrate(pool, *, rx_gain=None, cable_lengths=None, cable_velocity_factors=
             # The pilots span ±3/8 of the replay rate.
             # A narrower TX filter bends their phase enough to hide the origin.
             modes = scope.modes(bi, roles[bi])
-            tx_settings.prepare_board(b, modes, targets[bi], bandwidth_mhz=60)
+            tx_settings.prepare_board(b, modes, targets[bi], saved_tx[bi], bandwidth_mhz=60)
             wait_modes(bi, modes)
 
         _map(prepare, scope.active)
