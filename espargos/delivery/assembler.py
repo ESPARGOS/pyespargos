@@ -134,7 +134,7 @@ class ClusterAssembler(ABC):
         return self._expected
 
     def _try_callbacks(self, cluster, *, final=False, expired=False):
-        now = time.monotonic()
+        now = time.perf_counter()
         if not expired:
             cluster.revision += 1
             cluster._last_report_at = now
@@ -161,7 +161,7 @@ class ClusterAssembler(ABC):
         """Deliver the partial updates that waited for further reports."""
         if not self._deferred_updates:
             return
-        due = time.monotonic() - _PARTIAL_UPDATE_INTERVAL
+        due = time.perf_counter() - _PARTIAL_UPDATE_INTERVAL
         for key, cluster in tuple(self._deferred_updates.items()):
             if cluster._offered_at <= due and self._deferred_updates.pop(key, None) is not None:
                 self._try_callbacks(cluster, expired=True)
@@ -303,7 +303,7 @@ class ClusterAssembler(ABC):
                 # to the end when its timeout restarts, so the first live
                 # entry also tells us that all subsequent entries are live.
                 for key, cluster in cache.items():
-                    if cluster.age <= timeout:
+                    if cluster.age < timeout:
                         break
                     expired.append((name, key, cluster))
 
@@ -354,7 +354,7 @@ class ClusterAssembler(ABC):
         collision: ClusterCollisionError,
     ) -> None:
         self._cluster_collisions_since_warning += 1
-        now = time.monotonic()
+        now = time.perf_counter()
         if self._last_cluster_collision_warning is not None and now - self._last_cluster_collision_warning < _CLUSTER_COLLISION_WARNING_INTERVAL:
             return
 

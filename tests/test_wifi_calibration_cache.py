@@ -32,7 +32,7 @@ def test_complete_reference_clusters_are_held_for_one_turn_of_the_sequence_count
 
 def test_renewed_reference_does_not_hide_an_expired_partial_packet(monkeypatch):
     now = 0.0
-    monkeypatch.setattr("time.monotonic", lambda: now)
+    monkeypatch.setattr("time.perf_counter", lambda: now)
     receiver = WiFiTransceiver.__new__(WiFiTransceiver)
     receiver._cluster_lock = threading.Lock()
     receiver._ota_cache_timeout = 5

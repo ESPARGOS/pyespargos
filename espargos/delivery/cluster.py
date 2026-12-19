@@ -51,7 +51,9 @@ class SensorCluster(ABC):
             constants.ANTENNAS_PER_ROW,
         )
         self._completion = np.full(self._shape, False, dtype=np.bool_)
-        self._created_at = self._last_report_at = time.monotonic()
+        # Before Python 3.13, monotonic() can tick only every 16 ms on
+        # Windows. Multiple reports and subscriptions can arrive in one tick.
+        self._created_at = self._last_report_at = time.perf_counter()
 
     @property
     def shape(self) -> tuple[int, int, int]:
@@ -142,7 +144,7 @@ class SensorCluster(ABC):
     def age(self) -> float:
         """Return the approximate cluster age in seconds."""
 
-        return time.monotonic() - self._created_at
+        return time.perf_counter() - self._created_at
 
     def _restart_age(self) -> None:
         """Start a fresh bounded retention interval for this cluster.
@@ -152,7 +154,7 @@ class SensorCluster(ABC):
         transport replay fills missing sensor positions).
         """
 
-        self._created_at = time.monotonic()
+        self._created_at = time.perf_counter()
 
     def _mark_sensor_position_complete(
         self,

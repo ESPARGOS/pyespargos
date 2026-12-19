@@ -115,7 +115,7 @@ class IQController(PyQt6.QtCore.QObject):
         # An incomplete capture is delivered when its wait for the missing
         # sensors ends, long after it began. One that began before the current
         # calibration existed says nothing about that calibration.
-        if self._reference_busy or time.monotonic() - getattr(capture, "age", 0.0) <= self._calibrated_at:
+        if self._reference_busy or time.perf_counter() - getattr(capture, "age", 0.0) <= self._calibrated_at:
             return
         if self.receiver.reference_id(capture) is None:
             self._set_sync_needed(True)
@@ -143,7 +143,7 @@ class IQController(PyQt6.QtCore.QObject):
     def _end_reference(self, succeeded):
         if succeeded:
             self._calibration_error = ""
-        self._calibrated_at = time.monotonic()
+        self._calibrated_at = time.perf_counter()
         self._set_sync_needed(not succeeded)
         self._reference_busy = False
         self.calibrationChanged.emit()

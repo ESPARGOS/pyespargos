@@ -49,7 +49,7 @@ def test_capture_rows_are_preserved_before_gui_refresh_and_during_warmup():
         spectra = channelize(iq.reshape(8, 56, 256), window)
         power = np.mean(abs(spectra) ** 2, axis=0)
         rows.extend(power_db_row(10 * np.log10(np.maximum(power, 1e-12)), CHUNK_SAMPLES))
-        EspargosIQCamera._locate_emissions(app, source, time.monotonic())
+        EspargosIQCamera._locate_emissions(app, source, time.perf_counter())
     assert app._waterfall_dirty
     assert np.isclose(app._waterfall_row_us, 3.2)
     np.testing.assert_array_equal(app.waterfall.data, np.asarray(rows)[-180:][::-1])
@@ -77,5 +77,5 @@ def test_capture_finishing_after_clear_cannot_repopulate_display():
     app._prepare_capture = lambda *args: EspargosIQCamera._prepare_capture(app, *args)
     app._apply_result = lambda *args: EspargosIQCamera._apply_result(app, *args)
     EspargosIQCamera._reset_image(app)
-    EspargosIQCamera._locate_emissions(app, source, time.monotonic())
+    EspargosIQCamera._locate_emissions(app, source, time.perf_counter())
     assert app._history.power is None and not app._waterfall_dirty

@@ -45,7 +45,7 @@ class Subscription:
         callbacks = [cb for cb in (on_first, on_update, on_final) if cb is not None]
         if not callbacks or not all(callable(cb) for cb in callbacks) or (accept_when is not None and not callable(accept_when)):
             raise TypeError("Supply at least one callable event handler and a callable admission predicate")
-        self._subscribed_at = time.monotonic()
+        self._subscribed_at = time.perf_counter()
         self._receiver = receiver
         self._type = cluster_type
         self._first = on_first

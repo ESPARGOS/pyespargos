@@ -202,7 +202,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         self.video_camera = self.camera_view.initialize()
 
     def _reset_image(self, clear_backlog=True):
-        self._cleared_at = time.monotonic()
+        self._cleared_at = time.perf_counter()
         self._history = DirectionHistory()
         self._render_key = None
         self._emission_time = 0.0
@@ -276,7 +276,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         self._on_capture(cluster)
 
     def _on_capture(self, source):
-        received_at = time.monotonic()
+        received_at = time.perf_counter()
         self._capture_time = received_at
         if self._stop.is_set() or self.receiver.calibrating or self.receiver.reference_id(source) is None:
             return
@@ -353,7 +353,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
                 self.processed_captures += 1
         except Exception:
             self.logger.exception("Could not process a capture")
-        self.capture_to_process_ms = (time.monotonic() - received_at) * 1000
+        self.capture_to_process_ms = (time.perf_counter() - received_at) * 1000
 
     def _locate_emissions(self, source, received_at, render=True):
         """Locate the emissions in one capture event and add them to the image."""
@@ -382,7 +382,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         for result, (_, context) in zip(results, prepared):
             if self._apply_result(result, context):
                 self.processed_captures += 1
-        self.capture_to_process_ms = (time.monotonic() - prepared[-1][1][0]) * 1000
+        self.capture_to_process_ms = (time.perf_counter() - prepared[-1][1][0]) * 1000
 
     def _prepare_capture(self, source, received_at, render):
         """Spectra and settings of one capture, as the DSP worker takes them."""
@@ -400,7 +400,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         generations = np.asarray(source.config_generation).reshape(len(source.config_generation), -1)
         if self.receiver.calibrating or not np.all(generations == generations[:, :1]):
             return
-        now = time.monotonic()
+        now = time.perf_counter()
         beamformer = self.appconfig.get("beamformer")
         sample_rate = float(np.ravel(source.sample_rate_hz)[0])
         center = float(np.ravel(source.center_freq_hz)[0])
@@ -478,7 +478,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
     def updateSpatialSpectrum(self):
         if self._stop.is_set():
             return
-        now = time.monotonic()
+        now = time.perf_counter()
         with self._lock:
             image = self._history.power
             opacity = self._history.opacity(now, max(self.appconfig.get("beamformer", "persistence_s"), 1e-3))
@@ -579,7 +579,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         trigger = config.get("trigger", {})
         if not wrong_mode and trigger.get("mode") == "interval" and not self.iqcontrol.syncNeeded:
             interval = trigger["interval_chunks"] * CHUNK_SAMPLES / config["sample_rate_hz"]
-            if time.monotonic() - self._capture_time > max(2 * STATE_POLL_INTERVAL_S, 3 * interval):
+            if time.perf_counter() - self._capture_time > max(2 * STATE_POLL_INTERVAL_S, 3 * interval):
                 others = self.pool.hosts[1:]
                 wrong_mode = bool(others) and any(row["mode"] != "iq_rx" for row in self.pool.select(boards=others).configuration(per_sensor=True).values())
                 if not wrong_mode:
@@ -626,7 +626,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             return
         previous = trigger["threshold"]
         noise = self._noise_power
-        if time.monotonic() > self._capture_time + 3.0:
+        if time.perf_counter() > self._capture_time + 3.0:
             threshold = max(8, previous // 2)
         elif noise is not None:
             threshold = int(TRIGGER_THRESHOLD_SIGMA * ADC_FULL_SCALE * np.sqrt(np.sum(noise) / 3.0))
