@@ -46,12 +46,19 @@ def _edges(power, blank_samples):
 
 def _estimate(frames, rate, samples, blank_samples):
     x = np.array([np.concatenate([p.decode_iq() for p in frame]) for frame in frames])
-    if max(abs(x.real).max(), abs(x.imag).max()) >= 510:
-        raise CalibrationError("Reference tone clipped during RF blanking calibration")
-    # Remove DC and align the tone phase across bursts before averaging.
-    z = (x - x.mean(axis=1, keepdims=True)) * np.exp(-2j * np.pi * 2.5e6 / rate * np.arange(x.shape[1]))
-    z *= np.exp(-1j * np.angle(z.mean(axis=1, keepdims=True)))
     indices = np.array([frame[0].source_chunk_index for frame in frames], dtype=np.int64) * 256
+    # The reference repeats at constant power. A brief interfering signal
+    # can shift both crossings even when it stays below the ADC rails.
+    clipped = np.maximum(abs(x.real), abs(x.imag)).max(axis=1) >= 510
+    x = x - x.mean(axis=1, keepdims=True)
+    power = np.mean(abs(x) ** 2, axis=1)
+    clean = ~clipped & (power <= 4 * np.median(power))
+    if clean.sum() <= len(frames) // 2:
+        raise CalibrationError("Too many clipped or noisy bursts during RF blanking calibration")
+    # Align the reference phase across bursts before averaging.
+    z = x[clean] * np.exp(-2j * np.pi * 2.5e6 / rate * np.arange(x.shape[1]))
+    z *= np.exp(-1j * np.angle(z.mean(axis=1, keepdims=True)))
+    indices = indices[clean]
     phase = (indices[:, None] + np.arange(x.shape[1])) % samples
     envelope = np.zeros(samples, complex)
     np.add.at(envelope, phase.ravel(), z.ravel())

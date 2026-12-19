@@ -1,12 +1,13 @@
 """RF switch delays are independent of coherent calibration groups."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from espargos import BlankingCalibration, Calibration, CalibrationError, CalibrationStore, IQBlanking, Sensor
-from espargos.iq.calibration.blanking import _edges
+from espargos.iq.calibration.blanking import _edges, _estimate
 
 SENSOR = Sensor("panel", 2)
 TIMING = BlankingCalibration(SENSOR, 40e6, 1000, 2200, 175e-9, 325e-9)
@@ -65,6 +66,22 @@ def test_reject_inconsistent_power_edges():
     power[10:120] = 10
     with pytest.raises(CalibrationError, match="inconsistent"):
         _edges(power, 44)
+
+
+def test_switch_timing_rejects_bad_bursts_without_losing_sample_alignment():
+    # The 160-sample switch period starts at a different phase in each chunk.
+    frames = []
+    for k in range(12):
+        t = 256 * k + np.arange(256)
+        x = 40 * ((t - 5) % 160 >= 64) * np.exp(2j * np.pi * t / 16 + 1j * k)
+        if k in (0, 7):
+            x += 150 * np.exp(2j * np.pi * t / 9)
+        if k == 3:
+            x[0] = 511
+        frames.append([SimpleNamespace(source_chunk_index=k, decode_iq=lambda x=x: x)])
+    assert _estimate(frames, 40e6, 160, 64) == pytest.approx((4.5, 4.5), abs=0.1)
+    with pytest.raises(CalibrationError, match="clipped"):
+        _estimate([frames[3]] * 8 + frames[8:], 40e6, 160, 64)
 
 
 def test_no_contrast():
