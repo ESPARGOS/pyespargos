@@ -160,6 +160,39 @@ RX and TX calibration align the sensors within each group. To keep hardware
 delay from appearing as target distance, also measure the TX–RX delay. See
 :ref:`calibration-range-zero` for the procedure and reuse after RX/TX switches.
 
+.. _pulse-radar-demo:
+
+Pulse radar demo
+----------------
+
+The pulse radar demo transmits a short chirp and looks for delayed copies
+in the received samples. The direct signal from the transmitters can be
+much stronger than any echo. :doc:`iq-blanking` limits how much of that
+signal reaches the receivers.
+
+.. code-block:: bash
+
+   ./demos/iq/pulse-radar/main.py -s 192.168.1.2
+
+.. figure:: _static/iq-pulse-blanking.svg
+   :alt: RX isolates 150 ns before TX connects and reconnects 150 ns after the chirp ends.
+   :width: 100%
+
+   Desired switch timing around one pulse, relative to the direct signal
+   at the receivers. The demo measures each switch’s delay before assigning
+   the transmitters.
+
+At the default 40 MSa/s, the 24-sample chirp lasts 600 ns and repeats
+every 12.8 µs. The receivers accumulate the first 256 samples of each
+period. With **Discard RX samples** set to **Auto**, the demo skips the
+first 32 samples to allow for the pulse and receiver recovery. That leaves
+a blind range of about 120 m.
+
+The left plot shows range and radial velocity. The right plot shows range
+and azimuth. Both use the selected velocity interval. In a fixed beam,
+the left plot looks straight ahead while the right also includes echoes
+from other directions.
+
 MIMO radar demo
 ---------------
 

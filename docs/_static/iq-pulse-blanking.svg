@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="254" viewBox="0 0 780 254"
+     font-family="Carlito, Calibri, Arial, sans-serif" font-size="18" fill="#243746" text-anchor="middle">
+  <title>RF switch timing around a 600 ns chirp at 40 MSa/s</title>
+  <rect width="780" height="254" rx="8" fill="#f6f8fa"/>
+  <g text-anchor="end">
+    <text x="106" y="32">Time (ns)</text>
+    <text x="106" y="81">RX path</text>
+    <text x="106" y="133">TX path</text>
+    <text x="106" y="185">Waveform</text>
+  </g>
+  <text x="200" y="32">−650</text><text x="248" y="32">−500</text>
+  <text x="408" y="32">0</text><text x="600" y="32">600</text><text x="648" y="32">750</text>
+  <path d="M120 54H744V94H120z M120 106H744V146H120z" fill="#d9e1e9"/>
+  <path d="M120 54H200V94H120z M648 54H744V94H648z M248 106H600V146H248z" fill="#a8e6cc"/>
+  <text x="160" y="81">On</text><text x="424" y="81">Isolated</text><text x="696" y="81">On</text>
+  <text x="184" y="133">Isolated</text><text x="424" y="133">Connected</text><text x="672" y="133">Isolated</text>
+  <path d="M120 178H744" stroke="#516578"/>
+  <rect x="408" y="158" width="192" height="40" fill="#306e9d"/>
+  <text x="504" y="185" fill="white">Chirp</text>
+  <path d="M200 40V98 M248 40V146 M408 40V54 M408 94V106 M408 146V158 M600 40V198 M648 40V94" stroke="#516578" stroke-dasharray="4 4"/>
+  <path d="M664 154V224H646" fill="none" stroke="#116549" stroke-width="2"/>
+  <text x="638" y="231" text-anchor="end" fill="#116549">First sample used for ranging at 800 ns</text>
+</svg>

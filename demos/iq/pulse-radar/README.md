@@ -27,7 +27,7 @@ The line marks the last direction measured. Both plots retain the most recent me
 
 * The default is 40 MSa/s with a 120 m blind range. Choose **Radar → RX sample rate** for 80, 40, 20 or 10 MSa/s. By default each pulse repeats every 512 received samples. The sensor averages the first 256 and skips the next 256.
 * The chirp sweeps the full RX sampling band. At 40 MSa/s it sweeps from −20 to +20 MHz relative to the carrier. At 80 MSa/s it sweeps from −40 to +40 MHz. The pulse taper and analog filters reduce the energy near the edges.
-* **Radar → RX analog filter** defaults to **Wide open** at every sample rate. A narrower filter can reduce interference before the ADC, but it can also attenuate part of the chirp and lengthen receiver recovery. Changing the filter recalibrates the array.
+* **Radar → RX analog filter** defaults to **40 MHz** at every sample rate. A narrower filter can reduce interference before the ADC, but it can also attenuate part of the chirp and lengthen receiver recovery. Changing the filter recalibrates the array.
 * **Radar → Pulse period** selects 256, 512 or 1024 RX samples. With `-o app.pulse_period_chunks=4`, the receivers accumulate the first 256 samples and skip the remaining 768. This keeps echoes arriving in the gap out of the displayed range. Update both controller and sensor firmware before using longer periods.
 * **Automatic RX gain** starts at 50 and checks up to 64 unaveraged pulses per gain setting. It aims for 2 dB of headroom on the strongest receiver after blanking. The direct pulse can still clip during the blind interval. Gain is set before a sweep starts, so other directions or changes in the scene can still cause overload.
 * The live listening peak comes from averaged samples and can hide brief overloads. For manual gain, turn off **Automatic RX gain** and set **RX gain**.
@@ -77,7 +77,9 @@ blanking, start with lower RF gains and check the noise floor before
 increasing amplitude. On older firmware without RF blanking support, turn
 both switches off before starting.
 
-The demo measures each switch before assigning transmitters. With both
+![Desired switch timing for the default 600 ns pulse](../../../docs/_static/iq-pulse-blanking.svg)
+
+The demo [measures each switch](../../../docs/iq-blanking.rst) before assigning transmitters. With both
 switches enabled, the receivers disconnect about 150 ns before the transmitters
 connect. The transmitters disconnect at the end of the chirp, and the receivers
 reconnect about 150 ns later. Changing the pulse width, period or sample rate

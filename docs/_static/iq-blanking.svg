@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="196" viewBox="0 0 780 196"
+     font-family="Carlito, Calibri, Arial, sans-serif" font-size="18" fill="#243746" text-anchor="middle">
+  <title>RF switch schedule with a 1 µs offset and a 6.4 µs period</title>
+  <rect width="780" height="196" rx="8" fill="#f6f8fa"/>
+  <path d="M104 44V32H552V44 M104 69V57H622V69 M174 57V69 M286 57V69" fill="none" stroke="#516578"/>
+  <text x="328" y="24">Period 6.4 µs</text>
+  <text x="454" y="84">Active 4.8 µs</text>
+  <text x="230" y="84">Blank 1.6 µs</text>
+  <text x="139" y="84">Offset</text>
+  <rect x="104" y="94" width="650" height="40" fill="#a8e6cc"/>
+  <path d="M174 94h112v40H174z M622 94h112v40H622z" fill="#d9e1e9"/>
+  <text x="87" y="120" text-anchor="end">RF path</text>
+  <text x="230" y="120">Isolated</text>
+  <text x="454" y="120">Connected</text>
+  <text x="678" y="120">Isolated</text>
+  <path d="M104 32V151 M552 32V151 M174 88V151 M286 88V151 M622 88V151 M734 88V151" stroke="#516578" stroke-dasharray="4 4"/>
+  <text x="87" y="173" text-anchor="end">Time (µs)</text>
+  <text x="104" y="173">0</text><text x="174" y="173">1</text><text x="286" y="173">2.6</text>
+  <text x="552" y="173">6.4</text><text x="622" y="173">7.4</text><text x="734" y="173">9</text>
+</svg>

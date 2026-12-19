@@ -3,26 +3,33 @@
 RF blanking
 ===========
 
-You can periodically disconnect an antenna while the sensor continues to
-receive or transmit samples. For example, a pulsed transmitter can
-disconnect its output between pulses to reduce the noise reaching nearby
-receivers. A receiver can disconnect its input while the pulse is on.
+RF blanking disconnects a sensor’s antenna or reference path for part of
+each period. Sampling and playback continue while the switch is isolated.
+In :ref:`pulse radar <pulse-radar-demo>`, for example, the receivers
+disconnect during the pulse and the transmitters disconnect between pulses.
 
-To command isolation for the first 400 ns of every 6.4 µs on a sensor
-already in IQ reception mode, use the following settings.
+A schedule starts isolation at ``offset_ns``, stays isolated for ``blank_ns``
+and reconnects for ``active_ns``. The two durations add up to one period.
+
+.. figure:: _static/iq-blanking.svg
+   :alt: Isolation starts at 1 µs, ends at 2.6 µs and repeats at 7.4 µs.
+   :width: 100%
+
+   The offset shifts both edges. The RF path stays connected across the
+   period boundary at 6.4 µs.
+
+For a sensor already in IQ reception mode, the schedule above looks like this.
 
 .. code-block:: python
 
     receiver = pool.select(sensors=[pool.sensors[0]])
-    receiver.configure(blanking=dict(blank_ns=400, active_ns=6000))
+    receiver.configure(blanking=dict(offset_ns=1000, blank_ns=1600, active_ns=4800))
     print(receiver.configuration()["blanking"])
     receiver.configure(blanking=None)  # Disable blanking
 
-The period is the sum of the two durations. Set ``offset_ns`` to move the
-start of isolation within the period. If the interval crosses the end of
-the period, it continues into the next one. Synchronized sensors measure
-the offset from the shared IQ time origin. Otherwise each sensor uses
-its own local start time.
+Synchronized sensors count from the shared IQ time origin. Otherwise each
+sensor uses its own local start time. An isolation interval can wrap into
+the next period.
 
 For different offsets on each sensor, pass a schedule for every selected
 sensor in one call. Use ``None`` for any sensor that should stay connected
@@ -36,17 +43,14 @@ to its configured path.
         pair.sensors[1]: dict(blank_ns=400, active_ns=6000, offset_ns=25),
     })
 
-Use multiples of 25 ns and a period of at most 1,638,375 ns. The timer
-keeps the period exact and rounds the switching times to the nearest
-available count. The controller rejects intervals too short for the timer.
-The switches take time to settle, so the antenna connects and disconnects
-slightly later than commanded.
+RF blanking requires controller API 6.5 or later and matching sensor
+firmware. Each sensor has separate IQ RX and TX schedules. IQ calibration
+temporarily suspends blanking and restores the schedules afterwards.
 
-IQ RX and IQ TX have separate schedules per sensor. During each blank
-interval the RF switch moves from the selected antenna or reference path
-to isolation. An isolated sensor stays isolated. Sampling and playback
-continue throughout. IQ calibration temporarily suspends blanking and
-restores the schedules afterwards.
+The commands above specify switch times in multiples of 25 ns. The maximum
+period is 1,638,375 ns. The timer preserves the period and rounds each
+edge to the nearest available count. The controller rejects intervals too
+short for the timer. The physical switch responds slightly later.
 
 Blank a transmitter
 -------------------
@@ -88,8 +92,8 @@ and isolated levels.
         receiver = pool.select(sensors=[sensor])
         receiver.configure(blanking=timing.schedule(offset_ns=1000))
 
-Use the WiFi capture path and the same sample rate as the intended
-measurement. Choose a period containing a whole number of samples and at
+All selected boards in a clock group must use the WiFi capture path
+and the same sample rate as the intended measurement. Choose a period containing a whole number of samples and at
 least four samples in each interval. Very short intervals can prevent the
 switch from reaching a clear power level. The procedure restores the
 receiver settings and the reference generator when it finishes.
