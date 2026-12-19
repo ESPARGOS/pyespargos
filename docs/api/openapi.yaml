@@ -271,6 +271,55 @@ paths:
               schema: {type: string}
         '400':
           description: Invalid request fields or payload.
+  /api/v6/trigger:
+    get:
+      tags:
+      - Device and network
+      summary: Read the shared trigger source and network status
+      operationId: getTrigger
+      responses:
+        '200':
+          description: Current trigger settings and detected network.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TriggerStatus'}
+    post:
+      tags:
+      - Device and network
+      summary: Select the line used for shared triggers
+      operationId: postTrigger
+      description: |
+        IQ Signal captures and shared WiFi IQ captures use the same trigger line.
+        Select `legacy` to share triggers within one array or `network` to use
+        the dedicated trigger line. All eight sensors must report the same
+        stable network before you can select `network`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [source]
+              properties:
+                source: {type: string, enum: [legacy, network]}
+                browser:
+                  type: boolean
+                  default: false
+                  description: Reject the change if another client owns the sensor stream.
+            example: {source: network}
+      responses:
+        '200':
+          description: Trigger status after the change.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TriggerStatus'}
+        '400':
+          description: Invalid trigger source or request fields.
+        '409':
+          description: No stable trigger network was detected or another client owns the stream for a browser request.
+        '503':
+          description: The controller could not apply the trigger source change.
   /api/v6/config/transmit-authorization:
     get:
       tags:
@@ -1465,6 +1514,25 @@ components:
         mode: {type: string, enum: [wifi, wifi_iq, iq, ble]}
       required:
       - mode
+    TriggerStatus:
+      type: object
+      required: [source, active]
+      properties:
+        source:
+          type: string
+          enum: [legacy, network]
+          description: Selected trigger line, even when no receiver uses it.
+        active:
+          type: string
+          enum: [legacy, network, 'off']
+          description: Trigger line in use, or `off` when no receiver uses shared triggers.
+        network:
+          type: object
+          description: Present when all eight sensors report the same stable trigger network.
+          required: [id, participants]
+          properties:
+            id: {type: string, pattern: '^[0-9a-f]{16}$'}
+            participants: {type: integer, minimum: 8}
     RolesSensors:
       type: object
       properties:
