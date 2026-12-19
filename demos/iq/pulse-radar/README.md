@@ -34,6 +34,7 @@ The line marks the last direction measured. Both plots retain the most recent me
 * The minimum of eight windows per angle gives 45.9 ms of integration and a 0.745 s sweep at 10° steps across ±60°. Use `-o app.sweep_integration_time=0.046` for this setting.
 * **Radar → TX pulse** adjusts the pulse from 1 to 24 receive samples. At 40 MSa/s, `-o app.pulse_samples=8` reduces the nominal blind range to 60.0 m. At the minimum setting of one receive sample, the nominal blind range is 33.7 m. Very short pulses carry less energy, offer little pulse compression and can spread beyond the chirp bandwidth.
 * The **Discard RX samples** control defaults to **Auto**. It skips the pulse and at least six recovery samples. With RX RF blanking enabled, recovery takes at least 200 ns (eight samples at 40 MSa/s). Slide the control fully left to restore **Auto**.
+* **Auto** also mutes the transmitters for about a second to measure receiver interference at the selected gain. The demo repeats this measurement after calibration or a change of RX gain or input. A manual discard length bypasses this correction.
 * The shaded area marks the blind range. **Radar → Discard RX samples** sets its duration in received samples. Lower sample rates increase both the blind range and the displayed range limit.
 * Turn off **App → Zero-Doppler filter** to see stationary reflections, including clutter. You can also start with `-o app.zero_doppler_filter=false`. The demo estimates a repeating 200 ns interference pattern from the later part of each capture, where strong nearby echoes have less influence.
 * Stationary echoes use the full chirp bandwidth. For moving echoes, the demo can give less weight to frequencies with strong interference once it has at least 32 valid accumulation windows.
@@ -46,6 +47,21 @@ To look for stationary reflections around 50 m, use a short pulse at 80 MSa/s. T
 ```
 
 See [IQ radar](../../../docs/iq-radar.rst) for gain settings, calibration and timing. For a wider field of view with orthogonal waveforms, see [MIMO radar](../mimo-radar).
+
+### Interpreting peaks
+
+A bright spot can come from the receiver itself. Reconnecting the RF input
+after a pulse can produce a stationary peak near the blind range. A narrow
+tone whose phase advances between captures can look like motion. In **Auto**,
+the demo uses the muted recording to estimate the switch transient and
+identify those tones. It fits their amplitudes separately on each receiver
+before pulse compression. A real echo at the same velocity can still appear.
+Residual interference, especially near the blind range, can remain visible.
+
+The color scale is a display setting. With thousands of range and velocity
+bins, even noise alone often puts a few pixels above the default 12 dB
+floor. Check whether a peak persists across independent integration windows
+before interpreting it as a target.
 
 ### RF blanking
 

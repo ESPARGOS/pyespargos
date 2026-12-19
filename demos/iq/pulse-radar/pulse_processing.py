@@ -27,8 +27,104 @@ def panel_halves(positions):
     return top, bottom
 
 
+def _spur_basis(samples, listen):
+    """Find narrow tones coherent across consecutive TX-muted captures."""
+    # A clock spur can have any apparent velocity. Use slow time only to
+    # find it, then fit its fast-time sinusoid independently on each RX.
+    slow = fft.fft(samples, axis=0)
+    lengths = listen.sum(axis=1, keepdims=True)
+    basis = []
+    # Bound both the calibration cost and the number of lost signal dimensions.
+    size = 64 * SAMPLES
+    for _ in range(6):
+        power = np.mean(abs(fft.fft(slow, axis=-1)) ** 2, axis=1)
+        floor = np.maximum(np.median(power, axis=0), np.median(power) * 0.1)
+        contrast = (power / np.maximum(floor, 1e-20)).max(axis=1)
+        peak = contrast.argmax()
+        if contrast[peak] < 16:
+            break
+
+        # Refine the frequency between FFT bins. Reject broadband bursts
+        # unless a single tone explains at least 16% of their energy.
+        spectrum = np.sum(abs(fft.fft(slow[peak], n=size, axis=-1)) ** 2, axis=0)
+        index = spectrum.argmax()
+        if spectrum[index] < 0.16 * lengths.mean() * np.sum(abs(slow[peak]) ** 2):
+            slow[peak] = 0
+            continue
+        tone = np.exp(2j * np.pi * index / size * np.arange(SAMPLES)) * listen
+        for other in basis:
+            tone -= np.sum(tone * other.conj(), axis=-1, keepdims=True) * other
+        norm = np.linalg.norm(tone, axis=-1, keepdims=True)
+        if np.any(norm < 0.1 * np.sqrt(lengths)):
+            break
+        tone = (tone / norm).astype(np.complex64)
+        slow -= np.sum(slow * tone.conj(), axis=-1, keepdims=True) * tone
+        basis.append(tone)
+    return np.stack(basis, axis=1) if basis else None
+
+
+def _switch_response(mean):
+    """Keep the repeatable part of the receiver's recovery after switching."""
+    # A decaying exponential has rank one in a matrix of delayed copies.
+    # Retain strong components and average the overlapping estimates. Simply
+    # subtracting the measured mean would add coherent noise at zero Doppler.
+    width = min(32, len(mean) // 3)
+    windows = np.lib.stride_tricks.sliding_window_view(mean, width)
+    u, s, vh = np.linalg.svd(windows, full_matrices=False)
+    keep = s > 1.5 * (1 + np.sqrt(width / len(windows))) * np.median(s)
+    filtered = (u[:, keep] * s[keep]) @ vh[keep]
+    indices = np.add.outer(np.arange(len(windows)), np.arange(width))
+    response = np.zeros_like(mean)
+    np.add.at(response, indices, filtered)
+    return response / np.bincount(indices.ravel())
+
+
+class _ReceiverBackground:
+    """Receiver-only reference at the current gain, timing and RF input."""
+
+    def __init__(self, iq, listen, period):
+        # Exclude intermittent radio traffic without closing gaps in slow time.
+        power = np.mean(abs(iq) ** 2, axis=(1, 2))
+        good = (power > 0) & (power <= 4 * np.median(power))
+        self.tones = None
+        self.response = np.zeros_like(iq[0])
+        length = int(listen.sum(axis=1).min())
+        if good.sum() < len(iq) // 2 or length < 32:
+            return
+
+        mean = iq[good].mean(axis=0)
+        for row, mask, result in zip(mean, listen, self.response):
+            result[mask] = _switch_response(row[mask])
+
+        residual = np.zeros_like(iq)
+        residual[good] = iq[good] - mean
+        tones = _spur_basis(residual, listen)
+        if tones is None:
+            return
+        # Fit the sinusoids jointly with the unknown 200 ns pattern.
+        # Removing the mean of each phase from the design matrix makes
+        # the amplitude estimates independent of that pattern.
+        mask = listen.reshape(len(listen), 1, -1, period)
+        cycles = tones.reshape(*tones.shape[:2], -1, period)
+        centered = cycles - mask * cycles.sum(axis=-2, keepdims=True) / mask.sum(axis=-2, keepdims=True)
+        design = centered.reshape(tones.shape)
+        # Skip tones indistinguishable from the periodic pattern.
+        keep = np.all(np.linalg.norm(design, axis=-1) > 0.1, axis=0)
+        if not keep.any():
+            return
+        fit = np.linalg.pinv(design[:, keep], rcond=0.1)
+        self.fit = fit.transpose(0, 2, 1).astype(np.complex64)
+        self.tones = tones[:, keep]
+        self.middle = SAMPLES - length // 2
+
+    def project(self, iq):
+        amplitudes = np.einsum("...rs,rks->...rk", iq, self.fit)
+        return np.einsum("...rk,rks->...rs", amplitudes, self.tones)
+
+
 class PulseProcessor(RadarProcessor):
     pulse = True
+    background = None
 
     @classmethod
     def sampling_for(cls, config):
@@ -148,7 +244,24 @@ class PulseProcessor(RadarProcessor):
         residual = iq.reshape(*iq.shape[:-1], -1, period) - pattern[..., None, :]
         return np.where(listen, residual.reshape(iq.shape), 0)
 
+    def measure_background(self, captures, correction):
+        residual = self._remove_interference(captures, correction)
+        return _ReceiverBackground(residual, self._listen, self._pattern_indices.shape[-1])
+
     def channels(self, iq, correction):
+        bg = self.background
+        if bg is not None:
+            iq = iq - bg.response
+            if bg.tones is not None:
+                # A strong short echo biases the tone fit, spreading it over
+                # all ranges. Refine once with the echo samples excluded.
+                iq -= bg.project(iq)
+                residual = self._remove_interference(iq, correction)
+                level = abs(residual)
+                # Blanked samples are zero. Count from the upper end.
+                median = np.partition(level, bg.middle, axis=-1)[..., bg.middle, None]
+                iq += bg.project(np.where(level > 4 * median, residual, 0))
+
         iq = self._remove_interference(iq, correction)
         spectrum = fft.fft(iq, axis=-1) * correction
         return (spectrum * self.matched).astype(np.complex64)

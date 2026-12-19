@@ -27,6 +27,25 @@ class PulseRadarTests(unittest.TestCase):
         )
         radar._transmitters.assert_has_calls([call.stop_transmission(), call.configure(rf_gain={"a": 0, "b": 0})])
 
+    def test_muted_background_preserves_gaps_across_counter_wrap(self):
+        app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
+        radar_app = Mock()
+        radar_app.stopping.is_set.return_value = False
+        processor = radar_app._processor
+        processor.receiver_count = 4
+        processor.interval_chunks = 896
+        first = radar.COUNTER_MODULUS - 896
+        radar_app._captures.get.side_effect = [((first + i * 896) % radar.COUNTER_MODULUS, np.full((4, 256), i + 1)) for i in (0, 3, 1, 128)]
+        app._measure_background(radar_app)
+        reference, _ = processor.measure_background.call_args.args
+        np.testing.assert_array_equal(reference[:4, 0, 0], [1, 2, 0, 4])
+        radar_app._transmitters.assert_has_calls([call.stop_transmission(), call.start_transmission()])
+
+        radar_app.stopping.is_set.return_value = True
+        radar_app._transmitters.reset_mock()
+        app._measure_background(radar_app)
+        radar_app._transmitters.start_transmission.assert_not_called()
+
     def test_rx_isolates_before_tx_connects(self):
         from espargos import Sensor
 
@@ -349,6 +368,45 @@ class PulseRadarTests(unittest.TestCase):
         stationary = np.sqrt(rd[:, p.doppler_bins // 2])
         self.assertAlmostEqual(stationary[83], 0.001, delta=1e-5)
         self.assertLess(stationary[100:220].max(), 1e-5)
+
+    def test_receiver_reference_preserves_weak_echo_at_spur_velocity(self):
+        p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, history=128, blank_samples=32, pulse_period_chunks=2)
+        rng = np.random.default_rng(42)
+        samples = np.arange(256)
+        phase = np.exp(2j * np.pi * 17 * np.arange(p.history)[:, None, None] / p.history)
+        # A non-bin-centred clock spur and a decaying RX switch transient.
+        spur = 4 * phase * np.exp(2j * np.pi * 0.1047 * samples + 0.25j * np.arange(4)[:, None])
+        transient = 7 * np.exp(-np.maximum(samples - 32, 0) / 18)
+
+        def capture():
+            noise = rng.normal(size=spur.shape) + 1j * rng.normal(size=spur.shape)
+            return (transient + spur + 0.1 * noise).astype(np.complex64)
+
+        reference = capture()
+        reference[20:23] = 0
+        reference[31] *= 200
+        p.background = p.measure_background(reference, 1)
+        measured = capture()
+        echo = np.roll(np.fft.ifft(p.pilots[0]), 127)
+        for moving, amplitude in ((False, 0.05), (True, 0.05), (True, 100)):
+            with self.subTest(moving=moving, amplitude=amplitude):
+                iq = measured + amplitude * echo * (phase if moving else 1)
+                channels = p.channels(iq, 1)
+                np.testing.assert_allclose(channels[0], p.channels(iq[0], 1), atol=1e-6)
+                rd, _ = p._window_maps(np.ones(p.history, bool), channels.transpose(1, 0, 2), moving)
+                doppler = p.doppler_bins // 2 + (17 * radar.DOPPLER_OVERSAMPLING if moving else 0)
+                self.assertEqual(np.unravel_index(rd.argmax(), rd.shape), (127, doppler))
+                self.assertAlmostEqual(np.sqrt(rd.max()) / amplitude, 1, delta=0.2)
+                outside = abs(np.arange(len(rd)) - 127) > 7
+                self.assertLess(rd[outside].max(), rd.max() * (0.25 if amplitude < 1 else 0.001))
+
+    def test_background_skips_missing_or_incoherent_reference(self):
+        p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, blank_samples=32)
+        iq = np.random.default_rng(13).normal(size=(128, 4, 256)).astype(np.complex64)
+        expected = p.channels(iq[0], 1)
+        for reference in (iq, np.zeros_like(iq)):
+            p.background = p.measure_background(reference, 1)
+            np.testing.assert_allclose(p.channels(iq[0], 1), expected, atol=1e-7)
 
     def test_weak_echo_with_narrowband_interference(self):
         p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, history=128, blank_samples=32, pulse_period_chunks=2)

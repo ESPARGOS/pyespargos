@@ -11,7 +11,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 from demos.iq.radar.application import RadarApplication, run
-from demos.iq.radar.processing import PULSE_RATES, PULSE_SAMPLES, RATE, Sampling
+from demos.iq.radar.processing import COUNTER_MODULUS, PULSE_RATES, PULSE_SAMPLES, RATE, SAMPLES, Sampling
 from PyQt6 import QtCore
 from espargos import IQBlanking
 from espargos.steering import Bartlett, Beamspace
@@ -91,6 +91,7 @@ class PulseRadar(RadarApplication):
         return super()._needs_calibration(config) or ((config["tx_blanking"] or config["rx_blanking"]) and config["pulse_samples"] != self._settings["pulse_samples"])
 
     def _prepare_blanking(self):
+        self._background_key = None
         self._timings = None
         self._blanking_supported = all(b.api_version >= (6, 5) for b in self._pool.boards)
         # All sensors still receive here. Measure the switches before assigning
@@ -200,8 +201,58 @@ class PulseRadar(RadarApplication):
             self._clear_history()
         self._capturing = True
 
-    def _start_sweep(self):
-        if not self.sweepStep or not self._capturing:
+    def _measure_background(self):
+        # Keep the RF switches running at the same gain. Muting the waveform
+        # keeps both stationary and moving echoes out of the reference.
+        self.workerState.emit("Measuring receiver background…", False, True)
+        self._transmitters.stop_transmission()
+        self._capture_boundary()
+        self._clear_history()
+        p = self._processor
+        first = None
+        captures = np.zeros((128, p.receiver_count, SAMPLES), dtype=np.complex64)
+        deadline = time.monotonic() + 2
+        while not self.stopping.is_set() and time.monotonic() < deadline:
+            try:
+                index, iq = self._captures.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if first is None:
+                first = int(index)
+            delta = (int(index) - first) % COUNTER_MODULUS
+            if delta >= COUNTER_MODULUS // 2 or delta % p.interval_chunks:
+                continue
+            slot = delta // p.interval_chunks
+            if slot >= len(captures):
+                break
+            captures[slot] = iq
+        if self.stopping.is_set():
+            return None
+        if first is None:
+            raise RuntimeError("No complete IQ captures while measuring the receiver background. Check the array and recalibrate.")
+        background = p.measure_background(captures, self._correction)
+        if self.stopping.is_set():
+            return None
+        self._transmitters.start_transmission()
+        self._check_transmitters()
+        self._capture_boundary()
+        self._clear_history()
+        return background
+
+    def _resume_capture(self):
+        if not self._capturing or self.stopping.is_set():
+            return
+        # A new calibration invalidates the reference in _prepare_blanking.
+        # Changes to integration time or sweep direction can reuse it.
+        if self._settings["blank_samples"] == -1:
+            key = self._rx_gain, self._rx_feed, self._processor.blank_samples
+            if self._background_key != key:
+                self._background = self._measure_background()
+                self._background_key = key
+            self._processor.background = self._background
+        else:
+            self._processor.background = None
+        if not self.sweepStep or self.stopping.is_set():
             return
         tx = self._pool.iq_tx
         (beam,) = tx.signals
@@ -222,7 +273,7 @@ class PulseRadar(RadarApplication):
             self._stop_sweep()
         super()._set_running(running)
         if running:
-            self._start_sweep()
+            self._resume_capture()
 
     def _update_live_settings(self, config):
         self._stop_sweep()
@@ -235,7 +286,7 @@ class PulseRadar(RadarApplication):
             program.start().wait(timeout=3)
             self._capture_boundary()
         super()._update_live_settings(config)
-        self._start_sweep()
+        self._resume_capture()
 
     def _close_radar(self):
         # The pool mutes TX before cancelling its steering programs.
