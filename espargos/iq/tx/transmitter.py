@@ -351,7 +351,9 @@ class IQTransmitter:
                     part = words[offset : offset + 1000]
                     header = struct.pack("<IBBBB7I", 0x31585449, 3, 7, sum(1 << a for a in sensors), slot, generation, offset, samples, crc, len(part), 0xFFFFFFFF, 0xFFFFFFFF)
                     board.api.upload(header.ljust(68, b"\0") + part.tobytes())
-                self._wait_generation(board, generation, sensors)
+                # A lost final chunk leaves the old generation in status.
+                # Retry promptly, keeping the full timeout for the last attempt.
+                self._wait_generation(board, generation, sensors, timeout=10 if attempt else 1)
                 break
             except (ConnectionError, TimeoutError, _SensorTXError) as error:
                 # Restart an interrupted transfer once. A missing UART chunk
