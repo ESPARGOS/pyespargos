@@ -29,7 +29,7 @@ vec3 color(float t) {
 }
 
 void main() {
-    float value;
+    float value = 0.0;
     if (legend > 0.5) {
         value = qt_TexCoord0.x;
     } else {
@@ -50,10 +50,11 @@ void main() {
         if (polar < 0.5 && pixelWidth > binWidth) {
             float first = ceil((uv.x - 0.5 * pixelWidth) / binWidth - 0.5);
             float end = ceil((uv.x + 0.5 * pixelWidth) / binWidth - 0.5);
-            value = 0.0;
+            // Radar textures have one level. Explicit LOD avoids implicit
+            // gradients in a varying loop, which FXC cannot always unroll.
             for (float bin = first; bin < end; bin += 1.0) {
                 vec2 at = vec2((bin + 0.5) * binWidth, uv.y);
-                value = max(value, dot(texture(source, at).rg, displayScale.xy));
+                value = max(value, dot(textureLod(source, at, 0.0).rg, displayScale.xy));
             }
         } else {
             value = dot(texture(source, uv).rg, displayScale.xy);
