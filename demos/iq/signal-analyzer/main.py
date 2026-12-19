@@ -70,14 +70,38 @@ def pool_complex_to_width(z, w):
     return z[..., (np.arange(w) * n) // w]
 
 
+def maximum_fft_size(trigger):
+    """Use only samples that belong to one contiguous measurement."""
+    field = {"interval": "burst_chunks", "accumulate": "vector_chunks", "batched_accumulate": "profile_length_chunks", "signal": "capture_chunks"}.get(trigger.get("mode"))
+    chunks = int(trigger.get(field, 4))
+    return 1024 if chunks >= 4 else 512 if chunks >= 2 else 256
+
+
+def interval_row(index, schedule, width):
+    """Number full FFT windows consecutively across the 24-bit sensor clock wrap."""
+    period, offset, length = schedule
+    if length >= period:
+        return divmod(index, width)
+    epoch, local = divmod(index, 1 << 24)
+    burst, position = divmod(local - offset, period)
+    rows = length // width
+    if burst < 0 or position >= rows * width:
+        return None
+    periods, tail = divmod((1 << 24) - offset, period)
+    rows_per_epoch = periods * rows + min(tail, length) // width
+    row, slot = divmod(position, width)
+    return epoch * rows_per_epoch + burst * rows + row, slot
+
+
 class EspargosSignalAnalyzer(IQCaptureApplication):
     waterfallFrameReady = PyQt6.QtCore.pyqtSignal()
     displayModeChanged = PyQt6.QtCore.pyqtSignal()
+    fftLimitChanged = PyQt6.QtCore.pyqtSignal()
     traceSampleCountChanged = PyQt6.QtCore.pyqtSignal()
 
     DEFAULT_CONFIG = {
         "display_mode": "power",  # "power", "phase", "time", "constellation", "spectrum"
-        "fft_size": 1024,  # 256 / 512 / 1024; also the time-domain trace length (needs contiguous bursts >= fft/256 chunks)
+        "fft_size": 0,  # Auto, 1024, 512 or 256 samples
         "complete_only": False,  # render only sets where ALL sensors delivered the chunk
         "apply_calibration": True,  # apply the fine per-sensor calibration to the phase display
     }
@@ -98,7 +122,8 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
         self._stream_epochs = deque(maxlen=8)
         self._display_epoch_time = -1.0
         self.display_mode = self.get_initial_config("app", "display_mode")
-        self.fft_size = int(self.get_initial_config("app", "fft_size"))
+        self._fft_choice = int(self.get_initial_config("app", "fft_size"))
+        self.fft_size = self._fft_choice or 1024
         self.complete_only = bool(self.get_initial_config("app", "complete_only"))
         self.display_chunk_samples = CHUNK_SAMPLES
         self.display_width = CHUNK_SAMPLES
@@ -133,7 +158,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
         if "display_mode" in newcfg:
             self._set_display_mode(str(newcfg["display_mode"]))
         if "fft_size" in newcfg:
-            self._set_fft_size(int(newcfg["fft_size"]))
+            self._fft_choice = int(newcfg["fft_size"])
         if "complete_only" in newcfg:
             self.complete_only = bool(newcfg["complete_only"])
         if "apply_calibration" in newcfg:
@@ -149,6 +174,10 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
                 self._publish_sample_windows({})
             self.waterfallFrameReady.emit()
             self.displayModeChanged.emit()
+
+    @PyQt6.QtCore.pyqtProperty(int, notify=fftLimitChanged)
+    def maximumFftSize(self):
+        return maximum_fft_size(self._display_config.get("trigger", {}))
 
     def _set_fft_size(self, n):
         if n == self.fft_size or n < CHUNK_SAMPLES or n % CHUNK_SAMPLES != 0:
@@ -416,10 +445,12 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
             if isinstance(cluster, IQAccumCluster):
                 completion = cluster.section_completion
                 sections = cluster.iq_sections
-                for lane in range(cluster.vector_chunks):
+                width = self.fft_size // CHUNK_SAMPLES
+                for lane in range(cluster.vector_chunks - cluster.vector_chunks % width):
                     per = {antid: sections[board, row, col, lane] for antid, (row, col) in enumerate(positions) if completion[board, row, col, lane]}
                     if per:
-                        sets.append((cluster.source_chunk_start + lane, per))
+                        # Reserve four slots per vector so an odd start cannot split it.
+                        sets.append((cluster.source_chunk_start * 4 + lane, per))
             else:
                 completion = cluster.completion
                 iq = cluster.iq
@@ -440,6 +471,9 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
                 break
             next_frame = time.monotonic() + 1 / 25
             try:
+                # Resize the FFT and reset pending rows on the render thread.
+                limit = self.maximumFftSize
+                self._set_fft_size(min(self._fft_choice or limit, limit))
                 sets = self._drain_sets()
                 if not sets and not self.block_acc:
                     continue
@@ -471,7 +505,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
         if self._display_epoch and self._display_epoch[0] == "stream":
             # A continuous recording has one FFT window at every row index.
             schedule = (B, 0, B)
-        elif trigger.get("mode") == "interval":
+        elif trigger.get("mode") == "interval" and (not self._display_epoch or self._display_epoch[0] == "raw"):
             schedule = tuple(trigger[k] for k in ("interval_chunks", "offset_chunks", "burst_chunks"))
         else:
             schedule = None
@@ -482,12 +516,15 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
             self.last_display_block = -1
         now = time.monotonic()
         for idx, per in sets:
-            b = idx // B
+            position = interval_row(idx, schedule, B) if schedule else divmod(idx, B)
+            if position is None:
+                continue
+            b, slot = position
             if b <= self.last_display_block:
                 continue
             block = self.block_acc.setdefault(b, {})
             for antid, iq in per.items():
-                block.setdefault(antid, {})[idx % B] = iq
+                block.setdefault(antid, {})[slot] = iq
             self.block_time.setdefault(b, now)
         ready = []
         for b in sorted(self.block_acc):
@@ -495,25 +532,14 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
                 break
             ready.append(b)
         if ready and schedule and self.last_display_block >= 0:
-            period, phase, length = schedule
-            if period > 0 and length > 0:
-                # Infer only scheduled Interval blocks, never the intentional
-                # idle space between bursts. Bound work after a long outage.
-                expanded = []
-                previous = self.last_display_block
-                for b in ready:
-                    n = max(0, ((previous + 1) * B - phase - length) // period + 1)
-                    n = max(n, (b * B - phase) // period - WATERFALL_HEIGHT)
-                    missing = max(previous + 1, (phase + n * period) // B)
-                    while missing < b:
-                        self.block_acc.setdefault(missing, {})
-                        expanded.append(missing)
-                        if (missing + 1) * B >= phase + n * period + length:
-                            n += 1
-                        missing = max(missing + 1, (phase + n * period) // B)
-                    expanded.append(b)
-                    previous = b
-                ready = expanded
+            # Consecutive row IDs already exclude idle gaps between bursts.
+            start = max(self.last_display_block + 1, ready[-1] - WATERFALL_HEIGHT + 1)
+            for stale in ready:
+                if stale >= start:
+                    break
+                self.block_acc.pop(stale, None)
+                self.block_time.pop(stale, None)
+            ready = range(start, ready[-1] + 1)
         if ready:
             self.last_display_block = ready[-1]
         # Older rows would scroll off the image in this same frame. Retire
@@ -594,6 +620,8 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
 
     def _update_display_config(self, config):
         self._display_config = {**self._display_config, **config}
+        if "trigger" in config:
+            self.fftLimitChanged.emit()
 
     def _start_iq_gui(self):
         """After the framework pool is up: expose the pool's QML adapter,

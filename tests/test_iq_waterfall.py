@@ -58,6 +58,26 @@ class WaterfallTests(unittest.TestCase):
         self.render(1)
         self.assertEqual(self.app.rows_rendered, [3] * 8)  # late repair cannot duplicate a row
 
+    def test_auto_fft_uses_one_contiguous_measurement(self):
+        size = self.module.maximum_fft_size
+        for mode, field in (("interval", "burst_chunks"), ("accumulate", "vector_chunks"), ("batched_accumulate", "profile_length_chunks")):
+            for chunks, expected in ((1, 256), (2, 512), (3, 512), (4, 1024)):
+                self.assertEqual(size({"mode": mode, field: chunks}), expected)
+        self.assertEqual(size(dict(mode="signal", capture_chunks=112)), 1024)
+        self.assertEqual(size(dict(mode="downsample")), 1024)
+
+    def test_fft_windows_follow_offset_and_counter_wrap(self):
+        # A burst at chunk 3 straddles the absolute four-chunk grid.
+        self.app._display_config = dict(trigger=dict(mode="interval", interval_chunks=17, offset_chunks=3, burst_chunks=5))
+        self.render(0, [(i, self.chunk) for i in range(3, 8)])
+        self.render(0.21)
+        self.assertEqual(self.app.rows_rendered, [1] * 8)
+        self.assertTrue(self.app.providers[0].add_rows.call_args.args[0].any())
+        schedule = (163840, 0, 112)
+        last, slot = self.module.interval_row(102 * 163840 + 111, schedule, 4)
+        self.assertEqual(slot, 3)
+        self.assertEqual(self.module.interval_row(1 << 24, schedule, 4), (last + 1, 0))
+
     def test_interval_whole_missing_burst_and_intentional_idle(self):
         self.app._display_config = dict(trigger=dict(mode="interval", interval_chunks=1024, offset_chunks=0, burst_chunks=4))
         self.render(0, [(i, self.chunk) for i in range(4)])

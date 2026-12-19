@@ -63,17 +63,39 @@ Common.ESPARGOSApplication {
 				currentValue: "power"
 			}
 
-			Label { text: "FFT"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			ComboBox {
+			Label { text: "FFT size"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			Row {
+				id: fftSize
 				property string configKey: "fft_size"
-				property string configProp: "currentValue"
+				property string configProp: "choice"
+				property int choice: 0
 				Component.onCompleted: appDrawer.configManager.register(this)
-				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
-				implicitWidth: 180
-				model: [256, 512, 1024]
-				currentIndex: 2
-				ToolTip.visible: hovered
-				ToolTip.text: "Samples per display update in every mode: one waterfall row, chart trace or constellation spans FFT/256 consecutive chunks, so the trigger must deliver contiguous runs of at least that many chunks (e.g. interval burst >= 4 for 1024)."
+				onChoiceChanged: appDrawer.configManager.onControlChanged(this)
+				Connections {
+					target: backend
+					function onFftLimitChanged() {
+						if (fftSize.choice > backend.maximumFftSize) fftSize.choice = 0
+					}
+				}
+				Repeater {
+					model: [0, 1024, 512, 256]
+					delegate: Button {
+						required property int modelData
+						width: 45
+						height: 34
+						padding: 0
+						text: modelData || "Auto"
+						enabled: modelData <= backend.maximumFftSize
+						checked: fftSize.choice === modelData
+						onClicked: fftSize.choice = modelData
+						background: Rectangle {
+							color: parent.checked ? Material.accent : "#34434b"
+							opacity: parent.enabled ? 1 : 0.45
+						}
+						ToolTip.visible: hovered
+						ToolTip.text: "Auto uses the largest FFT that fits in one burst or accumulation vector. Each row or trace spans " + backend.traceSampleCount + " samples."
+					}
+				}
 			}
 
 			Label { text: "Use Calibration"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
