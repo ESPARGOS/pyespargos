@@ -2665,7 +2665,7 @@ components:
           type: integer
           description: Start-to-start spacing of batches in chunks. Zero selects automatic scheduling.
         holdoff_ms: {type: integer}
-        capture_chunks: {type: integer, minimum: 56, maximum: 112}
+        capture_chunks: {type: integer, minimum: 40, maximum: 120}
         quiet_threshold: {type: integer}
         antennas:
           type: array

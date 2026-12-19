@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from espargos.iq.rx.cluster import IQCluster
 from espargos.iq.rx.packet import (
@@ -12,6 +13,7 @@ from espargos.iq.rx.packet import (
 from espargos.iq.rx.signal_capture import (
     IQ_SIGNAL_BANK_CHUNKS,
     IQ_SIGNAL_MAX_CAPTURE_CHUNKS,
+    IQ_SIGNAL_MIN_CAPTURE_CHUNKS,
     IQSignalAssembler,
 )
 
@@ -262,24 +264,17 @@ def test_source_index_wrap_is_contiguous_and_duplicate_event_is_not_reemitted():
     for offset in range(_DEFAULT_CAPTURE_CHUNKS):
         output.extend(assembler.add_cluster(_cluster(80, offset, bases=bases)))
     assert [capture.capture_id for capture in output] == [80]
-    assert np.all(output[0].source_chunk_end == 0x4F)
+    assert np.all(output[0].source_chunk_end == _DEFAULT_CAPTURE_CHUNKS - 33)
     assert not assembler.add_cluster(_cluster(80, 0, bases=bases))
     assert assembler.completed_captures == 1
 
 
-def test_one_bank_event_assembles_at_configured_length():
-    assembler = IQSignalAssembler()
-    output = _feed_event(
-        assembler,
-        81,
-        chunk_count=IQ_SIGNAL_BANK_CHUNKS,
-    )
-    assert [capture.chunk_count for capture in output] == [IQ_SIGNAL_BANK_CHUNKS]
-    assert output[0].iq.shape[-1] == IQ_SIGNAL_BANK_CHUNKS * 256
-    np.testing.assert_array_equal(
-        output[0].source_chunk_end.flat,
-        (_BASES + IQ_SIGNAL_BANK_CHUNKS - 1) & 0xFFFFFF,
-    )
+@pytest.mark.parametrize("length", [IQ_SIGNAL_MIN_CAPTURE_CHUNKS, 55, 56, 57, 112, 113, 119, IQ_SIGNAL_MAX_CAPTURE_CHUNKS])
+def test_event_assembles_at_configured_length(length):
+    output = _feed_event(IQSignalAssembler(), 81, chunk_count=length)
+    assert [capture.chunk_count for capture in output] == [length]
+    assert output[0].iq.shape[-1] == length * 256
+    np.testing.assert_array_equal(output[0].source_chunk_end.flat, (_BASES + length - 1) & 0xFFFFFF)
 
 
 def test_event_length_mismatch_is_rejected_fail_closed():

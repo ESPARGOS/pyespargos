@@ -197,6 +197,12 @@ for the supported sample rates and callback.
 signal inspection. The example above captures four 256-sample chunks every
 16384 chunks, with no offset. Receive the samples with ``receiver.measurements["interval"].subscribe()``.
 
+For a longer snapshot, leave enough time to transfer the burst before the
+next one starts. For example, ``burst_chunks=128`` and ``interval_chunks=163840``
+capture 32,768 samples per sensor every 524.288 ms at 80 MSa/s. At 20 MSa/s
+the same burst lasts 1.6384 ms and repeats every 2.097152 s. Longer bursts
+use the ordinary streaming path and can have gaps.
+
 **Accumulate** averages matching complex IQ samples from repeated waveforms
 on each sensor before transfer. Its main application is :doc:`iq-radar`, where
 coherent repetitions improve the visibility of weak reflections while reducing
@@ -245,6 +251,12 @@ For example:
 These are also the Signal defaults. ``antennas`` lists the indices of the
 sensors that may request a capture. Every active IQ receiver records the event, including those
 outside the trigger mask. Other sensor positions contain NaN in the SDK capture.
+
+Set ``capture_chunks`` to the total length of the event (40 to 120 chunks).
+The detector checks a block of samples at a time, so the threshold crossing
+can occur anywhere in that block. For example, a 56-chunk capture contains
+the block that triggered the event. A 112-chunk capture also includes the
+next 56 chunks. Older firmware accepts lengths from 56 to 112.
 
 Set ``threshold`` in ADC counts. Either I or Q can trigger a capture. The
 detector checks a subset of the samples. To reject isolated spikes, it

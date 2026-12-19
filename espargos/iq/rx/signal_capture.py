@@ -3,7 +3,7 @@
 Signal mode captures an event across the active IQ receivers on one board. Boards
 trigger independently, so their events cannot be assumed to match even
 when they share a clock and reference. The firmware always exports
-the complete 56-chunk bank in which threshold detection ran and may append a
+the complete bank in which threshold detection ran and may append a
 configured prefix of the next bank. Every chunk repeats the event's total
 length and carries a common ``capture_id`` plus its offset. Those fields are
 the association key used while collecting the event. The synchronized raw SRAM
@@ -32,13 +32,15 @@ from .packet import (
 
 __all__ = [
     "IQ_SIGNAL_BANK_CHUNKS",
+    "IQ_SIGNAL_MIN_CAPTURE_CHUNKS",
     "IQ_SIGNAL_MAX_CAPTURE_CHUNKS",
     "IQSignalAssembler",
     "IQSignalCluster",
 ]
 
 IQ_SIGNAL_BANK_CHUNKS = 56
-IQ_SIGNAL_MAX_CAPTURE_CHUNKS = 112
+IQ_SIGNAL_MIN_CAPTURE_CHUNKS = 40
+IQ_SIGNAL_MAX_CAPTURE_CHUNKS = 120
 _INVALID_CAPTURE_ID = 0xFFFFFFFF
 _SOURCE_INDEX_MASK = 0x00FFFFFF
 _SIGNAL_FLAG_MASK = IQ_CHUNK_FLAG_SIGNAL_CAPTURE | IQ_CHUNK_FLAG_SIGNAL_FIRST | IQ_CHUNK_FLAG_SIGNAL_LAST
@@ -177,7 +179,7 @@ class IQSignalAssembler:
                 return None
             identity.append(first)
         generation, capture_id, offset, chunk_count = identity
-        if capture_id == _INVALID_CAPTURE_ID or not IQ_SIGNAL_BANK_CHUNKS <= chunk_count <= IQ_SIGNAL_MAX_CAPTURE_CHUNKS or not 0 <= offset < chunk_count:
+        if capture_id == _INVALID_CAPTURE_ID or not IQ_SIGNAL_MIN_CAPTURE_CHUNKS <= chunk_count <= IQ_SIGNAL_MAX_CAPTURE_CHUNKS or not 0 <= offset < chunk_count:
             return None
         return generation, capture_id, offset, chunk_count
 

@@ -73,6 +73,7 @@ from .iq.rx.packet import (
 from .iq.rx.receiver import DECIM_TO_FS, SENSOR_COUNT, IQCalibrationError, IQReceiver, iq_receiver_config
 from .iq.rx.signal_capture import (
     IQ_SIGNAL_BANK_CHUNKS,
+    IQ_SIGNAL_MIN_CAPTURE_CHUNKS,
     IQ_SIGNAL_MAX_CAPTURE_CHUNKS,
     IQSignalAssembler,
     IQSignalCluster,

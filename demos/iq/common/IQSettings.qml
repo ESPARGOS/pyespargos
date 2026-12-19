@@ -81,7 +81,7 @@ GridLayout {
 			{k: "threshold", l: "Threshold", v: "64"},
 			{k: "antennas", l: "Trigger antennas", v: "0,1,2,3,4,5,6,7"},
 			{k: "holdoff_ms", l: "Holdoff ms", v: "1"},
-			{k: "capture_chunks", l: "Capture chunks (56–112)", v: "56"},
+			{k: "capture_chunks", l: "Capture chunks (40–120)", v: "56"},
 			{k: "quiet_threshold", l: "Quiet threshold", v: "0"}
 		]}
 	].filter(entry => allowSignal || entry.mode !== "signal").concat(allowStreaming ? [{name: "Digital downsampling", mode: "downsample", fields: []}] : [])
