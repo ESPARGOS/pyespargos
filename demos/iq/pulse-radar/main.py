@@ -227,11 +227,12 @@ class PulseRadar(RadarApplication):
     def _update_live_settings(self, config):
         self._stop_sweep()
         if self.sweepStep and not config["sweep_step"]:
-            # Stopping a table holds the last weights. Restore boresight
-            # before accepting another fixed-beam accumulation.
+            # Cancellation holds the last angle. Schedule the original beam
+            # on a common boundary so even the longest replay fits in time.
             tx = self._pool.iq_tx
             (beam,) = tx.signals
-            tx.steer({beam: Bartlett(Beamspace.from_angles(0))}).wait()
+            program = tx.prepare_steering([(tx.samples, {beam: beam.steering})])
+            program.start().wait(timeout=3)
             self._capture_boundary()
         super()._update_live_settings(config)
         self._start_sweep()
