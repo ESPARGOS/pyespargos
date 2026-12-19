@@ -11,7 +11,7 @@ from espargos.configuration import ConfigurationUpdate, check_names, feed_of, id
 from espargos.hardware.control_legacy import check_iq_rx_settings, iq_tx_settings
 from espargos.modes import Mode
 
-from .blanking import validate_durations
+from .blanking import TICK_NS, validate_durations
 from .rx.packet import DECIM_TO_FS
 from .rx.stream import IQ_RX_STREAM_RATES, receive_sample_rate
 from .tx.control import _rpc, _wait
@@ -36,8 +36,8 @@ def _blanking(ctx, schedule, index):
     check_names(schedule, ("blank_ns", "active_ns", "offset_ns"), "blanking")
     period = validate_durations(schedule.get("blank_ns"), schedule.get("active_ns"))
     offset = schedule.get("offset_ns", 0)
-    if type(offset) is not int or offset % 25 or not 0 <= offset < period:
-        raise ValueError("Blanking offset must lie within one period in multiples of 25 ns")
+    if type(offset) is not int or offset % TICK_NS or not 0 <= offset < period:
+        raise ValueError(f"Blanking offset must lie within one period in multiples of {TICK_NS} ns")
     return dict(schedule, offset_ns=offset)
 
 

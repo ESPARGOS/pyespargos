@@ -72,9 +72,12 @@ def measure(owner, sensors, procedure):
     scope = CalibrationScope(receiver, sensors)
     configs = _map(control.get_config, receiver.boards)
     scope.check_sync(configs, scope.roles())
-    rate = int(receive_sample_rate(configs[scope.active[0]]))
     if any(configs[i].get("capture_path") == "bluetooth" for i in scope.active):
         raise ValueError("RF blanking calibration requires the WiFi IQ capture path")
+    rates = {int(receive_sample_rate(configs[i])) for i in scope.active}
+    if len(rates) != 1:
+        raise ValueError("RF blanking calibration requires the same RX sample rate on all selected boards in a clock group")
+    rate = rates.pop()
     samples, rem = divmod((blank_ns + active_ns) * rate, 10**9)
     blank_samples = round(blank_ns * rate / 1e9)
     if rem or min(blank_samples, samples - blank_samples) < 4:
@@ -111,10 +114,10 @@ def measure(owner, sensors, procedure):
 
         with closing(_Captures(receiver.boards)) as capture:
             generations = dict(zip(scope.active, _map(configure, scope.active)))
-            ids = {8 * i + a: generations[i] for i, a in scope.pairs}
+            expected = {8 * i + a: generations[i] for i, a in scope.pairs}
 
             def measure_edges():
-                frames = capture.collect(ids, burst_samples, 12, 5, generations=ids)
+                frames = capture.collect(expected.keys(), burst_samples, 12, 5, generations=expected)
                 return tuple(estimate(i, a, frames[8 * i + a]) for i, a in scope.pairs)
 
             try:

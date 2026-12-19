@@ -19,7 +19,7 @@ from numbers import Integral
 import threading
 import time
 from ..clock_group import ClockGroup
-from ..iq.blanking import validate_durations
+from ..iq.blanking import MAX_PERIOD_NS, TICK_NS, round_to_tick, validate_durations
 import uuid
 import numpy as np
 
@@ -106,16 +106,24 @@ class BlankingCalibration:
             raise ValueError("Blanking delays must be finite")
         validate_durations(self.blank_ns, self.active_ns)
 
-    def schedule(self, *, offset_ns=0, blank_ns=None, active_ns=None, antenna=True):
-        """Return commands for the desired isolation interval. Reusing timing at other durations is approximate."""
+    def schedule(self, *, offset_ns=0, blank_ns=None, active_ns=None, antenna=True) -> dict[str, int]:
+        """Return a schedule for :meth:`configure <espargos.pool.SensorSelection.configure>`.
+
+        ``offset_ns`` is the desired start of isolation on the IQ sample grid.
+        Negative offsets wrap into the preceding period. The two measured
+        delays advance the commands independently. Set ``antenna=False``
+        for the reference path. Overriding the measured durations is approximate.
+        """
         blank = self.blank_ns if blank_ns is None else blank_ns
         active = self.active_ns if active_ns is None else active_ns
         period = blank + active
-        if min(blank, active) <= 0 or period % 25 or period > 65535 * 25:
+        if not math.isfinite(offset_ns):
+            raise ValueError("Blanking offset must be finite")
+        if min(blank, active) <= 0 or period % TICK_NS or period > MAX_PERIOD_NS:
             raise ValueError("Use positive durations with a total period of 1 to 65535 ticks of 25 ns")
         # On the antenna path the additional RF gates reconnect about two ticks later.
-        start = 25 * round((offset_ns - self.isolate_delay_s * 1e9) / 25)
-        end = 25 * round((offset_ns + blank - self.activate_delay_s * 1e9 - (50 if antenna else 0)) / 25)
+        start = round_to_tick(offset_ns - self.isolate_delay_s * 1e9)
+        end = round_to_tick(offset_ns + blank - self.activate_delay_s * 1e9 - (50 if antenna else 0))
         if not 0 < end - start < period:
             raise ValueError(
                 f"{self.sensor.host}/{self.sensor.index}: Cannot schedule {blank:g} ns blank and {active:g} ns active "
@@ -448,11 +456,19 @@ class Calibration:
     relations: tuple = ()
     blanking: tuple[BlankingCalibration, ...] = ()
 
-    def blanking_timing(self, sensor, *, sample_rate_hz=None, blank_ns=None, active_ns=None):
-        """Return the most recent measurement matching the given conditions."""
-        for b in reversed(self.blanking):
-            if b.sensor == sensor and (sample_rate_hz is None or sample_rate_hz == b.sample_rate_hz) and (blank_ns is None or blank_ns == b.blank_ns) and (active_ns is None or active_ns == b.active_ns):
-                return b
+    def blanking_timing(self, sensor, *, sample_rate_hz=None, blank_ns=None, active_ns=None) -> BlankingCalibration:
+        """Return the latest switch measurement matching the supplied conditions.
+
+        Durations refer to the measurement before delay correction. Raises
+        ``KeyError`` if no matching measurement exists for this sensor.
+        """
+        for timing in reversed(self.blanking):
+            if timing.sensor != sensor or (sample_rate_hz is not None and timing.sample_rate_hz != sample_rate_hz):
+                continue
+            if blank_ns is not None and timing.blank_ns != blank_ns:
+                continue
+            if active_ns is None or timing.active_ns == active_ns:
+                return timing
         raise KeyError(f"No matching RF blanking measurement for {sensor}")
 
     def __post_init__(self):

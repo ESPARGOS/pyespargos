@@ -116,3 +116,39 @@ def test_second_clock_failure_reports_first_group_timings(monkeypatch):
         pool.select(sensors=[SENSOR, other]).calibrate(procedure)
     assert caught.value.partial.blanking == (TIMING,)
     assert caught.value.failed == (other,)
+
+
+def test_mixed_sample_rates_fail_before_switch_measurement(monkeypatch):
+    from unittest.mock import Mock
+    from espargos.iq.calibration import blanking
+
+    boards = [Mock(host=name) for name in ("panel", "other")]
+    for board in boards:
+        board.revision.sensor_index_to_row_col.side_effect = lambda a: divmod(a, 4)
+        board.sensor_modes.return_value = ("iq_rx",) * 8
+    owner = SimpleNamespace(iq_rx=SimpleNamespace(boards=boards))
+    configs = {"panel": {"adc_decimation": 1}, "other": {"adc_decimation": 2}}
+    monkeypatch.setattr(blanking.control, "get_config", lambda b: configs[b.host])
+    session = Mock()
+    monkeypatch.setattr(blanking, "reference_session", session)
+    with pytest.raises(ValueError, match="same RX sample rate"):
+        blanking.measure(owner, None, IQBlanking(blank_ns=1000, active_ns=2200))
+    session.assert_not_called()
+
+
+def test_restore_signal_trigger_when_interval_setup_fails(monkeypatch):
+    from unittest.mock import Mock
+    from espargos.iq import control
+    from espargos.iq.calibration_procedures import _steady_capture
+
+    board = Mock(host=SENSOR.host)
+    board.sensor_modes.return_value = ("iq_rx",) * 8
+    context = SimpleNamespace(pool=SimpleNamespace(boards=[board]))
+    saved = {"trigger": {"mode": "signal", "threshold": 37}}
+    monkeypatch.setattr(control, "get_config", lambda b: saved)
+    write = Mock(side_effect=[TimeoutError(), None])
+    monkeypatch.setattr(control, "set_config", write)
+    with pytest.raises(TimeoutError):
+        with _steady_capture(context, [SENSOR]):
+            pytest.fail("Calibration started after a failed trigger change")
+    write.assert_called_with(board, saved)
