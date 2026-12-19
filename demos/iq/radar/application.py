@@ -27,6 +27,8 @@ from espargos.steering import Bartlett, Beamspace
 from .processing import C, RATE, SAMPLES, PULSE_SAMPLES, INTERVAL, DOPPLER_WINDOWS, SAMPLE_RATES, Sampling, render_maps
 from espargos.iq import control as iq_control
 
+FEEDS = ("antenna_l", "antenna_r")
+
 
 def _blank_samples(settings):
     count = settings.get("blank_samples", 0)
@@ -185,9 +187,8 @@ class RadarApplication(ESPARGOSIQApplication):
                 raise ValueError(f"app.{key} must be a boolean")
 
     def _apply_radar_settings(self, config):
-        self._settings = dict(config)
+        self._settings = dict(config, tx_feed=int(config["tx_feed"]), rx_feed=int(config["rx_feed"]))
         self._sampling = self.processor_type.sampling_for(config)
-        self._tx_feed, self._rx_feed = int(config["tx_feed"]), int(config["rx_feed"])
 
     def _on_update_app_state(self, newcfg):
         config = self.appconfig.get()
@@ -362,11 +363,11 @@ class RadarApplication(ESPARGOSIQApplication):
 
     @QtCore.pyqtProperty(int, notify=stateChanged)
     def txFeed(self):
-        return self._tx_feed
+        return self._settings["tx_feed"]
 
     @QtCore.pyqtProperty(int, notify=stateChanged)
     def rxFeed(self):
-        return self._rx_feed
+        return self._settings["rx_feed"]
 
     @QtCore.pyqtSlot(str, float)
     def command(self, name, value):
@@ -460,7 +461,7 @@ class RadarApplication(ESPARGOSIQApplication):
             capture_path="wifi",
             sample_rate_hz=self._sampling.rate,
             bandwidth_hz=self._settings.get("rx_bandwidth", 0) * 1e6,
-            feed=("antenna_l", "antenna_r")[self._rx_feed],
+            feed=FEEDS[self._settings["rx_feed"]],
         )
         self._pool.configure(trigger={"mode": "interval"})
         self._receivers = self._pool.select(sensors=self._rx_antennas)
@@ -475,7 +476,7 @@ class RadarApplication(ESPARGOSIQApplication):
             # muted replay powers the PA, so reserve pulse gain for playback.
             rf_gain={"a": 0, "b": 0} if self.pulse else {"a": 2, "b": 0},
             bandwidth_hz=0,
-            feed=("antenna_l", "antenna_r")[self._tx_feed],
+            feed=FEEDS[self._settings["tx_feed"]],
         )
         with tx.update(samples=self._processor.tx_samples):
             if self.pulse:
@@ -624,15 +625,14 @@ class RadarApplication(ESPARGOSIQApplication):
             self._transmitters.stop_transmission()
             if self.pulse:
                 self._apply_tx_gain(False)
-
-        self._clear_history()
+            self._clear_history()
         self._capturing = running
         if running and self._settings["automatic_gain"]:
             self._tune_gain()
 
     def _set_gain(self, gain):
         self._rx_gain = int(gain)
-        self._pool.select(sensors=self._rx_antennas).configure(rx_gain=self._rx_gain)
+        self._receivers.configure(rx_gain=self._rx_gain)
 
     def _tune_gain(self, windows=24, timeout=3):
         """Set the RX gain so that the strongest receiver's peak is just below full scale."""
@@ -668,23 +668,7 @@ class RadarApplication(ESPARGOSIQApplication):
         generations = {b.host: iq_control.get_config(b)["config_generation"] for b in self._pool.boards}
         self._generations = np.array([generations[a.host] for a in self._rx_antennas], np.uint32)
         self._pool.iq_rx.clear_chunks()
-
-    def _set_feed(self, direction, feed):
-        if feed not in ("antenna_l", "antenna_r"):
-            raise ValueError("Select a left or right antenna feed")
-
-        running = self._capturing
-        self._capturing = False
-        if direction == "tx":
-            self._transmitters.configure(feed=feed)
-        elif direction == "rx":
-            self._receivers.configure(feed=feed)
-        else:
-            raise ValueError("Select TX or RX")
-        self._capture_boundary()
-
         self._clear_history()
-        self._capturing = running
 
     def _update_live_settings(self, config):
         changed = {key for key in self.RADAR_SETTINGS if config[key] != self._settings[key]}
@@ -708,12 +692,14 @@ class RadarApplication(ESPARGOSIQApplication):
             self._apply_tx_gain(True)
         if changed & {"rx_gain", "automatic_gain"} and not config["automatic_gain"]:
             self._set_gain(config["rx_gain"])
-        for direction in ("tx", "rx"):
-            if direction + "_feed" in changed:
-                self._set_feed(direction, ("antenna_l", "antenna_r")[int(config[direction + "_feed"])])
+        if "tx_feed" in changed:
+            self._transmitters.configure(feed=FEEDS[self._settings["tx_feed"]])
+        if "rx_feed" in changed:
+            self._receivers.configure(feed=FEEDS[self._settings["rx_feed"]])
         if "pulse_samples" in changed or changed.difference(self.PROCESSING_SETTINGS):
             self._capture_boundary()
-        self._clear_history()
+        else:
+            self._clear_history()
         self._capturing = running
         # The level at the receivers follows the transmit amplitude and the feeds.
         if running and config["automatic_gain"] and changed & {"automatic_gain", "amplitude", "tx_gain_a", "tx_gain_b", "tx_feed", "rx_feed", "pulse_samples", "blank_samples"}:

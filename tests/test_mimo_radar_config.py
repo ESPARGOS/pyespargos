@@ -120,7 +120,7 @@ changed = dict(radar._settings, frequency=2412, sample_rate=40, integration_time
 radar.commands.put(('config', changed))
 main.MIMORadar._work(radar)
 assert opened == [main.MIMORadar.DEFAULT_CONFIG, changed]
-assert radar._sampling.rate == 40e6 and radar._tx_feed == 0
+assert radar._sampling.rate == 40e6 and radar._settings["tx_feed"] == 0
 assert radar.stopping.is_set() and radar._capturing is False
 radar.provider.clear.assert_called_once()
 radar.workerError.emit.assert_not_called()
@@ -145,7 +145,7 @@ import numpy as np
 import main
 
 for running in (False, True):
-    for key, value in [('integration_time', .2), ('range_maximum', 200), ('amplitude', .3), ('rx_gain', 30)]:
+    for key, value in [('integration_time', .2), ('range_maximum', 200), ('amplitude', .3), ('rx_gain', 30), ('feeds', 0)]:
         config = dict(main.MIMORadar.DEFAULT_CONFIG, automatic_gain=key != 'rx_gain')
         pool = Mock()
         signals = [SimpleNamespace(amplitude=.4), SimpleNamespace(amplitude=.4)]
@@ -160,13 +160,14 @@ for running in (False, True):
             PROCESSING_SETTINGS=main.MIMORadar.PROCESSING_SETTINGS,
             _settings=config, _pool=pool, _capturing=running,
             _processor=previous, _frequency=2385e6, _history=20,
-            _rx_antennas=['rx'], _transmitters=Mock(),
+            _receivers=Mock(), _transmitters=Mock(),
             _capture_boundary=Mock(), _clear_history=Mock(), _check_transmitters=Mock(), _tune_gain=Mock(), _rx_gain=25,
         )
         radar._make_processor = lambda: main.MIMORadar._make_processor(radar)
         radar._apply_radar_settings = lambda cfg: main.MIMORadar._apply_radar_settings(radar, cfg)
         radar._set_gain = lambda gain: main.MIMORadar._set_gain(radar, gain)
-        main.MIMORadar._update_live_settings(radar, dict(config, **{key:value}))
+        changes = dict(rx_feed=value, tx_feed=value) if key == 'feeds' else {key: value}
+        main.MIMORadar._update_live_settings(radar, dict(config, **changes))
         assert radar._capturing == running
         pool.calibrate.assert_not_called()
         pool.calibrate_tx_rx_delay.assert_not_called()
@@ -176,22 +177,25 @@ for running in (False, True):
             pool.select.assert_not_called()
             pool.iq_tx.update.assert_not_called()
             radar._capture_boundary.assert_not_called()
-        elif key == 'amplitude':
+            radar._clear_history.assert_called_once()
+            continue
+        radar._capture_boundary.assert_called_once()
+        if key == 'amplitude':
             assert all(s.amplitude == .3 for s in signals)
             assert radar._transmitters.stop_transmission.call_count == (0 if running else 1)
             # The level at the receivers changed, so the automatic gain follows while transmitting.
             assert radar._tune_gain.call_count == (1 if running else 0)
+        elif key == 'feeds':
+            radar._transmitters.configure.assert_called_once_with(feed="antenna_l")
+            radar._receivers.configure.assert_called_once_with(feed="antenna_l")
         else:
-            pool.select.assert_called_once_with(sensors=['rx'])
-            pool.select.return_value.configure.assert_called_once_with(rx_gain=30)
-        radar._clear_history.assert_called_once()
-
-radar._peak_dbfs = -6.0206
-radar._sampling = SimpleNamespace(pulse=False)
-text = main.MIMORadar._headroom_text(radar)
-assert '6.0 dB' in text and '-6.0 dBFS' in text and 'RX gain 30' in text and 'automatic' not in text
-radar._peak_dbfs = None
-assert '—' in main.MIMORadar._headroom_text(radar)
+            radar._receivers.configure.assert_called_once_with(rx_gain=30)
+            radar._peak_dbfs = -6.0206
+            radar._sampling = SimpleNamespace(pulse=False)
+            text = main.MIMORadar._headroom_text(radar)
+            assert '6.0 dB' in text and '-6.0 dBFS' in text and 'RX gain 30' in text and 'automatic' not in text
+            radar._peak_dbfs = None
+            assert '—' in main.MIMORadar._headroom_text(radar)
 """
     result = subprocess.run(
         [sys.executable, "-c", script],

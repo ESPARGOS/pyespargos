@@ -198,7 +198,6 @@ class PulseRadar(RadarApplication):
         finally:
             self._receivers.configure(trigger=self._accumulation_trigger)
             self._capture_boundary()
-            self._clear_history()
         self._capturing = True
 
     def _measure_background(self):
@@ -207,7 +206,6 @@ class PulseRadar(RadarApplication):
         self.workerState.emit("Measuring receiver background…", False, True)
         self._transmitters.stop_transmission()
         self._capture_boundary()
-        self._clear_history()
         p = self._processor
         first = None
         captures = np.zeros((128, p.receiver_count, SAMPLES), dtype=np.complex64)
@@ -220,9 +218,9 @@ class PulseRadar(RadarApplication):
             if first is None:
                 first = int(index)
             delta = (int(index) - first) % COUNTER_MODULUS
-            if delta >= COUNTER_MODULUS // 2 or delta % p.interval_chunks:
+            slot, remainder = divmod(delta, p.interval_chunks)
+            if delta >= COUNTER_MODULUS // 2 or remainder:
                 continue
-            slot = delta // p.interval_chunks
             if slot >= len(captures):
                 break
             captures[slot] = iq
@@ -236,7 +234,6 @@ class PulseRadar(RadarApplication):
         self._transmitters.start_transmission()
         self._check_transmitters()
         self._capture_boundary()
-        self._clear_history()
         return background
 
     def _resume_capture(self):
@@ -245,7 +242,7 @@ class PulseRadar(RadarApplication):
         # A new calibration invalidates the reference in _prepare_blanking.
         # Changes to integration time or sweep direction can reuse it.
         if self._settings["blank_samples"] == -1:
-            key = self._rx_gain, self._rx_feed, self._processor.blank_samples
+            key = self._rx_gain, self._settings["rx_feed"], self._processor.blank_samples
             if self._background_key != key:
                 self._background = self._measure_background()
                 self._background_key = key
