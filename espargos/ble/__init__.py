@@ -5,6 +5,8 @@ def apply_calibration(capture, calibration=None):
     """Time-align a BLE packet and correct its IQ without a pool, for recorded captures and saved calibrations.
 
     ``calibration`` defaults to the one that was active when the packet was received.
+
+    :rtype: espargos.ble.iq.BLEPacketIQ
     """
     from espargos.calibration import CalibrationError
     from .calibration import DenseResponse

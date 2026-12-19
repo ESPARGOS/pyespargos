@@ -27,7 +27,7 @@ def _filter(rate, phy):
     return taps / taps.sum()
 
 
-def waveform(packet, phy=None, payload_length=None, coding=None):
+def waveform(packet, phy=None, payload_length=None, coding=None) -> Waveform:
     phy = packet.phy if phy is None else phy
     rate = packet.sample_rate
     step = max(1, rate // (8_000_000 if phy == 1 else 4_000_000))
@@ -77,7 +77,7 @@ def _interpolate(z, start, length):
     return np.correlate(z[first - 7 : first + length + 8], weights, mode="valid")
 
 
-def align_waveforms(reference, other, recovery=False):
+def align_waveforms(reference, other, recovery=False) -> "WaveformAlignment | None":
     if reference.end <= reference.begin or other.end <= other.begin or reference.sps != other.sps or reference.if_hz != other.if_hz:
         return None
     coarse = other.end - reference.end
@@ -154,7 +154,7 @@ class WaveformAlignment:
     coherence: float
 
 
-def relative(reference, other, recovery=False):
+def relative(reference, other, recovery=False) -> tuple[float, float] | None:
     """Relative native-tap phase after compensating the digital IF origin."""
     fit = align_waveforms(reference, other, recovery)
     return None if fit is None else (fit.phase, fit.coherence)
@@ -177,12 +177,11 @@ class BLEPhase:
     rms_amplitude: np.ndarray | None = None
 
 
-def estimate_phase(cluster):
+def estimate_phase(cluster) -> BLEPhase:
     """Estimate uncalibrated narrowband phase from a BLECluster.
 
-    Raw clusters support all firmware PHYs. This estimator currently supports
-    LE1M and LE2M only. It neither changes hardware nor modifies the cluster.
-    At least one qualified capture with known gain supplies the waveform anchor.
+    Waveform alignment needs a qualified capture with known gain.
+    Without one, the result has no valid antennas.
     """
     from .iq import align_packet_iq
 

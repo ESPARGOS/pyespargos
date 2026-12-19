@@ -6,7 +6,7 @@ against a received copy of the same packet. They are not decoded WiFi-like CSI.
 
 from dataclasses import dataclass
 import numpy as np
-from .processing import waveform, align_waveforms, _interpolate
+from .processing import BLEPhase, waveform, align_waveforms, _interpolate
 from .packet import CLOCK_HZ, CLOCK_PERIOD, channel_frequency
 from espargos.hardware import gain_phase_calibration
 
@@ -15,9 +15,13 @@ from espargos.hardware import gain_phase_calibration
 class BLEPacketIQ:
     """Full usable packet samples in (board, row, column, sample) order.
 
-    Missing/nonoverlapping samples are NaN. Capture origins are aligned before
-    correcting their IF phase, then conjugated to the common receive convention.
-    Absolute phase between packets is intentionally unspecified.
+    Each antenna's complex waveform in ``samples`` shares a time axis at
+    ``sample_rate`` samples per second. Missing samples are NaN. Phase is
+    relative within a packet and can change between packets.
+
+    ``reference_position`` gives the (board, row, column) used for alignment.
+    ``delays`` gives each antenna's offset in samples and ``coherence`` measures
+    its waveform agreement with the reference. Frequencies are in hertz.
     """
 
     samples: np.ndarray
@@ -30,10 +34,11 @@ class BLEPacketIQ:
     bandwidth: float = 1e6
 
     @property
-    def valid(self):
+    def valid(self) -> np.ndarray:
+        """Boolean mask of antennas with at least one usable sample."""
         return np.any(np.isfinite(self.samples), axis=-1)
 
-    def corrected(self, model):
+    def corrected(self, model) -> "BLEPacketIQ":
         """Apply the shared receiver phase/delay and PCB reference-path model.
 
         The native taps were conjugated, so an FFT bin at f corresponds to RF
@@ -58,13 +63,12 @@ class BLEPacketIQ:
             samples[position][start:end] = values
         return replace(self, samples=samples)
 
-    def channel_response(self, nfft=128, *, correct_timing=True):
+    def channel_response(self, nfft=128, *, correct_timing=True) -> "BLEChannelResponse":
         """Estimate relative channel response across the occupied BLE bandwidth."""
         return channel_response(self, nfft, correct_timing=correct_timing)
 
-    def phase(self):
-        """Full-packet relative field summary, sharing the IQ alignment."""
-        from .processing import BLEPhase
+    def phase(self) -> BLEPhase:
+        """Estimate relative phase and RMS amplitude per antenna from the aligned packet."""
 
         reference = self.samples[self.reference_position]
         overlap = np.isfinite(self.samples) & np.isfinite(reference)
@@ -78,7 +82,7 @@ class BLEPacketIQ:
         amplitude = np.sqrt(np.divide(power, count, out=np.full(count.shape, np.nan), where=count > 0))
         return BLEPhase(vector, self.coherence, valid, amplitude)
 
-    def covariance(self):
+    def covariance(self) -> tuple[np.ndarray, np.ndarray]:
         """Spatial second moments and sample counts, retaining every usable pair.
 
         Rows and columns follow the sensors in board, row and column order.
@@ -94,12 +98,20 @@ class BLEPacketIQ:
 
 @dataclass(frozen=True)
 class BLEChannelResponse:
+    """Channel estimates relative to the reference antenna for one packet.
+
+    The last axis of ``response`` and ``coherence`` indexes ``offsets_hz``
+    relative to the channel center. The first three axes are board, row
+    and column. Bins with insufficient reference power have a NaN response.
+    ``sample_counts`` gives the overlap with the reference in samples per antenna.
+    """
+
     offsets_hz: np.ndarray
     response: np.ndarray
     coherence: np.ndarray
     sample_counts: np.ndarray
 
-    def group_delay(self, *, minimum_coherence=0.8, window=5):
+    def group_delay(self, *, minimum_coherence=0.8, window=5) -> np.ndarray:
         """Relative group delay in seconds from a local phase-slope fit.
 
         Unwrap only contiguous supported bins. Missing/low-coherence bins stay
@@ -134,7 +146,7 @@ def _clock_delay(reference, other, offsets, anchor, key, sps):
     return ticks * (sps * 1e6 / CLOCK_HZ)
 
 
-def align_packet_iq(cluster, clock_offsets=None):
+def align_packet_iq(cluster, clock_offsets=None) -> BLEPacketIQ:
     """Align each capture once and retain its full valid packet interval."""
     packets = {(b, a): p for b in range(cluster.shape[0]) for a in range(8) if (p := cluster.get_packet(b, a)) is not None}
     if clock_offsets is not None:
@@ -244,7 +256,7 @@ def align_packet_iq(cluster, clock_offsets=None):
     return BLEPacketIQ(samples, rate, channel_frequency(packet.channel), reference.if_hz, delays, coherence, cluster.get_sensor_position(*anchor), 2e6 if packet.phy == 1 else 1e6)
 
 
-def channel_response(iq, nfft=128, *, correct_timing=True):
+def channel_response(iq, nfft=128, *, correct_timing=True) -> BLEChannelResponse:
     """Welch cross-spectral channel ratio over the occupied BLE band.
 
     Every usable sample belongs to a segment, including the final short segment.

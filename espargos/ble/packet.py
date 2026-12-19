@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import cached_property
 import struct
+import numpy as np
 
 from espargos.hardware.packet_iq import complex_samples, unpack_words
 
@@ -87,7 +88,7 @@ class BLEPacket:
                 self.samples = complex_samples(raw)
 
     @cached_property
-    def samples(self):
+    def samples(self) -> np.ndarray:
         """Native complex IQ. Metadata-only subscribers need no ADC conversion."""
         return complex_samples(unpack_words(self._data, HEADER_SIZE, bool(self.flags & 4)))
 
@@ -111,7 +112,7 @@ class BLEPacket:
         self.phy = decoded["phy"]
 
     @property
-    def host_decoded(self):
+    def host_decoded(self) -> bool:
         """Whether the host successfully decoded this observation's IQ."""
         return bool(self.packet_flags & 32)
 
@@ -119,28 +120,28 @@ class BLEPacket:
         return self._data
 
     @property
-    def raw_capture(self):
+    def raw_capture(self) -> bool:
         """Whether the record contains raw candidate IQ."""
         return bool(self.packet_flags & 16)
 
     @property
-    def qualified(self):
+    def qualified(self) -> bool:
         return bool(self.packet_flags & 1) and len(self.prefix) >= 2
 
     @property
-    def crc_valid(self):
+    def crc_valid(self) -> bool:
         return self.packet_flags & 3 == 3 and len(self.prefix) >= 2
 
     @property
-    def synchronized(self):
+    def synchronized(self) -> bool:
         return self.flags & 3 == 3
 
     @cached_property
-    def identity(self):
+    def identity(self) -> tuple | None:
         return (self.access_address, self.phy, self.prefix, self.packet_crc) if self.qualified else None
 
     @property
-    def is_numbered_reference(self):
+    def is_numbered_reference(self) -> bool:
         """The controller includes a counter and its complement in each reference advertisement."""
         p = self.prefix
         return (
@@ -154,7 +155,7 @@ class BLEPacket:
         )
 
     @property
-    def advertiser(self):
+    def advertiser(self) -> str | None:
         if not self.crc_valid or self.access_address != ADVERTISING_ACCESS_ADDRESS:
             return None
         p = self.prefix
@@ -171,19 +172,19 @@ class BLEPacket:
         return ":".join(f"{b:02x}" for b in reversed(address)) if address else None
 
     @property
-    def is_advertisement(self):
+    def is_advertisement(self) -> bool:
         # Requests from a scanner name the advertiser but are transmitted by
         # someone else. Never attribute their direction to that advertiser.
         return self.advertiser is not None and self.prefix[0] & 15 in (0, 1, 2, 4, 6, 7)
 
     @property
-    def address_type(self):
+    def address_type(self) -> str:
         """Type of the advertiser address, including RxAdd in scanner requests."""
         mask = 128 if self.prefix and self.prefix[0] & 15 in (3, 5) else 64
         return "random" if self.prefix and self.prefix[0] & mask else "public"
 
     @property
-    def name(self):
+    def name(self) -> str:
         if not self.is_advertisement or self.prefix[0] & 15 not in (0, 2, 4, 6):
             return ""
         data = self.prefix[8 : min(len(self.prefix), 2 + self.prefix[1])]

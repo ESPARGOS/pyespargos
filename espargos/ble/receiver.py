@@ -10,6 +10,7 @@ from espargos.delivery.board_clocks import BoardClocks
 from espargos.calibration import Sensor, CalibrationError, Calibration
 from .cluster import BLECluster
 from .packet import BLEPacket
+from . import iq
 from .association import board_time, packet_candidates
 from espargos.ble import control as ble_control
 
@@ -198,7 +199,7 @@ class BLEReceiver(ClusterAssembler):
         self._epochs = {k: v for k, v in self._epochs.items() if k[0] != board_index}
         self._last_states = {k: v for k, v in self._last_states.items() if k[0] != board_index}
 
-    def modes_changed(self, board_index, before, after):
+    def modes_changed(self, board_index, before, after) -> None:
         if any(old != new and "ble" in (old, new) for old, new in zip(before, after)):
             self._invalidate(self._board_sensors(board_index))
 
@@ -238,8 +239,8 @@ class BLEReceiver(ClusterAssembler):
         """Write board-wide live BLE settings, keeping the reference where the change allows it.
 
         RF input, board-wide gain and capture length/rate preserve the
-        reference correction. They do not retune the held oscillator. Capture
-        timing is estimated per packet, with rate-aware IF correction. Other
+        reference correction. They do not retune the held oscillator. Sample
+        timestamps give the relative timing of each capture. Other
         configuration changes and unexpected receiver epochs invalidate it.
         """
         from dataclasses import replace as _replace
@@ -275,15 +276,18 @@ class BLEReceiver(ClusterAssembler):
                     self._generations[b] = state["generation"]
                     self._reset_reports(b)
 
-    def packet_iq(self, cluster):
-        """Time-align this packet across receivers and return its uncalibrated IQ."""
-        from .iq import align_packet_iq
+    def packet_iq(self, cluster) -> iq.BLEPacketIQ:
+        """Align packet IQ without correcting receiver phase or delay.
+
+        A matching calibration supplies the clock offsets for sample timestamps.
+        Otherwise the receiver estimates the offsets by waveform correlation.
+        """
 
         try:
             _, model = self._model(cluster, None)
         except BLECalibrationError:
-            return align_packet_iq(cluster)
-        return align_packet_iq(cluster, model.clock_offsets)
+            return iq.align_packet_iq(cluster)
+        return iq.align_packet_iq(cluster, model.clock_offsets)
 
     def _model(self, cluster, calibration):
         from .calibration import DenseResponse
@@ -303,21 +307,23 @@ class BLEReceiver(ClusterAssembler):
             cached = self._models[id(group)] = group, DenseResponse.of(group, self._hosts, self.board_revisions)
         return cached
 
-    def apply_calibration(self, cluster, *, calibration=None):
+    def apply_calibration(self, cluster, *, calibration=None) -> iq.BLEPacketIQ:
         """Time-align the packet and apply its measured reference to the full IQ waveform.
 
         Uses the calibration that was active when the packet was received, or
-        the one supplied. Sensors without a correction contain NaN.
+        the one supplied. Sensors without sample timestamps contain NaN.
+
+        :raises BLECalibrationError: If the calibration does not match the
+            reporting sensors or automatic gain metadata is missing.
         """
         if (cluster.packet.settings >> 24) & 0xFF == 1:
             if any(not p.gain_reported for p in cluster._packets[cluster.completion]):
                 raise BLECalibrationError("BLE AGC phase requires packet gain metadata. Update sensor firmware")
-        from .iq import align_packet_iq
 
         model = self._model(cluster, calibration)[1]
-        return align_packet_iq(cluster, model.clock_offsets).corrected(model)
+        return iq.align_packet_iq(cluster, model.clock_offsets).corrected(model)
 
-    def reference_id(self, cluster, *, calibration=None):
+    def reference_id(self, cluster, *, calibration=None) -> str | None:
         """The phase reference of this packet's correction, or None without a matching calibration.
 
         Packets with equal IDs can be combined coherently.

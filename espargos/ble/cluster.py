@@ -44,34 +44,34 @@ class BLECluster(SensorCluster):
         self._time_us = np.full(self.shape, np.nan)
 
     @property
-    def host_timestamp(self):
+    def host_timestamp(self) -> float:
         return self._host_timestamp
 
     @property
-    def crc_valid(self):
+    def crc_valid(self) -> np.ndarray:
         return self._crc_valid
 
     @property
-    def rx_gain(self):
+    def rx_gain(self) -> np.ndarray:
         """Measured packet gain, or NaN when it was unavailable/unstable."""
         return self._rx_gain
 
     @property
-    def rf_switch_state(self):
+    def rf_switch_state(self) -> np.ndarray:
         """Effective per-capture input, including independently randomized sensors."""
         return self._rf_switch_state
 
     @property
-    def time_us(self):
+    def time_us(self) -> np.ndarray:
         return self._time_us
 
     @property
-    def boards(self):
+    def boards(self) -> tuple[int, ...]:
         """Indices of the boards that reported this event."""
         return tuple(sorted(self._contexts))
 
     @property
-    def is_calibration(self):
+    def is_calibration(self) -> bool:
         return self.packet.rf_switch == 1
 
     calibration = None
@@ -79,13 +79,16 @@ class BLECluster(SensorCluster):
 
     @property
     def sensors(self):
-        """The :class:`Sensor <espargos.calibration.Sensor>` identities that reported, in sensor-index order per board."""
+        """The :class:`Sensor <espargos.calibration.Sensor>` identities that reported, in sensor-index order per board.
+
+        :rtype: tuple[espargos.calibration.Sensor, ...]
+        """
         from espargos.calibration import Sensor
 
         return tuple(Sensor(self._hosts[b], a) for b in range(self.shape[0]) for a in range(8) if self._packets[self.get_sensor_position(b, a)] is not None)
 
     @property
-    def states(self):
+    def states(self) -> dict:
         """Calibration state of each reporting sensor: ``{Sensor: CalibrationState}``."""
         from .calibration import state_of
 
@@ -98,13 +101,13 @@ class BLECluster(SensorCluster):
                     result[state.sensor] = state
         return result
 
-    def get_packet(self, board_index, sensor_index):
+    def get_packet(self, board_index, sensor_index) -> BLEPacket | None:
         """Return one sensor capture, preserving its variable-length native IQ."""
         return self._packets[self.get_sensor_position(board_index, sensor_index)]
 
     _missing_values = {"_rf_switch_state": 255}
 
-    def snapshot(self, mask, expected):
+    def snapshot(self, mask, expected) -> "BLECluster":
         view = super().snapshot(mask, expected)
         if mask is not None:
             view.packet = view._packets[view.completion][0]
@@ -112,7 +115,7 @@ class BLECluster(SensorCluster):
             view._board_times = {b: tuple(sorted(view.time_us[b][view.completion[b]])) for b in view._contexts}
         return view
 
-    def add_message(self, board_index, sensor_message):
+    def add_message(self, board_index, sensor_message) -> bool:
         """Add a qualified packet with the same decoded identity and timing."""
         message = sensor_message
         p = message.payload

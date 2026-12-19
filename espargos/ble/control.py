@@ -21,7 +21,7 @@ def packet_settings(config):
     return common | paths << 8
 
 
-def get_config(board):
+def get_config(board) -> dict:
     """Return live receiver settings, including their configuration generation."""
     return board.api.read_radio("ble/rx")
 
@@ -38,6 +38,6 @@ def set_config(board, config):
     return board.api.write_radio("ble/rx", config)
 
 
-def get_reference_status(board):
+def get_reference_status(board) -> dict:
     """Return the controller's BLE reference generator status."""
     return board.api.read("reference/ble")

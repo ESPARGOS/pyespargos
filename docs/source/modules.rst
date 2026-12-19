@@ -309,12 +309,25 @@ espargos.ble.backlog
    :members:
    :undoc-members:
 
+espargos.ble
+~~~~~~~~~~~~
+
+.. automodule:: espargos.ble
+   :members: apply_calibration
+
 espargos.ble.receiver
 ~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: espargos.ble.receiver
    :members:
    :show-inheritance:
+
+espargos.ble.iq
+~~~~~~~~~~~~~~~
+
+.. automodule:: espargos.ble.iq
+   :members: BLEPacketIQ, BLEChannelResponse
+   :undoc-members:
 
 espargos.ble.processing
 ~~~~~~~~~~~~~~~~~~~~~~~
