@@ -354,6 +354,32 @@ class PulseRadarTests(unittest.TestCase):
                 self.assertEqual((r, p.velocities[d]), (146, 0))
                 self.assertAlmostEqual(np.sqrt(rd[r, d]), 0.001, delta=1e-5)
 
+    def test_azimuth_uses_only_visible_velocities(self):
+        p = PulseProcessor(SINGLE_BOARD, history=128, blank_samples=30)
+        echo = np.roll(p.waveforms[0].synthesize(samples=256), 120)
+        channels = p.channels(np.tile(echo, (4, 1)), 1)
+        # A much stronger echo at the same range lies outside ±2 m/s.
+        for i in range(p.history):
+            phase = np.exp(2j * np.pi * i / p.history)
+            p.push(channels * (phase**8 + 10 * phase**48), i * p.interval_chunks)
+        for enabled in (False, True):
+            rd, full = p._window_maps(*p.capture_window(enabled, True))
+            _, cropped = p._window_maps(*p.capture_window(enabled, False))
+            self.assertAlmostEqual(full.max() / rd.max(), 1, places=5)
+            self.assertAlmostEqual(cropped.max() / rd[:, abs(p.velocities) <= 2].max(), 1, places=5)
+            self.assertLess(cropped.max(), 0.02 * full.max())
+
+    def test_same_filter_for_stationary_and_moving_noise(self):
+        p = PulseProcessor(SINGLE_BOARD, history=64, blank_samples=30)
+        rng = np.random.default_rng(42)
+        iq = rng.normal(size=(64, 4, 256)) + 1j * rng.normal(size=(64, 4, 256))
+        # Broadband noise plus a strong interferer with random amplitude.
+        iq += 30 * rng.normal(size=(64, 4, 1)) * np.exp(2j * np.pi * 41 * np.arange(256) / 256)
+        tones = p.channels(iq, 1).transpose(1, 0, 2)
+        profiles, _ = p._profiles(np.ones(64, bool), tones, False)
+        expected = (tones @ p.range_matrices[0]) * (p.slow_window / p.slow_window.sum())[:, None]
+        np.testing.assert_allclose(profiles, expected, rtol=1e-6)
+
     def test_strong_stationary_echo_does_not_spread_across_range(self):
         p = PulseProcessor(SINGLE_BOARD, sample_rate=80e6, pulse_samples=9, blank_samples=25, history=32, pulse_period_chunks=2)
         chirp = p.waveforms[0].synthesize(samples=p.tx_samples)[:256]

@@ -49,14 +49,14 @@ class RadarImages(QtQuick.QQuickImageProvider):
         self.maximum_db = 30
         self.revision = 0
 
-    def update(self, maps_db):
+    def update(self, maps_db, visible=slice(None)):
         images = {}
         maximum_db = -32.0
         for name, values in zip(("doppler", "azimuth"), maps_db):
             # Store the 16-bit power value in the red and green channels.
             values = np.nan_to_num(values, nan=-32, neginf=-32, posinf=96)
             if name == "doppler":
-                maximum_db = float(np.clip(values.max(), -32, 96))
+                maximum_db = float(np.clip(values[:, visible].max(), -32, 96))
             else:
                 # Repeat the first bin to interpolate across the FFT wraparound.
                 values = np.concatenate((values, values[:, :1]), axis=1)
@@ -815,7 +815,8 @@ class RadarApplication(ESPARGOSIQApplication):
                     maps_db = pending_plot.result()
                     pending_plot = None
                     if plot_valid and maps_db is not None:
-                        self.provider.update(maps_db)
+                        visible = slice(None) if self._requested_settings["full_velocity_range"] else p.walking_bins[::-1]
+                        self.provider.update(maps_db, visible)
                         plot_times.append(now)
 
                 if pending_plot is None and now - last_plot >= 0.05 and len(p.frames) == p.history:

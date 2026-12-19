@@ -15,7 +15,7 @@ Only transmit where authorized for the full signal bandwidth and power. The defa
 
 Closing the demo normally mutes the array. If the connection drops or the process is killed, check **IQ Transmission** on each transmitting controller and stop any ongoing transmission.
 
-By default both beams point straight ahead. The left plot shows range and radial velocity at boresight. The right plot estimates azimuth at the strongest velocity for each range.
+By default both beams point straight ahead. The left plot shows range and radial velocity at boresight. The right plot estimates azimuth at the strongest visible velocity for each range. **Velocity view** applies to both plots. An off-axis echo can appear stronger on the right.
 
 Choose **Radar → Azimuth** to sweep both beams from −60° to +60°. For a 2.76 second pass with 13 directions, run
 
@@ -37,7 +37,7 @@ The line marks the last direction measured. Both plots retain the most recent me
 * **Auto** also mutes the transmitters for about a second to measure receiver interference at the selected gain. The demo repeats this measurement after calibration or a change of RX gain or input. A manual discard length bypasses this correction.
 * The shaded area marks the blind range. **Radar → Discard RX samples** sets its duration in received samples. Lower sample rates increase both the blind range and the displayed range limit.
 * Turn off **App → Zero-Doppler filter** to see stationary reflections, including clutter. You can also start with `-o app.zero_doppler_filter=false`. The demo estimates a repeating 200 ns interference pattern from the later part of each capture, where strong nearby echoes have less influence.
-* Stationary echoes use the full chirp bandwidth. For moving echoes, the demo can give less weight to frequencies with strong interference once it has at least 32 valid accumulation windows.
+* With **Zero-Doppler filter** off, the demo uses the full chirp bandwidth at every velocity. Turning it on also reduces the weight of noisy frequencies once at least 32 accumulation windows are available.
 * At boresight the demo integrates for two seconds by default. This helps reveal weak echoes at nearly constant radial velocity. When an object speeds up or slows down, a long integration can spread its echo across several velocities. Try `-o app.integration_time=1` in that case.
 
 To look for stationary reflections around 50 m, use a short pulse at 80 MSa/s. These settings give a nominal blind range of 47 m and display the first 300 m.
@@ -58,7 +58,7 @@ identify those tones. It fits their amplitudes separately on each receiver
 before pulse compression. A real echo at the same velocity can still appear.
 Residual interference, especially near the blind range, can remain visible.
 
-The color scale is a display setting. With thousands of range and velocity
+Both plots default to a fixed color scale of 12 to 18 dB above estimated noise. **Auto-adjust** lets the strongest visible range–Doppler peak raise the upper limit. With thousands of range and velocity
 bins, even noise alone often puts a few pixels above the default 12 dB
 floor. Check whether a peak persists across independent integration windows
 before interpreting it as a target.

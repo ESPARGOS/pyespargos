@@ -266,12 +266,12 @@ class PulseProcessor(RadarProcessor):
         spectrum = fft.fft(iq, axis=-1) * correction
         return (spectrum * self.matched).astype(np.complex64)
 
-    def capture_window(self, zero_doppler_filter=True):
+    def capture_window(self, zero_doppler_filter=True, full_velocity_range=True):
         window = super().capture_window()
         if window is None:
             return None
         valid, bands = window
-        return valid, bands[0], zero_doppler_filter
+        return valid, bands[0], zero_doppler_filter, full_velocity_range
 
     def background_power(self, range_doppler):
         # A strong echo can fill most independent Doppler bins on a short
@@ -320,19 +320,19 @@ class PulseProcessor(RadarProcessor):
         weight = self.slow_window * valid
         weight /= weight.sum()
         energy = np.ones(self.doppler_bins)
-        stationary = np.einsum("t,...tf->...f", weight, tones)
-        tones = (tones - stationary[..., None, :]).astype(np.complex64)
+        # Keep a single range filter for all velocities. Filtering only
+        # moving returns lowers the estimated noise floor relative to DC
+        # and makes stationary noise look like a target. With DC visible,
+        # keep the full bandwidth to avoid sidelobes around strong walls.
         if zero_doppler_filter:
-            # Subtracting the mean also removes part of a slow echo. Normalize
-            # each Doppler template by its remaining energy, otherwise its
-            # peak moves away from zero. The DC template vanishes entirely.
+            stationary = np.einsum("t,...tf->...f", weight, tones)
+            tones = (tones - stationary[..., None, :]).astype(np.complex64)
+            # Normalize each Doppler template by its remaining energy
+            # after subtracting the mean, including near-stationary echoes.
             energy -= abs(fft.fft(weight, n=self.doppler_bins)) ** 2
             energy[0] = np.inf
-        profiles = (tones * self._range_weights(valid, tones)) @ self.range_matrices[0]
-        if not zero_doppler_filter:
-            # Keep the full matched filter for stationary echoes. Adaptive
-            # spectral notches create range sidelobes around strong walls.
-            profiles += (stationary @ self.range_matrices[0])[..., None, :]
+            tones *= self._range_weights(valid, tones)
+        profiles = tones @ self.range_matrices[0]
         profiles *= weight[:, None]
         return profiles, energy
 
@@ -342,13 +342,19 @@ class PulseProcessor(RadarProcessor):
         power[self.ranges < self.blind_range] = 0
         return power
 
-    def _window_maps(self, valid, tones, zero_doppler_filter):
+    def _window_maps(self, valid, tones, zero_doppler_filter, full_velocity_range=True):
         profiles, energy = self._profiles(valid, tones, zero_doppler_filter)
         # Sum coherently at boresight before the Doppler FFT. For each
         # range estimate azimuth at the strongest velocity in this beam.
         # This avoids maximizing over unrelated noise at every angle.
         rd = self._doppler(profiles.mean(axis=0), energy)
-        peaks = rd.argmax(axis=1)
+        # Select only visible velocities, retaining the full spectrum for
+        # the noise estimate. _doppler returns bins in native FFT order.
+        if full_velocity_range:
+            peaks = rd.argmax(axis=1)
+        else:
+            visible = np.fft.ifftshift(self.walking_bins)
+            peaks = np.where(visible, rd, -1).argmax(axis=1)
         phases = self.doppler_phases[np.outer(np.arange(self.history), peaks) % self.doppler_bins]
         paths = np.einsum("ptr,tr->pr", profiles, phases)
         columns = np.zeros((len(self.ranges), self.aperture_shape[1]), np.complex64)
@@ -388,13 +394,13 @@ class AzimuthSweep:
         self.polar = np.full((len(p.ranges), len(azimuth)), -200.0, np.float32)
         self.number = -1
         self.angle = None
-        self.filter_enabled = None
+        self.view = None
 
     def start(self, sample):
         self.start_sample = sample
         self.chunk = sample // self.chunk_samples
 
-    def push(self, index, channels, zero_doppler_filter):
+    def push(self, index, channels, zero_doppler_filter, full_velocity_range=True):
         # Extend the 32-bit accumulation counter near the last known
         # position. Packet arrival order cannot advance the scan cursor.
         half = COUNTER_MODULUS // 2
@@ -407,10 +413,10 @@ class AzimuthSweep:
         if number < 0 or number < self.number:
             return None
         result = None
-        if self.filter_enabled != zero_doppler_filter:
+        if self.view != (zero_doppler_filter, full_velocity_range):
             self.doppler = (self.empty,) * len(self.angles)
             self.peaks.fill(-200)
-            self.filter_enabled = zero_doppler_filter
+            self.view = zero_doppler_filter, full_velocity_range
         if number != self.number:
             if self.number >= 0:
                 result = self._finish(number)
@@ -431,10 +437,13 @@ class AzimuthSweep:
         # previous tuple while the next burst is being processed.
         maps = list(self.doppler)
         if self.valid.mean() >= 0.8 and skipped < len(maps):
-            profiles, energy = p._profiles(self.valid, self.burst, self.filter_enabled)
+            zero_doppler_filter, full_velocity_range = self.view
+            profiles, energy = p._profiles(self.valid, self.burst, zero_doppler_filter)
             power = np.fft.fftshift(p._doppler(profiles, energy), axes=1)
             reference = p.background_power(power)
             maps[beam] = 10 * np.log10(np.maximum(power[:, ::-1] / reference, 1e-20))
+            if not full_velocity_range:
+                maps[beam][:, ~p.walking_bins[::-1]] = -200
             self.angle = int(self.angles[beam])
         else:
             maps[beam] = self.empty

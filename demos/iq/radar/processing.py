@@ -140,6 +140,8 @@ class RadarProcessor:
         self.processing_doppler_bins = 2 * history
         self.velocities = -np.fft.fftshift(np.fft.fftfreq(self.doppler_bins, self.dt)) * C / (2 * frequency)
 
+        # The cropped velocity view spans ±2 m/s in both radar demos.
+        self.walking_bins = abs(self.velocities) <= 2
         self.offsets = np.fft.fftfreq(SAMPLES, 1 / sample_rate)
         indices = np.arange(SAMPLES) * self.sampling.sample_step % self.tx_samples
         self.pilots = np.stack([np.fft.fft(p.synthesize(samples=self.tx_samples)[indices]) for p in self.waveforms])

@@ -43,6 +43,7 @@ class PulseRadar(RadarApplication):
         sweep_integration_time=0.2,
         integration_time=2.0,
         ceiling_db=18.0,
+        automatic_maximum=False,
         linear_scale=False,
         zero_doppler_filter=True,
     )
@@ -303,7 +304,7 @@ class PulseRadar(RadarApplication):
 
     def _process_frame(self, index, channels):
         if self._sweep is not None:
-            return self._sweep.push(index, channels, self._requested_settings["zero_doppler_filter"])
+            return self._sweep.push(index, channels, self._requested_settings["zero_doppler_filter"], self._requested_settings["full_velocity_range"])
         return super()._process_frame(index, channels)
 
     @QtCore.pyqtSlot(bool, float, float, float, result="QVariantMap")
@@ -312,7 +313,7 @@ class PulseRadar(RadarApplication):
         return sweep.inspect(polar, distance, coordinate, velocity_width) if sweep is not None else {}
 
     def _plot_window(self):
-        return self._processor.capture_window(self._requested_settings["zero_doppler_filter"])
+        return self._processor.capture_window(self._requested_settings["zero_doppler_filter"], self._requested_settings["full_velocity_range"])
 
 
 if __name__ == "__main__":
