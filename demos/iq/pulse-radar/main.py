@@ -14,6 +14,7 @@ from demos.iq.radar.application import RadarApplication, run
 from demos.iq.radar.processing import COUNTER_MODULUS, PULSE_RATES, PULSE_SAMPLES, RATE, SAMPLES, Sampling
 from PyQt6 import QtCore
 from espargos import IQBlanking
+from espargos.iq.blanking import round_to_tick
 from espargos.steering import Bartlett, Beamspace
 from pulse_processing import AzimuthSweep, PulseProcessor, RX_LEAD_NS, TX_LEAD_NS, RX_RECOVERY_NS
 
@@ -27,7 +28,7 @@ class PulseRadar(RadarApplication):
     DEFAULT_CONFIG = dict(
         RadarApplication.DEFAULT_CONFIG,
         sample_rate=40.0,
-        rx_bandwidth=0,
+        rx_bandwidth=40,
         amplitude=0.09,
         automatic_gain=True,
         rx_gain=50,
@@ -93,31 +94,34 @@ class PulseRadar(RadarApplication):
 
     def _prepare_blanking(self):
         self._background_key = None
-        self._timings = None
-        self._blanking_supported = all(b.api_version >= (6, 5) for b in self._pool.boards)
-        # All sensors still receive here. Measure the switches before assigning
-        # transmitters so their final phase and range calibration stays intact.
-        self._period_ns = round(self._processor.tx_samples * 1e9 / RATE)
-        self._pulse_ns = self._settings["pulse_samples"] * 1e9 / self._sampling.rate
-        window = 25 * round((self._pulse_ns + RX_LEAD_NS + RX_RECOVERY_NS) / 25)
-        if self._settings["tx_blanking"] or self._settings["rx_blanking"]:
-            self.workerState.emit("Measuring RF switch timing…", False, True)
-            self._timings = self._pool.calibrate(IQBlanking(blank_ns=window, active_ns=self._period_ns - window, inverted=self._tx_antennas))
+        if not (self._settings["tx_blanking"] or self._settings["rx_blanking"]):
+            return
+        # All sensors still receive here. Measure both switch directions
+        # together before assigning transmitters and calibrating phase.
+        self.workerState.emit("Measuring RF switch timing…", False, True)
+        p = self._processor
+        isolated = round_to_tick(RX_LEAD_NS + p.pulse_ns + RX_RECOVERY_NS)
+        self._timings = self._pool.calibrate(IQBlanking(blank_ns=isolated, active_ns=p.period_ns - isolated, inverted=self._tx_antennas))
 
     def _apply_blanking(self, arrival_ns):
-        if not self._blanking_supported:
+        if not self._settings["tx_blanking"] and not self._settings["rx_blanking"]:
+            # Clear schedules left by a previous run, including in mixed firmware pools.
+            boards = [b for b in self._pool.boards if b.api_version >= (6, 5)]
+            if boards:
+                self._pool.select(boards=boards).configure(blanking=None)
             return
-        # Both sets of switches were measured on the same reference pulse.
-        # Shorten the TX active interval at the leading edge, keeping its
-        # falling edge at the end of the chirp.
-        active = 25 * round((self._pulse_ns + TX_LEAD_NS) / 25)
+
         schedules = dict.fromkeys(self._pool.sensors)
         if self._settings["tx_blanking"]:
-            for sensor in self._transmitters.sensors:
+            # Connect TX after RX isolates and disconnect at the end of
+            # the chirp. Round the two corrected edges only once, in schedule().
+            p = self._processor
+            active = TX_LEAD_NS + p.pulse_ns
+            for sensor in self._tx_antennas:
                 timing = self._timings.blanking_timing(sensor)
-                schedules[sensor] = timing.schedule(offset_ns=arrival_ns + self._pulse_ns, blank_ns=self._period_ns - active, active_ns=active)
+                schedules[sensor] = timing.schedule(offset_ns=arrival_ns + p.pulse_ns, blank_ns=p.period_ns - active, active_ns=active)
         if self._settings["rx_blanking"]:
-            for sensor in self._receivers.sensors:
+            for sensor in self._rx_antennas:
                 timing = self._timings.blanking_timing(sensor)
                 schedules[sensor] = timing.schedule(offset_ns=arrival_ns - RX_LEAD_NS)
         self._pool.configure(blanking=schedules)

@@ -54,10 +54,8 @@ class PulseRadarTests(unittest.TestCase):
         radar = Mock(_settings=app.DEFAULT_CONFIG, _tx_antennas=[tx])
         radar._pool.boards = [Mock(api_version=(6, 5))]
         radar._pool.sensors = [rx, tx]
-        radar._sampling.rate = 40e6
-        radar._processor.tx_samples = 1024
-        radar._transmitters.sensors = [tx]
-        radar._receivers.sensors = [rx]
+        radar._processor = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, pulse_period_chunks=2)
+        radar._rx_antennas = [rx]
         app._prepare_blanking(radar)
         radar._pool.calibrate.assert_called_once()
         procedure = radar._pool.calibrate.call_args.args[0]
@@ -71,6 +69,13 @@ class PulseRadarTests(unittest.TestCase):
         assert tx_call.kwargs["blank_ns"] + tx_call.kwargs["active_ns"] == 12800
         assert rx_call.kwargs["offset_ns"] < tx_call.kwargs["offset_ns"] - tx_call.kwargs["active_ns"] < 0
         assert rx_call.kwargs["offset_ns"] + procedure.blank_ns == 750
+
+        # At 80 MSa/s an odd pulse ends halfway between switch ticks.
+        # Keep that half tick until the measured switch delay is subtracted.
+        radar._processor = PulseProcessor(SINGLE_BOARD, sample_rate=80e6, pulse_samples=9, pulse_period_chunks=1)
+        app._apply_blanking(radar, 0)
+        tx_call = radar._timings.blanking_timing.return_value.schedule.call_args_list[-2]
+        assert tx_call == call(offset_ns=112.5, blank_ns=2587.5, active_ns=612.5)
 
     def test_next_switch_transition_is_outside_the_listening_window(self):
         app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
@@ -560,7 +565,7 @@ try:
     app._state("Receiving", True, False)
     drain()
     assert app.sampleRateValues == [80, 40, 20, 10]
-    assert root.findChild(QtCore.QObject, "rxBandwidthInput").property("currentText") == "Wide open"
+    assert root.findChild(QtCore.QObject, "rxBandwidthInput").property("currentText") == "40 MHz"
     assert root.findChild(QtCore.QObject, "pulsePeriodInput").property("currentIndex") == 1
     assert abs(app.blindRange - 119.92) < .02
     switch = root.findChild(QtCore.QObject, "zeroDopplerFilter")
@@ -588,7 +593,7 @@ try:
     QtCore.QMetaObject.invokeMethod(selector, "activated", QtCore.Q_ARG(int, 2))
     drain()
     name, cfg = app.commands.get_nowait()
-    assert name == "config" and cfg["sample_rate"] == 20 and cfg["rx_bandwidth"] == 0
+    assert name == "config" and cfg["sample_rate"] == 20 and cfg["rx_bandwidth"] == 40
     app._apply_radar_settings(cfg)
     assert abs(app.blindRange - 224.84) < .02
     app._state("Receiving", True, False)

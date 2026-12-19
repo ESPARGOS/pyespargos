@@ -157,6 +157,8 @@ class PulseProcessor(RadarProcessor):
         # Keep pulse duty cycle and recovery time in RX samples constant.
         # The transmitter always replays at 80 MSa/s for kit calibration.
         length = self.pulse_samples * self.sampling.sample_step
+        self.pulse_ns = length * 1e9 / RATE
+        self.period_ns = round(self.tx_samples * 1e9 / RATE)
         edge = self.sampling.rate / 2
         chirp = LFM(-edge, edge, duration_s=length / RATE).synthesize(samples=self.tx_samples)
         # Smooth both edges to reduce out-of-band energy.
