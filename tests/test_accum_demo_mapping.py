@@ -34,8 +34,8 @@ def _packet(lane, sensor_index):
     return SimpleNamespace(
         fire_time_ns=1000000,
         window_index=9,
-        source_chunk_start=8192,
-        source_chunk_end=16384,
+        source_chunk_start=8193,
+        source_chunk_end=16385,
         vector_chunks=4,
         vector_chunk_index=lane,
         nominal_chunks=2048,
@@ -67,6 +67,7 @@ def _cluster():
 def test_signal_analyzer_splits_accumulation_into_display_sections():
     module = _load_demo("iq_signal_analyzer_test", "demos/iq/signal-analyzer/main.py")
     fake = SimpleNamespace(
+        fft_size=1024,
         _pending_lock=threading.Lock(),
         _pending_clusters={0: (0.0, _cluster())},
         display_mode="power",
@@ -78,7 +79,8 @@ def test_signal_analyzer_splits_accumulation_into_display_sections():
 
     sets = module.EspargosSignalAnalyzer._drain_sets(fake)
 
-    assert [index for index, _per in sets] == [8192, 8193, 8194, 8195]
+    # Even with an unaligned start, the four sections must fill one FFT row.
+    assert [divmod(index, 4) for index, _per in sets] == [(8193, lane) for lane in range(4)]
     for lane, (_index, per) in enumerate(sets):
         assert set(per) == set(range(8))
         for sensor_index in range(8):
