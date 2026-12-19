@@ -84,7 +84,16 @@ Common.ESPARGOSApplication {
 						width: 45
 						height: 34
 						padding: 0
-						text: modelData || "Auto"
+						topInset: 0
+						bottomInset: 0
+						text: modelData === 0 ? "Auto" : String(modelData)
+						contentItem: Text {
+							text: parent.text
+							color: parent.enabled ? "#ffffff" : "#89959b"
+							horizontalAlignment: Text.AlignHCenter
+							verticalAlignment: Text.AlignVCenter
+							fontSizeMode: Text.Fit
+						}
 						enabled: modelData <= backend.maximumFftSize
 						checked: fftSize.choice === modelData
 						onClicked: fftSize.choice = modelData
