@@ -1,4 +1,6 @@
 import sys
+from pathlib import Path
+
 from setuptools import setup, find_packages, Extension
 
 DECODERS = "external/espargos-packet-decoders"
@@ -9,7 +11,7 @@ setup(
     author="Florian Euchner",
     author_email="jeija@jeija.net",
     description="Python library for working with the ESPARGOS WiFi channel sounder",
-    long_description=open("README.md").read(),
+    long_description=Path("README.md").read_text(encoding="utf-8"),
     long_description_content_type="text/markdown",
     url="https://github.com/ESPARGOS/pyespargos",
     packages=find_packages() + ["_pyespargos_packet_decoders"],

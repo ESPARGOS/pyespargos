@@ -93,19 +93,21 @@ python -m pip install -e ".[demos]"
 <details>
 <summary><b>Click to expand Windows instructions</b></summary>
 
-#### 1. Install Python
+#### 1. Install Python and a C compiler
 
-If you don't have Python installed yet:
+Install [64-bit Python](https://www.python.org/downloads/windows/) and [Git for Windows](https://gitforwindows.org/). Select **Add python.exe to PATH** in the Python installer.
 
-1. Go to [python.org/downloads](https://www.python.org/downloads/) and download the latest Python installer.
-2. Run the installer. **Important: Check the box "Add python.exe to PATH"** at the bottom of the first installer screen before clicking "Install Now".
-3. After installation, open a new **Command Prompt** (not **PowerShell**) window and verify:
+The native packet decoder also requires [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/).
+
+1. Open **Visual Studio Installer**. If Build Tools or Visual Studio is already installed, select **Modify**.
+2. Select **Desktop development with C++**. Under **Installation details**, make sure **MSVC C++ x64/x86 build tools** and a **Windows 11 SDK** are selected.
+3. Click **Install** or **Modify** and wait for installation to finish.
+
+Open a new **Command Prompt** and verify the Python installation:
 
 ```cmd
 python --version
 ```
-
-The native packet decoder requires Microsoft C++ Build Tools. In the Visual Studio Installer, select **Desktop development with C++**.
 
 #### 2. Clone the repository
 
@@ -115,15 +117,13 @@ git clone --recurse-submodules https://github.com/ESPARGOS/pyespargos.git
 
 #### 3. Create and activate a virtual environment
 
-Open a **Command Prompt** window (**not** PowerShell):
-
 ```cmd
 cd pyespargos
 python -m venv .venv
-.venv\Scripts\activate
+.venv\Scripts\activate.bat
 ```
 
-> **Note:** You need to activate the virtual environment every time you open a new terminal before using *pyespargos*.
+> **Note:** Activate the virtual environment from the `pyespargos` directory each time you open a new terminal. In PowerShell, use `.\.venv\Scripts\Activate.ps1` instead of `.venv\Scripts\activate.bat`.
 
 #### 4. Install pyespargos
 
@@ -206,8 +206,6 @@ python -m pip install -e ".[demos]"
 </details>
 
 The [3D radiation pattern demo](demos/wifi/radiation-pattern-3d/README.md) uses Qt Quick 3D and its Assimp asset importer to load the antenna model. Its README lists the packages for system Qt installations.
-
-The camera and azimuth-delay demos ship with precompiled shaders (`.qsb`). If you need to rebuild them, use the demo’s `compile_shader.sh` script on Linux or macOS, or `compile_shader.bat` on Windows. The camera script accepts the path to the Qt Shader Baker executable in the `QSB` environment variable. The azimuth-delay scripts use a fixed path that you can edit to match your Qt installation.
 
 ## Demo Applications
 
