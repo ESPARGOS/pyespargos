@@ -36,6 +36,9 @@ espargos.pool
 
 .. currentmodule:: espargos.pool
 
+.. autoclass:: Aperture
+   :members:
+
 .. py:attribute:: Pool.clock_groups
    :type: tuple[espargos.clock_group.ClockGroup, ...]
 
@@ -117,6 +120,13 @@ espargos.modes
 
 Measurement delivery
 --------------------
+
+espargos.delivery.assembler
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: espargos.delivery.assembler
+   :members: ClusterAssembler
+   :undoc-members:
 
 espargos.delivery.cluster
 ~~~~~~~~~~~~~~~~~~~~~~~~~

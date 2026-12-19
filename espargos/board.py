@@ -321,7 +321,7 @@ class Board(object):
             return ("wifi",) * 8
         return self.api.applied_sensor_modes()
 
-    def set_sensor_modes(self, modes, *, timeout: float | None = 10.0):
+    def set_sensor_modes(self, modes, *, timeout: float | None = 10.0) -> None:
         """Switch sensors to a mode: one name for all sensors or ``{sensor_index: name}``.
 
         Only the given sensors change. The call returns once they run the new
@@ -357,7 +357,7 @@ class Board(object):
         """Read the mode of the controller radio that supplies the reference."""
         return self.api.read("roles/controller")["mode"]
 
-    def set_controller_mode(self, mode: str):
+    def set_controller_mode(self, mode: str) -> None:
         """Select the controller radio independently of the eight sensor roles."""
         self.api.post("roles/controller", {"mode": mode})
 
@@ -372,7 +372,7 @@ class Board(object):
 
         return self._stream_connected and (self._stream_transport != "uart" or self._uart_client.connected)
 
-    def start(self, transports=None):
+    def start(self, transports=None) -> None:
         """
         Start receiving sensor messages from the ESPARGOS controller.
 
@@ -743,7 +743,7 @@ class Board(object):
         self._sensor_message_reassembler.clear()
         return had_transport
 
-    def stop(self):
+    def stop(self) -> None:
         """
         Stop receiving sensor messages from the ESPARGOS controller.
 
@@ -764,7 +764,7 @@ class Board(object):
             if was_connected or had_transport:
                 self._logger.info(f"Stopped sensor stream for {self.name}")
 
-    def close(self):
+    def close(self) -> None:
         """
         End every subscription and close the transport of this board.
 
@@ -784,7 +784,7 @@ class Board(object):
         if self._uart_client is not None:
             self._uart_client.close()
 
-    def reboot(self):
+    def reboot(self) -> None:
         """
         Trigger a controller reboot.
 
@@ -1012,7 +1012,7 @@ class Board(object):
                     self._logger.warning("WebSocket timeout, disconnecting")
                     self._stream_connected = False
 
-    def send_stream_data(self, data: bytes):
+    def send_stream_data(self, data: bytes) -> None:
         """Send one bounded uplink packet on the established stream transport."""
         if not self._stream_connected:
             raise ConnectionError("Sensor stream is disconnected")

@@ -26,7 +26,7 @@ class AntennaOrientation(enum.Enum):
         self.stride_row = stride_row
         self.stride_col = stride_col
 
-    def rotation_matrix(self):
+    def rotation_matrix(self) -> np.ndarray:
         """
         Returns the 2x2 rotation matrix that maps from the board-local coordinate system
         to the combined array coordinate system. This is the same as the stride matrix.
@@ -60,7 +60,7 @@ class AperturePose:
             raise ValueError("Aperture row and column directions must be perpendicular")
 
     @property
-    def boresight(self):
+    def boresight(self) -> np.ndarray:
         return np.cross(self.row_direction, self.column_direction)
 
 
@@ -102,7 +102,7 @@ class ArrayGeometry:
             self.indices[region] = tile
             self.orientations[region] = orientation
 
-    def world_positions(self):
+    def world_positions(self) -> np.ndarray:
         """World coordinates in metres by grid cell, with NaN in empty cells."""
         if self.pose is None:
             raise ValueError("This aperture has no world pose")
@@ -111,7 +111,7 @@ class ArrayGeometry:
         xyz[~self.occupancy_mask] = np.nan
         return xyz
 
-    def world_axes(self):
+    def world_axes(self) -> np.ndarray:
         """Per-cell world unit vectors for board column, row and outward boresight."""
         if self.pose is None:
             raise ValueError("This aperture has no world pose")
@@ -122,11 +122,11 @@ class ArrayGeometry:
         return axes
 
     @property
-    def occupancy_mask(self):
+    def occupancy_mask(self) -> np.ndarray | None:
         """Occupied grid cells, or None when board placements are unknown."""
         return None if self.indices is None else self.indices >= 0
 
-    def to_grid(self, data, *, fill=None):
+    def to_grid(self, data, *, fill=None) -> np.ndarray:
         """Place (samples, boards, rows, columns, ...) data on the physical grid.
 
         Gaps are masked by default. Supply fill=0 for a spatial FFT aperture.
@@ -134,7 +134,7 @@ class ArrayGeometry:
         antennas = self._board_data(data)
         return _to_grid(self.indices, antennas, fill=fill)
 
-    def in_grid_order(self, data):
+    def in_grid_order(self, data) -> np.ndarray:
         """Return (samples, antennas, ...) in row-major order, skipping empty cells."""
         antennas = self._board_data(data)
         return antennas[:, self.indices[self.occupancy_mask]]
@@ -147,7 +147,7 @@ class ArrayGeometry:
             raise ValueError("Expected data with axes (samples, boards, rows, columns, ...)")
         return data.reshape(len(data), len(self.hosts) * ANTENNAS_PER_BOARD, *data.shape[4:])
 
-    def positions(self, boards):
+    def positions(self, boards) -> np.ndarray:
         """Outward-looking x/y coordinates, indexed by board and antenna ID."""
         if self.indices is None:
             raise ValueError("Beam steering across boards requires antenna positions; use Pool.from_config()")
@@ -155,7 +155,7 @@ class ArrayGeometry:
         grid_rows, grid_cols = np.indices(self.indices.shape)
         return self._by_sensor(boards, np.stack(((cols - 1) / 2 - grid_cols, (rows - 1) / 2 - grid_rows), axis=-1) * ANTENNA_SEPARATION)
 
-    def sensor_world_positions(self, boards):
+    def sensor_world_positions(self, boards) -> np.ndarray:
         """World coordinates in metres, indexed by board and antenna ID. NaN for boards outside this aperture."""
         return self._by_sensor(boards, self.world_positions())
 

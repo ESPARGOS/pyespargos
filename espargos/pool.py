@@ -35,7 +35,7 @@ class SensorSelection:
         self._pool = pool
         self.sensors = tuple(sensors)
 
-    def select(self, *, boards=None, sensors=None):
+    def select(self, *, boards=None, sensors=None) -> SensorSelection:
         """Narrow this selection to some of its boards or sensors.
 
         ``boards`` is one board or a list of boards, each given as its name
@@ -105,7 +105,7 @@ class SensorSelection:
         chosen = set(self.sensors) | set(other.sensors)
         return SensorSelection(self._pool, tuple(a for a in self._pool.sensors if a in chosen))
 
-    def configure(self, mode=None, **settings):
+    def configure(self, mode=None, **settings) -> SensorSelection:
         """Change the mode and settings of the selected sensors in one validated transaction.
 
         ``mode`` switches the selected sensors to that mode. ``settings`` belong
@@ -136,7 +136,7 @@ class SensorSelection:
             owner._references[group] = Reference(owner, group)
         return owner._references[group]
 
-    def configuration(self, *, per_sensor=False):
+    def configuration(self, *, per_sensor=False) -> dict:
         """Read the settings of the selected sensors, as accepted by :meth:`configure`.
 
         Returns one mapping including ``mode`` when the selected sensors agree,
@@ -163,7 +163,7 @@ class SensorSelection:
             raise ValueError(f"Unknown sensor mode {unknown[0]!r}")
         return {mode: names[mode.name] for mode in registered_modes() if mode.name in names}
 
-    def start_transmission(self, *, amplitude=1.0):
+    def start_transmission(self, *, amplitude=1.0) -> None:
         """Start transmitting what is prepared on the selected sensors.
 
         IQ transmitters replay their prepared waveform, scaled by
@@ -194,7 +194,7 @@ class SensorSelection:
                         pass
                 raise
 
-    def stop_transmission(self):
+    def stop_transmission(self) -> None:
         """Stop the transmissions of the selected sensors. IQ replay continues with silence and WiFi schedules pause."""
         owner = self._pool
         with owner._lock:
@@ -203,7 +203,7 @@ class SensorSelection:
                 if mode.transmits:
                     mode.stop_transmission(owner, sensors)
 
-    def calibrate(self, *procedures):
+    def calibrate(self, *procedures) -> Calibration:
         """Run calibration procedures on the selected sensors, within each clock group.
 
         Without arguments, every selected sensor gets the most complete
@@ -329,7 +329,7 @@ class SensorSelection:
                 owner._calibrating -= 1
             return result
 
-    def calibration_provides(self):
+    def calibration_provides(self) -> frozenset[str]:
         """The calibration levels reached for the selected sensors right now, as a frozenset.
 
         ``"FR"``: the receivers share a phase and delay reference. ``"FT"``:
@@ -341,7 +341,7 @@ class SensorSelection:
         """
         return self._pool.calibrations.provides(self)
 
-    def require_calibration(self, levels):
+    def require_calibration(self, levels) -> None:
         """Raise :class:`CalibrationError` unless the selected sensors reach ``levels`` right now.
 
         ``levels`` joins level names with ``+``, for example ``"FR"`` or
@@ -423,7 +423,7 @@ class Pool(SensorSelection):
         super().__init__(self, [Sensor(h, a) for h in self.hosts for a in range(8)])
 
     @classmethod
-    def from_config(cls, config, *, hosts=None):
+    def from_config(cls, config, *, hosts=None) -> Pool:
         """Read an array layout from a YAML file or an equivalent dict.
 
         Optional host overrides follow the named board order in the file.
@@ -439,26 +439,26 @@ class Pool(SensorSelection):
         return pool
 
     @property
-    def geometry(self):
+    def geometry(self) -> ArrayGeometry:
         """Geometry of the sole aperture, or board-local geometry for a standalone board."""
         if len(self.apertures) > 1:
             raise ValueError("Select a named aperture from pool.apertures for grid operations")
         return next(iter(self.apertures.values())).geometry if self.apertures else self._default_geometry
 
     @property
-    def indexing_matrix(self):
+    def indexing_matrix(self) -> np.ndarray | None:
         return self.geometry.indices
 
     @property
-    def occupancy_mask(self):
+    def occupancy_mask(self) -> np.ndarray | None:
         """Occupied sensor positions in the layout, or None without a layout."""
         return self.geometry.occupancy_mask
 
     @property
-    def antenna_orientations(self):
+    def antenna_orientations(self) -> np.ndarray | None:
         return self.geometry.orientations
 
-    def open(self, *, transports=None):
+    def open(self, *, transports=None) -> Pool:
         with self._lock:
             if self._closed:
                 raise RuntimeError("Pool is closed; create a new Pool to reconnect")
@@ -535,7 +535,7 @@ class Pool(SensorSelection):
             if invalidate is not None:
                 invalidate(sensors)
 
-    def master_for(self, group):
+    def master_for(self, group) -> Board:
         """Return the validated clock source of a group in this pool."""
         if self._closed or not self._opened:
             self.open()
@@ -564,7 +564,7 @@ class Pool(SensorSelection):
             raise ValueError("Select sensors in one clock group for this operation: " + str([g.hosts for g in groups]))
         return groups.pop()
 
-    def reconnect(self):
+    def reconnect(self) -> None:
         """Restart shared streams after a device reboot or connection failure."""
         with self._lock:
             self.open()
@@ -573,7 +573,7 @@ class Pool(SensorSelection):
                 board.start(transports=self._transports)
             self._read_clocks()
 
-    def reboot(self):
+    def reboot(self) -> None:
         """Reboot every board. Call reconnect() once the devices are reachable."""
         with self._lock:
             self.open()
@@ -621,12 +621,12 @@ class Pool(SensorSelection):
         self._calibrations._replace(calibration)
 
     @property
-    def calibrations(self):
+    def calibrations(self) -> CalibrationStore:
         """The pool's :class:`CalibrationStore <espargos.calibration.CalibrationStore>`, which holds the active calibration groups of every mode."""
         return self._calibrations
 
     @property
-    def calibrating(self):
+    def calibrating(self) -> bool:
         """Whether a calibration measurement is in progress on this pool."""
         return self._calibrating > 0
 
@@ -641,7 +641,7 @@ class Pool(SensorSelection):
                     states[sensor] = state
         return states
 
-    def mode_state(self, mode):
+    def mode_state(self, mode) -> dict:
         """A dict in which a :class:`Mode <espargos.modes.Mode>` keeps what it needs to remember about this pool."""
         return self._mode_state.setdefault(mode.name, {})
 
@@ -755,11 +755,11 @@ class Pool(SensorSelection):
             return self.calibrations
 
     @property
-    def processing(self):
+    def processing(self) -> bool:
         """Whether the shared background processing worker is running."""
         return not self._processing_stop.is_set()
 
-    def start_processing(self):
+    def start_processing(self) -> None:
         """Process all instantiated receivers in one background thread.
 
         Receivers created later participate automatically. Callbacks should
@@ -777,7 +777,7 @@ class Pool(SensorSelection):
             self._processing_thread = Thread(target=self._processing_loop, name="espargos-processing", daemon=True)
             self._processing_thread.start()
 
-    def stop_processing(self):
+    def stop_processing(self) -> None:
         """Stop callback processing without closing board connections."""
         with self._lock:
             self._processing_stop.set()
@@ -821,7 +821,7 @@ class Pool(SensorSelection):
             raise failure
         return count
 
-    def run(self, timeout=0.005):
+    def run(self, timeout=0.005) -> int:
         """Process all instantiated receivers once, for programs without a worker.
 
         Do not call this while background processing is active. A timeout
@@ -848,7 +848,7 @@ class Pool(SensorSelection):
         finally:
             self._run_lock.release()
 
-    def close(self):
+    def close(self) -> None:
         with self._lock:
             if self._closed:
                 return

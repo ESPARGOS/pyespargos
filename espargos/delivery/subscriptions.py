@@ -13,7 +13,7 @@ class ClusterSource:
         self.receiver = receiver
         self.cluster_type = cluster_type
 
-    def subscribe(self, on_final=None, *, on_first=None, on_update=None, sensors=None, accept_when=None):
+    def subscribe(self, on_final=None, *, on_first=None, on_update=None, sensors=None, accept_when=None) -> "Subscription":
         """Subscribe to one or more events for each accepted acquisition.
 
         on_first runs once on admission. on_update receives every accepted
@@ -56,7 +56,8 @@ class Subscription:
         self._selection_key = None if mask is None else mask.tobytes()
         self._seen = WeakKeyDictionary()
 
-    def close(self):
+    def close(self) -> bool:
+        """Unsubscribe and return whether the subscription was still active."""
         return self._receiver._unsubscribe(self)
 
     def __enter__(self):

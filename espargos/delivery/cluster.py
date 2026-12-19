@@ -65,7 +65,10 @@ class SensorCluster(ABC):
 
     @property
     def sensors(self):
-        """The :class:`Sensor <espargos.calibration.Sensor>` identities that reported, in board and sensor-index order."""
+        """The :class:`Sensor <espargos.calibration.Sensor>` identities that reported, in board and sensor-index order.
+
+        :rtype: tuple[espargos.calibration.Sensor, ...]
+        """
         from espargos.calibration import Sensor
 
         result = []
@@ -76,7 +79,7 @@ class SensorCluster(ABC):
         return tuple(result)
 
     @property
-    def states(self):
+    def states(self) -> dict:
         """Calibration state of each reporting sensor, ``{Sensor: CalibrationState}``.
 
         Pass it to :meth:`Calibration.resolve <espargos.calibration.Calibration.resolve>`
@@ -88,7 +91,7 @@ class SensorCluster(ABC):
     _snapshot_shared = ()
     _offered_at = None
 
-    def snapshot(self, mask, expected):
+    def snapshot(self, mask, expected) -> "SensorCluster":
         """Detach mutable array storage while sharing decoded sensor packets."""
         view = copy(self)
         excluded = None if mask is None else ~mask
@@ -111,7 +114,7 @@ class SensorCluster(ABC):
         return view
 
     @property
-    def expected_sensors_present(self):
+    def expected_sensors_present(self) -> bool:
         """Whether every expected sensor in this snapshot has contributed."""
         if not hasattr(self, "expected"):
             return self.complete

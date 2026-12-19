@@ -34,11 +34,11 @@ class ClockGroup:
         object.__setattr__(self, "master", master)
 
     @property
-    def hosts(self):
+    def hosts(self) -> tuple[str, ...]:
         return tuple(_address(b) for b in self.boards)
 
     @property
-    def master_host(self):
+    def master_host(self) -> str | None:
         return None if self.master is None else _address(self.master)
 
     def _resolve_master(self, sources):

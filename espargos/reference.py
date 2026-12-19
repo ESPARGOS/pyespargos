@@ -28,10 +28,13 @@ class Reference:
 
     @property
     def board(self):
-        """The controller board generating this clock group's reference."""
+        """The controller board generating this clock group's reference.
+
+        :rtype: espargos.board.Board
+        """
         return self._pool.master_for(self.clock_group)
 
-    def configure(self, signal=None, *, frequency_hz=None, backoff_db=None, mode=None, channel=None, secondary_channel=None, power=None, interval_s=None):
+    def configure(self, signal=None, *, frequency_hz=None, backoff_db=None, mode=None, channel=None, secondary_channel=None, power=None, interval_s=None) -> "Reference":
         """Select what the controller sends on the reference path.
 
         ``signal`` is ``"tone"`` or ``"noise"`` at ``frequency_hz`` (attenuated
@@ -190,7 +193,7 @@ class Reference:
     def _packet_mode(board):
         return board.api.read("roles/controller")["mode"] if board.api_version[0] >= 5 else "wifi"
 
-    def configuration(self):
+    def configuration(self) -> dict:
         """The reference state under the names :meth:`configure` accepts, plus read-only details."""
         with self._pool._lock:
             board = self.board

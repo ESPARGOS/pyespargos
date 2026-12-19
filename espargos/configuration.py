@@ -64,7 +64,7 @@ class ConfigurationUpdate:
     invalidated: set = field(default_factory=set)
 
 
-def check_names(options, allowed, mode=None):
+def check_names(options, allowed, mode=None) -> None:
     """Reject settings that a mode does not know."""
     unsupported = options.keys() - set(allowed)
     if unsupported:
@@ -80,7 +80,7 @@ def identities(ctx):
     return {Sensor(ctx.board.host, a) for a in ctx.sensors}
 
 
-def require_all_sensors(ctx, mode):
+def require_all_sensors(ctx, mode) -> None:
     """Reject a board-wide setting unless every sensor of the board in this mode is selected."""
     if any(role == mode and a not in ctx.sensors for a, role in enumerate(ctx.modes)):
         raise ValueError(f"These receiver settings are board-wide. Select every {mode} sensor on the board")
@@ -111,7 +111,7 @@ def _mode(name):
         raise ValueError(f"Unknown sensor mode {name!r}") from None
 
 
-def configuration(selection, *, per_sensor=False):
+def configuration(selection, *, per_sensor=False) -> dict:
     """Read the settings of the selected sensors under the names configure() accepts."""
     owner = selection._pool
     rows = {}

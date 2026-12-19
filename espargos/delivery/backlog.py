@@ -106,7 +106,7 @@ class SensorBacklog:
             sensors=sensors,
         )
 
-    def close(self):
+    def close(self) -> None:
         """Detach this consumer from the receiver."""
         if self._callback_handle is not None:
             self._callback_handle.close()
@@ -263,7 +263,7 @@ class SensorBacklog:
             self._filters.clear()
 
     @property
-    def filters(self):
+    def filters(self) -> list:
         """Return the currently active measurement filters."""
 
         with self._filters_lock:
@@ -309,7 +309,7 @@ class SensorBacklog:
                     raise ValueError(f"Requested key {key!r} not in backlog fields")
             return self._total_appended, tuple(self._copy_recent(key, count) for key in keys)
 
-    def get_latest(self, key: str):
+    def get_latest(self, key: str) -> np.ndarray | None:
         """Return the latest stored value for a field, or ``None``."""
 
         with self._storage_lock:

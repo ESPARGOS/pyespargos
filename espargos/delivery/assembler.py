@@ -16,7 +16,7 @@ import time
 import numpy as np
 
 from espargos import board
-from .buffer import ReceiverBuffer, BufferPolicy
+from .buffer import ReceiverBuffer, BufferPolicy, BufferStats
 from espargos import constants
 from espargos.hardware import sensor
 from .cluster import ClusterCollisionError, SensorCluster
@@ -85,16 +85,16 @@ class ClusterAssembler(ABC):
         for source, subscription in subscriptions:
             source.unsubscribe(subscription)
 
-    def configure_buffering(self, policy: BufferPolicy):
+    def configure_buffering(self, policy: BufferPolicy) -> None:
         """Set pending-report retention without changing hardware or callbacks."""
         self._input_queue.configure(policy)
 
     @property
-    def buffer_policy(self):
+    def buffer_policy(self) -> BufferPolicy:
         return self._input_queue.policy
 
     @property
-    def buffer_stats(self):
+    def buffer_stats(self) -> BufferStats:
         """Snapshot pending reports, overflow loss, age expiry and high watermark."""
         return self._input_queue.stats
 
@@ -106,7 +106,7 @@ class ClusterAssembler(ABC):
                 expected[i, *board_obj.revision.sensor_index_to_row_col(sensor_index)] = mode == sensor_mode
         self._expected = expected
 
-    def modes_changed(self, board_index, before, after):
+    def modes_changed(self, board_index, before, after) -> None:
         """Notify a receiver after an attempted sensor-role change.
 
         Receivers with mode-sensitive calibration override this hook. Configuration
@@ -114,7 +114,7 @@ class ClusterAssembler(ABC):
         """
 
     @property
-    def processing(self):
+    def processing(self) -> bool:
         """Whether the owning pool is processing incoming data."""
         return self._owner.processing
 
