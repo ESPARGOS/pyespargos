@@ -530,6 +530,10 @@ class UARTClient:
         self._apply_modem_idle_state(ser)
         ser.port = self.device
         ser.open()
+        if os.name == "nt":
+            # At 2 Mbaud pyserial's 4 KiB receive queue covers only 20 ms.
+            # Allow for Windows scheduling delays during CSI and RPC bursts.
+            ser.set_buffer_size(rx_size=65536, tx_size=4096)
         self._configure_termios(ser)
         self._apply_modem_idle_state(ser)
         self._apply_low_latency_tuning()
@@ -560,9 +564,16 @@ class UARTClient:
         ser.dtr, ser.rts = self._modem_idle_state
 
     def _matching_port_info(self):
-        device_realpath = os.path.realpath(self.device)
+        def port_key(device):
+            if os.name == "nt":
+                # COM names are case-insensitive, and pyserial also accepts
+                # the Win32 device prefix (commonly used for COM10 and up).
+                return device.removeprefix("\\\\.\\").upper()
+            return os.path.realpath(device)
+
+        device_key = port_key(self.device)
         for portinfo in serial.tools.list_ports.comports():
-            if os.path.realpath(portinfo.device) != device_realpath:
+            if port_key(portinfo.device) != device_key:
                 continue
             return portinfo
         return None
@@ -579,6 +590,10 @@ class UARTClient:
     def _detect_modem_idle_state(self) -> tuple[bool, bool]:
         portinfo = self._matching_port_info()
         adapter_id = self._adapter_id(portinfo)
+        # On Windows the FTDI driver drops the lines on close. Asserting
+        # them again on open can pulse reset and lose the live radio settings.
+        if os.name == "nt" and adapter_id == (0x0403, 0x6015):
+            return False, False
         if adapter_id in NO_RESET_MODEM_STATES:
             return NO_RESET_MODEM_STATES[adapter_id]
         return DEFAULT_MODEM_IDLE_DTR, DEFAULT_MODEM_IDLE_RTS
