@@ -42,8 +42,8 @@ class PulseRadarTests(unittest.TestCase):
         app._prepare_blanking(radar)
         radar._pool.calibrate.assert_called_once()
         procedure = radar._pool.calibrate.call_args.args[0]
-        assert procedure._durations(tx) == (11600, 1200)
-        assert procedure._durations(rx) == (1200, 11600)
+        assert procedure._durations(tx) == (11400, 1400)
+        assert procedure._durations(rx) == (1400, 11400)
         app._apply_blanking(radar, 0)
         tx_call, rx_call = radar._timings.blanking_timing.return_value.schedule.call_args_list
         radar._pool.configure.assert_called_once()

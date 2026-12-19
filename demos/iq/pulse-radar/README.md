@@ -62,7 +62,7 @@ increasing amplitude. On older firmware without RF blanking support, turn
 both switches off before starting.
 
 The demo measures each switch before assigning transmitters. With both
-switches enabled, the receivers disconnect about 100 ns before the transmitters
+switches enabled, the receivers disconnect about 150 ns before the transmitters
 connect. The transmitters disconnect at the end of the chirp, and the receivers
 reconnect about 150 ns later. Changing the pulse width, period or sample rate
 repeats the timing measurement.
@@ -71,7 +71,7 @@ repeats the timing measurement.
 the gain check. With a 256-sample period, switching for the next pulse can
 look like a distant echo. **Auto** ends the listening window before that
 transition. With both switches enabled at 40 MSa/s, this excludes the last
-30 samples (about 112 m of range). A 512- or 1024-sample period puts the
+38 samples (about 142 m of range). A 512- or 1024-sample period puts the
 transition in the gap and preserves the full capture.
 
 A manual discard count skips only the beginning of each capture. Set it

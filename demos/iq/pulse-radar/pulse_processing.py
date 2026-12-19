@@ -11,8 +11,8 @@ from espargos.iq.tx.waveforms import IQSamples, LFM
 from demos.iq.radar.processing import COUNTER_MODULUS, DOPPLER_OVERSAMPLING, RATE, SAMPLES, RadarProcessor, Sampling
 
 # Half-power edges relative to the chirp. Isolate RX before connecting TX.
-RX_LEAD_NS = 450
-TX_LEAD_NS = 350
+RX_LEAD_NS = 650
+TX_LEAD_NS = 500
 RX_RECOVERY_NS = 150
 
 
