@@ -99,6 +99,7 @@ radar = SimpleNamespace(
     provider=Mock(), workerState=Mock(), workerError=Mock(), logger=Mock(),
     stopping=threading.Event(), commands=queue.Queue(),
 )
+radar._needs_calibration = lambda cfg: main.MIMORadar._needs_calibration(radar, cfg)
 radar._apply_radar_settings = lambda cfg: main.MIMORadar._apply_radar_settings(radar, cfg)
 radar._apply_radar_settings(radar._settings)
 opened = []

@@ -22,7 +22,7 @@ def test_scoped_reference_restores_board_and_master(fail, other_role, initially_
     master.api = LegacyControllerResources(master.control)
     master.control.get_json.return_value = {"mode": "wifi"}
     master.wifi_rx.get_config.return_value = {"calib-source": 1}
-    selected = dict(antid=3, rf_freq_hz=2437000000, gain_mode="auto", rx_gain=54)
+    selected = dict(antid=3, rf_freq_hz=2437000000, gain_mode="auto", rx_gain=54, blanking=dict(blank_ns=400, active_ns=600, offset_ns=0))
     modes = ["wifi"] * 8
     modes[0] = other_role
     modes[3] = "iq_rx"
@@ -48,6 +48,7 @@ def test_scoped_reference_restores_board_and_master(fail, other_role, initially_
         with reference_session(pool, scope=scope) as (center, rate):
             assert (center, rate) == (2437000000, 40e6)
             assert pool._calibrating
+            array.iq.set_config.assert_any_call({"receivers": [{"antid": 3, "blanking": None}]})
             assert tx["sensors"][0]["applied_amplitude"] == 0
             if fail:
                 raise TimeoutError("reference disconnected")

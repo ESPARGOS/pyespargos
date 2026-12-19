@@ -108,6 +108,9 @@ frequency lock even when the reference signal is strong. If several attempts
 fail at the same sensor, try a center frequency closer to the 2.4 GHz WiFi
 band. See :doc:`iq-reception` for capture and trigger setup.
 
+To measure how long the RF switches take to isolate and reconnect,
+see :doc:`iq-blanking`. This measurement runs only when explicitly requested.
+
 Calibrate IQ transmitters
 -------------------------
 

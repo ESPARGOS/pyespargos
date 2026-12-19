@@ -425,7 +425,9 @@ class IQTransmitter:
                 raise ValueError("Scheduled updates require running TX with unchanged replay length")
             # Resizing restarts these sensors. Invalidate all affected corrections
             # together before the controller workers start changing modes.
-            self.owner._forget_calibration(Sensor(self.boards[i].host, a) for i, sensors in resize_groups for a in sensors)
+            # A different replay origin leaves physical switch delays unchanged.
+            affected = [Sensor(self.boards[i].host, a) for i, sensors in resize_groups for a in sensors]
+            self.owner.calibrations.update(lambda c: c.without(affected, keep_blanking=True))
 
         def apply_board(i, board):
             scene = {}

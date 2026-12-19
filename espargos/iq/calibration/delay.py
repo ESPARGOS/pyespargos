@@ -171,14 +171,25 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
 
         def prepare(bi):
             b = boards[bi]
-            _rpc(b, "iq/tx", {"muted": True, "steering": {"phase_deg": [0] * 8, "delay_samples": [0] * 8}})
+            settings = {"muted": True, "steering": {"phase_deg": [0] * 8, "delay_samples": [0] * 8}}
+            blanked = [a.index for a in probe_tx if a.host == b.host and tx_states[bi]["sensors"][a.index].get("blanking")]
+            if blanked:
+                settings["transmitters"] = [dict(antid=a, blanking=None) for a in blanked]
+            _rpc(b, "iq/tx", settings)
+            receivers = []
+            for a in rx:
+                if a.host == b.host:
+                    receiver = dict(antid=a.index, rx_gain=24, gain_mode="manual")
+                    if configs[bi]["receivers"][a.index].get("blanking"):
+                        receiver["blanking"] = None
+                    receivers.append(receiver)
             decimation = 1 if any(a.host == b.host for a in rx) else configs[bi]["adc_decimation"]
             iq_control.set_config(
                 b,
                 {
                     "adc_decimation": decimation,
                     "rf_switch": routes[path],
-                    "receivers": [{"antid": a.index, "rx_gain": 24, "gain_mode": "manual"} for a in rx if a.host == b.host],
+                    "receivers": receivers,
                     # Bursts of up to four chunks fit the uplink at twice the capture rate.
                     "trigger": {"mode": "interval", "interval_chunks": 4096 if burst_chunks <= 4 else 8192, "burst_chunks": burst_chunks},
                 },
@@ -333,6 +344,8 @@ def measure(owner, sensors, path, reference_delays_s, timeout, *, method="per_tx
             for length, antennas in lengths.items():
                 attempt(_waveform, b, {"type": "restore", "samples": length, "antennas": sorted(antennas)}, timeout, wait=capture.wait)
             keys = ("antid", "output", "amplitude", "rf_gain")
+            if "blanking" in tx_states[bi]["sensors"][0]:
+                keys += ("blanking",)
             attempt(_rpc, b, "iq/tx", {"steering": tx_states[bi]["steering"], "transmitters": [{k: s[k] for k in keys} for s in tx_states[bi]["sensors"]]})
             attempt(iq_control.set_config, b, {k: configs[bi][k] for k in ("rf_switch", "receivers", "trigger", "adc_decimation")})
 

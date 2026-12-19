@@ -25,16 +25,47 @@ Choose **Radar → Azimuth** to sweep both beams from −60° to +60°. For a 2.
 
 The line marks the last direction measured. Both plots retain the most recent measurement for each direction. The left plot shows the strongest response across the sweep at each range and velocity. Point at an echo in either plot to see its range, angle, velocity and level above the estimated noise. Increase **Windows per angle** for weaker echoes or choose a larger step for a faster pass. Narrow **Scan sector** to ±20° or ±40° to spend more time on directions near boresight. For example, add `-o app.sweep_limit=20` to scan just five directions at 10° intervals.
 
-* The default is 40 MSa/s with a 112 m blind range. Choose **Radar → RX sample rate** for 80, 40, 20 or 10 MSa/s. By default each pulse repeats every 512 received samples. The sensor averages the first 256 and skips the next 256.
-* **Radar → RX analog filter** can reduce interference before the ADC. Start with 20 MHz at 40 MSa/s (`-o app.rx_bandwidth=20`) or 13 MHz at 20 MSa/s. A narrow filter can attenuate the edges of the chirp and lengthen the receiver's recovery time. Increase blanking if the pulse still spills into the listening interval. Changing the filter recalibrates the array. The default is **Wide open**.
+* The default is 40 MSa/s with a 120 m blind range. Choose **Radar → RX sample rate** for 80, 40, 20 or 10 MSa/s. By default each pulse repeats every 512 received samples. The sensor averages the first 256 and skips the next 256.
+* The chirp sweeps the full RX sampling band. At 40 MSa/s it sweeps from −20 to +20 MHz relative to the carrier. At 80 MSa/s it sweeps from −40 to +40 MHz. The pulse taper and analog filters reduce the energy near the edges.
+* **Radar → RX analog filter** defaults to **Wide open** at every sample rate. A narrower filter can reduce interference before the ADC, but it can also attenuate part of the chirp and lengthen receiver recovery. Changing the filter recalibrates the array.
 * **Radar → Pulse period** selects 256, 512 or 1024 RX samples. With `-o app.pulse_period_chunks=4`, the receivers accumulate the first 256 samples and skip the remaining 768. This keeps echoes arriving in the gap out of the displayed range. Update both controller and sensor firmware before using longer periods.
 * **Automatic RX gain** starts at 50 and checks up to 64 unaveraged pulses per gain setting. It aims for 2 dB of headroom on the strongest receiver after blanking. The direct pulse can still clip during the blind interval. Gain is set before a sweep starts, so other directions or changes in the scene can still cause overload.
 * The live listening peak comes from averaged samples and can hide brief overloads. For manual gain, turn off **Automatic RX gain** and set **RX gain**.
 * The minimum of eight windows per angle gives 45.9 ms of integration and a 0.745 s sweep at 10° steps across ±60°. Use `-o app.sweep_integration_time=0.046` for this setting.
-* **Radar → TX pulse** adjusts the pulse from 1 to 24 receive samples. At 40 MSa/s, `-o app.pulse_samples=8` reduces the nominal blind range to 52.5 m. At the minimum setting of one receive sample, the nominal blind range is 26.2 m. Very short pulses carry less energy, offer little pulse compression and can spread beyond the chirp bandwidth.
-* Automatic blanking follows the pulse and adds six receive samples for recovery. Slide the blanking control fully left to restore **Auto** after setting a manual total.
-* The shaded area marks the blind range. **Radar → Blanking** sets its duration in received samples. Lower sample rates increase both the blind range and the displayed range limit.
-* Turn off **App → Zero-Doppler filter** to see stationary reflections, including clutter. You can also start with `-o app.zero_doppler_filter=false`. In either setting, the demo estimates and subtracts a repeating 200 ns interference pattern from each receiver after blanking. This reduces the bright vertical line that can otherwise obscure stationary echoes.
+* **Radar → TX pulse** adjusts the pulse from 1 to 24 receive samples. At 40 MSa/s, `-o app.pulse_samples=8` reduces the nominal blind range to 60.0 m. At the minimum setting of one receive sample, the nominal blind range is 33.7 m. Very short pulses carry less energy, offer little pulse compression and can spread beyond the chirp bandwidth.
+* The **Discard RX samples** control defaults to **Auto**. It skips the pulse and at least six recovery samples. With RX RF blanking enabled, recovery takes at least 200 ns (eight samples at 40 MSa/s). Slide the control fully left to restore **Auto**.
+* The shaded area marks the blind range. **Radar → Discard RX samples** sets its duration in received samples. Lower sample rates increase both the blind range and the displayed range limit.
+* Turn off **App → Zero-Doppler filter** to see stationary reflections, including clutter. You can also start with `-o app.zero_doppler_filter=false`. The demo estimates a repeating 200 ns interference pattern from the later part of each capture, where strong nearby echoes have less influence.
+* Stationary echoes use the full chirp bandwidth. For moving echoes, the demo can give less weight to frequencies with strong interference once it has at least 32 valid accumulation windows.
 * At boresight the demo integrates for two seconds by default. This helps reveal weak echoes at nearly constant radial velocity. When an object speeds up or slows down, a long integration can spread its echo across several velocities. Try `-o app.integration_time=1` in that case.
 
+To look for stationary reflections around 50 m, use a short pulse at 80 MSa/s. These settings give a nominal blind range of 47 m and display the first 300 m.
+
+```sh
+./demos/iq/pulse-radar/main.py -s 192.168.1.2 -o app.sample_rate=80 -o app.pulse_samples=9 -o app.range_maximum=300 -o app.zero_doppler_filter=false
+```
+
 See [IQ radar](../../../docs/iq-radar.rst) for gain settings, calibration and timing. For a wider field of view with orthogonal waveforms, see [MIMO radar](../mimo-radar).
+
+### RF blanking
+
+Both switches are on by default. **TX RF blanking** isolates the transmitters
+between pulses. **RX RF blanking** isolates the receivers during the pulse.
+The demo uses TX gains A = 6 and B = 5 with a peak amplitude of 0.09.
+At these gains, the transmitters can raise the receiver noise floor even
+between pulses. TX blanking isolates this noise from the antennas.
+
+Turn either off with `-o app.tx_blanking=false` or `-o app.rx_blanking=false`.
+Turning off blanking leaves the gains unchanged. If you run without TX
+blanking, start with lower RF gains and check the noise floor before
+increasing amplitude. On older firmware without RF blanking support, turn
+both switches off before starting.
+
+The demo measures switch timing before assigning
+transmitters. Changing the pulse width, period or sample rate repeats the
+measurement when blanking is enabled.
+
+**Discard RX samples** controls which samples enter pulse compression.
+It does not operate the RF switches. Leave automatic gain enabled while
+checking a new setup. The RF switches have finite isolation and the
+receiver can still overload.

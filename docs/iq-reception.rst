@@ -155,6 +155,8 @@ independently tuned broadband references or four pilot tones.
 A gain edit retains calibration. The physical phase response can still change
 with gain, so calibrate at the intended operating gains for phase measurements.
 
+See :doc:`iq-blanking` to disconnect the RF input periodically while sampling continues.
+
 The trigger modes
 -----------------
 

@@ -115,7 +115,7 @@ class SensorSelection:
         ``sample_rate_hz``, ``rx_gain``, ``gain_mode``, ``bandwidth_hz`` and
         ``feed`` (``"antenna_r"``, ``"antenna_l"``, ``"reference"``,
         ``"isolated"``, for receivers also ``"random"``). ``None`` leaves a
-        setting unchanged. See :doc:`/modes` for the settings of each mode.
+        setting unchanged except for ``blanking=None``, which disables RF blanking. See :doc:`/modes` for the settings of each mode.
 
         Everything is validated on every board before the first write.
         Calibration that the change invalidates is forgotten. Calibration that
@@ -317,9 +317,12 @@ class SensorSelection:
                         error.add_note("Clock group: " + ", ".join(group.hosts))
                         for measured in progress:
                             result = result.merge(measured)
-                        if not result.groups or isinstance(error, CalibrationError) and error.partial is not None:
+                        if isinstance(error, CalibrationError) and error.partial is not None:
                             raise
-                        done = {c.state.sensor for g in result.groups for c in g.corrections}
+                        done = {sensor for g in result.groups for sensor in g.sensors}
+                        done.update(b.sensor for b in result.blanking)
+                        if not done:
+                            raise
                         failed = tuple(a for a in self.sensors if a not in done)
                         message = f"Calibration failed for {len(failed)} of {len(self.sensors)} sensors: {error}" if failed else f"Calibration is incomplete: {error}"
                         raise CalibrationError(message, partial=result, failed=failed) from error
@@ -606,7 +609,7 @@ class Pool(SensorSelection):
                 group = replace(group, corrections=tuple(corrections), details={**group.details, "installation_residual": True})
             groups.append(group)
         if isinstance(measured, Calibration):
-            return Calibration(tuple(groups), measured.diagnostics, measured.relations)
+            return replace(measured, groups=tuple(groups))
         return groups[0]
 
     def _forget_calibration(self, sensors, *, mode=None):

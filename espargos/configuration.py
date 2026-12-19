@@ -207,7 +207,8 @@ def setting_differences(rows, settings=None):
 
 
 def configure(selection, mode=None, **options):
-    options = {k: v for k, v in options.items() if v is not None}
+    # An explicit null clears the RF blanking schedule.
+    options = {k: v for k, v in options.items() if v is not None or k == "blanking"}
     if "frequency_hz" in options and (not math.isfinite(options["frequency_hz"]) or options["frequency_hz"] <= 0):
         raise ValueError("frequency_hz must be positive and finite")
     for old in ("input", "output"):
@@ -217,6 +218,10 @@ def configure(selection, mode=None, **options):
         raise ValueError("Use tx_schedule= instead of schedule= for scheduled WiFi transmission")
     if "feed" in options and options["feed"] not in FEEDS:
         raise ValueError(f"feed must be one of {tuple(FEEDS)}")
+    schedules = options.get("blanking")
+    if isinstance(schedules, dict) and any(isinstance(key, Sensor) for key in schedules):
+        if schedules.keys() != set(selection.sensors):
+            raise ValueError("Provide one blanking schedule or None for each selected sensor")
     target = _mode(mode) if mode is not None else None
     owner = selection._pool
     with owner._lock:

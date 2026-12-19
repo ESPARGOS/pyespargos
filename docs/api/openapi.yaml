@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ESPARGOS Controller REST API
-  version: '6.3'
+  version: '6.5'
   description: Control and inspect one ESPARGOS array over HTTP.
 servers:
 - url: http://{controller}
@@ -2079,6 +2079,19 @@ components:
           description: When the controller sends reference packets. 0 Never, 1 When a sensor selects Ref, 2 Always, 3 Manual. With Manual the output is controlled through reference/packets.
         reference_interval_ms: {type: integer}
         reference_power_dbm: {type: integer}
+    IqBlanking:
+      type: object
+      nullable: true
+      additionalProperties: false
+      description: >-
+        Periodic isolation of the selected RF path, including the reference. Send null to disable it. The two durations
+        total at most 1638375 ns and the offset must be less than that total.
+        Both intervals must span at least one timer count.
+      required: [blank_ns, active_ns]
+      properties:
+        blank_ns: {type: integer, minimum: 25, multipleOf: 25}
+        active_ns: {type: integer, minimum: 25, multipleOf: 25}
+        offset_ns: {type: integer, minimum: 0, multipleOf: 25, default: 0}
     IqRx:
       type: object
       properties:
@@ -2109,6 +2122,7 @@ components:
               rf_freq_hz: {type: integer}
               gain_mode: {type: string, enum: [auto, manual, expert]}
               rx_gain: {type: integer}
+              blanking: {$ref: '#/components/schemas/IqBlanking'}
               expert_gain_words:
                 type: array
                 items: {type: integer}
@@ -2162,6 +2176,7 @@ components:
               rf_freq_hz: {type: integer}
               gain_mode: {type: string, enum: [auto, manual, expert]}
               rx_gain: {type: integer}
+              blanking: {$ref: '#/components/schemas/IqBlanking'}
               expert_gain_words:
                 type: array
                 items: {type: integer}
@@ -2345,6 +2360,7 @@ components:
               frequency_hz: {type: integer}
               sample_rate_hz: {type: integer}
               bandwidth_mhz: {type: integer}
+              blanking: {$ref: '#/components/schemas/IqBlanking'}
               rf_gain:
                 type: object
                 properties:
@@ -2491,6 +2507,7 @@ components:
               frequency_hz: {type: integer}
               bandwidth_mhz: {type: integer}
               output: {type: string, enum: [left, right, reference, isolation]}
+              blanking: {$ref: '#/components/schemas/IqBlanking'}
               rf_gain:
                 type: object
                 properties:

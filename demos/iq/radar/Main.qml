@@ -305,17 +305,39 @@ Common.ESPARGOSApplication {
                 Component.onCompleted: if (backend.pulse) settings.register(this)
                 onActivated: settings.onControlChanged(this)
             }
-            Label { visible: backend.pulse; text: "Blanking (samples)" }
+            Label { visible: backend.pulse; text: "TX RF blanking" }
+            Switch {
+                objectName: "tx_blankingSwitch"
+                visible: backend.pulse
+                enabled: !backend.busy
+                Accessible.name: "TX RF blanking"
+                property string configKey: "tx_blanking"
+                property string configProp: "checked"
+                Component.onCompleted: if (backend.pulse) settings.register(this)
+                onToggled: settings.onControlChanged(this)
+            }
+            Label { visible: backend.pulse; text: "RX RF blanking" }
+            Switch {
+                objectName: "rx_blankingSwitch"
+                visible: backend.pulse
+                enabled: !backend.busy
+                Accessible.name: "RX RF blanking"
+                property string configKey: "rx_blanking"
+                property string configProp: "checked"
+                Component.onCompleted: if (backend.pulse) settings.register(this)
+                onToggled: settings.onControlChanged(this)
+            }
+            Label { visible: backend.pulse; text: "Discard RX samples" }
             Common.GainSlider {
                 objectName: "blank_samplesInput"
                 Layout.fillWidth: true
                 visible: backend.pulse
                 enabled: !backend.busy
-                title: "Blanking (samples)"
+                title: "Discard RX samples"
                 from: -1
                 valueText: value < 0 ? "Auto" : Math.round(value).toString()
                 valueWidthSample: "Auto"
-                toolTipText: "Auto blanks the pulse plus six RX samples. Slide fully left to select Auto."
+                toolTipText: "Auto discards the pulse and allows time for receiver recovery. Slide fully left to select Auto."
                 to: 231
                 stepSize: 1
                 property string configKey: "blank_samples"

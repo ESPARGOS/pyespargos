@@ -183,6 +183,8 @@ def _reference_session(pool, center_hz=None, rx_gain=None, scope=None, keep_blue
                 muted_by_session.append(board)
             _wait(board, lambda state: all(not x["enabled"] or abs(x["applied_amplitude"]) < 1e-8 for x in state["sensors"]), 3)
 
+            scope.suspend_blanking(bi, saved[bi])
+
         _map(silence, scope.active)
         iq_control.set_reference(pool.master_board)
         if keep_bluetooth_epoch:

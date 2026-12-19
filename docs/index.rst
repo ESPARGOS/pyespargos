@@ -63,6 +63,7 @@ their phases can be compared.
    iq-transmission
    iq-transmit-streaming
    iq-beam-steering
+   iq-blanking
    iq-radar
 
 .. toctree::

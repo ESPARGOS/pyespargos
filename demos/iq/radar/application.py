@@ -29,9 +29,12 @@ from espargos.iq import control as iq_control
 
 
 def _blank_samples(settings):
-    # Automatic blanking follows the chirp, with six samples for RX recovery.
     count = settings.get("blank_samples", 0)
-    return int(settings["pulse_samples"] + 6 if count == -1 else count)
+    if count != -1:
+        return int(count)
+    # Leave at least six samples for recovery, including RF reconnection.
+    recovery = max(6, math.ceil(0.20 * settings["sample_rate"])) if settings.get("rx_blanking") else 6
+    return int(settings["pulse_samples"]) + recovery
 
 
 class RadarImages(QtQuick.QQuickImageProvider):
@@ -339,7 +342,7 @@ class RadarApplication(ESPARGOSIQApplication):
         tx_samples = samples * self._sampling.sample_step
         if tx_samples < 3:
             return f"{tx_samples}-sample TX pulse"
-        return f"{tx_samples}-sample LFM pulse · {self._sampling.sweep_hz / 1e6:g} MHz sweep"
+        return f"{tx_samples}-sample LFM pulse · {self._sampling.rate / 1e6:g} MHz sweep"
 
     @QtCore.pyqtProperty(float, notify=stateChanged)
     def rangeMaximum(self):
@@ -397,6 +400,12 @@ class RadarApplication(ESPARGOSIQApplication):
             pulse_samples=int(self._settings.get("pulse_samples", PULSE_SAMPLES)),
             pulse_period_chunks=int(self._settings.get("pulse_period_chunks", 1)),
         )
+
+    def _prepare_blanking(self):
+        pass
+
+    def _needs_calibration(self, config):
+        return any(config[key] != self._settings[key] for key in self.RECALIBRATION_SETTINGS)
 
     def _open_radar(self):
         self._frequency = self._settings["frequency"] * 1e6
@@ -456,11 +465,14 @@ class RadarApplication(ESPARGOSIQApplication):
         self._receivers = self._pool.select(sensors=self._rx_antennas)
 
         self._transmitters = self._pool.select(sensors=self._tx_antennas)
+        self._prepare_blanking()
         self._transmitters.configure(
             mode="iq_tx",
             frequency_hz=self._frequency,
             sample_rate_hz=int(RATE),
-            rf_gain={"a": int(self._settings.get("tx_gain_a", 2)), "b": int(self._settings.get("tx_gain_b", 0))},
+            # Calibration restores these gains between measurements. Even
+            # muted replay powers the PA, so reserve pulse gain for playback.
+            rf_gain={"a": 0, "b": 0} if self.pulse else {"a": 2, "b": 0},
             bandwidth_hz=0,
             feed=("antenna_l", "antenna_r")[self._tx_feed],
         )
@@ -594,15 +606,23 @@ class RadarApplication(ESPARGOSIQApplication):
         except queue.Full:
             pass
 
+    def _apply_tx_gain(self, active):
+        gain = {"a": int(self._settings["tx_gain_a"]), "b": int(self._settings["tx_gain_b"])} if active else {"a": 0, "b": 0}
+        self._transmitters.configure(rf_gain=gain)
+
     def _set_running(self, running):
         self._capturing = False
         if running:
             self._use_calibration(self._pool.calibrations.snapshot)
             self._transmitters.start_transmission()
+            if self.pulse:
+                self._apply_tx_gain(True)
             self._check_transmitters()
             self._capture_boundary()
         else:
             self._transmitters.stop_transmission()
+            if self.pulse:
+                self._apply_tx_gain(False)
 
         self._clear_history()
         self._capturing = running
@@ -683,8 +703,8 @@ class RadarApplication(ESPARGOSIQApplication):
             if not running:
                 self._transmitters.stop_transmission()
             self._check_transmitters()
-        if changed & {"tx_gain_a", "tx_gain_b"}:
-            self._transmitters.configure(rf_gain={"a": int(config["tx_gain_a"]), "b": int(config["tx_gain_b"])})
+        if running and changed & {"tx_gain_a", "tx_gain_b"}:
+            self._apply_tx_gain(True)
         if changed & {"rx_gain", "automatic_gain"} and not config["automatic_gain"]:
             self._set_gain(config["rx_gain"])
         for direction in ("tx", "rx"):
@@ -721,6 +741,12 @@ class RadarApplication(ESPARGOSIQApplication):
             try:
                 if self._callback is not None:
                     self._callback.close()
+                    if self.pulse:
+                        # The next calibration switches these sensors back to RX.
+                        try:
+                            self._apply_tx_gain(False)
+                        except Exception as error:
+                            self.logger.warning("Could not lower RF gain before muting: %s", error)
             finally:
                 pool.close()
 
@@ -759,7 +785,7 @@ class RadarApplication(ESPARGOSIQApplication):
                     elif name in ("calibrate", "config"):
                         self.provider.clear()
                         running = self._capturing
-                        recalibrate = name == "calibrate" or any(value[key] != self._settings[key] for key in self.RECALIBRATION_SETTINGS)
+                        recalibrate = name == "calibrate" or self._needs_calibration(value)
                         if recalibrate:
                             self._close_radar()
                             if name == "config":

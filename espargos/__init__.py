@@ -16,7 +16,7 @@ from .board import (
 from .pool import Pool, Aperture, SensorSelection
 from .clock_group import ClockGroup
 from .array_geometry import AperturePose, ArrayGeometry, AntennaOrientation
-from .calibration import Sensor, CalibrationState, SensorCorrection, CalibrationGroup, Relation, Calibration, CalibrationError, CalibrationStore, CalibrationProcedure, fit_phase_delay
+from .calibration import BlankingCalibration, Sensor, CalibrationState, SensorCorrection, CalibrationGroup, Relation, Calibration, CalibrationError, CalibrationStore, CalibrationProcedure, fit_phase_delay
 from .delivery.assembler import ClusterAssembler
 from .sensor_calibration import ClockReferenceScope, SensorCalibration
 from .configuration import ConfigurationContext, ConfigurationUpdate
@@ -89,7 +89,7 @@ from .iq.mode import IQRxMode, IQTxMode
 from .wifi.mode import WiFiMode
 from .wifi.iq.mode import WiFiIQMode
 from .ble.mode import BLEMode
-from .iq.calibration_procedures import IQReference, IQMonitor, IQReciprocity, IQTxRxLink
+from .iq.calibration_procedures import IQBlanking, IQReference, IQMonitor, IQReciprocity, IQTxRxLink
 from .wifi.calibration_procedures import WiFiReference, WiFiTxRxLink
 from .wifi.iq.calibration_procedures import WiFiIQReference
 from .ble.calibration_procedures import BLEReference
@@ -144,6 +144,8 @@ __all__ = [
     "CalibrationStore",
     "CalibrationError",
     "CalibrationProcedure",
+    "IQBlanking",
+    "BlankingCalibration",
     "IQReference",
     "IQMonitor",
     "IQReciprocity",

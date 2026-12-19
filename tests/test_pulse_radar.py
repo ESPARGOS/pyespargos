@@ -2,7 +2,7 @@
 
 import importlib
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 import numpy as np
 from demos.iq.radar import processing as radar
 
@@ -12,6 +12,44 @@ SINGLE_BOARD = np.array([(x, y) for y in (-0.03, 0.03) for x in (-0.09, -0.03, 0
 
 
 class PulseRadarTests(unittest.TestCase):
+    def test_pulse_gain_applied_after_calibration_and_released_on_pause(self):
+        app = importlib.import_module("demos.iq.pulse-radar.main").RadarApplication
+        radar = Mock(pulse=True, _settings=dict(tx_gain_a=6, tx_gain_b=5, automatic_gain=False))
+        radar._apply_tx_gain = lambda active: app._apply_tx_gain(radar, active)
+        app._set_running(radar, True)
+        app._set_running(radar, False)
+        radar.assert_has_calls(
+            [
+                call._use_calibration(radar._pool.calibrations.snapshot),
+                call._transmitters.start_transmission(),
+                call._transmitters.configure(rf_gain={"a": 6, "b": 5}),
+            ]
+        )
+        radar._transmitters.assert_has_calls([call.stop_transmission(), call.configure(rf_gain={"a": 0, "b": 0})])
+
+    def test_complementary_blanking_timing(self):
+        from espargos import Sensor
+
+        app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
+        tx, rx = Sensor("panel", 4), Sensor("panel", 0)
+        radar = Mock(_settings=app.DEFAULT_CONFIG, _tx_antennas=[tx])
+        radar._pool.boards = [Mock(api_version=(6, 5))]
+        radar._sampling.rate = 40e6
+        radar._processor.tx_samples = 1024
+        radar._transmitters.sensors = [tx]
+        radar._receivers.sensors = [rx]
+        app._prepare_blanking(radar)
+        radar._pool.calibrate.assert_called_once()
+        procedure = radar._pool.calibrate.call_args.args[0]
+        assert procedure._durations(tx) == (11700, 1100)
+        assert procedure._durations(rx) == (1100, 11700)
+        app._apply_blanking(radar, 0)
+        offsets = [call.kwargs["offset_ns"] for call in radar._timings.blanking_timing.return_value.schedule.call_args_list]
+        radar._pool.configure.assert_called_once()
+        assert set(radar._pool.configure.call_args.kwargs["blanking"]) == {rx, tx}
+        assert offsets == [600, -350]
+        assert offsets[1] + procedure.blank_ns == 750
+
     def test_gain_check_rejects_stale_frames_and_stops_on_overload(self):
         app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
         radar = Mock(SATURATION_DBFS=app.SATURATION_DBFS, _index=slice(None), _epochs=[1], _generations=[2])
@@ -44,6 +82,19 @@ class PulseRadarTests(unittest.TestCase):
             app._tune_gain(radar)
         radar._receivers.configure.assert_called_with(trigger=radar._accumulation_trigger)
         self.assertFalse(radar._capturing)
+
+    def test_chirp_sweeps_the_full_rx_band(self):
+        for rate in radar.PULSE_RATES:
+            with self.subTest(rate=rate):
+                p = PulseProcessor(SINGLE_BOARD, sample_rate=rate, history=8)
+                length = p.pulse_samples * p.sampling.sample_step
+                chirp = p.waveforms[0].synthesize(samples=p.tx_samples)[:length]
+                # Phase differences measure frequency halfway between samples.
+                hz = np.angle(chirp[1:] * chirp[:-1].conj()) * radar.RATE / (2 * np.pi)
+                t = (np.arange(length - 1) + 0.5) / length
+                reliable = (abs(chirp[1:]) > 0.25) & (abs(chirp[:-1]) > 0.25)
+                edges = np.polyval(np.polyfit(t[reliable], hz[reliable], 1), [0, 1])
+                np.testing.assert_allclose(edges, [-rate / 2, rate / 2], rtol=0.01)
 
     def test_gaps_extend_replay_without_stretching_the_sweep(self):
         for rate in radar.PULSE_RATES:
@@ -259,6 +310,39 @@ class PulseRadarTests(unittest.TestCase):
                 self.assertEqual((r, p.velocities[d]), (146, 0))
                 self.assertAlmostEqual(np.sqrt(rd[r, d]), 0.001, delta=1e-5)
 
+    def test_strong_stationary_echo_does_not_spread_across_range(self):
+        p = PulseProcessor(SINGLE_BOARD, sample_rate=80e6, pulse_samples=9, blank_samples=25, history=32, pulse_period_chunks=2)
+        chirp = p.waveforms[0].synthesize(samples=p.tx_samples)[:256]
+        iq = np.roll(chirp, 28) + 0.001 * np.roll(chirp, 83)
+        channels = p.channels(np.tile(iq, (4, 1)), 1)
+        for i in range(p.history):
+            p.push(channels, i * p.interval_chunks)
+        weights = np.ones(p.masks[0].sum())
+        weights[12:22] = 0.1
+        with unittest.mock.patch.object(p, "_range_weights", return_value=weights):
+            rd, _ = p._window_maps(*p.capture_window(zero_doppler_filter=False))
+        stationary = np.sqrt(rd[:, p.doppler_bins // 2])
+        self.assertAlmostEqual(stationary[83], 0.001, delta=1e-5)
+        self.assertLess(stationary[100:220].max(), 1e-5)
+
+    def test_weak_echo_with_narrowband_interference(self):
+        p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, history=128, blank_samples=32, pulse_period_chunks=2)
+        rng = np.random.default_rng(42)
+        chirp = p.waveforms[0].synthesize(samples=p.tx_samples)[::2]
+        echo = np.roll(chirp, 135)[:256]
+        interference = np.exp(2j * np.pi * 41 * np.arange(256) / 256)
+        for i in range(p.history):
+            iq = np.exp(2j * np.pi * 12 * p.dt * i) * echo
+            iq += 4 * (rng.normal() + 1j * rng.normal()) * interference
+            iq += rng.normal(size=256) + 1j * rng.normal(size=256)
+            p.push(p.channels(np.tile(iq, (4, 1)), 1), i * p.interval_chunks)
+        filtered = p.display_maps(p.maps())[0]
+        with unittest.mock.patch.object(p, "_range_weights", return_value=1):
+            plain = p.display_maps(p.maps())[0]
+        r, d = np.unravel_index(filtered.argmax(), filtered.shape)
+        self.assertEqual(r, 135)
+        self.assertGreater(filtered[r, d], plain[r, d] + 6)
+
     def test_moving_echo_sidelobes_stay_below_minus_20_db(self):
         for history in (35, 174):
             with self.subTest(history=history):
@@ -367,9 +451,9 @@ try:
     app._state("Receiving", True, False)
     drain()
     assert app.sampleRateValues == [80, 40, 20, 10]
-    assert root.findChild(QtCore.QObject, "rxBandwidthInput").property("currentText") == "20 MHz"
+    assert root.findChild(QtCore.QObject, "rxBandwidthInput").property("currentText") == "Wide open"
     assert root.findChild(QtCore.QObject, "pulsePeriodInput").property("currentIndex") == 1
-    assert abs(app.blindRange - 112.42) < .02
+    assert abs(app.blindRange - 119.92) < .02
     switch = root.findChild(QtCore.QObject, "zeroDopplerFilter")
     assert not switch.property("checked")
     assert "Stationary echoes included" in root.findChild(QtCore.QObject, "echoReadout").property("text")
@@ -378,12 +462,24 @@ try:
     assert app._requested_settings["zero_doppler_filter"]
     assert "Moving echoes only" in root.findChild(QtCore.QObject, "echoReadout").property("text")
     assert app.commands.empty()
+    for enabled in (False, True):
+        for key in ("tx_blanking", "rx_blanking"):
+            toggle = root.findChild(QtCore.QObject, key + "Switch")
+            assert toggle.property("checked") != enabled
+            QtCore.QMetaObject.invokeMethod(toggle, "click")
+            drain()
+            name, cfg = app.commands.get_nowait()
+            assert name == "config" and cfg[key] == enabled
+            assert app._needs_calibration(cfg)
+            app._apply_radar_settings(cfg)
+            assert app._needs_calibration(dict(cfg, pulse_samples=12)) == (cfg["tx_blanking"] or cfg["rx_blanking"])
+            app._state("Receiving", True, False)
     selector = root.findChild(QtCore.QObject, "sampleRateSelector")
     selector.setProperty("currentIndex", 2)
     QtCore.QMetaObject.invokeMethod(selector, "activated", QtCore.Q_ARG(int, 2))
     drain()
     name, cfg = app.commands.get_nowait()
-    assert name == "config" and cfg["sample_rate"] == 20 and cfg["rx_bandwidth"] == 20
+    assert name == "config" and cfg["sample_rate"] == 20 and cfg["rx_bandwidth"] == 0
     app._apply_radar_settings(cfg)
     assert abs(app.blindRange - 224.84) < .02
     app._state("Receiving", True, False)
@@ -439,7 +535,7 @@ finally:
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 """
     result = subprocess.run(
-        [sys.executable, "-c", script, "-s", "192.168.1.2", "-o", "app.sample_rate=40", "-o", "app.rx_bandwidth=20", "-o", "app.zero_doppler_filter=false"],
+        [sys.executable, "-c", script, "-s", "192.168.1.2", "-o", "app.zero_doppler_filter=false"],
         cwd=Path(__file__).resolve().parents[1] / "demos/iq/pulse-radar",
         env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": ""},
         capture_output=True,

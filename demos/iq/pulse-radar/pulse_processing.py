@@ -40,7 +40,7 @@ class PulseProcessor(RadarProcessor):
         # Keep pulse duty cycle and recovery time in RX samples constant.
         # The transmitter always replays at 80 MSa/s for kit calibration.
         length = self.pulse_samples * self.sampling.sample_step
-        edge = self.sampling.sweep_hz / 2
+        edge = self.sampling.rate / 2
         chirp = LFM(-edge, edge, duration_s=length / RATE).synthesize(samples=self.tx_samples)
         # Smooth both edges to reduce out-of-band energy.
         chirp[:length] *= tukey(length + 2, 0.5)[1:-1]
@@ -53,8 +53,10 @@ class PulseProcessor(RadarProcessor):
         # A modest taper keeps the peak narrow for short sweep dwells.
         self.slow_window = np.kaiser(self.history, 3.0)
         self.doppler_phases = np.exp(-2j * np.pi * np.arange(self.doppler_bins) / self.doppler_bins).astype(np.complex64)
-        self.masks = (abs(self.offsets[None]) <= 0.75 * self.sampling.sweep_hz) & (self.offsets[None] != 0)
-        pilot = self.pilots[0] * self.masks[0]
+        # DC is already removed in the time domain. Notching a single bin
+        # here spreads a strong short echo over the entire range profile.
+        self.masks = np.ones_like(self.pilots, dtype=bool)
+        pilot = self.pilots[0]
         self.matched = pilot.conj() / np.vdot(pilot, pilot).real
 
     _mask_response = None
@@ -81,6 +83,14 @@ class PulseProcessor(RadarProcessor):
             # the interference, even when the listening interval wraps.
             period = round(self.sample_rate / 5e6)
             cycles = self._lengths.min() // period
+            # Early echoes and switch recovery bias the interference
+            # estimate and repeat at every 200 ns if subtracted. Estimate
+            # it from the later two thirds, retaining enough complete
+            # cycles for the median to reject a full pulse.
+            minimum = 2 * (self.pulse_samples + period) // period + 1
+            skip = min(cycles // 3, max(0, cycles - minimum))
+            start = start + skip * period
+            cycles -= skip
             first = start + (np.arange(period) - start) % period
             self._pattern_indices = (first[:, None, :] + np.arange(cycles)[:, None] * period) % SAMPLES
             self._mask_response = correction
@@ -142,20 +152,53 @@ class PulseProcessor(RadarProcessor):
         rows[full] = np.minimum(rows[full], 2 * floor)
         return np.maximum(rows, floor)[:, None]
 
+    def _range_weights(self, valid, tones):
+        """Reduce the contribution of frequencies dominated by interference."""
+        # Aim for 16 independent pairs. With gaps, also require at least
+        # 16 actual adjacent differences before estimating noise power.
+        min_pairs = 16
+        if valid.sum() < 2 * min_pairs:
+            return 1
+        beam = tones.mean(axis=0) if tones.ndim == 3 else tones
+        # Differences cancel stationary echoes. Ignore gaps and undo the
+        # matched filter's spectral shape before comparing noise power.
+        changes = np.diff(beam, axis=0)[valid[1:] & valid[:-1]]
+        if len(changes) < min_pairs:
+            return 1
+        pilot = abs(self.matched[self.masks[0]]) ** 2
+        power = np.mean(abs(changes) ** 2, axis=0)
+        # Bound division near spectral nulls, 60 dB below peak pilot power.
+        noise = power / np.maximum(pilot, pilot.max() * 1e-6)
+        # The lower quartile stays representative when interference
+        # occupies much of one side of the chirp.
+        floor = np.percentile(noise, 25)
+        if floor <= 0:
+            return 1
+        # Leave frequencies within 6 dB of the quieter part of the band
+        # alone. Weight the rest inversely to their noise power.
+        limit = 4 * floor
+        weights = limit / np.maximum(limit, noise)
+        # Keep the response to a delayed copy of the transmitted pulse at unity.
+        return (weights * (pilot.sum() / (pilot @ weights))).astype(np.float32)
+
     def _profiles(self, valid, tones, zero_doppler_filter):
         """Integrate one direction or a stack of individual receiver histories."""
         weight = self.slow_window * valid
         weight /= weight.sum()
         energy = np.ones(self.doppler_bins)
+        stationary = np.einsum("t,...tf->...f", weight, tones)
+        tones = (tones - stationary[..., None, :]).astype(np.complex64)
         if zero_doppler_filter:
-            stationary = np.einsum("t,...tf->...f", weight, tones)
-            tones = (tones - stationary[..., None, :]).astype(np.complex64)
             # Subtracting the mean also removes part of a slow echo. Normalize
             # each Doppler template by its remaining energy, otherwise its
             # peak moves away from zero. The DC template vanishes entirely.
             energy -= abs(fft.fft(weight, n=self.doppler_bins)) ** 2
             energy[0] = np.inf
-        profiles = tones @ self.range_matrices[0]
+        profiles = (tones * self._range_weights(valid, tones)) @ self.range_matrices[0]
+        if not zero_doppler_filter:
+            # Keep the full matched filter for stationary echoes. Adaptive
+            # spectral notches create range sidelobes around strong walls.
+            profiles += (stationary @ self.range_matrices[0])[..., None, :]
         profiles *= weight[:, None]
         return profiles, energy
 
