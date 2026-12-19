@@ -1,7 +1,7 @@
 """Scheduled WiFi transmission settings of one board, as functions taking the board first."""
 
 
-def set_config(board, config: dict):
+def set_config(board, config: dict) -> None:
     """Update the low-level per-sensor transmission schedule.
 
     Supported fields include ``active_by_antid``, ``start_by_antid``,

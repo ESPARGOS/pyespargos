@@ -128,7 +128,7 @@ class WiFiTransceiver(ClusterAssembler):
             self._derived_for = (version, states)
         return self._measured_times
 
-    def modes_changed(self, board_index, before, after):
+    def modes_changed(self, board_index, before, after) -> None:
         changed = [Sensor(self.boards[board_index].host, a) for a, (old, new) in enumerate(zip(before, after)) if old != new and "wifi" in (old, new)]
         if changed:
             self.invalidate_calibration(sensors=changed)
@@ -136,7 +136,7 @@ class WiFiTransceiver(ClusterAssembler):
     def _invalidate(self, sensors=None):
         self.invalidate_calibration(sensors=sensors)
 
-    def invalidate_calibration(self, *, sensors=None):
+    def invalidate_calibration(self, *, sensors=None) -> None:
         """Invalidate all WiFi corrections, or only the specified sensors."""
         if sensors is not None:
             sensors = set(sensors)
@@ -156,7 +156,7 @@ class WiFiTransceiver(ClusterAssembler):
         """Like :meth:`_calibration_for`, but a packet received by several groups is corrected group by group."""
         return cluster._packet_calibrations.per_reference(cluster) if cluster._packet_calibrations else None
 
-    def reference_id(self, cluster, *, calibration=None):
+    def reference_id(self, cluster, *, calibration=None) -> str | None:
         """The phase reference of this packet's correction, or None without a matching calibration.
 
         Packets with equal IDs can be combined coherently.
@@ -164,7 +164,7 @@ class WiFiTransceiver(ClusterAssembler):
         correction = self._calibration_for(cluster, calibration=getattr(calibration, "snapshot", calibration))
         return correction.group.reference_id if correction is not None else None
 
-    def apply_calibration(self, cluster, csi_format="lltf", *, calibration=None):
+    def apply_calibration(self, cluster, csi_format="lltf", *, calibration=None) -> np.ndarray:
         """Correct this packet on its subcarrier grid. Unmeasured sensors contain NaN."""
         formats = {"lltf": "lltf", "ht20": "ht20ltf", "ht40": "ht40ltf", "he20": "he20ltf"}
         if csi_format not in formats or not getattr(cluster, "has_" + formats[csi_format]):

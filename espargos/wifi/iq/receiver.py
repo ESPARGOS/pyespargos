@@ -211,11 +211,14 @@ class WiFiIQCluster(SensorCluster):
 
     @property
     def sensors(self):
-        """The :class:`Sensor <espargos.calibration.Sensor>` identities that reported."""
+        """The :class:`Sensor <espargos.calibration.Sensor>` identities that reported.
+
+        :rtype: tuple[espargos.calibration.Sensor, ...]
+        """
         return tuple(self.states)
 
     @property
-    def states(self):
+    def states(self) -> dict:
         """Calibration state of each reporting sensor: ``{Sensor: CalibrationState}``."""
         frame, result = self.frame, {}
         for b, (clock_epoch, generation, _, _) in sorted(self._contexts.items()):
@@ -227,14 +230,14 @@ class WiFiIQCluster(SensorCluster):
                     result[state.sensor] = state
         return result
 
-    def snapshot(self, mask, expected):
+    def snapshot(self, mask, expected) -> "WiFiIQCluster":
         view = super().snapshot(mask, expected)
         if mask is not None:
             view._packets = {pos: p for pos, p in view._packets.items() if mask[pos]}
             view._spatial = view._refined = None
         return view
 
-    def add_message(self, board_index, message):
+    def add_message(self, board_index, message) -> bool:
         pos = self.get_sensor_position(board_index, message.sensor_index)
         p = message.payload
         if not self.source_mac and p.source_mac and p.crc_valid:
@@ -295,7 +298,7 @@ class WiFiIQCluster(SensorCluster):
         return True
 
     @property
-    def sensor_timestamps(self):
+    def sensor_timestamps(self) -> np.ndarray:
         """Sensor-local hardware RX times in seconds, NaN where the modem did not report.
 
         For the approximate timing of the IQ training window, including
@@ -307,7 +310,7 @@ class WiFiIQCluster(SensorCluster):
         return times
 
     @property
-    def clock_offsets(self):
+    def clock_offsets(self) -> np.ndarray | None:
         """Offsets in seconds to subtract from sensor_timestamps for a common clock."""
         if self.calibration is None:
             return None
@@ -322,12 +325,15 @@ class WiFiIQCluster(SensorCluster):
         return offsets
 
     @property
-    def iq_packets(self):
+    def iq_packets(self) -> tuple[WiFiIQPacket, ...]:
         return tuple(self._packets.values())
 
     @property
     def spatial_csi(self):
-        """Per-stream HT or HE channel, with the pool's board, row and column axes."""
+        """Per-stream HT or HE channel, or None without usable spatial training.
+
+        :rtype: espargos.wifi.iq.spatial.SpatialCSI | None
+        """
         if self._spatial is not None:
             return self._spatial
         from .spatial import measure
@@ -358,14 +364,17 @@ class WiFiIQCluster(SensorCluster):
             self._spatial = replace(first, coefficients=channels, rx_gain=gains)
         return self._spatial
 
-    def deserialize_csi_dsss(self):
+    def deserialize_csi_dsss(self) -> np.ndarray:
+        """Return the DSSS channel coefficients in board, row, column and frequency order."""
         return self._channel * _WINDOW_ROTATION[self.window_shifts % 64, 9:-9]
 
     @property
-    def lltf(self):
+    def lltf(self) -> LLTFMeasurement:
+        """Legacy training measurement with the mask of usable antennas."""
         return LLTFMeasurement(self, self.completion & self.has_lltf & np.isfinite(self._channel).any(axis=-1))
 
-    def deserialize_csi_lltf(self):
+    def deserialize_csi_lltf(self) -> np.ndarray:
+        """Return the legacy training coefficients in board, row, column and subcarrier order."""
         if self.estimator != "training" and self._packets and self._refined is None:
             self._refined = estimator.refine_channels(self._packets, self.estimator, self._channel)
         channels = self._channel if self._refined is None else self._refined
@@ -472,7 +481,13 @@ class WiFiIQReceiver(ClusterAssembler):
     }
 
     def apply_calibration(self, cluster, csi_format=None, *, calibration=None):
-        """Correct the common training field, or request the spatial channels explicitly."""
+        """Return a calibrated channel array for LLTF or DSSS.
+
+        With ``csi_format="spatial"``, the result is a
+        :class:`~espargos.wifi.iq.spatial.SpatialCSI` with one channel per stream.
+
+        :rtype: numpy.ndarray | espargos.wifi.iq.spatial.SpatialCSI
+        """
         from espargos.calibration import CalibrationError
 
         correction = self._calibration_for(cluster, calibration)
@@ -500,7 +515,7 @@ class WiFiIQReceiver(ClusterAssembler):
             cached = self._models[id(group)] = _PhaseCorrection(group, self._hosts, self.board_revisions)
         return cached.for_cluster(cluster)
 
-    def reference_id(self, cluster, *, calibration=None):
+    def reference_id(self, cluster, *, calibration=None) -> str | None:
         """The phase reference of this packet's correction, or None without a matching calibration.
 
         Packets with equal IDs can be combined coherently.
@@ -817,7 +832,7 @@ class WiFiIQReceiver(ClusterAssembler):
             if hosts is None or board.host in hosts:
                 self._invalidate_board(b)
 
-    def modes_changed(self, board_index, before, after):
+    def modes_changed(self, board_index, before, after) -> None:
         if any(a != b and "wifi_iq" in (a, b) for a, b in zip(before, after)):
             self._invalidate_board(board_index)
 

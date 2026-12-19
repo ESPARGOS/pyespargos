@@ -7,6 +7,8 @@ def apply_calibration(capture, calibration=None, csi_format="lltf"):
     ``calibration`` is a :class:`Calibration <espargos.calibration.Calibration>`
     (for example loaded from a file). It defaults to the one that was active
     when the packet was received. Sensors without a correction contain NaN.
+
+    :rtype: numpy.ndarray
     """
     from types import SimpleNamespace
     from espargos.calibration import CalibrationError

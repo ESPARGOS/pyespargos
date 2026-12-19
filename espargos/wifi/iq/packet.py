@@ -80,7 +80,7 @@ class WiFiIQPacket:
             self._gain_trace = data[header - 16 : header]
         self.raw = unpack_words(data, header, packed)
 
-    def get_hardware_rx_timestamp_ns(self):
+    def get_hardware_rx_timestamp_ns(self) -> float:
         """Sensor-local timestamp in ns, with the same origin as native WiFi CSI.
 
         The modem latches RX start in 80 MHz ticks. A shared capture without
@@ -92,7 +92,7 @@ class WiFiIQPacket:
     _offset = 0
 
     @property
-    def primary(self):
+    def primary(self) -> "WiFiIQPacket":
         """The primary 20 MHz channel. For bonded channels, wide retains the original capture."""
         if self.sample_rate == 20_000_000:
             return self
@@ -124,7 +124,7 @@ class WiFiIQPacket:
         return p
 
     @cached_property
-    def samples(self):
+    def samples(self) -> np.ndarray:
         """Complex baseband samples in ADC counts, with the WiFi tap's Q polarity corrected."""
         return complex_samples(self.raw, conjugate=True)
 
@@ -160,7 +160,7 @@ class WiFiIQPacket:
         gains = set(self._gain_trace[start // size : (end - 1) // size + 1])
         return gains.pop() if len(gains) == 1 and max(gains) < 77 else None
 
-    def valid_samples(self, start, end):
+    def valid_samples(self, start, end) -> np.ndarray | None:
         """Return an intact interval of unsaturated ADC samples, if available."""
         if start < 0 or end > self.raw.size or end <= start:
             return None
@@ -202,7 +202,10 @@ class WiFiIQPacket:
 
     @cached_property
     def spatial_csi(self):
-        """HT/HE training channels at this antenna, indexed by space-time stream and tone."""
+        """HT/HE channels by space-time stream and tone, or None without usable training.
+
+        :rtype: espargos.wifi.iq.spatial.SpatialCSI | None
+        """
         from .spatial import measure
 
         return measure(self.primary)
@@ -215,14 +218,14 @@ class WiFiIQPacket:
             return barker_training(self.primary)
 
     @property
-    def training_measurement(self):
+    def training_measurement(self) -> tuple | None:
         if self.phy == 1:
             b = self.barker
             return (b.start, b.cfo, b.gain, b.channel) if b is not None else None
         return self.ofdm
 
     @cached_property
-    def ofdm(self):
+    def ofdm(self) -> tuple | None:
         """Return (training offset, CFO, stable gain, L-LTF CSI), or None."""
         if self.phy == 1 or not self.raw.size:
             return None

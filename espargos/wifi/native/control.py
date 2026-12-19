@@ -47,7 +47,7 @@ DEFAULT_CHANNEL_OVERRIDES = {
 }
 
 
-def set_rf_switch(board, state: sensor.RFSwitchState | dict[int, sensor.RFSwitchState]):
+def set_rf_switch(board, state: sensor.RFSwitchState | dict[int, sensor.RFSwitchState]) -> None:
     """Set every WiFi input, or update the sensors named in a mapping."""
     board.api.set_wifi_inputs(state)
 
@@ -57,7 +57,7 @@ def get_rf_switch(board) -> sensor.RFSwitchState | dict[int, sensor.RFSwitchStat
     return board.api.wifi_inputs()
 
 
-def set_mac_filter(board, mac_filter: dict):
+def set_mac_filter(board, mac_filter: dict) -> None:
     """Only receive frames whose sender MAC matches ``mac_filter``.
 
     ``mac_filter`` contains ``enable``, ``mac``, and optionally
@@ -73,13 +73,13 @@ def get_mac_filter(board) -> dict:
     return board.api.wifi_field("mac_filter")
 
 
-def clear_mac_filter(board):
+def clear_mac_filter(board) -> None:
     """Disable sender-MAC filtering."""
 
     board.api.set_wifi_field("mac_filter", {"enable": False})
 
 
-def set_config(board, config: dict):
+def set_config(board, config: dict) -> None:
     """Update the board's live WiFi receive and calibration configuration.
 
     Supported keys include ``channel-primary``, ``channel-secondary``,
@@ -105,7 +105,7 @@ def get_config(board) -> dict:
     return board.api.read("reference/wifi")
 
 
-def set_reference_config(board, config: dict):
+def set_reference_config(board, config: dict) -> None:
     """Update the controller's WiFi reference without retuning sensors.
 
     Accepts the same fields as :meth:`set_config`. Sensor channel settings
@@ -116,7 +116,7 @@ def set_reference_config(board, config: dict):
     board.api.command("reference/wifi", config)
 
 
-def set_csi_acquisition_config(board, config: dict):
+def set_csi_acquisition_config(board, config: dict) -> None:
     """Update which WiFi training fields the sensors acquire as CSI.
 
     The configuration controls legacy/HT/HE acquisition, forced L-LTF,
@@ -133,7 +133,7 @@ def get_csi_acquisition_config(board) -> dict:
     return board.api.wifi_field("csi")
 
 
-def set_cfo_correction(board, auto: bool, value: int = 0):
+def set_cfo_correction(board, auto: bool, value: int = 0) -> None:
     """Configure automatic or fixed receiver frequency-offset correction.
 
     A fixed ``value`` is the signed 13-bit NRXFOE ``reg_foe_force`` field
@@ -153,7 +153,7 @@ def get_cfo_correction(board) -> dict:
     return board.api.wifi_field("cfo")
 
 
-def set_cfo_correction_hz(board, auto: bool, value_hz: float = 0):
+def set_cfo_correction_hz(board, auto: bool, value_hz: float = 0) -> None:
     """Select automatic CFO correction or a fixed CFO in Hz.
 
     Use the sign of received packet ``rx_ctrl.cfo`` values. Manual 0 Hz
@@ -178,7 +178,7 @@ def _gain_value_for_controller(board, key: str, values):
     return board.revision.sensor_values_to_index_list(values, name=key)
 
 
-def set_gain_settings(board, settings: dict):
+def set_gain_settings(board, settings: dict) -> None:
     """Configure automatic, fixed, or per-sensor receive gain.
 
     Gain and FFT-scale values may be scalars or board-local arrays with
@@ -196,7 +196,7 @@ def get_gain_settings(board) -> dict:
     return board.api.wifi_field("gain")
 
 
-def set_channel_overrides(board, settings: dict):
+def set_channel_overrides(board, settings: dict) -> None:
     """Configure optional per-sensor primary and secondary channels.
 
     The controller accepts ``override_active`` plus ``channel-primary`` and

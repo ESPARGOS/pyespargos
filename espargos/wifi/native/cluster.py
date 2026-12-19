@@ -24,18 +24,22 @@ _RAW_HE20_BYTES = csi_packet.HE20_COEFFICIENTS_PER_CHANNEL * 2
 
 
 class LLTFMeasurement:
-    """L-LTF availability and coefficients in pool antenna order."""
+    """Legacy training measurements from native WiFi or WiFi IQ reception.
+
+    ``valid`` is a boolean mask in (board, row, column) order. A sensor can
+    report a packet without providing a usable legacy training measurement.
+    """
 
     def __init__(self, frame, valid):
         self._frame = frame
         self.valid = valid
 
     @property
-    def valid_count(self):
+    def valid_count(self) -> int:
         return int(self.valid.sum())
 
     @property
-    def coefficients(self):
+    def coefficients(self) -> np.ndarray:
         """Complex channel estimates, with NaN for unavailable sensors."""
         if not self.valid.any():
             return np.full((*self._frame.shape, csi_packet.LEGACY_COEFFICIENTS_PER_CHANNEL), np.nan, np.complex64)
@@ -106,7 +110,7 @@ class CSICluster(SensorCluster):
     _missing_values = {"_rf_switch_state": 255}
 
     @property
-    def states(self):
+    def states(self) -> dict:
         reported = set(self.sensors)
         return {sensor: state for sensor, state in self._capture_states.items() if sensor in reported}
 
@@ -247,7 +251,7 @@ class CSICluster(SensorCluster):
         """
         return int(self._tx_index)
 
-    def deserialize_csi_lltf(self):
+    def deserialize_csi_lltf(self) -> np.ndarray:
         """
         Deserialize the L-LTF part of the CSI data.
 
@@ -310,7 +314,7 @@ class CSICluster(SensorCluster):
 
         return self._compensate_gain_phase(csi_lltf)
 
-    def deserialize_csi_ht20ltf(self):
+    def deserialize_csi_ht20ltf(self) -> np.ndarray:
         """
         Return HT-LTF CSI on the primary 20 MHz subcarrier grid. For a bonded
         packet, the two outer tones beyond its training field are zero.
@@ -353,7 +357,7 @@ class CSICluster(SensorCluster):
         csi_ht20 = np.einsum("bras,bras->bras", csi_ht20, sto_delay_correction)
         return self._compensate_gain_phase(csi_ht20)
 
-    def deserialize_csi_ht40ltf(self):
+    def deserialize_csi_ht40ltf(self) -> np.ndarray:
         """
         Deserialize the HT40 (HT-LTF with channel bonding) part of the CSI data.
 
@@ -383,7 +387,7 @@ class CSICluster(SensorCluster):
 
         return self._compensate_gain_phase(csi_ht40)
 
-    def deserialize_csi_he20ltf(self):
+    def deserialize_csi_he20ltf(self) -> np.ndarray:
         """
         Deserialize the HE20 HE-LTF part of the CSI data.
 
@@ -426,7 +430,7 @@ class CSICluster(SensorCluster):
         return bool(valid.any() and np.array_equal(valid, self.completion))
 
     @property
-    def lltf(self):
+    def lltf(self) -> LLTFMeasurement:
         valid = np.zeros(self.shape, bool)
 
         def check(b, r, a, packet):
@@ -524,7 +528,7 @@ class CSICluster(SensorCluster):
         return have_he20_all
 
     @property
-    def secondary_channel_relative(self):
+    def secondary_channel_relative(self) -> int:
         """
         Get the relative position of the secondary channel with respect to the primary channel.
 
@@ -578,7 +582,7 @@ class CSICluster(SensorCluster):
         return None if self._clock_calibration is None else self._clock_calibration.timing_offsets
 
     @property
-    def sensor_timestamps(self):
+    def sensor_timestamps(self) -> np.ndarray:
         """
         Get the (nanosecond-precision) timestamps at which the WiFi packet was sampled by the sensors.
         This timestamp does not include the offset that the chip derived from the CSI, it is only the sampling start time.
@@ -622,56 +626,56 @@ class CSICluster(SensorCluster):
         return self._host_timestamp
 
     @property
-    def rssi(self):
+    def rssi(self) -> np.ndarray:
         """
         Get the RSSI values of the WiFi packet.
         """
         return self._rssi
 
     @property
-    def rx_gain(self):
+    def rx_gain(self) -> np.ndarray:
         """
         Get the signed RX gain values reported for the WiFi packet.
         """
         return self._rx_gain
 
     @property
-    def fft_gain(self):
+    def fft_gain(self) -> np.ndarray:
         """
         Get the signed FFT gain values reported for the WiFi packet.
         """
         return self._fft_gain
 
     @property
-    def rf_switch_state(self):
+    def rf_switch_state(self) -> np.ndarray:
         """
         Get the RF switch state of all sensors when the WiFi packet was received.
         """
         return self._rf_switch_state
 
     @property
-    def cfo(self):
+    def cfo(self) -> np.ndarray:
         """
         Get the CFO values decoded from the sensor rx_ctrl metadata.
         """
         return self._cfo
 
     @property
-    def lltf_8bit_mode(self):
+    def lltf_8bit_mode(self) -> np.ndarray:
         """
         Get whether each sensor reported LLTF CSI in 8-bit mode for this packet.
         """
         return self._lltf_8bit_mode
 
     @property
-    def gain_table_entry_raw(self):
+    def gain_table_entry_raw(self) -> np.ndarray:
         """
         Get the raw 12-byte ESP32-C61 PHY gain-table entry used for each received packet.
         """
         return self._gain_table_entry_raw
 
     @property
-    def gain_table_entry_valid(self):
+    def gain_table_entry_valid(self) -> np.ndarray:
         """
         Return a mask indicating whether a raw gain-table entry was reported for each sensor.
         """
@@ -694,7 +698,7 @@ class CSICluster(SensorCluster):
         return False if serialized_csi is None else serialized_csi.is_calibration
 
     @property
-    def noise_floor(self):
+    def noise_floor(self) -> np.ndarray:
         """
         Get the noise floor of the WiFi packet.
 

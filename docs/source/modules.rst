@@ -159,6 +159,12 @@ espargos.delivery.buffer
 WiFi
 ----
 
+espargos.wifi
+~~~~~~~~~~~~~
+
+.. automodule:: espargos.wifi
+   :members: apply_calibration
+
 espargos.wifi.native.control
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -211,7 +217,7 @@ espargos.wifi.native.cluster
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: espargos.wifi.native.cluster
-   :members:
+   :members: CSICluster, LLTFMeasurement
    :undoc-members:
    :show-inheritance:
 
@@ -238,6 +244,13 @@ espargos.wifi.tx.packet
    :members:
    :undoc-members:
    :show-inheritance:
+
+espargos.wifi.association
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: espargos.wifi.association
+   :members: FrameSignature, FrameMatch, FrameCandidate
+   :undoc-members:
 
 espargos.wifi.frames
 ~~~~~~~~~~~~~~~~~~~~
@@ -281,6 +294,13 @@ espargos.wifi.iq.receiver
 
 .. automodule:: espargos.wifi.iq.receiver
    :members:
+
+espargos.wifi.iq.spatial
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: espargos.wifi.iq.spatial
+   :members: SpatialCSI
+   :undoc-members:
 
 espargos.wifi.iq.packet
 ~~~~~~~~~~~~~~~~~~~~~~~

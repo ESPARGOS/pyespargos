@@ -125,7 +125,7 @@ def interpolate_he20ltf_gaps(csi_he20: np.ndarray) -> None:
     csi_he20[..., missing_indices] = interp * right[..., np.newaxis] + (1 - interp) * left[..., np.newaxis]
 
 
-def extract_lltf_subcarriers_from_ht40(csi_ht40: np.ndarray, secondary_channel_relative: int):
+def extract_lltf_subcarriers_from_ht40(csi_ht40: np.ndarray, secondary_channel_relative: int) -> np.ndarray:
     """
     Extract the LLTF subcarriers from HT40 CSI data.
 
@@ -139,7 +139,7 @@ def extract_lltf_subcarriers_from_ht40(csi_ht40: np.ndarray, secondary_channel_r
     return primary[..., base_offset : base_offset + csi_packet.LEGACY_COEFFICIENTS_PER_CHANNEL]
 
 
-def extract_ht20_subcarriers_from_ht40(csi_ht40: np.ndarray, secondary_channel_relative: int):
+def extract_ht20_subcarriers_from_ht40(csi_ht40: np.ndarray, secondary_channel_relative: int) -> np.ndarray:
     """
     Extract the HT20 subcarriers from HT40 CSI data.
 
@@ -162,7 +162,7 @@ def extract_ht20_subcarriers_from_ht40(csi_ht40: np.ndarray, secondary_channel_r
     return primary
 
 
-def extract_lltf_subcarriers_from_ht20(csi_ht20: np.ndarray):
+def extract_lltf_subcarriers_from_ht20(csi_ht20: np.ndarray) -> np.ndarray:
     """
     Extract the LLTF subcarriers from HT20 CSI data.
 
@@ -175,7 +175,7 @@ def extract_lltf_subcarriers_from_ht20(csi_ht20: np.ndarray):
     return csi_ht20[..., start_index : start_index + csi_packet.LEGACY_COEFFICIENTS_PER_CHANNEL]
 
 
-def get_frequencies_ht40(primary_channel: int, secondary_channel: int):
+def get_frequencies_ht40(primary_channel: int, secondary_channel: int) -> np.ndarray:
     """
     Returns the frequencies of the subcarriers in an HT40 2.4GHz WiFi channel.
     :param primary_channel: The primary channel number.
@@ -208,7 +208,7 @@ def get_center_frequency(primary_channel: int, secondary_channel: int | None = N
     return constants.WIFI_CHANNEL1_FREQUENCY + constants.WIFI_CHANNEL_SPACING * (primary_channel - 1)
 
 
-def get_frequencies_ht20(channel: int):
+def get_frequencies_ht20(channel: int) -> np.ndarray:
     """
     Returns the frequencies of the subcarriers in an 2.4GHz 802.11n 20MHz wide WiFi channel.
 
@@ -219,7 +219,7 @@ def get_frequencies_ht20(channel: int):
     return center_ht20 + csi_packet.get_csi_format_subcarrier_indices("ht20") * constants.WIFI_SUBCARRIER_SPACING
 
 
-def get_frequencies_he20(channel: int):
+def get_frequencies_he20(channel: int) -> np.ndarray:
     """
     Returns the frequencies of the subcarriers in a 2.4 GHz 802.11ax HE20 channel.
 
@@ -233,7 +233,7 @@ def get_frequencies_he20(channel: int):
     return center_he20 + csi_packet.get_csi_format_subcarrier_indices("he20").astype(np.float64) * (constants.WIFI_SUBCARRIER_SPACING / 4.0)
 
 
-def get_frequencies_lltf(channel: int):
+def get_frequencies_lltf(channel: int) -> np.ndarray:
     """
     Returns the frequencies of the subcarriers in an 2.4GHz 802.11g 20MHz wide WiFi channel.
 
@@ -373,7 +373,7 @@ def estimate_phase_time_offsets(
     return mean_rx_baseband_sto, antenna_phase_offsets
 
 
-def apply_phase_slope(csi_datapoints: np.ndarray, phase_slope: np.ndarray):
+def apply_phase_slope(csi_datapoints: np.ndarray, phase_slope: np.ndarray) -> None:
     """
     Adds a linear phase over the subcarriers to every datapoint, in place. A slope of
     ``-2π · subcarrier spacing · delay`` delays the datapoint, and the negated result of
@@ -415,7 +415,7 @@ def shift_to_firstpeak_sync(
     max_delay_taps=3,
     search_resolution=40,
     peak_threshold=0.1,
-):
+) -> np.ndarray:
     """
     Shifts the CSI data so that the first peak of the channel impulse response is at time 0.
     All CSI datapoints are shifted by the same amount, i.e., requires synchronized CSI.
@@ -443,7 +443,7 @@ def shift_to_firstpeak_sync(
     return shift_to_firstpeak[:, np.newaxis, np.newaxis, np.newaxis, :] * csi_datapoints
 
 
-def coherent_average_csi(csi: np.ndarray, weights: np.ndarray = None, iterations=10, reference: int | None = None):
+def coherent_average_csi(csi: np.ndarray, weights: np.ndarray = None, iterations=10, reference: int | None = None) -> np.ndarray:
     """
     Coherently combines repeated CSI observations by iteratively phase-aligning them.
 
@@ -497,7 +497,7 @@ def coherent_average_csi(csi: np.ndarray, weights: np.ndarray = None, iterations
     return field.reshape(csi.shape[1:])
 
 
-def csi_interp_iterative_by_array(csi: np.ndarray, weights: np.ndarray = None, iterations=10):
+def csi_interp_iterative_by_array(csi: np.ndarray, weights: np.ndarray = None, iterations=10) -> np.ndarray:
     """
     Interpolates CSI data (frequency-domain or time-domain) using an iterative algorithm.
     Same as :func:`coherent_average_csi`, but assumes that second dimension of :code:`csi` is the antenna array dimension and performs the interpolation for each antenna array separately.
@@ -552,7 +552,7 @@ def csi_interp_eigenvec_per_subcarrier(csi: np.ndarray) -> np.ndarray:
     return result_flat.reshape(antenna_shape + (n_subcarriers,))
 
 
-def csi_interp_eigenvec(csi: np.ndarray, weights: np.ndarray = None):
+def csi_interp_eigenvec(csi: np.ndarray, weights: np.ndarray = None) -> np.ndarray:
     """
     Interpolates CSI data (frequency-domain or time-domain) by finding the principal eigenvector of the covariance matrix.
 
@@ -611,7 +611,7 @@ def fit_complex_sinusoid(csi_data: np.ndarray) -> np.ndarray:
     return fitted
 
 
-def mask_csi_by_feed(csi_data: np.ndarray, rf_switch_states: np.ndarray, desired_feed: sensor.RFSwitchState):
+def mask_csi_by_feed(csi_data: np.ndarray, rf_switch_states: np.ndarray, desired_feed: sensor.RFSwitchState) -> np.ndarray | None:
     """
     Mask the CSI data by the RF switch state, i.e., set the CSI data to 0 for all datapoints where the RF switch state is not the desired feed.
     Also applies scaling to the remaining datapoints to account for the fact that only a fraction of the datapoints are kept, so that the overall power level is preserved.
@@ -630,7 +630,7 @@ def mask_csi_by_feed(csi_data: np.ndarray, rf_switch_states: np.ndarray, desired
     return csi_data * mask[..., np.newaxis] * datapoint_count / mask_count[np.newaxis, ..., np.newaxis]
 
 
-def estimate_channel_by_feed(csi_data, rf_switch_state, *, iterations=5):
+def estimate_channel_by_feed(csi_data, rf_switch_state, *, iterations=5) -> np.ndarray | None:
     """Align repeated CSI packets and return both feeds per antenna.
 
     Packet phase is common across subcarriers after correcting timing. A
@@ -654,7 +654,7 @@ def estimate_channel_by_feed(csi_data, rf_switch_state, *, iterations=5):
     return averaged
 
 
-def separate_feeds(csi_data: np.ndarray, rf_switch_state: np.ndarray):
+def separate_feeds(csi_data: np.ndarray, rf_switch_state: np.ndarray) -> np.ndarray | None:
     """
     Separate the CSI data by antenna feeds (R/L) based on the RF switch states.
     Also takes care of scaling the CSI data for each feed to account for the fact that only a fraction of the datapoints are kept for each feed, so that the overall power level is preserved.
