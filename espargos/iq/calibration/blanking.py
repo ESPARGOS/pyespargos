@@ -1,6 +1,7 @@
 """Time the RF switch against a continuous tone on the reference network."""
 
 from contextlib import closing
+import math
 
 import numpy as np
 
@@ -72,9 +73,11 @@ def measure(owner, sensors, procedure):
     if rem or min(blank_samples, samples - blank_samples) < 4:
         raise ValueError("Use a whole number of samples per period and at least four samples per interval")
     burst_samples = max(256, 1 << (samples - 1).bit_length())
-    # Short bursts can run more frequently. Retain the original spacing for large bursts.
+    # Aim for 160 chunks/s per receiver at every rate. Keep burst starts
+    # aligned to whole bursts so the collector can group chunks by index.
     chunks = burst_samples // 256
-    trigger = dict(mode="interval", burst_chunks=chunks, interval_chunks=min(8192, max(2048, 1024 * chunks)), offset_chunks=0)
+    interval = chunks * math.ceil(rate / (256 * 160))
+    trigger = dict(mode="interval", burst_chunks=chunks, interval_chunks=min(8192, interval), offset_chunks=0)
     schedules = {}
     for i, a in scope.pairs:
         sensor = Sensor(receiver.boards[i].host, a)

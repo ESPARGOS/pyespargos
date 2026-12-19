@@ -92,10 +92,12 @@ class PulseRadarTests(unittest.TestCase):
     def test_gain_check_restores_accumulation_even_on_timeout(self):
         app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
         radar = Mock(GAIN_TARGET_DBFS=app.GAIN_TARGET_DBFS, SATURATION_DBFS=app.SATURATION_DBFS, _rx_gain=50)
+        radar._sampling = Mock(sample_step=8)
         radar._accumulation_trigger = dict(mode="accumulate", vector_chunks=1, vector_period_chunks=4, vector_offset_chunks=0, interval_chunks=512)
         radar._set_gain.side_effect = lambda value: setattr(radar, "_rx_gain", value)
         radar._raw_listening_peak.side_effect = [1.0, -5.6, -1.5, -2.5]
         app._tune_gain(radar)
+        assert radar._receivers.configure.call_args_list[0].kwargs["trigger"]["interval_chunks"] == 256
         self.assertEqual(radar._rx_gain, 46)
         self.assertTrue(radar._capturing)
         radar._receivers.configure.assert_called_with(trigger=radar._accumulation_trigger)

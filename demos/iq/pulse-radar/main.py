@@ -169,9 +169,9 @@ class PulseRadar(RadarApplication):
 
     def _tune_gain(self, windows=64, timeout=3):
         """Check individual pulses before coherent averaging can hide overload."""
-        # All supported pulse periods divide this interval. Capture the first
-        # chunk of each sampled period, using the same timing as accumulation.
-        interval = {"mode": "interval", "interval_chunks": 2048, "burst_chunks": 1, "offset_chunks": 0}
+        # Sample one pulse every 6.55 ms at every RX rate. All pulse periods
+        # divide this interval, so we see the same chunk as accumulation.
+        interval = {"mode": "interval", "interval_chunks": 2048 // self._sampling.sample_step, "burst_chunks": 1, "offset_chunks": 0}
         self._capturing = False
         try:
             self._receivers.configure(trigger=interval)
