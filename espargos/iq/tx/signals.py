@@ -36,7 +36,7 @@ class TXSignal:
     def __init__(self, collection, settings):
         self._collection, self._settings = collection, settings
 
-    def update(self, **settings):
+    def update(self, **settings) -> None:
         with self._collection.transmitter.update():
             if self is not self._collection._stream_beam and self not in self._collection:
                 raise ValueError("This signal has been removed")
@@ -56,10 +56,13 @@ class TXSignal:
         self.update(delay_samples=value)
 
     def open_stream(self):
-        """Open the writer for this beam using its configured source and steering."""
+        """Open the writer for this beam using its configured source and steering.
+
+        :rtype: espargos.iq.tx.stream.IQTxStream
+        """
         return self._collection.transmitter.open_stream(signal=self)
 
-    def remove(self):
+    def remove(self) -> None:
         with self._collection.transmitter.update():
             if self is self._collection._stream_beam:
                 self._collection._stream_beam = None
@@ -134,7 +137,7 @@ class TXSignals:
             raise ValueError("Select sensors belonging to this pool")
         return result
 
-    def add(self, *, waveform, amplitude=0.1, sensors=None, steering=None, delay_samples=None):
+    def add(self, *, waveform, amplitude=0.1, sensors=None, steering=None, delay_samples=None) -> TXSignal:
         if isinstance(waveform, Stream):
             raise ValueError("Configure the live beam with tx.configure_stream()")
         return self._add(waveform, amplitude, sensors, steering, delay_samples)
@@ -148,7 +151,7 @@ class TXSignals:
                 self._items.append(signal)
         return signal
 
-    def clear(self):
+    def clear(self) -> None:
         with self.transmitter.update():
             self._items.clear()
 

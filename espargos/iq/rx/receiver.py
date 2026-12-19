@@ -386,7 +386,7 @@ class IQReceiver(ClusterAssembler):
         expected = self._expected[rows]
         return bool(np.any(expected) and np.all(cluster.completion[rows][expected]))
 
-    def acknowledge_signal_capture(self, capture):
+    def acknowledge_signal_capture(self, capture) -> None:
         """Release a retained Signal event after host-side validation."""
 
         if not any(b is capture.board for b in self.boards):
@@ -407,7 +407,7 @@ class IQReceiver(ClusterAssembler):
             transport.close()
         super()._close()
 
-    def clear_chunks(self):
+    def clear_chunks(self) -> None:
         """Drop all pending chunk clusters and reset the index unwrapping.
 
         Used after a re-sync: the anchored re-fire resets all sensors' chunk
@@ -611,6 +611,10 @@ class IQReceiver(ClusterAssembler):
 
     @property
     def master_board(self):
+        """Controller supplying the clock for this operation.
+
+        :rtype: espargos.board.Board
+        """
         group = self._owner._operation_clock()
         return self._owner.master_for(group)
 
@@ -637,7 +641,7 @@ class IQReceiver(ClusterAssembler):
                 return group, rows
         return None
 
-    def reference_id(self, capture, *, calibration=None):
+    def reference_id(self, capture, *, calibration=None) -> str | None:
         """The phase reference shared by this capture's sensors, or None without a matching calibration.
 
         Captures with equal IDs can be combined coherently.
@@ -656,7 +660,7 @@ class IQReceiver(ClusterAssembler):
         weights = group.weights(fft_size)
         return weights if rows == slice(None) else weights[rows]
 
-    def apply_calibration(self, capture, *, spectrum=None, calibration=None):
+    def apply_calibration(self, capture, *, spectrum=None, calibration=None) -> np.ndarray:
         """Return calibrated IQ samples, or correct a supplied FFT-shifted spectrum.
 
         The first three axes are boards, rows and columns. For a supplied

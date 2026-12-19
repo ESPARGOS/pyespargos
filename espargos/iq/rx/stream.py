@@ -40,11 +40,11 @@ class IQStreamPacket:
         self.samples = np.frombuffer(data, dtype="<i2", offset=self._HEADER.size, count=self.SAMPLE_COUNT * 2).reshape(-1, 2)
 
     @property
-    def synchronized(self):
+    def synchronized(self) -> bool:
         flags = IQ_SYNC_INFO_GRID_SYNCED | IQ_SYNC_INFO_FIRE_TIME_VALID
         return self.sync_info & flags == flags
 
-    def decode_iq(self):
+    def decode_iq(self) -> np.ndarray:
         """Return complex64 IQ in ADC counts, with the same polarity as raw IQ."""
         return self.samples.astype(np.float32).view(np.complex64).reshape(-1) / 32
 
@@ -61,7 +61,7 @@ class IQStreamCluster(SensorCluster):
     _references = ()
 
     @property
-    def states(self):
+    def states(self) -> dict:
         """States of the reporting sensors, taken from the stored reference these samples match (empty without one)."""
         reported = set(self.sensors)
         for reference in self._references:
@@ -83,7 +83,7 @@ class IQStreamCluster(SensorCluster):
         self.grid_origin_ns = np.zeros(self.shape, dtype=np.uint64)
         self.config_generation = np.zeros(self.shape, dtype=np.uint32)
 
-    def add_message(self, board_index, message):
+    def add_message(self, board_index, message) -> bool:
         packet = message.payload
         position = self.get_sensor_position(board_index, message.sensor_index)
         if self._board_generations.setdefault(board_index, packet.config_generation) != packet.config_generation:

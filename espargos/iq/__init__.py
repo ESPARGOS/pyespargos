@@ -7,6 +7,8 @@ def apply_calibration(capture, calibration=None, *, spectrum=None):
     For recorded captures and saved calibrations. ``calibration`` defaults to
     the one that was active when the samples were received. The first three
     axes are boards, rows and columns.
+
+    :rtype: numpy.ndarray
     """
     from types import SimpleNamespace
     import numpy as np

@@ -246,7 +246,7 @@ class SteeringProgram:
                 first = min(s["steer_stored_rows"] if s["steer_program"] == self.id else 0 for s in sensor_states)
                 first = min(first // chunk_rows, (self.rows - 1) // chunk_rows) * chunk_rows
 
-    def start(self, *, at_sample=None, passes=1):
+    def start(self, *, at_sample=None, passes=1) -> "SteeringRun":
         """Start on a shared DAC sample. passes=None repeats until stop()."""
         with self._scene.tx.owner._lock:
             return SteeringRun(self, at_sample, passes)
@@ -355,7 +355,7 @@ class SteeringRun:
             complete &= s["steer_id"] == self.id and not finished
         return complete
 
-    def check(self):
+    def check(self) -> None:
         """Check each sensor once for playback errors without waiting for completion."""
         if self.closed:
             raise RuntimeError("Steering run is closed")
@@ -363,12 +363,12 @@ class SteeringRun:
             scene = self.program._scene
             scene.tx._parallel(lambda _, b: self._check(b, _rpc(b, "iq/tx"), False), boards=scene.beams)
 
-    def require_finished(self):
+    def require_finished(self) -> None:
         if self.passes is None or time.monotonic() < self._ends_at:
             raise ValueError("Stop the active sweep before changing its beams")
         self.wait(_owned_only=True)
 
-    def wait(self, timeout=None, *, _owned_only=False):
+    def wait(self, timeout=None, *, _owned_only=False) -> None:
         """Wait through the final dwell. A finite table supplies its own default timeout."""
         if timeout is None:
             if self._ends_at is None:
@@ -389,7 +389,7 @@ class SteeringRun:
         self.finished = True
         self._forget()
 
-    def stop(self):
+    def stop(self) -> None:
         """Hold the last applied state and retain the table for reuse."""
         if self.closed or self.finished:
             return
@@ -414,7 +414,7 @@ class SteeringUpdate:
         self._scene = scene
         self._receipts = receipts
 
-    def wait(self, timeout=3):
+    def wait(self, timeout=3) -> None:
         if not math.isfinite(timeout) or timeout < 0:
             raise ValueError("timeout must be finite and nonnegative")
         scene = self._scene

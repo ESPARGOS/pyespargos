@@ -16,7 +16,7 @@ from espargos.calibration import Sensor
 from .protocol import Uplink
 from .control import TXStatus, _SensorTXError, _rpc, _waveform
 from .waveforms import IQSamples
-from .signals import TXSignals
+from .signals import TXSignal, TXSignals
 from espargos.iq import control as iq_control
 
 
@@ -88,7 +88,7 @@ class IQTransmitter:
     def _close(self):
         self.close()
 
-    def modes_changed(self, board_index, before, after):
+    def modes_changed(self, board_index, before, after) -> None:
         pass
 
     def _sensor_modes_read(self, sensor_mode, tables):
@@ -105,7 +105,7 @@ class IQTransmitter:
             # Even on interruption, finish outstanding writes before sending cancellation.
             concurrent.futures.wait(futures)
 
-    def read(self):
+    def read(self) -> list[dict]:
         self.states = self._parallel(lambda i, b: _rpc(b, "iq/tx"))
         self.sensor_modes = self._parallel(lambda i, b: b.sensor_modes())
         if self._steering_uplink is not None:
@@ -118,6 +118,8 @@ class IQTransmitter:
         changes maps TXSignal objects to a beamformer or Weights. Without a timestamp
         each sensor applies the update at its earliest available bank boundary.
         Call wait() on the returned receipt when confirmation is needed.
+
+        :rtype: espargos.iq.tx.schedule.SteeringUpdate
         """
         from .schedule import SteeringUplink
 
@@ -129,18 +131,21 @@ class IQTransmitter:
             return self._steering_uplink.send(self, changes, at_sample)
 
     def prepare_steering(self, steps):
-        """Upload (dwell_samples, {signal: steering}) rows to the participating sensors."""
+        """Upload (dwell_samples, {signal: steering}) rows to the participating sensors.
+
+        :rtype: espargos.iq.tx.schedule.SteeringProgram
+        """
         from .schedule import SteeringProgram
 
         with self.owner._lock:
             return SteeringProgram(self, steps)
 
     @property
-    def stream(self):
+    def stream(self) -> TXSignal | None:
         """The configured live beam, or None when only cyclic beams are configured."""
         return self.signals._stream_beam
 
-    def configure_stream(self, source, *, amplitude=0.1, sensors=None, steering=None):
+    def configure_stream(self, source, *, amplitude=0.1, sensors=None, steering=None) -> TXSignal | None:
         """Prepare the separate live input. Pass None to remove it."""
         if source is not None and not isinstance(source, Stream):
             raise TypeError("Choose a Stream source or None")
@@ -156,7 +161,10 @@ class IQTransmitter:
             return live
 
     def open_stream(self, *, signal):
-        """Open the live source of a prepared signal."""
+        """Open the live source of a prepared signal.
+
+        :rtype: espargos.iq.tx.stream.IQTxStream
+        """
         with self.owner._lock:
             if signal is not self.stream or signal is None:
                 raise ValueError("Select a beam with a Stream source on this transmitter")
@@ -188,7 +196,10 @@ class IQTransmitter:
         return self._stream
 
     def open_configured_stream(self):
-        """Open the prepared Stream beam using the controllers' live modulation settings."""
+        """Open the prepared Stream beam using the controllers' live modulation settings.
+
+        :rtype: espargos.iq.tx.stream.IQTxStream
+        """
         from espargos.steering import Weights
         from .sources import SingleCarrier, GFSK
 
@@ -240,7 +251,7 @@ class IQTransmitter:
     def authorized(self):
         return self._parallel(lambda i, b: _rpc(b, "config/transmit-authorization")["authorized"])
 
-    def reconnect(self):
+    def reconnect(self) -> list[dict]:
         """Recover lost streams and device state, always leaving TX muted."""
         self.authorization = self.authorized()
         self.mute(True)
@@ -252,7 +263,7 @@ class IQTransmitter:
         self.uploaded.clear()
         return self.read()
 
-    def mute(self, muted):
+    def mute(self, muted) -> None:
         stream_error = None
         if muted and self._stream is not None and not self._stream.closed:
             try:
@@ -303,7 +314,7 @@ class IQTransmitter:
                 self._parallel(lambda i, b: _rpc(b, "iq/tx", {"muted": True}))
             raise
 
-    def settings(self, payload):
+    def settings(self, payload) -> list[dict]:
         if self._stream is not None and not self._stream.closed:
             raise RuntimeError("Close the stream before changing TX settings")
         if "sample_rate_hz" in payload:
@@ -313,7 +324,7 @@ class IQTransmitter:
             self._parallel(lambda i, b: _rpc(b, "iq/tx", payload))
         return self.read()
 
-    def modes(self, modes):
+    def modes(self, modes) -> list[dict]:
         """Mute every board and switch its sensors to the given modes, one list of eight per board."""
         if self._stream is not None and not self._stream.closed:
             raise RuntimeError("Close the stream before changing sensor modes")
@@ -479,7 +490,7 @@ class IQTransmitter:
                 raise
             exc.add_note(f"TX shutdown also failed: {cleanup_error}")
 
-    def close(self):
+    def close(self) -> None:
         with self.owner._lock:
             if self.closed:
                 return

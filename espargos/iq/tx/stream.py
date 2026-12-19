@@ -214,7 +214,7 @@ class IQTxStream:
                 raise TimeoutError(f"Timed out waiting for sensor stream acknowledgement from {missing}")
             time.sleep(0.02)
 
-    def status(self):
+    def status(self) -> list[dict]:
         """Return sensor counters, or the last received snapshot after close()."""
         with self._lock:
             if self.closed:
@@ -281,7 +281,7 @@ class IQTxStream:
         self.chunk = (_PAYLOAD_BYTES - max(map(len, headers.values()))) // 2
         self._block_headers = headers
 
-    def write(self, samples, *, steering=None, timeout=10):
+    def write(self, samples, *, steering=None, timeout=10) -> int:
         """Send samples/indices subject to the slowest sensor's FIFO credit.
 
         Each raw I/Q write may select a direction or retain the previous one.
@@ -317,7 +317,7 @@ class IQTxStream:
                 self._abort(error)
                 raise
 
-    def write_packet(self, packet, *, bit_count=None, gap_us=20000, timeout=10):
+    def write_packet(self, packet, *, bit_count=None, gap_us=20000, timeout=10) -> int:
         """Submit one complete packet of LSB-first air bits, followed by silence.
 
         Preamble, access address, whitening and CRC belong to the caller.
@@ -434,7 +434,7 @@ class IQTxStream:
         self.previous_missing += missing
         self._auto_start = True
 
-    def start(self, *, lead_time=0.5):
+    def start(self, *, lead_time=0.5) -> int:
         """Arm a common future source origin on the calibrated replay grid.
 
         Unmute the prepared scene first. The reader joins the streaming ring
@@ -512,7 +512,7 @@ class IQTxStream:
             self._auto_start = False
             return self.start_sample
 
-    def finish(self):
+    def finish(self) -> None:
         """Mark the exact source end. Subsequent output is silence plus static beams."""
         with self._lock:
             if self.closed:
@@ -530,7 +530,7 @@ class IQTxStream:
                 self._abort(error)
                 raise
 
-    def play(self):
+    def play(self) -> list[dict]:
         """Play a buffered finite stream and wait for its final sample on every sensor."""
         with self._lock:
             if not self.offset:
@@ -541,7 +541,7 @@ class IQTxStream:
                 self.start()
             return self.wait(timeout=self.offset / self.sample_rate_hz + 10)
 
-    def wait(self, *, timeout=10):
+    def wait(self, *, timeout=10) -> list[dict]:
         """Wait until a finished stream has drained, retaining the static scene."""
         with self._lock:
             if not self.started or not self.finished:
@@ -559,7 +559,7 @@ class IQTxStream:
         except Exception as shutdown_error:
             error.add_note(f"Stream shutdown also failed: {shutdown_error}")
 
-    def close(self):
+    def close(self) -> None:
         """Stop the source and restore cyclic replay, waiting for sensor ACKs.
 
         If acknowledgement fails, mute the board as a fallback and report the

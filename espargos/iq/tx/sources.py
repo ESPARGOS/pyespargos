@@ -27,7 +27,7 @@ _VARICODE = (
 ).split()
 
 
-def psk31_bits(text, *, preamble=32, postamble=32):
+def psk31_bits(text, *, preamble=32, postamble=32) -> bytes:
     """Encode ASCII text as differential BPSK31 bits (before index mapping).
 
     Zero bits reverse phase. The default idle preamble permits acquisition.
@@ -68,7 +68,7 @@ class SSBEncoder:
         self._sign = 1 if sideband == "upper" else -1
         self.gain = gain
 
-    def encode(self, audio):
+    def encode(self, audio) -> np.ndarray:
         """Return one complex IQ sample per audio sample, retaining FIR history."""
         a = np.asarray(audio)
         if a.ndim != 1 or np.iscomplexobj(a) or not np.all(np.isfinite(a)) or np.any(abs(a) > 1):
@@ -83,7 +83,7 @@ class SSBEncoder:
         self._history = joined[-256:].copy()
         return iq
 
-    def flush(self):
+    def flush(self) -> np.ndarray:
         """Return the filter tail. Feed it before finishing the IQ stream."""
         return self.encode(np.zeros(256))
 
@@ -134,7 +134,7 @@ class SingleCarrier:
         self.samples_per_symbol = phases
 
     @classmethod
-    def from_payload(cls, payload):
+    def from_payload(cls, payload) -> "SingleCarrier":
         """Load the controller's exact Q15 table without requantizing it."""
         import math
         import struct
@@ -163,13 +163,13 @@ class SingleCarrier:
         return result
 
     @classmethod
-    def psk31(cls):
+    def psk31(cls) -> "SingleCarrier":
         """BPSK31: absolute signs with a two-symbol raised-cosine pulse."""
         t = np.arange(65) / 32
         return cls([-1, 1], 0.5 * (1 - np.cos(np.pi * t)), symbol_rate_hz=31.25)
 
 
-def psk31_symbols(text, *, preamble=32, postamble=32):
+def psk31_symbols(text, *, preamble=32, postamble=32) -> bytes:
     """Encode one complete PSK31 burst as absolute constellation indices.
 
     Use with ``SingleCarrier.psk31()``. Differential mapping is host-side.
@@ -219,16 +219,16 @@ class GFSK:
         self.payload = struct.pack("<IfHHI", samples * 256, self.bt, span, round(modulation_index * 16), 0)
 
     @classmethod
-    def le1m(cls):
+    def le1m(cls) -> "GFSK":
         return cls()
 
     @classmethod
-    def le2m(cls):
+    def le2m(cls) -> "GFSK":
         """LE 2M shaping at 2 Mbaud, BT 0.5 and modulation index 0.5."""
         return cls(symbol_rate_hz=2_000_000)
 
     @classmethod
-    def from_payload(cls, payload):
+    def from_payload(cls, payload) -> "GFSK":
         import struct
 
         if len(payload) != 16:
@@ -244,7 +244,7 @@ class GFSK:
         )
 
 
-def ble_le1m_packet(pdu, *, channel=37, access_address=0x8E89BED6, crc_init=0x555555):
+def ble_le1m_packet(pdu, *, channel=37, access_address=0x8E89BED6, crc_init=0x555555) -> bytes:
     """Build LE 1M air bytes from a PDU, including CRC and whitening.
 
     Defaults are for advertising. Data-channel PDUs need their connection's
@@ -273,7 +273,7 @@ def ble_le1m_packet(pdu, *, channel=37, access_address=0x8E89BED6, crc_init=0x55
     return bytes([0x55 if access_address & 1 else 0xAA]) + access_address.to_bytes(4, "little") + encoded
 
 
-def ble_le2m_packet(pdu, *, channel=0, access_address=0x8E89BED6, crc_init=0x555555):
+def ble_le2m_packet(pdu, *, channel=0, access_address=0x8E89BED6, crc_init=0x555555) -> bytes:
     """Build LE 2M air bytes with a 16-bit preamble, CRC and whitening.
 
     Use extended advertising or a connection's data-channel PDU. LE 2M is

@@ -42,7 +42,7 @@ class IQCluster(SensorCluster):
     _references = ()
 
     @property
-    def states(self):
+    def states(self) -> dict:
         """States of the reporting sensors, taken from the stored reference these samples match (empty without one)."""
         reported = set(self.sensors)
         for reference in self._references:
@@ -91,7 +91,7 @@ class IQCluster(SensorCluster):
     _missing_values = {"_sample_rx_gain": 255, "_capture_id": 0xFFFFFFFF, "_capture_chunk_offset": 0xFFFFFFFF}
 
     @property
-    def trigger_mode(self):
+    def trigger_mode(self) -> str:
         return "signal" if self.signal_board_index is not None else "interval"
 
     def _signal_board_view(self):
@@ -210,7 +210,7 @@ class IQCluster(SensorCluster):
             self._adc_peak[where] = adc_peak
             self._sample_rx_gain[where] = gains
 
-    def snapshot(self, mask, expected):
+    def snapshot(self, mask, expected) -> "IQCluster":
         self._decode_pending()
         view = super().snapshot(mask, expected)
         view._undecoded = []

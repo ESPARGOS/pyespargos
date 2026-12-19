@@ -27,7 +27,7 @@ class IQAccumCluster(SensorCluster):
     """
 
     @property
-    def trigger_mode(self):
+    def trigger_mode(self) -> str:
         return "batched_accumulate" if self.is_batched else "accumulate"
 
     def __init__(self, first_packet, board_revisions, gain_phase_compensation=False):
@@ -57,7 +57,7 @@ class IQAccumCluster(SensorCluster):
 
     _missing_values = {"_counts": -1}
 
-    def add_message(self, board_index, sensor_message):
+    def add_message(self, board_index, sensor_message) -> bool:
         payload = sensor_message.payload
         if (
             int(payload.window_index) != self.window_index
@@ -127,19 +127,19 @@ class IQAccumCluster(SensorCluster):
         return True
 
     @property
-    def iq_sections(self):
+    def iq_sections(self) -> np.ndarray:
         """Normalized IQ with shape ``sensor_shape + (vector_chunks, 256)``."""
 
         return self._sections
 
     @property
-    def iq(self):
+    def iq(self) -> np.ndarray:
         """Normalized, concatenated accumulation vector for each sensor."""
 
         return self._sections.reshape(self.shape + (self.vector_chunks * IQ_CHUNK_SAMPLE_WORDS,))
 
     @property
-    def adc_peak(self):
+    def adc_peak(self) -> np.ndarray:
         """Peak I/Q component of each averaged section, before phase correction.
 
         Use this to estimate ADC headroom. Averaging can hide brief clipping.
@@ -148,19 +148,19 @@ class IQAccumCluster(SensorCluster):
         return self._adc_peak
 
     @property
-    def counts(self):
+    def counts(self) -> np.ndarray:
         return self._counts
 
     @property
-    def coverage_hashes(self):
+    def coverage_hashes(self) -> np.ndarray:
         return self._coverage_hashes
 
     @property
-    def flags(self):
+    def flags(self) -> np.ndarray:
         return self._flags
 
     @property
-    def deadline_aborts(self):
+    def deadline_aborts(self) -> np.ndarray:
         """Cumulative sensor-side source-stage misses at this section."""
 
         return self._deadline_aborts
@@ -170,17 +170,17 @@ class IQAccumCluster(SensorCluster):
         return self._fire_time_ns
 
     @property
-    def section_completion(self):
+    def section_completion(self) -> np.ndarray:
         return self._section_completion
 
     @property
-    def input_coverage(self):
+    def input_coverage(self) -> np.ndarray:
         """Fraction of the source window accumulated per sensor, counting missing sections as zero."""
         window_chunks = (self.source_chunk_end - self.source_chunk_start) & 0xFFFFFFFF
         return np.maximum(self._counts, 0).sum(axis=-1) / window_chunks
 
     @property
-    def coverage_consistent(self):
+    def coverage_consistent(self) -> bool:
         """Whether all expected sensors averaged the same nonempty set of source chunks per lane."""
 
         if not self.expected_sensors_present:

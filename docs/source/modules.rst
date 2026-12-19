@@ -383,6 +383,12 @@ espargos.ble.calibration
 Raw IQ
 ------
 
+espargos.iq
+~~~~~~~~~~~
+
+.. automodule:: espargos.iq
+   :members: apply_calibration
+
 espargos.iq.control
 ~~~~~~~~~~~~~~~~~~~
 
@@ -421,11 +427,18 @@ espargos.iq.tx.transmitter
    Signal assignments for this transmitter. Add, edit or remove contributions
    to the selected antennas' replay buffers.
 
+espargos.iq.tx.schedule
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: espargos.iq.tx.schedule
+   :members: SteeringProgram, SteeringRun, SteeringUpdate
+   :undoc-members:
+
 espargos.iq.tx.stream
 ~~~~~~~~~~~~~~~~~~~~~
 
 .. autoclass:: espargos.iq.tx.stream.IQTxStream
-   :members: write, write_packet, start, finish, wait, status, close
+   :members: write, write_packet, start, play, finish, wait, status, close
 
 espargos.iq.tx.sources
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -461,7 +474,7 @@ espargos.iq.rx.stream
 ~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: espargos.iq.rx.stream
-   :members: IQStreamCluster
+   :members: IQStreamCluster, IQStreamPacket
 
 espargos.iq.rx.signal_capture
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

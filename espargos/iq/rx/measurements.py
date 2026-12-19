@@ -47,7 +47,7 @@ class _ModeSource(ClusterSource):
         self.mode = mode
         self.preview = preview
 
-    def subscribe(self, on_final=None, *, on_first=None, on_update=None, sensors=None, accept_when=None, auto_acknowledge=True):
+    def subscribe(self, on_final=None, *, on_first=None, on_update=None, sensors=None, accept_when=None, auto_acknowledge=True) -> Subscription:
         """Subscribe to IQ acquisitions. A positional callback receives finalized measurements.
 
         on_first and on_update receive accepted cluster revisions. A complete

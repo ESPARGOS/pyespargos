@@ -10,7 +10,7 @@ import math
 import time
 
 
-def set_config(board, config: dict):
+def set_config(board, config: dict) -> None:
     """Apply a partial IQ-capture configuration.
 
     Receiver updates use the canonical ``receivers`` list. Each entry must
@@ -79,7 +79,7 @@ def get_config_json(board) -> str:
     return json.dumps(get_config(board))
 
 
-def rearm_signal_capture(board):
+def rearm_signal_capture(board) -> None:
     """Atomically discard retained Signal state on all eight sensors.
 
     Starts a new capture generation and resumes acquisition together on
@@ -89,7 +89,7 @@ def rearm_signal_capture(board):
     board.api.write_radio("iq/rx", {"rearm_signal": True})
 
 
-def acknowledge_signal_capture(board, config_generation: int, capture_id: int):
+def acknowledge_signal_capture(board, config_generation: int, capture_id: int) -> None:
     """Acknowledge one fully validated Signal event to all sensors of this board.
 
     Call this after validating a complete capture to release its retained
@@ -105,14 +105,14 @@ def acknowledge_signal_capture(board, config_generation: int, capture_id: int):
     )
 
 
-def set_receiver(board, sensor_index: int, **settings):
+def set_receiver(board, sensor_index: int, **settings) -> None:
     """Apply a partial update to one IQ receiver."""
     if not isinstance(sensor_index, int) or not 0 <= sensor_index < 8:
         raise ValueError("sensor_index must be an integer in the range 0..7")
     set_config(board, {"receivers": [{"antid": sensor_index, **settings}]})
 
 
-def set_all_receivers(board, **settings):
+def set_all_receivers(board, **settings) -> None:
     """Apply the same receiver settings to all eight IQ receivers."""
     set_config(board, {"receivers": [{"antid": sensor_index, **settings} for sensor_index in range(8)]})
 
@@ -154,6 +154,6 @@ def set_reference(board, mode="off", freq_hz=None, backoff_qdb=30, cw_tuning=Non
     return board.api.post("reference/iq", payload)
 
 
-def get_reference(board):
+def get_reference(board) -> dict:
     """Return the reference source state."""
     return board.api.read("reference/iq")

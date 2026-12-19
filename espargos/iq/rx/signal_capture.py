@@ -75,7 +75,7 @@ class IQSignalCluster:
     _references: tuple = field(default=(), repr=False, compare=False)
 
     @property
-    def completion(self):
+    def completion(self) -> np.ndarray:
         return np.isfinite(self.iq[..., 0])
 
     def _select(self, mask):
@@ -127,7 +127,7 @@ class IQSignalAssembler:
         self.last_drop_reason = None
         self.drop_reasons = {}
 
-    def clear(self):
+    def clear(self) -> None:
         self._events.clear()
         self._finished.clear()
         self._active_generation = None
@@ -239,7 +239,7 @@ class IQSignalAssembler:
         self._active_generation = generation
         return True
 
-    def add_cluster(self, cluster, receivers=None):
+    def add_cluster(self, cluster, receivers=None) -> list[IQSignalCluster]:
         """Consume one IQ chunk cluster and return zero or one full capture."""
 
         identity = self._identity(cluster)

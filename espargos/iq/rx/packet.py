@@ -115,18 +115,18 @@ class IQChunkPacket:
         return bool(self.flags & IQ_CHUNK_FLAG_SIGNAL_LAST)
 
     @property
-    def capture_path(self):
+    def capture_path(self) -> str:
         """Front end used for this capture."""
         return "bluetooth" if self.adc_decimation == 0 else "wifi"
 
-    def decode_iq(self):
+    def decode_iq(self) -> np.ndarray:
         """Complex baseband samples. Each 32-bit dump word packs I in bits 0-9 and
         Q in bits 10-19 (both 10-bit signed two's complement). Bits 20-31 carry
         rx_gain / AGC state."""
         # The ADC dump has the opposite Q polarity to CSI.
         return complex_samples(self.samples, conjugate=True)
 
-    def sample_rx_gain(self):
+    def sample_rx_gain(self) -> np.ndarray:
         """Effective gain-table index stored alongside every ADC sample.
 
         Samples stamped with the DC-offset servo's shadow slot (see
@@ -226,7 +226,7 @@ class IQAccumPacket:
     def deadline_aborted(self) -> bool:
         return bool(self.flags & IQ_ACCUM_FLAG_DEADLINE_ABORT)
 
-    def decode_iq(self, normalize=True):
+    def decode_iq(self, normalize=True) -> np.ndarray:
         """Decode using the CSI-compatible ``I - jQ`` phase convention.
 
         With ``normalize=True`` (default), divide by the actual number of
@@ -243,7 +243,7 @@ class IQAccumPacket:
                 iq /= self.accumulated_chunks
         return iq.astype(np.complex64 if normalize else np.complex128)
 
-    def sample_rx_gain(self):
+    def sample_rx_gain(self) -> np.ndarray:
         """Manual gain index repeated over the decoded vector section."""
 
         return np.full(IQ_CHUNK_SAMPLE_WORDS, self.rx_gain & 0x7F, dtype=np.uint8)
