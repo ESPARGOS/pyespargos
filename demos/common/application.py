@@ -111,6 +111,11 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         argparse_parent: argparse.ArgumentParser = None,
     ):
         limit_math_threads()
+        # On Windows the threaded Qt Quick loop can stall popup transitions
+        # and chart redraws even while acquisition continues. Keep the GPU
+        # renderer and run the scene graph on the GUI thread by default.
+        if sys.platform == "win32":
+            os.environ.setdefault("QSG_RENDER_LOOP", "basic")
         # Shared controls must use the same Material style as the demo shell.
         os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Material")
         super().__init__(argv)
@@ -165,7 +170,7 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         self.initial_config = self._default_config_template()
         self.explicit_initial_config = {}
         if self.args.config is not None:
-            with open(self.args.config, "r") as config_file:
+            with open(self.args.config, encoding="utf-8-sig") as config_file:
                 cfg_from_file = yaml.safe_load(config_file)
 
                 if not isinstance(cfg_from_file, dict):
@@ -319,7 +324,7 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
             if key not in ("backend", "appconfig"):
                 context.setContextProperty(key, value)
 
-        qml_url = qml_file.as_uri() if hasattr(qml_file, "as_uri") else qml_file
+        qml_url = qml_file.resolve().as_uri() if hasattr(qml_file, "as_uri") else qml_file
         self.engine.load(qml_url)
 
     def _setup_qml_context(self, context):

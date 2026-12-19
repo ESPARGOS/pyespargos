@@ -17,7 +17,7 @@ def _mapping(value, description):
 
 class Layout:
     def __init__(self, config, hosts=None):
-        data = yaml.safe_load(Path(config).read_text()) if isinstance(config, (str, Path)) else config
+        data = yaml.safe_load(Path(config).read_text(encoding="utf-8-sig")) if isinstance(config, (str, Path)) else config
         _mapping(data, "Layout")
         if {"array", "combined-array", "reference_controller"} & data.keys():
             raise ValueError("Use boards, clock_groups and apertures to describe the layout")

@@ -12,6 +12,13 @@ def panel_config(placements):
     return {"boards": {name: {"host": name} for name in placements}, "apertures": {"panel": {"boards": placements}}}
 
 
+def test_layout_from_utf8_file_with_windows_bom(tmp_path):
+    path = tmp_path / "layout.yaml"
+    path.write_text("boards:\n  Süd: {host: 'uart:COM5'}\nclock_groups:\n  - boards: [Süd]\n", encoding="utf-8-sig")
+    pool = Pool.from_config(path)
+    assert list(pool.hosts) == ["uart:COM5"]
+
+
 @pytest.mark.parametrize("angle,orientation", [(0, AntennaOrientation.N), (90, AntennaOrientation.W), (180, AntennaOrientation.S), (270, AntennaOrientation.E)])
 def test_rotation_preserves_board_indices_and_feed_orientation(angle, orientation):
     pool = Pool.from_config(panel_config({"a": {"top_left": [0, 0], "rotation_deg": angle}}))
