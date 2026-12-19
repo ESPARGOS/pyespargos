@@ -74,7 +74,7 @@ class DirectionEstimator:
         return (height, width) if min(height, width) >= 2 and height * width == len(rows) else None
 
     @property
-    def beamspace_axes(self):
+    def beamspace_axes(self) -> tuple[np.ndarray, np.ndarray]:
         """Normalized horizontal and vertical beamspace axes at the spectrum pixel centers."""
         return tuple(beamspace_axis(n) for n in self._resolution)
 
@@ -87,7 +87,7 @@ class DirectionEstimator:
             self._grid_frequency = frequency
         return self._grid
 
-    def estimate(self, measurement, *, count=None, band=0, return_polarization=True):
+    def estimate(self, measurement, *, count=None, band=0, return_polarization=True) -> DirectionEstimate:
         """Scan one spatial measurement or the last count acquisitions in a history."""
         orientations = self._orientations if self._occupied.all() else self._orientations[self._occupied]
         # Selecting occupied cells flattens the steering grid. Keep its known
@@ -97,7 +97,7 @@ class DirectionEstimator:
             measurement, self._steering, direction_axes=axes, method=self._method, band=band, count=count, orientations=orientations, source_count=self._source_count, spatial_smoothing=self._spatial_smoothing, return_polarization=return_polarization
         )
 
-    def estimate_packets(self, csi, *, feeds, frequencies_hz, return_polarization=True):
+    def estimate_packets(self, csi, *, feeds, frequencies_hz, return_polarization=True) -> DirectionEstimate:
         """Scan one packet (frequency, antenna) or a window (packet, frequency, antenna).
 
         Supply one feed per antenna in each packet. MUSIC and MVDR scan the

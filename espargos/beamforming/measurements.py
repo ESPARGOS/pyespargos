@@ -112,12 +112,12 @@ class SpatialMeasurement:
         object.__setattr__(self, "_moments", moments)
 
     @classmethod
-    def from_covariance_sums(cls, axes, covariance_sums, sample_counts, squared_power_sum=None, *, feeds=None, channel_response=None):
+    def from_covariance_sums(cls, axes, covariance_sums, sample_counts, squared_power_sum=None, *, feeds=None, channel_response=None) -> "SpatialMeasurement":
         """Use accumulated antenna-pair products and their sample counts."""
         return cls(axes, covariance_sums, sample_counts, squared_power_sum, feeds, channel_response=channel_response)
 
     @classmethod
-    def from_frequency_response(cls, response, *, frequencies_hz, antennas=None, phase_reference_id=None, feeds=None):
+    def from_frequency_response(cls, response, *, frequencies_hz, antennas=None, phase_reference_id=None, feeds=None) -> "SpatialMeasurement":
         """Use complex channel estimates in (frequency, antenna) order."""
         response = np.asarray(response)
         if response.ndim != 2:
@@ -133,15 +133,15 @@ class SpatialMeasurement:
         return _readonly(sums), _readonly(counts)
 
     @property
-    def covariance_sums(self):
+    def covariance_sums(self) -> np.ndarray:
         return self._covariance_terms[0]
 
     @property
-    def sample_counts(self):
+    def sample_counts(self) -> np.ndarray:
         return self._covariance_terms[1]
 
     @classmethod
-    def from_iq(cls, samples, *, frequency_hz, phase_reference_id=None, antennas=None, feeds=None, channel_response=None):
+    def from_iq(cls, samples, *, frequency_hz, phase_reference_id=None, antennas=None, feeds=None, channel_response=None) -> "SpatialMeasurement":
         """Summarize aligned (antenna, sample) IQ at one RF frequency.
 
         Supply channel_response in (1, antenna) order when the burst also
@@ -154,7 +154,7 @@ class SpatialMeasurement:
         return cls.from_samples(axes, samples[None], feeds=feeds, channel_response=channel_response)
 
     @classmethod
-    def from_samples(cls, axes, samples, *, feeds=None, channel_response=None):
+    def from_samples(cls, axes, samples, *, feeds=None, channel_response=None) -> "SpatialMeasurement":
         """Form second moments from (band, antenna, sample) aligned complex values."""
         x = np.asarray(samples)
         if x.dtype.kind not in "fciu":
@@ -165,7 +165,7 @@ class SpatialMeasurement:
         return cls(axes, sums, counts, feeds=feeds, channel_response=channel_response)
 
     @classmethod
-    def from_switched_samples(cls, axes, samples, feeds):
+    def from_switched_samples(cls, axes, samples, feeds) -> "SpatialMeasurement":
         """Scalar spatial covariance when antennas can switch RF inputs.
 
         Samples have shape (band, antenna, ...). Feeds broadcast to
@@ -194,7 +194,7 @@ class SpatialMeasurement:
         return cls.combine(estimates)
 
     @classmethod
-    def combine(cls, estimates):
+    def combine(cls, estimates) -> "SpatialMeasurement":
         """Add independent observations, weighting each pair by its sample support."""
         estimates = iter(estimates)
         first = next(estimates, None)
@@ -221,15 +221,15 @@ class SpatialMeasurement:
         return first if sums is None else cls(first.axes, sums, counts, power, first.feeds)
 
     @property
-    def pair_counts(self):
+    def pair_counts(self) -> np.ndarray:
         """Read-only sample counts in (band, antenna, antenna) order."""
         return np.broadcast_to(self.sample_counts, self.covariance_sums.shape)
 
-    def covariance(self):
+    def covariance(self) -> np.ndarray:
         """Pairwise means. Unobserved pairs are NaN."""
         return np.divide(self.covariance_sums, self.sample_counts, out=np.full_like(self.covariance_sums, np.nan, dtype=np.result_type(self.covariance_sums, np.float64)), where=self.sample_counts > 0)
 
-    def same_feed(self):
+    def same_feed(self) -> "SpatialMeasurement":
         """Keep spatial pairs that observed the same antenna feed in this acquisition."""
         if self.feeds is None:
             return self
@@ -244,7 +244,7 @@ class SpatialMeasurement:
         same = (routes[:, None] == routes) & antenna[:, None] & antenna
         return SpatialMeasurement.from_covariance_sums(self.axes, self.covariance_sums * same, self.sample_counts * same)
 
-    def by_feed(self):
+    def by_feed(self) -> "SpatialMeasurement":
         """Use separate R/L channels per antenna, preserving measured cross-feed phases.
 
         Only the observed pairs carry support. Isolation and reference inputs

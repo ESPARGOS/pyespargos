@@ -36,7 +36,7 @@ class BeamformingHistory:
         self.max_age = max_age
 
     @property
-    def size(self):
+    def size(self) -> int:
         """Maximum retained acquisitions. Reducing the limit keeps the newest."""
         return self._size
 
@@ -64,7 +64,7 @@ class BeamformingHistory:
             self._max_age = seconds
             self._expire()
 
-    def clear(self):
+    def clear(self) -> None:
         with self._lock:
             self._axes = None
             self._events = {}
@@ -120,7 +120,7 @@ class BeamformingHistory:
             self._axes = axes
             return True
 
-    def put(self, event, measurement, *, revision=0, acquired_at=None):
+    def put(self, event, measurement, *, revision=0, acquired_at=None) -> bool:
         """Store an acquisition or replace it when more antennas report a newer revision.
 
         Supply its original acquisition time on late delivery. Returns False for
@@ -130,7 +130,7 @@ class BeamformingHistory:
             raise ValueError("Revision must be a nonnegative integer")
         return self._store(event, measurement, acquired_at, revision=revision)
 
-    def add_chunk(self, event, chunk, measurement, *, acquired_at=None):
+    def add_chunk(self, event, chunk, measurement, *, acquired_at=None) -> bool:
         """Add a distinct IQ chunk to a burst. Repeated chunks contribute only once.
 
         The history retains one summed covariance per burst and its chunk IDs.
@@ -152,12 +152,12 @@ class BeamformingHistory:
         events = sorted(reversed(self._events.values()), key=lambda event: event.acquired_at, reverse=True)
         return events[:count]
 
-    def measurements(self, count=None):
+    def measurements(self, count=None) -> tuple[SpatialMeasurement, ...]:
         """Return the retained spatial measurements, newest event first."""
         with self._lock:
             return tuple(event.measurement for event in self._recent_events(count))
 
-    def covariance(self, count=None, *, feeds="fixed"):
+    def covariance(self, count=None, *, feeds="fixed") -> SpatialMeasurement | None:
         """Combine cached spatial sums over the most recent acquisitions.
 
         With fixed feeds, retain every measured pair and require consistent

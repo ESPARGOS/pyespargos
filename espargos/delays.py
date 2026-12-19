@@ -91,7 +91,7 @@ class DelayEstimator:
         looks = response[np.isfinite(response).all(axis=1)]
         return (looks.T @ looks.conj() / len(looks) if len(looks) else None), len(looks)
 
-    def estimate(self, response):
+    def estimate(self, response) -> DelayEstimate:
         """Estimate delays from ``response`` with shape (looks, frequencies) or (frequencies,).
 
         Each look is an independent view of the same paths, for example one

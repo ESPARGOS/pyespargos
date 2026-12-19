@@ -25,7 +25,7 @@ class Beamspace:
         raise TypeError("Use Beamspace.from_angles() or Beamspace.from_coordinates()")
 
     @classmethod
-    def from_angles(cls, azimuth_deg=0, elevation_deg=0):
+    def from_angles(cls, azimuth_deg=0, elevation_deg=0) -> "Beamspace":
         """Construct a direction from azimuth and elevation in degrees, with zero at boresight."""
         az = _finite(azimuth_deg, "azimuth_deg")
         el = _finite(elevation_deg, "elevation_deg")
@@ -37,7 +37,7 @@ class Beamspace:
         return cls.from_coordinates(math.sin(az) * math.cos(el), math.sin(el))
 
     @classmethod
-    def from_coordinates(cls, u, v):
+    def from_coordinates(cls, u, v) -> "Beamspace":
         """Construct a front-facing direction from normalized horizontal and vertical beamspace coordinates."""
         u, v = _finite(u, "u"), _finite(v, "v")
         radius = math.hypot(u, v)
@@ -78,7 +78,7 @@ class Point:
         return point
 
     @classmethod
-    def in_aperture(cls, x, y, z):
+    def in_aperture(cls, x, y, z) -> "Point":
         """A point relative to the centre of the aperture, ``z`` metres in front of it."""
         point = cls._create(x, y, z, "aperture")
         if point.z <= 0:
@@ -86,12 +86,12 @@ class Point:
         return point
 
     @classmethod
-    def in_world(cls, x, y, z):
+    def in_world(cls, x, y, z) -> "Point":
         """A point in the world coordinates of the layout file."""
         return cls._create(x, y, z, "world")
 
     @property
-    def coordinates(self):
+    def coordinates(self) -> np.ndarray:
         return np.array([self.x, self.y, self.z])
 
 
@@ -114,7 +114,7 @@ class SensorArray:
                 raise ValueError(f"{name} must hold {width} finite coordinates per sensor")
 
     @classmethod
-    def of(cls, value):
+    def of(cls, value) -> "SensorArray":
         return value if isinstance(value, cls) else cls(value)
 
     def _in_aperture(self, what):

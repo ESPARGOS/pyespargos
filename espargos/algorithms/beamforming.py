@@ -33,12 +33,12 @@ __all__ = [
 ]
 
 
-def beamspace_axis(count):
+def beamspace_axis(count) -> np.ndarray:
     """Normalized beamspace coordinates at the centers of equally spaced spectrum pixels."""
     return (2 * np.arange(count) + 1) / count - 1
 
 
-def steering_vector(positions, frequency_hz, u, v):
+def steering_vector(positions, frequency_hz, u, v) -> np.ndarray:
     """Unit-magnitude weights that add up in phase in direction (u, v).
 
     ``positions`` holds the horizontal and vertical antenna positions in
@@ -56,7 +56,7 @@ def steering_vector(positions, frequency_hz, u, v):
     return np.exp(-2j * np.pi * frequency * delay)
 
 
-def focus_vector(positions, frequency_hz, points):
+def focus_vector(positions, frequency_hz, points) -> np.ndarray:
     """Unit-magnitude weights that add up in phase at a point in the near field.
 
     ``positions`` holds the antenna positions in metres, shape (antennas, 2)
@@ -84,7 +84,7 @@ def focus_vector(positions, frequency_hz, points):
 TAPERS = ("chebyshev", "hamming")
 
 
-def chebyshev_window(count, sidelobe_db):
+def chebyshev_window(count, sidelobe_db) -> np.ndarray:
     """Dolph-Chebyshev window with all sidelobes ``sidelobe_db`` below the main lobe, peak one."""
     count = int(count)
     if count < 2:
@@ -121,7 +121,7 @@ def _axis_taper(coordinates, taper, sidelobe_db):
     return (chebyshev_window(count, sidelobe_db) if taper == "chebyshev" else np.hamming(count))[index]
 
 
-def taper_window(positions, taper, sidelobe_db=30.0):
+def taper_window(positions, taper, sidelobe_db=30.0) -> np.ndarray:
     """Amplitude per antenna that lowers the sidelobes of a conventional beam, peak one.
 
     ``positions`` are the horizontal and vertical antenna positions on a
@@ -150,7 +150,7 @@ def array_pattern(weights, positions, frequency_hz, u, v):
     return np.abs(field / len(weights)) ** 2
 
 
-def steering_vectors_2d(n_rows, n_columns, resolution_azimuth, resolution_elevation, *, frequency_hz=None, pixel_centers=False, taper=None, sidelobe_db=30.0):
+def steering_vectors_2d(n_rows, n_columns, resolution_azimuth, resolution_elevation, *, frequency_hz=None, pixel_centers=False, taper=None, sidelobe_db=30.0) -> np.ndarray:
     """Return a rectangular-array steering grid in (rows, columns, azimuths, elevations) order.
 
     The legacy default spans phase increments -pi..pi. With frequency_hz,
@@ -193,7 +193,7 @@ def grid_beamspace_coordinates(steering, frequency_hz):
     return u / scale, v / scale
 
 
-def estimate_signal_count(eigenvalues, *, dynamic_range_db=None):
+def estimate_signal_count(eigenvalues, *, dynamic_range_db=None) -> int:
     """Conservative signal rank from ascending covariance eigenvalues.
 
     Assumes at least half the spatial modes contain receiver noise. Modes
@@ -261,7 +261,7 @@ def mvdr_spectrum(covariance, steering_vectors, diagonal_loading=0.1):
     return spectrum - np.min(spectrum) + 1e-6
 
 
-def mvdr_weights(covariance, steering_vector, diagonal_loading=0.1):
+def mvdr_weights(covariance, steering_vector, diagonal_loading=0.1) -> np.ndarray:
     """Weights with unit response to ``steering_vector`` and minimum output power for this covariance.
 
     The response of weights ``w`` to a vector ``a`` is ``a.conj() @ w``.
@@ -306,7 +306,7 @@ def plane_wave_power_bound(covariances, rows, columns, *, cells=None):
     return values[..., -1] * match
 
 
-def resolved_signal_covariance(covariance, effective_samples, band_count, *, steering=None):
+def resolved_signal_covariance(covariance, effective_samples, band_count, *, steering=None) -> tuple[np.ndarray, int] | None:
     """Estimate coherent signal power above independent receiver noise.
 
     Optional steering columns (antenna, direction) test for a single plane
@@ -346,7 +346,7 @@ def resolved_signal_covariance(covariance, effective_samples, band_count, *, ste
     return signal / (scale[:, None] * scale), int(np.count_nonzero(keep))
 
 
-def mdl_source_count(eigenvalues, snapshots, *, dynamic_range_db=None):
+def mdl_source_count(eigenvalues, snapshots, *, dynamic_range_db=None) -> int | np.ndarray:
     """Wax–Kailath/Rissanen MDL for a complex sample covariance.
 
     ``snapshots`` counts the observations used in the covariance, not the
@@ -413,7 +413,7 @@ def _polynomial_determinant(matrix):
     return terms[(1 << n) - 1]
 
 
-def root_music_2d(covariance, rows, columns, *, frequency_hz, snapshots=1024, source_count=None, dynamic_range_db=None):
+def root_music_2d(covariance, rows, columns, *, frequency_hz, snapshots=1024, source_count=None, dynamic_range_db=None) -> tuple[np.ndarray, np.ndarray, float]:
     """Paired beamspace coordinates and source powers from a uniform rectangular array.
 
     Reduced-dimension root-MUSIC: root the determinant of the polynomial
@@ -531,7 +531,7 @@ def root_music_2d(covariance, rows, columns, *, frequency_hz, snapshots=1024, so
     return directions[order], powers[order], purity
 
 
-def bartlett_fft_2d(covariance, rows, columns, resolution_azimuth, resolution_elevation, *, frequency_hz, cells=None, taper=None, sidelobe_db=30.0):
+def bartlett_fft_2d(covariance, rows, columns, resolution_azimuth, resolution_elevation, *, frequency_hz, cells=None, taper=None, sidelobe_db=30.0) -> np.ndarray:
     """Bartlett power via one 2-D FFT of the summed spatial covariance lags.
 
     Equivalent to averaging squared 2-D FFTs of the antenna snapshots, without

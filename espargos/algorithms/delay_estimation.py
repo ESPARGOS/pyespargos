@@ -14,7 +14,7 @@ from .beamforming import _inside_roots, _loaded_inverse, _noise_polynomial
 __all__ = ["frequency_runs", "delay_steering", "subband_covariance", "root_music_delays", "path_powers"]
 
 
-def frequency_runs(frequencies_hz):
+def frequency_runs(frequencies_hz) -> tuple[float, list[slice]]:
     """Split a frequency axis into uniformly spaced runs.
 
     Returns the grid spacing in Hz and one slice per run of at least two
@@ -33,12 +33,12 @@ def frequency_runs(frequencies_hz):
     return float(spacing), [slice(a, b) for a, b in zip(edges[:-1], edges[1:]) if b - a >= 2]
 
 
-def delay_steering(offsets_hz, delays_s):
+def delay_steering(offsets_hz, delays_s) -> np.ndarray:
     """Phases of a path at the given frequency offsets, shape (frequencies, delays)."""
     return np.exp(-2j * np.pi * np.outer(np.asarray(offsets_hz, dtype=float), np.asarray(delays_s, dtype=float)))
 
 
-def subband_covariance(response, runs, window, *, forward_backward=True):
+def subband_covariance(response, runs, window, *, forward_backward=True) -> tuple[np.ndarray, int]:
     """Covariance of all sub-bands of ``window`` neighbouring frequencies.
 
     ``response`` has shape (looks, frequencies). Every look and every
@@ -67,7 +67,7 @@ def subband_covariance(response, runs, window, *, forward_backward=True):
     return covariance, count
 
 
-def root_music_delays(covariance, spacing_hz, source_count, *, noise=None):
+def root_music_delays(covariance, spacing_hz, source_count, *, noise=None) -> np.ndarray:
     """Delays in seconds of ``source_count`` paths from a sub-band covariance, best fit first.
 
     Delays are unambiguous within ``±1 / (2 * spacing_hz)``. ``noise`` passes
@@ -82,13 +82,13 @@ def root_music_delays(covariance, spacing_hz, source_count, *, noise=None):
     return -np.angle(roots) / (2 * np.pi * spacing_hz)
 
 
-def capon_spectrum(covariance, steering, diagonal_loading=0.1):
+def capon_spectrum(covariance, steering, diagonal_loading=0.1) -> np.ndarray:
     """MVDR (Capon) power for each column of ``steering``, in the units of the covariance."""
     inverse = _loaded_inverse(covariance, diagonal_loading)
     return 1.0 / np.maximum(np.real(np.einsum("fd,fd->d", steering.conj(), inverse @ steering)), 1e-30)
 
 
-def path_powers(response, frequencies_hz, delays_s):
+def path_powers(response, frequencies_hz, delays_s) -> np.ndarray:
     """Least-squares power of each path, averaged over the looks.
 
     ``response`` has shape (looks, frequencies). Frequencies with NaN in any

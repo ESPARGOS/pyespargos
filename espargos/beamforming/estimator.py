@@ -237,7 +237,7 @@ def _adaptive_covariances(estimates, steering, band, frequency, orientations, me
     return _scan_grid(scan, steering, frequency, return_polarization, direction_grid)
 
 
-def beamform(measurement, steering, *, method="Bartlett", band=0, orientations=None, source_count=None, spatial_smoothing=True, count=None, return_polarization=True, direction_axes=None):
+def beamform(measurement, steering, *, method="Bartlett", band=0, orientations=None, source_count=None, spatial_smoothing=True, count=None, return_polarization=True, direction_axes=None) -> DirectionEstimate:
     """Estimate directions from a calibrated field, covariance or measurement history.
 
     Supply steering vectors in (rows, columns, azimuths, elevations) order.

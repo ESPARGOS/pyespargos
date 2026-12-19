@@ -115,7 +115,7 @@ def _direction_is_ambiguous(grid, basis, peak, expected, visible):
     return False
 
 
-def fit_polarized_wave(field: SpatialMeasurement, steering, response, *, band=0, visible=None, weights=None):
+def fit_polarized_wave(field: SpatialMeasurement, steering, response, *, band=0, visible=None, weights=None) -> PolarizedWaveFit | None:
     """Scan a coherent field for a single source of unknown direction and polarization.
 
     steering has shape ``(antenna, *direction_grid)`` and unit-magnitude entries.

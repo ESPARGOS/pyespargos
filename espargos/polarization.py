@@ -36,17 +36,17 @@ def _rotations(orientations):
     return rotations
 
 
-def jones_response(orientations, frequencies):
+def jones_response(orientations, frequencies) -> np.ndarray:
     """Forward response (rows, columns, frequency, R/L feed, global H/V)."""
     return np.einsum("sfo,mnpo->mnsfp", antenna_response(frequencies), _rotations(orientations))
 
 
-def inverse_jones_response(orientations, frequencies):
+def inverse_jones_response(orientations, frequencies) -> np.ndarray:
     """Inverse response (rows, columns, frequency, global H/V, R/L feed)."""
     return np.einsum("mnpo,sof->mnspf", _rotations(orientations), np.linalg.inv(antenna_response(frequencies)))
 
 
-def polarization_ellipse(coherency, previous=None):
+def polarization_ellipse(coherency, previous=None) -> np.ndarray:
     """Dominant Jones vectors with a continuous animation phase.
 
     Independent sources are represented by their summed 2x2 coherency matrices.
