@@ -47,6 +47,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libva-drm2 libpulse0
           wheels=(dist/*.whl)
           python -m pip install "${wheels[0]}[demos]" pytest
+      - name: Check Windows editable installation with MSVC
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install -e ".[demos]" pytest
+          python -m pip check
       - name: Run tests
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' || runner.os == 'Windows'
         run: python -m pytest -q

@@ -1,9 +1,11 @@
 """Compare Python samples with the actual sensor synthesis code on the host."""
 
+from contextlib import ExitStack
 import ctypes as c
 import math
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -24,10 +26,34 @@ class Recipe(c.Structure):
 class SynthesisTest(unittest.TestCase):
     @unittest.skipUnless(FIRMWARE.is_dir(), "requires a sibling sensor-firmware checkout")
     def test_sensor_agreement(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            lib = Path(tmp) / "synthesis.so"
-            subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-I" + str(FIRMWARE / "main"), str(FIRMWARE / "main/iq/tx/iq_tx_synthesis.c"), "-o", str(lib)], check=True)
-            generate = c.CDLL(str(lib)).iq_tx_synthesize
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as cleanup:
+            windows = sys.platform == "win32"
+            lib = Path(tmp) / ("synthesis.dll" if windows else "synthesis.so")
+            source = FIRMWARE / "main/iq/tx/iq_tx_synthesis.c"
+            include = str(FIRMWARE / "main")
+            if windows:
+                from windows_sdk import windows_tool
+
+                cl, env = windows_tool("cl.exe")
+                # Translate the firmware's GCC packed attribute for the host build.
+                # Include the CRT headers before packing the protocol structures.
+                wrapper = Path(tmp) / "synthesis.c"
+                wrapper.write_text(
+                    "#include <intrin.h>\n#define __builtin_popcount __popcnt\n#include <stdint.h>\n#include <stddef.h>\n#include <math.h>\n"
+                    '#define __attribute__(x)\n#pragma pack(push, 1)\n#include "iq_tx_protocol.h"\n#pragma pack(pop)\n'
+                    '#include "iq/tx/iq_tx_synthesis.c"\n'
+                )
+                compiler = [cl, "/LD", "/O2", "/std:c11", "/I" + include, str(wrapper), "/link", "/EXPORT:iq_tx_synthesize", "/OUT:" + str(lib)]
+            else:
+                compiler = ["cc", "-fPIC", "-shared", "-O2", "-I" + include, str(source), "-o", str(lib)]
+            subprocess.run(compiler, cwd=tmp, check=True, env=env if windows else None)
+            library = c.CDLL(str(lib))
+            if windows:
+                # Windows locks loaded DLLs until the last handle is closed.
+                from _ctypes import FreeLibrary
+
+                cleanup.callback(FreeLibrary, library._handle)
+            generate = library.iq_tx_synthesize
             for n in (256, 512, 1024, 2048, 4096, 8192):
                 for source in (CW(1.234e6), CW(-2.345e6), TwoTone(-3.1e6, 7.7e6), TwoTone(30e6, -35e6), TwoTone(1e6, 1e6), LFM(), LFM(-9.3e6, 7.7e6, 1e-6, 0.2e-6), Noise(0), Noise(0xFFFFFFFF), QPSK(123)):
                     r = source.recipe(n)

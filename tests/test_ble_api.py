@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import numpy as np
@@ -596,9 +597,10 @@ class CalibrationTests(unittest.TestCase):
             self.assertEqual(estimate.call_count, 3)
             offsets = calibration.groups[0].sample_clock_offsets_s
             self.assertEqual(len(offsets), 8)
-            with tempfile.NamedTemporaryFile() as saved:
-                calibration.save(saved.name)
-                self.assertEqual(espargos.Calibration.load(saved.name).groups[0].sample_clock_offsets_s, offsets)
+            with tempfile.TemporaryDirectory() as directory:
+                saved = Path(directory) / "calibration.json"
+                calibration.save(saved)
+                self.assertEqual(espargos.Calibration.load(saved).groups[0].sample_clock_offsets_s, offsets)
             self.assertTrue(calibrated(receiver))
             self.assertEqual(board.config["rf_switch"], 2)
             first = message(generation=board.config["generation"])
