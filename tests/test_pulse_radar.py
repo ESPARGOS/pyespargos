@@ -27,13 +27,14 @@ class PulseRadarTests(unittest.TestCase):
         )
         radar._transmitters.assert_has_calls([call.stop_transmission(), call.configure(rf_gain={"a": 0, "b": 0})])
 
-    def test_complementary_blanking_timing(self):
+    def test_rx_isolates_before_tx_connects(self):
         from espargos import Sensor
 
         app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
         tx, rx = Sensor("panel", 4), Sensor("panel", 0)
         radar = Mock(_settings=app.DEFAULT_CONFIG, _tx_antennas=[tx])
         radar._pool.boards = [Mock(api_version=(6, 5))]
+        radar._pool.sensors = [rx, tx]
         radar._sampling.rate = 40e6
         radar._processor.tx_samples = 1024
         radar._transmitters.sensors = [tx]
@@ -41,14 +42,36 @@ class PulseRadarTests(unittest.TestCase):
         app._prepare_blanking(radar)
         radar._pool.calibrate.assert_called_once()
         procedure = radar._pool.calibrate.call_args.args[0]
-        assert procedure._durations(tx) == (11700, 1100)
-        assert procedure._durations(rx) == (1100, 11700)
+        assert procedure._durations(tx) == (11600, 1200)
+        assert procedure._durations(rx) == (1200, 11600)
         app._apply_blanking(radar, 0)
-        offsets = [call.kwargs["offset_ns"] for call in radar._timings.blanking_timing.return_value.schedule.call_args_list]
+        tx_call, rx_call = radar._timings.blanking_timing.return_value.schedule.call_args_list
         radar._pool.configure.assert_called_once()
         assert set(radar._pool.configure.call_args.kwargs["blanking"]) == {rx, tx}
-        assert offsets == [600, -350]
-        assert offsets[1] + procedure.blank_ns == 750
+        assert tx_call.kwargs["offset_ns"] == 600
+        assert tx_call.kwargs["blank_ns"] + tx_call.kwargs["active_ns"] == 12800
+        assert rx_call.kwargs["offset_ns"] < tx_call.kwargs["offset_ns"] - tx_call.kwargs["active_ns"] < 0
+        assert rx_call.kwargs["offset_ns"] + procedure.blank_ns == 750
+
+    def test_next_switch_transition_is_outside_the_listening_window(self):
+        app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
+        for rate in radar.PULSE_RATES:
+            cfg = dict(app.DEFAULT_CONFIG, pulse_period_chunks=1, sample_rate=rate / 1e6)
+            stop = PulseProcessor.sampling_for(cfg).listen_stop
+            assert stop < 256
+            assert PulseProcessor.sampling_for(dict(cfg, pulse_period_chunks=2)).listen_stop == 256
+            assert PulseProcessor.sampling_for(dict(cfg, blank_samples=0)).listen_stop == 256
+            assert PulseProcessor.sampling_for(dict(cfg, rx_blanking=False, tx_blanking=False)).listen_stop == 256
+            p = PulseProcessor(SINGLE_BOARD, sample_rate=rate, blank_samples=40, listen_stop=stop, history=8)
+            delays = np.array([0, 39, 200, 255])
+            correction = np.exp(2j * np.pi * delays[:, None] * np.fft.fftfreq(256))
+            raw = np.ones(256, complex)
+            raw[stop:] = 511j
+            iq = np.stack([np.roll(raw, d) for d in delays])
+            assert p.listening_peak(iq, correction) == 1
+            assert not p.channels(iq, correction).any()
+            assert p.ranges[-1] == PulseProcessor.sampling_for(cfg).range_maximum
+            assert radar._plot_processor(*p.plot_config).sampling.listen_stop == stop
 
     def test_gain_check_rejects_stale_frames_and_stops_on_overload(self):
         app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar

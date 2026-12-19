@@ -1,12 +1,19 @@
 """Pulse compression and coherent integration."""
 
+import math
+
 import numpy as np
 from scipy import fft
 from scipy.signal.windows import tukey
 
 from espargos.algorithms.beamforming import steering_vector
 from espargos.iq.tx.waveforms import IQSamples, LFM
-from demos.iq.radar.processing import COUNTER_MODULUS, DOPPLER_OVERSAMPLING, RATE, SAMPLES, RadarProcessor
+from demos.iq.radar.processing import COUNTER_MODULUS, DOPPLER_OVERSAMPLING, RATE, SAMPLES, RadarProcessor, Sampling
+
+# Half-power edges relative to the chirp. Isolate RX before connecting TX.
+RX_LEAD_NS = 450
+TX_LEAD_NS = 350
+RX_RECOVERY_NS = 150
 
 
 def panel_halves(positions):
@@ -23,13 +30,27 @@ def panel_halves(positions):
 class PulseProcessor(RadarProcessor):
     pulse = True
 
+    @classmethod
+    def sampling_for(cls, config):
+        rate = config["sample_rate"] * 1e6
+        stop = SAMPLES
+        if config["blank_samples"] == -1 and config["pulse_period_chunks"] == 1:
+            # The next switch transition falls inside this capture. Its
+            # leading edge precedes the measured half-power point by up
+            # to 250 ns. A gap between pulses already excludes it.
+            lead = RX_LEAD_NS if config["rx_blanking"] else TX_LEAD_NS if config["tx_blanking"] else 0
+            if lead:
+                stop -= math.ceil((lead + 300) * rate / 1e9)
+        return Sampling(rate, True, stop)
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if self.blank_samples:
+        stop = self.sampling.listen_stop
+        if self.blank_samples or stop < SAMPLES:
             # At the far end of the period only the leading part of an
             # echo survives. Normalize by the remaining filter norm so
             # the noise level stays comparable across range bins.
-            taps = fft.fft(self.delay_matrix.T * self.matched, axis=1)[:, self.blank_samples :]
+            taps = fft.fft(self.delay_matrix.T * self.matched, axis=1)[:, self.blank_samples : stop]
             taps -= taps.mean(axis=1, keepdims=True)
             norm = np.linalg.norm(taps, axis=1)
             # Limit gain to 12 dB as the observable energy vanishes.
@@ -77,7 +98,7 @@ class PulseProcessor(RadarProcessor):
                 # With a gap, samples before the pulse belong to the gap.
                 # Wrapping them creates a spurious echo at maximum range.
                 start = np.maximum(start, 0)
-            self._listen = (phase >= self.blank_samples) & (phase < SAMPLES)
+            self._listen = (phase >= self.blank_samples) & (phase < self.sampling.listen_stop)
             self._lengths = self._listen.sum(axis=-1, keepdims=True)
             # Collect the same number of observations for each phase of
             # the interference, even when the listening interval wraps.
@@ -147,7 +168,7 @@ class PulseProcessor(RadarProcessor):
         floor = max(float(np.median(rows[self.ranges >= self.blind_range])), 1e-20)
         # Beyond the last complete echo the range filter amplifies noise.
         # Retain the full local correction there.
-        last_full = self.sampling.unambiguous_range * (1 - self.pulse_samples / SAMPLES)
+        last_full = self.sampling.range_maximum - self.pulse_samples * self.sampling.unambiguous_range / SAMPLES
         full = self.ranges <= last_full
         rows[full] = np.minimum(rows[full], 2 * floor)
         return np.maximum(rows, floor)[:, None]

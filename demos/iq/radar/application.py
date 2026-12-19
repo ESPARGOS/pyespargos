@@ -170,7 +170,7 @@ class RadarApplication(ESPARGOSIQApplication):
                 continue
             if config[key] != int(config[key]) or not minimum <= config[key] <= maximum:
                 raise ValueError(f"app.{key} must be an integer from {minimum} to {maximum}")
-        if cls.processor_type.pulse and _blank_samples(config) * C / (2 * rate) >= Sampling(rate, True).display_range(config["range_maximum"]):
+        if cls.processor_type.pulse and _blank_samples(config) * C / (2 * rate) >= cls.processor_type.sampling_for(config).display_range(config["range_maximum"]):
             raise ValueError("Increase maximum range or shorten receive blanking")
         if config["rx_gain"] != int(config["rx_gain"]) or not 0 <= config["rx_gain"] <= 76:
             raise ValueError("app.rx_gain must be an integer from 0 to 76")
@@ -186,7 +186,7 @@ class RadarApplication(ESPARGOSIQApplication):
 
     def _apply_radar_settings(self, config):
         self._settings = dict(config)
-        self._sampling = Sampling(config["sample_rate"] * 1e6, self.processor_type.pulse)
+        self._sampling = self.processor_type.sampling_for(config)
         self._tx_feed, self._rx_feed = int(config["tx_feed"]), int(config["rx_feed"])
 
     def _on_update_app_state(self, newcfg):
@@ -397,6 +397,7 @@ class RadarApplication(ESPARGOSIQApplication):
             sample_rate=self._sampling.rate,
             range_maximum=self._settings["range_maximum"],
             blank_samples=_blank_samples(self._settings),
+            listen_stop=self._sampling.listen_stop,
             pulse_samples=int(self._settings.get("pulse_samples", PULSE_SAMPLES)),
             pulse_period_chunks=int(self._settings.get("pulse_period_chunks", 1)),
         )

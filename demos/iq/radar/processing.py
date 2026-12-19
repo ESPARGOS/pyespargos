@@ -37,6 +37,7 @@ class Sampling:
 
     rate: float = RATE
     pulse: bool = False
+    listen_stop: int = SAMPLES
 
     def __post_init__(self):
         if self.pulse and self.rate not in PULSE_RATES:
@@ -78,7 +79,7 @@ class Sampling:
 
     @property
     def range_maximum(self):
-        return self.unambiguous_range if self.pulse else 15 * RATE / self.rate
+        return self.unambiguous_range * self.listen_stop / SAMPLES if self.pulse else 15 * RATE / self.rate
 
     @property
     def unambiguous_range(self):
@@ -91,7 +92,7 @@ class Sampling:
         if isinstance(requested, bool) or not math.isfinite(requested) or requested < 0:
             raise ValueError("Range maximum must be a finite nonnegative number (metres)")
         if self.pulse:
-            return min(requested or self.range_maximum, self.unambiguous_range)
+            return min(requested or self.range_maximum, self.range_maximum)
         # Keep the endpoint below the repeated zero-delay response.
         return min(requested or self.range_maximum, math.floor(self.unambiguous_range))
 
@@ -111,11 +112,15 @@ class RadarProcessor:
 
     pulse = False
 
-    def __init__(self, positions, frequency=2385e6, history=DOPPLER_WINDOWS, sample_rate=RATE, range_maximum=0, blank_samples=0, pulse_samples=PULSE_SAMPLES, pulse_period_chunks=1):
+    @classmethod
+    def sampling_for(cls, config):
+        return Sampling(config["sample_rate"] * 1e6, cls.pulse)
+
+    def __init__(self, positions, frequency=2385e6, history=DOPPLER_WINDOWS, sample_rate=RATE, range_maximum=0, blank_samples=0, pulse_samples=PULSE_SAMPLES, pulse_period_chunks=1, listen_stop=SAMPLES):
         positions = np.asarray(positions).reshape(-1, 2)
-        self.plot_config = (type(self), tuple(map(tuple, positions)), frequency, history, sample_rate, range_maximum, blank_samples, pulse_samples, pulse_period_chunks)
+        self.plot_config = (type(self), tuple(map(tuple, positions)), frequency, history, sample_rate, range_maximum, blank_samples, pulse_samples, pulse_period_chunks, listen_stop)
         self.pulse_samples = pulse_samples
-        self.sampling = Sampling(sample_rate, self.pulse)
+        self.sampling = Sampling(sample_rate, self.pulse, listen_stop)
         self.blank_samples = blank_samples
         self.blind_range = blank_samples * C / (2 * sample_rate)
         if self.blind_range >= self.sampling.display_range(range_maximum):

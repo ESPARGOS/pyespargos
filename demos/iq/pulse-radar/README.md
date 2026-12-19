@@ -61,11 +61,19 @@ blanking, start with lower RF gains and check the noise floor before
 increasing amplitude. On older firmware without RF blanking support, turn
 both switches off before starting.
 
-The demo measures switch timing before assigning
-transmitters. Changing the pulse width, period or sample rate repeats the
-measurement when blanking is enabled.
+The demo measures each switch before assigning transmitters. With both
+switches enabled, the receivers disconnect about 100 ns before the transmitters
+connect. The transmitters disconnect at the end of the chirp, and the receivers
+reconnect about 150 ns later. Changing the pulse width, period or sample rate
+repeats the timing measurement.
 
-**Discard RX samples** controls which samples enter pulse compression.
-It does not operate the RF switches. Leave automatic gain enabled while
-checking a new setup. The RF switches have finite isolation and the
-receiver can still overload.
+**Discard RX samples** controls which samples enter pulse compression and
+the gain check. With a 256-sample period, switching for the next pulse can
+look like a distant echo. **Auto** ends the listening window before that
+transition. With both switches enabled at 40 MSa/s, this excludes the last
+30 samples (about 112 m of range). A 512- or 1024-sample period puts the
+transition in the gap and preserves the full capture.
+
+A manual discard count skips only the beginning of each capture. Set it
+to zero to inspect the switching transients. The RF switches still operate,
+and the direct pulse can still overload the receivers.

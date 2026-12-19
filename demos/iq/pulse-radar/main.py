@@ -15,7 +15,7 @@ from demos.iq.radar.processing import PULSE_RATES, PULSE_SAMPLES, RATE, Sampling
 from PyQt6 import QtCore
 from espargos import IQBlanking
 from espargos.steering import Bartlett, Beamspace
-from pulse_processing import AzimuthSweep, PulseProcessor
+from pulse_processing import AzimuthSweep, PulseProcessor, RX_LEAD_NS, TX_LEAD_NS, RX_RECOVERY_NS
 
 
 class PulseRadar(RadarApplication):
@@ -97,7 +97,7 @@ class PulseRadar(RadarApplication):
         # transmitters so their final phase and range calibration stays intact.
         self._period_ns = round(self._processor.tx_samples * 1e9 / RATE)
         self._pulse_ns = self._settings["pulse_samples"] * 1e9 / self._sampling.rate
-        window = 25 * round((self._pulse_ns + 500) / 25)
+        window = 25 * round((self._pulse_ns + RX_LEAD_NS + RX_RECOVERY_NS) / 25)
         if self._settings["tx_blanking"] or self._settings["rx_blanking"]:
             self.workerState.emit("Measuring RF switch timing…", False, True)
             self._timings = self._pool.calibrate(IQBlanking(blank_ns=window, active_ns=self._period_ns - window, inverted=self._tx_antennas))
@@ -105,17 +105,19 @@ class PulseRadar(RadarApplication):
     def _apply_blanking(self, arrival_ns):
         if not self._blanking_supported:
             return
-        # TX connects 500 ns early and reaches half power on the falling
-        # edge of the chirp. RX isolates 350 ns early and reconnects
-        # 150 ns after the chirp to avoid the TX switching transient.
-        schedules = {}
-        for side, group, offset in (("tx", self._transmitters, self._pulse_ns), ("rx", self._receivers, -350)):
-            for sensor in group.sensors:
-                if self._settings[side + "_blanking"]:
-                    timing = self._timings.blanking_timing(sensor)
-                    schedules[sensor] = timing.schedule(offset_ns=arrival_ns + offset)
-                else:
-                    schedules[sensor] = None
+        # Both sets of switches were measured on the same reference pulse.
+        # Shorten the TX active interval at the leading edge, keeping its
+        # falling edge at the end of the chirp.
+        active = 25 * round((self._pulse_ns + TX_LEAD_NS) / 25)
+        schedules = dict.fromkeys(self._pool.sensors)
+        if self._settings["tx_blanking"]:
+            for sensor in self._transmitters.sensors:
+                timing = self._timings.blanking_timing(sensor)
+                schedules[sensor] = timing.schedule(offset_ns=arrival_ns + self._pulse_ns, blank_ns=self._period_ns - active, active_ns=active)
+        if self._settings["rx_blanking"]:
+            for sensor in self._receivers.sensors:
+                timing = self._timings.blanking_timing(sensor)
+                schedules[sensor] = timing.schedule(offset_ns=arrival_ns - RX_LEAD_NS)
         self._pool.configure(blanking=schedules)
 
     def _use_calibration(self, calibration):

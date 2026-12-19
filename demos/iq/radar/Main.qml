@@ -337,7 +337,7 @@ Common.ESPARGOSApplication {
                 from: -1
                 valueText: value < 0 ? "Auto" : Math.round(value).toString()
                 valueWidthSample: "Auto"
-                toolTipText: "Auto discards the pulse and allows time for receiver recovery. Slide fully left to select Auto."
+                toolTipText: "Auto skips the pulse, receiver recovery and any switching before the next pulse. A manual count skips only the start of the capture."
                 to: 231
                 stepSize: 1
                 property string configKey: "blank_samples"
@@ -454,7 +454,7 @@ Common.ESPARGOSApplication {
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: backend.pulse ? "Showing " + backend.blindRange.toFixed(1) + " to " + backend.rangeMaximum.toFixed(1) + " m. Set blanking to zero to see close echoes."
+                text: backend.pulse ? "Showing " + backend.blindRange.toFixed(1) + " to " + backend.rangeMaximum.toFixed(1) + " m."
                     : "0 = automatic. Showing 0–" + backend.rangeMaximum.toFixed(1)
                     + " m. Limited to the unambiguous range ("
                     + backend.unambiguousRange.toFixed(1) + " m)."
