@@ -167,7 +167,7 @@ class RangeDopplerTests(unittest.TestCase):
         valid = np.array([frame is not None for frame in p.frames])
         data = np.asarray([frame if frame is not None else np.zeros((p.path_count, radar.SAMPLES)) for frame in p.frames], dtype=np.complex128)
         data *= np.sqrt(p.range_weights)
-        weight = np.hanning(p.history) * valid
+        weight = p.slow_window * valid
         reference = np.average(data, axis=0, weights=weight)
         mask = np.repeat(p.masks, p.receiver_count, axis=0)
         energy = np.ones((p.path_count, len(p.ranges)))
@@ -221,7 +221,7 @@ class RangeDopplerTests(unittest.TestCase):
     def test_off_bin_peak_power_matches_continuous_target(self):
         p = self.processor
         t = np.arange(p.history) * p.dt
-        weight = np.hanning(p.history)
+        weight = p.slow_window
         basis = np.polynomial.polynomial.polyvander(p.slow_time, 2)
         design = np.sqrt(weight)[:, None] * basis
         mask = np.repeat(p.masks, p.receiver_count, axis=0)
@@ -235,8 +235,16 @@ class RangeDopplerTests(unittest.TestCase):
             surviving_energy = np.sum(weight * abs(motion - basis @ fit) ** 2) / weight.sum()
             exact_power = 0.01**2 * spatial_gain * surviving_energy
             error_db = 10 * np.log10(rd.max() / exact_power)
-            self.assertGreater(error_db, -0.15)
+            # A peak halfway between the interpolated Doppler bins loses 0.15 dB.
+            self.assertGreater(error_db, -0.2)
             self.assertLess(error_db, 0.01)
+
+    def test_fast_echo_is_not_mistaken_for_leakage_noise(self):
+        # Fast echoes fall into the bins used to estimate leakage noise.
+        p = self.processor
+        native_step = abs(p.velocities[1] - p.velocities[0]) * radar.DOPPLER_OVERSAMPLING
+        peaks = [self.simulate([(0.9375, offset * native_step, 23.7, 0.01)], noise=0.001)[0].max() for offset in (10, 29, 29.25, 29.5, 29.75)]
+        self.assertGreater(10 * np.log10(min(peaks) / max(peaks)), -1.5)
 
     def test_two_off_bin_targets_at_the_same_velocity(self):
         from scipy.signal import find_peaks

@@ -108,7 +108,10 @@ class MIMOProcessor(RadarProcessor):
     def _setup_filter(self):
         sample_rate, history = self.sample_rate, self.history
         self.slow_time = np.linspace(-1, 1, history)
-        self.slow_window = np.hanning(history)
+        # The modest taper of the pulse radar, about 1 dB more sensitive than Hann.
+        self.slow_window = np.kaiser(history, 3.0)
+        # Low far sidelobes keep echoes out of the leakage noise estimate.
+        self.leakage_window = np.hanning(history)
         self.clutter_basis = np.polynomial.polynomial.polyvander(self.slow_time, 2)
         self._complete_window_terms = self._slow_time_terms(self.slow_window)
 
@@ -235,7 +238,8 @@ class MIMOProcessor(RadarProcessor):
         # A fixed basis commutes with the temporal FFT. Transform the two
         # coefficients directly instead of projecting every Doppler bin again.
         outer = abs(np.fft.fftfreq(self.history, self.dt) * C / (2 * self.frequency)) > 2.5
-        taper = (weight / np.linalg.norm(weight)).astype(np.float32)[None, :, None]
+        taper = self.leakage_window * (weight > 0)
+        taper = (taper / np.linalg.norm(taper)).astype(np.float32)[None, :, None]
         spectrum = fft.fft(data * taper, axis=1)[:, outer]
         projected = fft.fft(coefficients * taper, axis=1)[:, outer]
         projected_power = abs(projected) ** 2

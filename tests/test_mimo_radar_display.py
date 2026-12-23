@@ -403,7 +403,7 @@ def test_dense_doppler_matches_full_zero_padded_beamforming():
     assert p.doppler_bins == 288
     rng = np.random.default_rng(202)
     samples = (rng.normal(size=(p.history, 3, p.path_count)) + 1j * rng.normal(size=(p.history, 3, p.path_count))).astype(np.complex64)
-    samples *= np.hanning(p.history).astype(np.float32)[:, None, None]
+    samples *= p.slow_window.astype(np.float32)[:, None, None]
     coarse = radar.fft.fftshift(radar.fft.fft(samples, n=2 * p.history, axis=0), axes=0)
     dense = radar.fft.fftshift(radar.fft.fft(samples, n=p.doppler_bins, axis=0), axes=0)
     aperture = np.zeros((*dense.shape[:2], *p.aperture_shape), np.complex64)
@@ -416,7 +416,7 @@ def test_dense_doppler_matches_full_zero_padded_beamforming():
 def test_doppler_interpolation_preserves_weak_sidelobes_of_bright_target():
     p = radar.MIMOProcessor([(x * 0.06, 0) for x in range(4)])
     t = np.arange(p.history)
-    tone = np.hanning(p.history) * np.exp(2j * np.pi * 5.27 * t / p.history)
+    tone = p.slow_window * np.exp(2j * np.pi * 5.27 * t / p.history)
     # A single illuminated path has the same power at every steering angle.
     block = np.zeros((p.processing_doppler_bins, 1, p.path_count), np.complex128)
     block[:, 0, 0] = np.fft.fft(tone, n=p.processing_doppler_bins)
