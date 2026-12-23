@@ -43,15 +43,15 @@ def load_iq(path, samples):
 
 
 def synthesized_waveform(beam):
-    from espargos.iq.tx.waveforms import CW, TwoTone, LFM, Noise, QPSK
+    from espargos.iq.tx.waveforms import CW, TwoTone, LFM, NLFM, Noise, QPSK
 
     kind = beam["type"]
     if kind == "cw":
         return CW(offset_hz=beam["offset_mhz"] * 1e6)
     if kind == "two-tone":
         return TwoTone(first_hz=beam["first_mhz"] * 1e6, second_hz=beam["second_mhz"] * 1e6)
-    if kind == "lfm":
-        return LFM(start_hz=beam["start_mhz"] * 1e6, stop_hz=beam["stop_mhz"] * 1e6, duration_s=beam["duration_us"] * 1e-6, delay_s=beam["delay_us"] * 1e-6)
+    if kind in ("lfm", "nlfm"):
+        return {"lfm": LFM, "nlfm": NLFM}[kind](start_hz=beam["start_mhz"] * 1e6, stop_hz=beam["stop_mhz"] * 1e6, duration_s=beam["duration_us"] * 1e-6, delay_s=beam["delay_us"] * 1e-6)
     return {"noise": Noise, "qpsk": QPSK}[kind]()
 
 

@@ -13,9 +13,11 @@ import numpy as np
 
 from espargos.hardware.packet_iq import complex_samples
 
-__all__ = ["Waveform", "CW", "TwoTone", "LFM", "Noise", "QPSK", "IQSamples"]
+__all__ = ["Waveform", "CW", "TwoTone", "LFM", "NLFM", "Noise", "QPSK", "IQSamples"]
 
 SAMPLE_RATE = 80_000_000
+# Frequency deviation of NLFM. Keep in sync with the firmware's iq_tx_synthesis.c.
+NLFM_PHASE = (1194, 207, 70, 31, 17, 10, 6)
 
 
 def _finite(value, name):
@@ -73,18 +75,25 @@ class Waveform:
                     z[k] = sine(phase + 1024), sine(phase)
         else:
             num, den = bin_for(recipe.get("first_hz", recipe.get("frequency_hz", 0))) * t * 4096, samples
-            if kind == "lfm":
-                local = (t - recipe["offset_samples"]) % samples
+            if kind in ("lfm", "nlfm"):
                 length = recipe["chirp_samples"]
+                period = length + recipe["pause_samples"]
+                local = (t - recipe["offset_samples"]) % period
                 start, stop = bin_for(recipe["start_hz"]), bin_for(recipe["stop_hz"])
                 num = (2 * start * length * local + (stop - start) * local * local) * 2048
                 den = samples * length
             phase = (num + den // 2) // den
+            if kind == "nlfm":
+                bend = 0
+                for m, factor in enumerate(NLFM_PHASE, start=1):
+                    k, r = np.divmod(m * local * 4096, length)
+                    bend += factor * (32767 * length - sine(k + 1024) * (length - r) - sine(k + 1025) * r)
+                phase += ((stop - start) * bend + samples * 2**18) // (samples * 2**19)
             z = np.column_stack((sine(phase + 1024), sine(phase)))
             if kind == "two-tone":
                 phase2 = (bin_for(recipe["second_hz"]) * t * 4096 + den // 2) // den
                 z += np.column_stack((sine(phase2 + 1024), sine(phase2)))
-            if kind == "lfm":
+            if kind in ("lfm", "nlfm"):
                 z[local >= length] = 0
         peak = max(1, int(np.abs(z).max()))
         z = (z * 511 * 65536 + peak * 32768) // (peak * 65536)
@@ -118,6 +127,8 @@ class TwoTone(Waveform):
 
 @dataclass(frozen=True)
 class LFM(Waveform):
+    """A chirp whose frequency changes at a constant rate."""
+
     start_hz: float = -40e6
     stop_hz: float = 40e6
     duration_s: float = 0.4e-6
@@ -135,6 +146,19 @@ class LFM(Waveform):
         if active < 1 or offset < 0 or active + offset > samples:
             raise ValueError("Chirp duration and delay must fit inside the replay buffer")
         return dict(type="lfm", samples=samples, start_hz=self.start_hz, stop_hz=self.stop_hz, chirp_samples=active, pause_samples=samples - active, offset_samples=offset)
+
+
+@dataclass(frozen=True)
+class NLFM(LFM):
+    """A nonlinear chirp that sweeps faster near both ends of its band.
+
+    This shapes the spectrum like a 40 dB Taylor taper while the amplitude
+    stays constant. After matched filtering, range sidelobes are lower than
+    those of :class:`LFM`, at the cost of a slightly wider peak.
+    """
+
+    def recipe(self, samples, *, sample_rate_hz=SAMPLE_RATE) -> dict:
+        return {**super().recipe(samples, sample_rate_hz=sample_rate_hz), "type": "nlfm"}
 
 
 @dataclass(frozen=True)

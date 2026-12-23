@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 import numpy as np
-from espargos.iq.tx.waveforms import CW, TwoTone, LFM, Noise, QPSK, IQSamples
+from espargos.iq.tx.waveforms import CW, TwoTone, LFM, NLFM, Noise, QPSK, IQSamples
 
 FIRMWARE = Path(__file__).resolve().parents[2] / "sensor-firmware"
 
@@ -55,11 +55,11 @@ class SynthesisTest(unittest.TestCase):
                 cleanup.callback(FreeLibrary, library._handle)
             generate = library.iq_tx_synthesize
             for n in (256, 512, 1024, 2048, 4096, 8192):
-                for source in (CW(1.234e6), CW(-2.345e6), TwoTone(-3.1e6, 7.7e6), TwoTone(30e6, -35e6), TwoTone(1e6, 1e6), LFM(), LFM(-9.3e6, 7.7e6, 1e-6, 0.2e-6), Noise(0), Noise(0xFFFFFFFF), QPSK(123)):
+                for source in (CW(1.234e6), CW(-2.345e6), TwoTone(-3.1e6, 7.7e6), TwoTone(30e6, -35e6), TwoTone(1e6, 1e6), LFM(), LFM(-9.3e6, 7.7e6, 1e-6, 0.2e-6), NLFM(), NLFM(20e6, -20e6, 0.6e-6, 0.2e-6), NLFM(-40e6, 40e6, n / 80e6), Noise(0), Noise(0xFFFFFFFF), QPSK(123)):
                     r = source.recipe(n)
                     recipe = Recipe(
                         version=6,
-                        kind={"cw": 1, "lfm": 2, "noise": 3, "two-tone": 6, "qpsk": 7}[r["type"]],
+                        kind={"cw": 1, "lfm": 2, "noise": 3, "two-tone": 6, "qpsk": 7, "nlfm": 10}[r["type"]],
                         samples=n,
                         peak_q16=511 * 65536,
                         seed=r.get("seed", 0),

@@ -2519,7 +2519,7 @@ components:
     IqTxSynthesizeRequest:
       type: object
       properties:
-        type: {type: string, enum: [cw, lfm, noise, two-tone, qpsk, file, stream, calibration, restore]}
+        type: {type: string, enum: [cw, lfm, nlfm, noise, two-tone, qpsk, file, stream, calibration, restore]}
         samples: {type: integer}
         antennas:
           type: array
@@ -2763,7 +2763,7 @@ components:
         waveform:
           type: object
           properties:
-            type: {type: string, enum: [cw, lfm, noise, two-tone, qpsk, file, stream, calibration, restore]}
+            type: {type: string, enum: [cw, lfm, nlfm, noise, two-tone, qpsk, file, stream, calibration, restore]}
             samples: {type: integer}
             antennas:
               type: array

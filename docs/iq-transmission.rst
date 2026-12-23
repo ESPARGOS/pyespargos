@@ -127,6 +127,8 @@ radio configuration.
      - :class:`TwoTone(first_hz=-1e6, second_hz=1e6) <espargos.iq.tx.waveforms.TwoTone>`
    * - Linear chirp
      - :class:`LFM(start_hz=-40e6, stop_hz=40e6, duration_s=0.4e-6, delay_s=0) <espargos.iq.tx.waveforms.LFM>`
+   * - Nonlinear chirp
+     - :class:`NLFM(start_hz=-20e6, stop_hz=20e6, duration_s=0.6e-6, delay_s=0) <espargos.iq.tx.waveforms.NLFM>`
    * - Repeating noise
      - :class:`Noise(seed=123) <espargos.iq.tx.waveforms.Noise>`
    * - Repeating QPSK sequence
@@ -148,6 +150,12 @@ We can replace a signal's waveform directly::
 Chirp duration and delay must use whole samples (12.5 ns at 80 MSa/s,
 25 ns at 40 MSa/s, 31.25 ns at 32 MSa/s, 62.5 ns at 16 MSa/s) and fit
 inside the replay buffer. The remainder of the buffer is silent.
+
+A nonlinear chirp sweeps faster near both ends of its band. Its spectrum
+tapers off without reducing the amplitude, which gives a matched filter lower
+sidelobes and slightly less resolution than a linear chirp. Sensors with older
+firmware reject this waveform. For them, pass the samples from
+:meth:`synthesize() <espargos.iq.tx.waveforms.Waveform.synthesize>` to :class:`IQSamples <espargos.iq.tx.waveforms.IQSamples>`.
 
 :class:`IQSamples <espargos.iq.tx.waveforms.IQSamples>` copies a one-dimensional complex array and quantizes it once.
 Each I and Q value must lie within ±1. Files may contain a complex NumPy array

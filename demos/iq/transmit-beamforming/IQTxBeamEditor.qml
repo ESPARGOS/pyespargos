@@ -12,6 +12,7 @@ GridLayout {
     property int beamIndex: 0
     readonly property var state: controller.state
     readonly property var beam: state.beams[beamIndex]
+    readonly property bool chirp: beam.type === "lfm" || beam.type === "nlfm"
     onStateChanged: { if (beamIndex >= state.count) beamIndex = state.count-1 }
     columns: width < 720 ? 1 : 2
     columnSpacing: 24
@@ -83,11 +84,12 @@ GridLayout {
                     {label: "Complex tone (CW)", value: "cw"},
                     {label: "Two tones", value: "two-tone"},
                     {label: "Linear chirp (LFM)", value: "lfm"},
+                    {label: "Nonlinear chirp (NLFM)", value: "nlfm"},
                     {label: "Random noise", value: "noise"},
                     {label: "QPSK", value: "qpsk"},
                     {label: "I/Q file", value: "file"}
                 ]
-                currentIndex: ["cw","two-tone","lfm","noise","qpsk","file"].indexOf(root.beam.type)
+                currentIndex: ["cw","two-tone","lfm","nlfm","noise","qpsk","file"].indexOf(root.beam.type)
                 onActivated: root.controller.setBeam(root.beamIndex,"type",currentValue)
             }
             Label { text: "Peak amplitude" }
@@ -111,17 +113,17 @@ GridLayout {
             IQTxNumber { Layout.fillWidth: true; visible: root.beam.type === "two-tone"; value: root.beam.first_mhz; minimum: -40; maximum: 40; onEdited: number => root.controller.setBeam(root.beamIndex,"first_mhz",number) }
             Label { text: "Second offset (MHz)"; visible: root.beam.type === "two-tone" }
             IQTxNumber { Layout.fillWidth: true; visible: root.beam.type === "two-tone"; value: root.beam.second_mhz; minimum: -40; maximum: 40; onEdited: number => root.controller.setBeam(root.beamIndex,"second_mhz",number) }
-            Label { text: "Sweep (MHz)"; visible: root.beam.type === "lfm" }
+            Label { text: "Sweep (MHz)"; visible: root.chirp }
             RowLayout {
-                visible: root.beam.type === "lfm"
+                visible: root.chirp
                 IQTxNumber { Layout.preferredWidth: 80; value: root.beam.start_mhz; minimum: -40; maximum: 40; onEdited: number => root.controller.setBeam(root.beamIndex,"start_mhz",number) }
                 Label { text: "to" }
                 IQTxNumber { Layout.preferredWidth: 80; value: root.beam.stop_mhz; minimum: -40; maximum: 40; onEdited: number => root.controller.setBeam(root.beamIndex,"stop_mhz",number) }
             }
-            Label { text: "Duration (µs)"; visible: root.beam.type === "lfm" }
-            IQTxNumber { Layout.fillWidth: true; visible: root.beam.type === "lfm"; value: root.beam.duration_us; minimum: 0.0125; maximum: 102.4; decimals: 4; onEdited: number => root.controller.setBeam(root.beamIndex,"duration_us",number) }
-            Label { text: "Delay (µs)"; visible: root.beam.type === "lfm" }
-            IQTxNumber { Layout.fillWidth: true; visible: root.beam.type === "lfm"; value: root.beam.delay_us; minimum: 0; maximum: 102.4; decimals: 4; onEdited: number => root.controller.setBeam(root.beamIndex,"delay_us",number) }
+            Label { text: "Duration (µs)"; visible: root.chirp }
+            IQTxNumber { Layout.fillWidth: true; visible: root.chirp; value: root.beam.duration_us; minimum: 0.0125; maximum: 102.4; decimals: 4; onEdited: number => root.controller.setBeam(root.beamIndex,"duration_us",number) }
+            Label { text: "Delay (µs)"; visible: root.chirp }
+            IQTxNumber { Layout.fillWidth: true; visible: root.chirp; value: root.beam.delay_us; minimum: 0; maximum: 102.4; decimals: 4; onEdited: number => root.controller.setBeam(root.beamIndex,"delay_us",number) }
             Button { text: "Upload I/Q file"; visible: root.beam.type === "file"; Layout.columnSpan: 2; onClicked: fileDialog.open() }
             Label { text: root.beam.file.split('/').pop() || "Choose a file"; visible: root.beam.type === "file"; Layout.columnSpan: 2; elide: Text.ElideMiddle; Layout.maximumWidth: 330 }
         }
