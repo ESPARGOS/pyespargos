@@ -23,7 +23,6 @@ COUNTER_MODULUS = 1 << 32  # Accumulation packets carry a 32-bit source chunk in
 # repetitions of a window as it can process, which sets the noise floor.
 ACCUMULATION_CHUNKS = {80e6: 1792, 40e6: 896, 20e6: 448, 10e6: 224, 8e6: 180, 4e6: 90}
 SHORT_WINDOW = 1.6384e-3  # seconds
-MAX_REPLAY_SAMPLES = 8192
 SAMPLE_RATES = tuple(ACCUMULATION_CHUNKS)
 # Each RX chunk must span a power-of-two number of TX samples.
 PULSE_RATES = (80e6, 40e6, 20e6, 10e6)
@@ -136,9 +135,8 @@ class RadarProcessor:
         if self.blind_range >= self.sampling.display_range(range_maximum):
             raise ValueError("Increase maximum range or shorten receive blanking")
         self.tx_samples = self.sampling.tx_samples * pulse_period_chunks
-        # Pulses alternate in polarity where the replay buffer has room for two.
-        self.alternating = self.pulse and 2 * self.tx_samples <= MAX_REPLAY_SAMPLES
-        self.replay_samples = self.tx_samples * (2 if self.alternating else 1)
+        # Pulses alternate in polarity, so the replay buffer holds two.
+        self.replay_samples = self.tx_samples * (2 if self.pulse else 1)
         self._setup_aperture(positions, sample_rate)
         self.receiver_count = len(self.rx_indices)
         self.path_count = len(self.virtual_positions)

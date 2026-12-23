@@ -76,6 +76,9 @@ class PulseRadar(RadarApplication):
         period = config["pulse_period_chunks"]
         if isinstance(period, bool) or period not in (1, 2, 4):
             raise ValueError("app.pulse_period_chunks must be 1, 2 or 4")
+        if period == 4 and config["sample_rate"] == 10:
+            # Two pulses would need twice the maximum replay buffer.
+            raise ValueError("A pulse period of 1024 samples requires a sample rate of at least 20 MSa/s")
         for key in ("zero_doppler_filter", "tx_blanking", "rx_blanking", "short_windows"):
             if not isinstance(config[key], bool):
                 raise ValueError(f"app.{key} must be a boolean")

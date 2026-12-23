@@ -190,7 +190,7 @@ class PulseRadarTests(unittest.TestCase):
 
     def test_gaps_extend_replay_without_stretching_the_sweep(self):
         for rate in radar.PULSE_RATES:
-            for period in (2, 4):
+            for period in (2,) if rate == 10e6 else (2, 4):
                 p = PulseProcessor(SINGLE_BOARD, sample_rate=rate, history=8, pulse_period_chunks=period)
                 data = first_pulse(p)[:: p.sampling.sample_step]
                 self.assertEqual(len(data), 256 * period)
@@ -453,19 +453,24 @@ class PulseRadarTests(unittest.TestCase):
                     self.assertAlmostEqual(ra[r, len(p.angles) // 2] / rd[r, d], 1, delta=0.01)
 
     def test_replay_alternates_polarity_in_whole_pairs_per_window(self):
+        app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
         for rate in radar.PULSE_RATES:
             for period in (1, 2, 4):
+                config = dict(app.DEFAULT_CONFIG, sample_rate=rate / 1e6, pulse_period_chunks=period)
+                if (rate, period) == (10e6, 4):
+                    # The replay buffer has no room for two pulses.
+                    with self.assertRaisesRegex(ValueError, "at least 20 MSa/s"):
+                        app.validate_config(config)
+                    continue
+                app.validate_config(config)
                 for short_windows in (False, True):
                     with self.subTest(rate=rate, period=period, short_windows=short_windows):
                         p = PulseProcessor(SINGLE_BOARD, sample_rate=rate, history=8, pulse_period_chunks=period, short_windows=short_windows)
-                        # The replay buffer has no room for two of the longest periods.
-                        self.assertEqual(p.alternating, (rate, period) != (10e6, 4))
                         self.assertLessEqual(p.replay_samples, 8192)
-                        if p.alternating:
-                            tx = p.waveforms[0].synthesize(samples=p.replay_samples)
-                            np.testing.assert_array_equal(tx[p.tx_samples :], -tx[: p.tx_samples])
-                            # The sensors add and subtract equally many pulses.
-                            self.assertEqual(p.interval_chunks % (2 * period), 0)
+                        tx = p.waveforms[0].synthesize(samples=p.replay_samples)
+                        np.testing.assert_array_equal(tx[p.tx_samples :], -tx[: p.tx_samples])
+                        # The sensors add and subtract equally many pulses.
+                        self.assertEqual(p.interval_chunks % (2 * period), 0)
 
     def test_echo_between_samples_keeps_its_level(self):
         p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, history=64, blank_samples=32, pulse_period_chunks=2)

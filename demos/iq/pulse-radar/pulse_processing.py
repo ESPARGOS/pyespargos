@@ -74,7 +74,7 @@ class PulseProcessor(RadarProcessor):
         # follows its power and looks like static echoes hundreds of meters
         # away. Unlike an echo, it keeps its sign when the pulse is inverted.
         # The sensors subtract every second pulse, which cancels it.
-        self.waveforms = [NLFM(-edge, edge, duration_s=length / RATE, alternate=self.alternating)]
+        self.waveforms = [NLFM(-edge, edge, duration_s=length / RATE, alternate=True)]
         self.virtual_positions = positions[self.rx_indices].copy()
         self.virtual_positions[:, 1] = 0
 

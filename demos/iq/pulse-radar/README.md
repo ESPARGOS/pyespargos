@@ -51,7 +51,7 @@ We measured the following on one array at 2385 MHz.
 * The default is 40 MSa/s with a 120 m blind range. Choose **Radar → RX sample rate** for 80, 40, 20 or 10 MSa/s. By default each pulse repeats every 512 received samples. The sensor averages the first 256 and skips the next 256.
 * The nonlinear chirp sweeps the full RX sampling band, faster near both edges. At 40 MSa/s it sweeps from −20 to +20 MHz relative to the carrier. At 80 MSa/s it sweeps from −40 to +40 MHz. A narrower sweep gained at most 0.4 dB in our measurements at 40 MSa/s but widened echoes in range. A wider one lost sensitivity.
 * **Radar → RX analog filter** defaults to **Auto**, which selects 40 MHz at 80 and 40 MSa/s, 20 MHz at 20 MSa/s and 13 MHz at 10 MSa/s. A wider filter lets noise from outside the sampled band fold into it. Compared with 40 MHz, the narrower filters lowered the noise by 3 dB at 20 MSa/s and 4 dB at 10 MSa/s. A filter narrower than the chirp attenuates part of it and lengthens receiver recovery. Changing the filter recalibrates the array.
-* **Radar → Pulse period** selects 256, 512 or 1024 RX samples. With `-o app.pulse_period_chunks=4`, the receivers accumulate the first 256 samples and skip the remaining 768. This keeps echoes arriving in the gap out of the displayed range. Update both controller and sensor firmware before using longer periods.
+* **Radar → Pulse period** selects 256, 512 or 1024 RX samples. At 10 MSa/s, 512 is the maximum because the replay buffer holds two pulses. With `-o app.pulse_period_chunks=4`, the receivers accumulate the first 256 samples and skip the remaining 768. This keeps echoes arriving in the gap out of the displayed range. Update both controller and sensor firmware before using longer periods.
 * **Automatic RX gain** starts at 50 and checks up to 64 unaveraged pulses per gain setting. It aims for 2 dB of headroom on the strongest receiver after blanking. It ignores the strongest 10% of pulses, so that a burst of radio traffic does not lower the gain, and stops at 68. On the array we measured, sensitivity varied by less than 0.5 dB from about 52 upwards and was 3 to 4 dB worse at 48. The direct pulse can still clip during the blind interval. Gain is set before a sweep starts, so other directions or changes in the scene can still cause overload.
 * The live listening peak comes from averaged samples and can hide brief overloads. For manual gain, turn off **Automatic RX gain** and set **RX gain**.
 * The minimum of eight windows per angle gives 13.0 ms of integration and a 0.21 s sweep at 10° steps across ±60°. Use `-o app.sweep_integration_time=0.0132` for this setting.
@@ -87,10 +87,8 @@ inverted. The demo therefore inverts every second pulse, and the sensors
 subtract these pulses instead of adding them. Echoes add up, while the response
 cancels within each window. Between 150 and 310 m, this lowers false stationary
 targets by about 10 to 20 dB. Weaker ones remain, mostly within about 20 m of
-the blind range. The replay buffer has no room for two pulses with a period of
-1024 samples at 10 MSa/s, so this setting shows the full response when the
-zero-Doppler filter is off. The controller and all sensors need firmware that
-supports the `alternate` trigger setting.
+the blind range. The controller and all sensors need firmware that supports the
+`alternate` trigger setting.
 
 Both plots default to a fixed color scale of 13 to 19 dB above estimated noise. **Auto-adjust** lets the strongest visible range–Doppler peak raise the upper limit. With thousands of range and velocity
 bins, even noise alone often puts a few pixels above the default 13 dB

@@ -530,7 +530,7 @@ class RadarApplication(ESPARGOSIQApplication):
         period = int(self._settings.get("pulse_period_chunks", 1))
         if period > 1:
             trigger.update(vector_period_chunks=period, vector_offset_chunks=0)
-        if self._processor.alternating:
+        if self.pulse:
             trigger["alternate"] = True
         try:
             self._receivers.configure(trigger=trigger)
@@ -539,7 +539,7 @@ class RadarApplication(ESPARGOSIQApplication):
                 raise RuntimeError("This controller cannot average alternating pulses. Update the controller and sensor firmware.") from error
             raise
         self._accumulation_trigger = trigger
-        if self._processor.alternating:
+        if self.pulse:
             self._require_alternating_sums(trigger["mode"])
         self._callback = self._pool.iq_rx.measurements[trigger["mode"]].subscribe(self._capture, accept_when=lambda w: w.coverage_consistent)
         self._set_running(True)
