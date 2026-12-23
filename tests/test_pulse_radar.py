@@ -576,6 +576,7 @@ import sys
 import time
 from PyQt6 import QtCore
 from main import PulseRadar
+from demos.iq.radar.application import _blank_samples, _rx_bandwidth
 
 PulseRadar._work = lambda self, config=None: self.stopping.wait()
 app = PulseRadar(sys.argv)
@@ -588,7 +589,11 @@ try:
     app._state("Receiving", True, False)
     drain()
     assert app.sampleRateValues == [80, 40, 20, 10]
-    assert root.findChild(QtCore.QObject, "rxBandwidthInput").property("currentText") == "40 MHz"
+    assert root.findChild(QtCore.QObject, "rxBandwidthInput").property("currentText") == "Auto"
+    assert _rx_bandwidth(app._settings) == 40
+    # Automatic discard follows the ringing of the selected filter.
+    for rate, width, expected in ((40, -1, 32), (80, -1, 40), (20, -1, 34), (10, -1, 34), (40, 20, 44), (80, 20, 64)):
+        assert _blank_samples(dict(app._settings, sample_rate=rate, rx_bandwidth=width)) == expected
     assert root.findChild(QtCore.QObject, "pulsePeriodInput").property("currentIndex") == 1
     assert abs(app.blindRange - 119.92) < .02
     switch = root.findChild(QtCore.QObject, "zeroDopplerFilter")
@@ -616,9 +621,10 @@ try:
     QtCore.QMetaObject.invokeMethod(selector, "activated", QtCore.Q_ARG(int, 2))
     drain()
     name, cfg = app.commands.get_nowait()
-    assert name == "config" and cfg["sample_rate"] == 20 and cfg["rx_bandwidth"] == 40
+    assert name == "config" and cfg["sample_rate"] == 20 and cfg["rx_bandwidth"] == -1
     app._apply_radar_settings(cfg)
-    assert abs(app.blindRange - 224.84) < .02
+    assert _rx_bandwidth(app._settings) == 20
+    assert abs(app.blindRange - 254.82) < .02
     app._state("Receiving", True, False)
     azimuth = root.findChild(QtCore.QObject, "sweepSelector")
     azimuth.setProperty("currentIndex", 2)
@@ -651,7 +657,7 @@ try:
         app._state("Sweeping", True, False)
         assert app._history == 8 and abs(app.sweepSeconds - .28672) < 1e-6
         if control == "pulseSamplesInput":
-            assert abs(app.blindRange - 52.46) < .02
+            assert abs(app.blindRange - 82.44) < .02
         if control == "blank_samplesInput":
             assert app.blindRange == 0
     from types import SimpleNamespace

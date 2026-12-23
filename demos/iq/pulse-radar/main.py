@@ -36,7 +36,7 @@ class PulseRadar(RadarApplication):
     DEFAULT_CONFIG = dict(
         RadarApplication.DEFAULT_CONFIG,
         sample_rate=40.0,
-        rx_bandwidth=40,
+        rx_bandwidth=-1,
         amplitude=0.09,
         automatic_gain=True,
         rx_gain=50,
@@ -66,8 +66,8 @@ class PulseRadar(RadarApplication):
     @classmethod
     def validate_config(cls, config):
         super().validate_config(config)
-        if isinstance(config["rx_bandwidth"], bool) or config["rx_bandwidth"] not in (0, 13, 20, 30, 40):
-            raise ValueError("app.rx_bandwidth must be 0 (wide open), 13, 20, 30 or 40 MHz")
+        if isinstance(config["rx_bandwidth"], bool) or config["rx_bandwidth"] not in (-1, 0, 13, 20, 30, 40):
+            raise ValueError("app.rx_bandwidth must be -1 (automatic), 0 (wide open), 13, 20, 30 or 40 MHz")
         period = config["pulse_period_chunks"]
         if isinstance(period, bool) or period not in (1, 2, 4):
             raise ValueError("app.pulse_period_chunks must be 1, 2 or 4")

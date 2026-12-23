@@ -30,12 +30,26 @@ from espargos.iq import control as iq_control
 FEEDS = ("antenna_l", "antenna_r")
 
 
+def _rx_bandwidth(settings):
+    width = settings.get("rx_bandwidth", 0)
+    if width != -1:
+        return width
+    # A wider filter lets noise fold into the sampled band.
+    return {20: 20, 10: 13}.get(settings["sample_rate"], 40)
+
+
 def _blank_samples(settings):
     count = settings.get("blank_samples", 0)
     if count != -1:
         return int(count)
-    # Leave at least six samples for recovery, including RF reconnection.
-    recovery = max(6, math.ceil(0.20 * settings["sample_rate"])) if settings.get("rx_blanking") else 6
+    rate, width = settings["sample_rate"], _rx_bandwidth(settings)
+    recovery = 6
+    if 0 < width < 40:
+        # A narrow analog filter rings after the pulse.
+        recovery = max(10, math.ceil(10 * rate / width))
+    if settings.get("rx_blanking"):
+        # Allow 200 ns for RF reconnection.
+        recovery = max(recovery, math.ceil(0.20 * rate))
     return int(settings["pulse_samples"]) + recovery
 
 
@@ -460,7 +474,7 @@ class RadarApplication(ESPARGOSIQApplication):
             rx_gain=self._settings["rx_gain"],
             capture_path="wifi",
             sample_rate_hz=self._sampling.rate,
-            bandwidth_hz=self._settings.get("rx_bandwidth", 0) * 1e6,
+            bandwidth_hz=_rx_bandwidth(self._settings) * 1e6,
             feed=FEEDS[self._settings["rx_feed"]],
         )
         self._pool.configure(trigger={"mode": "interval"})
