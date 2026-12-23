@@ -266,39 +266,7 @@ Common.ESPARGOSApplication {
         }
     }
 
-    // Mouse / touch interaction for orbit camera
-    MouseArea {
-        id: dragArea
-        anchors.fill: parent
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
-
-        property real lastX: 0
-        property real lastY: 0
-
-        onPressed: (mouse) => {
-            lastX = mouse.x
-            lastY = mouse.y
-        }
-
-        onPositionChanged: (mouse) => {
-            var dx = mouse.x - lastX
-            var dy = mouse.y - lastY
-            lastX = mouse.x
-            lastY = mouse.y
-
-            if (mouse.buttons & Qt.LeftButton) {
-                cameraYaw += dx * 0.3
-                cameraPitch = Math.max(-89, Math.min(89, cameraPitch + dy * 0.3))
-            }
-        }
-
-        onWheel: (wheel) => {
-            var delta = wheel.angleDelta.y / 120
-            cameraDistance = Math.max(50, Math.min(800, cameraDistance - delta * 20))
-        }
-    }
-
-    // Touch / pinch support for zoom
+    // Pinch to zoom. The MouseArea must be inside, otherwise the PinchArea takes the touches meant for rotating.
     PinchArea {
         anchors.fill: parent
         property real startDistance: 0
@@ -309,6 +277,38 @@ Common.ESPARGOSApplication {
 
         onPinchUpdated: (pinch) => {
             cameraDistance = Math.max(50, Math.min(800, startDistance / pinch.scale))
+        }
+
+        // Mouse / touch interaction for orbit camera
+        MouseArea {
+            id: dragArea
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+
+            property real lastX: 0
+            property real lastY: 0
+
+            onPressed: (mouse) => {
+                lastX = mouse.x
+                lastY = mouse.y
+            }
+
+            onPositionChanged: (mouse) => {
+                var dx = mouse.x - lastX
+                var dy = mouse.y - lastY
+                lastX = mouse.x
+                lastY = mouse.y
+
+                if (mouse.buttons & Qt.LeftButton) {
+                    cameraYaw += dx * 0.3
+                    cameraPitch = Math.max(-89, Math.min(89, cameraPitch + dy * 0.3))
+                }
+            }
+
+            onWheel: (wheel) => {
+                var delta = wheel.angleDelta.y / 120
+                cameraDistance = Math.max(50, Math.min(800, cameraDistance - delta * 20))
+            }
         }
     }
 
