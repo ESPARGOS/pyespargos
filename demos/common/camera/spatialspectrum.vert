@@ -21,6 +21,7 @@ layout(std140, binding = 0) uniform buf {
 	float elevationCorrection;
 	vec2 polarizationTexelSize;
     int renderStyle;
+	vec2 overlaySize;
 };
 
 // Converts normalized camera coordinates into a unit-length ray in camera space.
@@ -52,7 +53,8 @@ void main() {
 	vec3 direction = cameraPixelToDirection(coord);
 	direction = rotateElevation(direction, radians(elevationCorrection));
 	direction = rotateAzimuth(direction, radians(azimuthCorrection));
-	beamspaceCoord = rawBeamspace == 1 ? coord : (directionToFFTBeamspace(direction) + 0.5);
+	// Like the camera picture, beamspace is seen from behind the array: its right side is on the left.
+	beamspaceCoord = rawBeamspace == 1 ? vec2(1.0 - coord.x, coord.y) : (directionToFFTBeamspace(direction) + 0.5);
 
 	beamspacePolarization = vec4(0.5);
 	if (polarizationVisible == 1) {

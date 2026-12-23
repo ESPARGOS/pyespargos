@@ -22,6 +22,7 @@ layout(std140, binding = 0) uniform buf {
 	float elevationCorrection;
 	vec2 polarizationTexelSize;
     int renderStyle;
+	vec2 overlaySize;
 };
 
 // Constants for polarization mode
@@ -68,8 +69,13 @@ void main() {
 	// mesh vertices when a wide-angle camera projects it into a small area.
 	vec4 beamspaceColor = texture(spatialSpectrumCanvasSource, beamspaceCoord);
 	vec2 sourceCoord = vec2(flipCamera == 1 ? 1 - qt_TexCoord0.x : qt_TexCoord0.x, qt_TexCoord0.y);
-	if (rawBeamspace == 1)
-		sourceCoord = FFTBeamspaceToCameraPixel(sourceCoord - 0.5);
+	if (rawBeamspace == 1) {
+		// Look up the direction shown at this pixel. The picture is mirrored
+		// relative to the directions if only one of the two is flipped.
+		sourceCoord = FFTBeamspaceToCameraPixel(beamspaceCoord - 0.5);
+		if (flipCamera != flipOverlay)
+			sourceCoord.x = 1.0 - sourceCoord.x;
+	}
 
 	vec4 s = texture(cameraImage, sourceCoord);
 	if (rawBeamspace == 1 && (sourceCoord.x < 0 || sourceCoord.x > 1 || sourceCoord.y < 0 || sourceCoord.y > 1))
@@ -91,9 +97,13 @@ void main() {
     vec4 jones = beamspacePolarization * 2.0 - 1.0;
 	// dot/trace overlay, only visible in polarization "show" mode
 	if (polarizationVisible == 1 && dot(jones, jones) > 0.0001) {
-		vec2 local = mod(gl_FragCoord.xy, gridSpacing);
-		vec2 re = 0.5 * gridSpacing * jones.xz;
-		vec2 im = 0.5 * gridSpacing * jones.yw;
+		// Not gl_FragCoord: its vertical direction depends on the graphics API.
+		vec2 local = mod(qt_TexCoord0 * overlaySize, gridSpacing);
+		// H and V point right and up seen from the antenna side. The camera looks
+		// from behind the array, where H points left. Texture coordinates point down.
+		vec2 axes = 0.5 * gridSpacing * vec2(flipOverlay == 1 ? 1.0 : -1.0, -1.0);
+		vec2 re = axes * jones.xz;
+		vec2 im = axes * jones.yw;
 		const float turn = 6.28318530718;
 		float currentPhase = mod(pol_oscillation_freq * time, turn);
 		float minDist = distanceToCorner(local - re * cos(currentPhase) + im * sin(currentPhase));

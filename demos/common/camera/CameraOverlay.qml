@@ -70,6 +70,8 @@ Rectangle {
         property int renderStyle: overlayModel.renderStyle
 		property vector2d polarizationTexelSize: Qt.vector2d(1.0 / overlayModel.resolutionAzimuth, 1.0 / overlayModel.resolutionElevation)
 		property real gridSpacing: overlayModel.gridSpacing
+		// In device pixels, like the grid spacing
+		property vector2d overlaySize: Qt.vector2d(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
 		property real azimuthCorrection: overlayModel.azimuth_correction
 		property real elevationCorrection: overlayModel.elevation_correction
 
@@ -91,7 +93,8 @@ Rectangle {
         width: spatialSpectrumShader.width
         height: spatialSpectrumShader.height
         visible: overlayModel.visualizationSpace === "beamspace"
-        source: "img/beamspace_transform.svg"
+        // Positive azimuth is on the left, unless the overlay is flipped
+        source: CameraView.flipOverlay ? "img/beamspace_transform_flipped.svg" : "img/beamspace_transform.svg"
         sourceSize: Qt.size(width, height)
         fillMode: Image.Stretch
     }

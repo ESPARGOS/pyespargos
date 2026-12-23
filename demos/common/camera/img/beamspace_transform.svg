@@ -467,7 +467,7 @@
     <g
        id="g29"
        aria-label="φ=−45&#10;◦"
-       transform="matrix(0,-1.3333333,1.3333333,0,94.942667,169.25333)"
+       transform="matrix(0,-1.3333333,1.3333333,0,565.76,169.25333)"
        clip-path="url(#clipPath35)">
       <path
          id="path30"
@@ -499,7 +499,7 @@
     <g
        id="g37"
        aria-label="φ=45&#10;◦"
-       transform="matrix(0,-1.3333333,1.3333333,0,565.76,169.25333)"
+       transform="matrix(0,-1.3333333,1.3333333,0,94.942667,169.25333)"
        clip-path="url(#clipPath41)">
       <path
          id="path38"
@@ -547,7 +547,7 @@
     <g
        id="g49"
        aria-label="φ=−30&#10;◦"
-       transform="matrix(0,-1.3333333,1.3333333,0,163.89067,169.252)"
+       transform="matrix(0,-1.3333333,1.3333333,0,516.34667,169.252)"
        clip-path="url(#clipPath55)">
       <path
          id="path50"
@@ -579,7 +579,7 @@
     <g
        id="g57"
        aria-label="φ=30&#10;◦"
-       transform="matrix(0,-1.3333333,1.3333333,0,516.34667,169.252)"
+       transform="matrix(0,-1.3333333,1.3333333,0,163.89067,169.252)"
        clip-path="url(#clipPath61)">
       <path
          id="path58"

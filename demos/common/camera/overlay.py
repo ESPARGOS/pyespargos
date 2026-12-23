@@ -63,12 +63,12 @@ class CameraOverlayModel(QtCore.QObject):
         azimuth, elevation = np.radians(visualization["azimuth_correction"]), np.radians(visualization["elevation_correction"])
         markers = []
         for index, (u, v) in enumerate(directions):
-            x, y, z = u, v, np.sqrt(max(1.0 - u * u - v * v, 0.0))
+            # The view is from behind the array, so its right side appears on the left
+            x, y, z = -u, v, np.sqrt(max(1.0 - u * u - v * v, 0.0))
             label = f"{np.degrees(np.arctan2(u, z)):+.0f}° / {-np.degrees(np.arcsin(np.clip(v, -1.0, 1.0))):+.0f}°"
             if labels is not None:
                 label = labels[index] + " · " + label
             if visualization["space"] == "camera":
-                x = -x
                 # Inverse of the overlay shader: undo the alignment rotations, then project
                 x, z = np.cos(azimuth) * x - np.sin(azimuth) * z, np.sin(azimuth) * x + np.cos(azimuth) * z
                 y, z = np.cos(elevation) * y - np.sin(elevation) * z, np.sin(elevation) * y + np.cos(elevation) * z
