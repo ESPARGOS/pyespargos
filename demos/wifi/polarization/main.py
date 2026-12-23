@@ -18,13 +18,25 @@ import argparse
 import PyQt6.QtCore
 
 
+def ellipse_points(jones, count=100):
+    """Trace the field over one period as (x, y), pointing right and up as seen from behind the array.
+
+    H points right seen from the antenna side. The camera and azimuth displays
+    look out from behind the array, where H points left.
+    """
+    horizontal, vertical = jones
+    rotation = np.exp(1j * np.linspace(0, 2 * np.pi, count))
+    return -np.real(horizontal * rotation), np.real(vertical * rotation)
+
+
 class EspargosDemoPolarization(PolarizationMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
     # Signal to update constellation diagrams:
     # (feed_L_points, feed_R_points, linear_H_points, linear_V_points, axis_scale)
     # Each points list contains [[i1, q1], [i2, q2], ...]
     updateConstellation = PyQt6.QtCore.pyqtSignal(list, list, list, list, float)
 
-    # Signal to update polarization ellipse: list of [x, y] points tracing the ellipse, and rotation direction (1=CCW/LHCP, -1=CW/RHCP, 0=linear)
+    # Signal to update polarization ellipse: list of [x, y] points tracing the ellipse, as seen from behind the array,
+    # and rotation direction (1=LHCP, clockwise in this view, -1=RHCP, counterclockwise, 0=linear)
     updatePolarizationEllipse = PyQt6.QtCore.pyqtSignal(list, int)
 
     DEFAULT_CONFIG = {
@@ -162,11 +174,9 @@ class EspargosDemoPolarization(PolarizationMixin, CSIBacklogMixin, CombinedArray
         mean_H, mean_V = mean_jones
 
         # Compute polarization ellipse by sampling the parametric curve:
-        # x(t) = Re(mean_H * e^(i*t)), y(t) = Re(mean_V * e^(i*t))
+        # x(t) = -Re(mean_H * e^(i*t)), y(t) = Re(mean_V * e^(i*t))
         # This traces out the polarization ellipse as t goes from 0 to 2*pi
-        t = np.linspace(0, 2 * np.pi, 100)
-        ellipse_x = np.real(mean_H * np.exp(1j * t))
-        ellipse_y = np.real(mean_V * np.exp(1j * t))
+        ellipse_x, ellipse_y = ellipse_points(mean_jones)
 
         # Normalize by the maximum radius of the ellipse (semi-major axis)
         # This ensures the largest dimension always matches the reference circle
@@ -177,20 +187,20 @@ class EspargosDemoPolarization(PolarizationMixin, CSIBacklogMixin, CombinedArray
             ellipse_y = ellipse_y / max_radius
 
         # Determine rotation direction (handedness) from the phase relationship
-        # Im(mean_H * conj(mean_V)) > 0 means H leads V (LHCP/CCW when looking at source)
-        # Im(mean_H * conj(mean_V)) < 0 means V leads H (RHCP/CW when looking at source)
+        # Im(mean_H * conj(mean_V)) > 0 means H leads V (LHCP, clockwise when looking at the source)
+        # Im(mean_H * conj(mean_V)) < 0 means V leads H (RHCP, counterclockwise when looking at the source)
         cross_product = np.imag(mean_H * np.conj(mean_V))
         threshold = 0.1 * np.abs(mean_H) * np.abs(mean_V)  # Threshold for considering it linear
         if cross_product > threshold:
-            rotation_direction = 1  # CCW / LHCP
+            rotation_direction = 1  # LHCP
         elif cross_product < -threshold:
-            rotation_direction = -1  # CW / RHCP
+            rotation_direction = -1  # RHCP
         else:
             rotation_direction = 0  # Linear (no rotation)
 
         # Convert to list of [x, y] points for QML
-        ellipse_points = [[float(x), float(y)] for x, y in zip(ellipse_x, ellipse_y)]
-        self.updatePolarizationEllipse.emit(ellipse_points, int(rotation_direction))
+        points = [[float(x), float(y)] for x, y in zip(ellipse_x, ellipse_y)]
+        self.updatePolarizationEllipse.emit(points, int(rotation_direction))
 
 
 if __name__ == "__main__":

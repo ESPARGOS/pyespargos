@@ -220,7 +220,7 @@ Common.ESPARGOSApplication {
 
                         // Store ellipse points and rotation direction from backend
                         property var ellipsePoints: []
-                        property int rotationDirection: 0 // 1=CCW, -1=CW, 0=linear
+                        property int rotationDirection: 0 // 1=LHCP, -1=RHCP, 0=linear
 
                         Layout.fillHeight: true
                         Layout.fillWidth: true
