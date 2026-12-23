@@ -71,8 +71,8 @@ targets, and how much of the scene can be observed at once.
   sends a pulse, then listens during a quiet interval, reducing direct TX
   interference. Nearby echoes may return while the transmitter is still sending or before
   the receiver is ready, so close targets can be missed. Longer pulses increase
-  this blind range. Pulses can be modulated, for example with a linear frequency
-  sweep (LFM chirp). Matched filtering then compresses each echo into a narrow
+  this blind range. Pulses can be modulated, for example with a frequency
+  sweep (chirp). Matched filtering then compresses each echo into a narrow
   peak (*pulse compression*), combining the energy of a long pulse with the
   ability to distinguish targets close together in range.
 
@@ -183,7 +183,9 @@ signal reaches the receivers.
    the transmitters.
 
 At the default 40 MSa/s, the 24-sample chirp lasts 600 ns and repeats
-every 12.8 µs. The receivers accumulate the first 256 samples of each
+every 12.8 µs. It sweeps faster near both ends of its band
+(:class:`NLFM <espargos.iq.tx.waveforms.NLFM>`), which keeps range sidelobes
+low at constant transmit power. The receivers accumulate the first 256 samples of each
 period. With **Discard RX samples** set to **Auto**, the demo skips the
 first 32 samples to allow for the pulse and receiver recovery. That leaves
 a blind range of about 120 m.

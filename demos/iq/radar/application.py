@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OFDM MIMO radar and LFM pulse radar."""
+"""OFDM MIMO radar and NLFM pulse radar."""
 
 import os
 import math
@@ -24,7 +24,7 @@ from demos.iq.common.application import ESPARGOSIQApplication
 import espargos
 from espargos.calibration import CalibrationState
 from espargos.steering import Bartlett, Beamspace
-from .processing import C, RATE, SAMPLES, PULSE_SAMPLES, INTERVAL, DOPPLER_WINDOWS, SAMPLE_RATES, Sampling, render_maps
+from .processing import C, RATE, SAMPLES, PULSE_SAMPLES, MAX_PULSE_SAMPLES, INTERVAL, DOPPLER_WINDOWS, SAMPLE_RATES, Sampling, render_maps
 from espargos.iq import control as iq_control
 
 FEEDS = ("antenna_l", "antenna_r")
@@ -181,7 +181,7 @@ class RadarApplication(ESPARGOSIQApplication):
             raise ValueError(f"app.sample_rate must be one of {[r / 1e6 for r in cls.supported_rates]} MSa/s")
         if config["range_maximum"] < 0:
             raise ValueError("app.range_maximum must be nonnegative (metres; 0 = automatic)")
-        for key, minimum, maximum in (("tx_gain_a", 0, 7), ("tx_gain_b", 0, 7), ("pulse_samples", 1, PULSE_SAMPLES), ("blank_samples", -1, SAMPLES - PULSE_SAMPLES - 1)):
+        for key, minimum, maximum in (("tx_gain_a", 0, 7), ("tx_gain_b", 0, 7), ("pulse_samples", 1, MAX_PULSE_SAMPLES), ("blank_samples", -1, SAMPLES - PULSE_SAMPLES - 1)):
             if key not in config:
                 continue
             if config[key] != int(config[key]) or not minimum <= config[key] <= maximum:
@@ -357,7 +357,7 @@ class RadarApplication(ESPARGOSIQApplication):
         tx_samples = samples * self._sampling.sample_step
         if tx_samples < 3:
             return f"{tx_samples}-sample TX pulse"
-        return f"{tx_samples}-sample LFM pulse · {self._sampling.rate / 1e6:g} MHz sweep"
+        return f"{tx_samples}-sample NLFM pulse · {self._sampling.rate / 1e6:g} MHz sweep"
 
     @QtCore.pyqtProperty(float, notify=stateChanged)
     def rangeMaximum(self):
@@ -413,6 +413,7 @@ class RadarApplication(ESPARGOSIQApplication):
             range_maximum=self._settings["range_maximum"],
             blank_samples=_blank_samples(self._settings),
             listen_stop=self._sampling.listen_stop,
+            short_windows=self._sampling.short_windows,
             pulse_samples=int(self._settings.get("pulse_samples", PULSE_SAMPLES)),
             pulse_period_chunks=int(self._settings.get("pulse_period_chunks", 1)),
         )
@@ -425,7 +426,7 @@ class RadarApplication(ESPARGOSIQApplication):
 
     def _open_radar(self):
         self._frequency = self._settings["frequency"] * 1e6
-        self._captures = queue.Queue(maxsize=256)
+        self._captures = queue.Queue(maxsize=1024)
         self._peak_dbfs = None
         self._peak_hold = -math.inf
         self._rx_gain = int(self._settings["rx_gain"])
@@ -492,17 +493,22 @@ class RadarApplication(ESPARGOSIQApplication):
             bandwidth_hz=0,
             feed=FEEDS[self._settings["tx_feed"]],
         )
-        with tx.update(samples=self._processor.tx_samples):
-            if self.pulse:
-                tx.signals.add(
-                    waveform=self._processor.waveforms[0],
-                    amplitude=self._settings["amplitude"],
-                    sensors=self._tx_antennas,
-                    steering=Bartlett(Beamspace.from_angles(0, 0)),
-                )
-            else:
-                for antenna, waveform in zip(self._tx_antennas, self._processor.waveforms):
-                    tx.signals.add(waveform=waveform, amplitude=self._settings["amplitude"], sensors=[antenna])
+        try:
+            with tx.update(samples=self._processor.tx_samples):
+                if self.pulse:
+                    tx.signals.add(
+                        waveform=self._processor.waveforms[0],
+                        amplitude=self._settings["amplitude"],
+                        sensors=self._tx_antennas,
+                        steering=Bartlett(Beamspace.from_angles(0, 0)),
+                    )
+                else:
+                    for antenna, waveform in zip(self._tx_antennas, self._processor.waveforms):
+                        tx.signals.add(waveform=waveform, amplitude=self._settings["amplitude"], sensors=[antenna])
+        except espargos.EspargosHTTPStatusError as error:
+            if self.pulse and error.status == 400 and "invalid waveform recipe" in (error.body or ""):
+                raise RuntimeError("This controller cannot generate the radar pulse. Update the controller and sensor firmware.") from error
+            raise
 
         # Receivers, transmitters and the delay between them. Without arguments the pool chooses the transmitter method.
         tx_method = self._settings["tx_calibration"]
@@ -514,6 +520,13 @@ class RadarApplication(ESPARGOSIQApplication):
         self._pool.require_calibration("FR+FT+F-delay")
 
         trigger = {"mode": "accumulate", "vector_chunks": 1, "interval_chunks": self._sampling.accumulation_chunks}
+        if self._sampling.short_windows:
+            # Request batches back to back. The automatic schedule leaves
+            # gaps because it assumes that all eight sensors receive. Sensors
+            # hold each batch until it is complete. Batches of 26 ms keep
+            # the display smooth.
+            interval, count = self._sampling.interval_chunks, 16
+            trigger = {"mode": "batched_accumulate", "profile_length_chunks": 1, "profile_period_chunks": interval, "profiles_per_batch": count, "batch_period_chunks": interval * count}
         period = int(self._settings.get("pulse_period_chunks", 1))
         if period > 1:
             trigger.update(vector_period_chunks=period, vector_offset_chunks=0)
@@ -524,7 +537,7 @@ class RadarApplication(ESPARGOSIQApplication):
                 raise RuntimeError("This controller cannot skip chunks between pulses. Choose a 256-sample pulse period " "(-o app.pulse_period_chunks=1) or update the controller and sensor firmware.") from error
             raise
         self._accumulation_trigger = trigger
-        self._callback = self._pool.iq_rx.measurements["accumulate"].subscribe(self._capture, accept_when=lambda w: w.coverage_consistent)
+        self._callback = self._pool.iq_rx.measurements[trigger["mode"]].subscribe(self._capture, accept_when=lambda w: w.coverage_consistent)
         self._set_running(True)
 
         if not self.pulse:

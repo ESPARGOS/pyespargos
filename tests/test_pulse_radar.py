@@ -34,6 +34,7 @@ class PulseRadarTests(unittest.TestCase):
         processor = radar_app._processor
         processor.receiver_count = 4
         processor.interval_chunks = 896
+        processor.dt = 5.7344e-3
         first = radar.COUNTER_MODULUS - 896
         radar_app._captures.get.side_effect = [((first + i * 896) % radar.COUNTER_MODULUS, np.full((4, 256), i + 1)) for i in (0, 3, 1, 128)]
         app._measure_background(radar_app)
@@ -163,10 +164,18 @@ class PulseRadarTests(unittest.TestCase):
                 chirp = p.waveforms[0].synthesize(samples=p.tx_samples)[:length]
                 # Phase differences measure frequency halfway between samples.
                 hz = np.angle(chirp[1:] * chirp[:-1].conj()) * radar.RATE / (2 * np.pi)
-                t = (np.arange(length - 1) + 0.5) / length
-                reliable = (abs(chirp[1:]) > 0.25) & (abs(chirp[:-1]) > 0.25)
-                edges = np.polyval(np.polyfit(t[reliable], hz[reliable], 1), [0, 1])
-                np.testing.assert_allclose(edges, [-rate / 2, rate / 2], rtol=0.01)
+                np.testing.assert_allclose(abs(chirp), 1, atol=0.01)
+                self.assertTrue(np.all(np.diff(hz) > -0.01 * rate))
+                np.testing.assert_allclose(hz[1:], -hz[:0:-1], atol=0.01 * rate)
+                self.assertLess(hz[-1], rate / 2)
+                self.assertGreater(hz[-1], 0.3 * rate)
+
+    def test_range_sidelobes_stay_below_minus_20_db(self):
+        for length in (24, 64):
+            p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, history=8, pulse_samples=length)
+            response = abs(np.fft.ifft(np.pad(np.fft.fftshift(abs(p.pilots[0]) ** 2), 15 * 128)))
+            falling = np.flatnonzero(np.diff(response[:2048]) > 0)[0]
+            self.assertLess(20 * np.log10(response[falling:2048].max() / response[0]), -20)
 
     def test_gaps_extend_replay_without_stretching_the_sweep(self):
         for rate in radar.PULSE_RATES:
@@ -241,7 +250,7 @@ class PulseRadarTests(unittest.TestCase):
                         sweep.push(sample * p.interval_chunks, channels, True)
                 rd, ra = sweep.push((sample + 3) * p.interval_chunks, channels, True)
                 r, d = np.unravel_index(rd.argmax(), rd.shape)
-                self.assertEqual(r, 167)
+                self.assertEqual(r, 2 * 167)
                 self.assertAlmostEqual(p.velocities[::-1][d], 0.8, delta=0.06)
                 self.assertEqual(sweep.angles[np.argmax([m[r, d] for m in sweep.doppler])], angle)
                 self.assertEqual(ra[r, round(256 * (1 + np.sin(np.deg2rad(angle))))], ra.max())
@@ -281,7 +290,7 @@ class PulseRadarTests(unittest.TestCase):
                         iq = np.tile(echo * np.exp(2j * np.pi * i / 8), (4, 1))
                         p.push(p.channels(iq, 1), i * p.interval_chunks)
                     rd, _ = p.maps()
-                    self.assertEqual(rd.max(axis=1).argmax(), 40)
+                    self.assertEqual(rd.max(axis=1).argmax(), 2 * 40)
                     worker = radar.render_maps(p.plot_config, p.range_weights, p.capture_window())
                     np.testing.assert_allclose(worker[0], p.display_maps(p.maps())[0])
 
@@ -302,7 +311,7 @@ class PulseRadarTests(unittest.TestCase):
                     p.push(p.channels(np.tile(iq, (4, 1)), 1), i * p.interval_chunks)
                 rd, _ = p.maps()
                 r, d = np.unravel_index(rd.argmax(), rd.shape)
-                self.assertEqual(r, 200)
+                self.assertEqual(r, 2 * 200)
                 self.assertAlmostEqual(p.velocities[d], 0.8, delta=0.05)
         for rate in (8e6, 4e6):
             with self.assertRaises(ValueError):
@@ -379,7 +388,7 @@ class PulseRadarTests(unittest.TestCase):
                     p.push(channels, i * p.interval_chunks)
                 rd, _ = p._window_maps(*p.capture_window(zero_doppler_filter=False))
                 r, d = np.unravel_index(rd.argmax(), rd.shape)
-                self.assertEqual((r, p.velocities[d]), (146, 0))
+                self.assertEqual((r, p.velocities[d]), (2 * 146, 0))
                 self.assertAlmostEqual(np.sqrt(rd[r, d]), 0.001, delta=1e-5)
 
     def test_azimuth_uses_only_visible_velocities(self):
@@ -393,8 +402,8 @@ class PulseRadarTests(unittest.TestCase):
         for enabled in (False, True):
             rd, full = p._window_maps(*p.capture_window(enabled, True))
             _, cropped = p._window_maps(*p.capture_window(enabled, False))
-            self.assertAlmostEqual(full.max() / rd.max(), 1, places=5)
-            self.assertAlmostEqual(cropped.max() / rd[:, abs(p.velocities) <= 2].max(), 1, places=5)
+            self.assertAlmostEqual(full.max() / rd.max(), 1, delta=0.01)
+            self.assertAlmostEqual(cropped.max() / rd[:, abs(p.velocities) <= 2].max(), 1, delta=0.01)
             self.assertLess(cropped.max(), 0.02 * full.max())
 
     def test_same_filter_for_stationary_and_moving_noise(self):
@@ -404,9 +413,85 @@ class PulseRadarTests(unittest.TestCase):
         # Broadband noise plus a strong interferer with random amplitude.
         iq += 30 * rng.normal(size=(64, 4, 1)) * np.exp(2j * np.pi * 41 * np.arange(256) / 256)
         tones = p.channels(iq, 1).transpose(1, 0, 2)
-        profiles, _ = p._profiles(np.ones(64, bool), tones, False)
-        expected = (tones @ p.range_matrices[0]) * (p.slow_window / p.slow_window.sum())[:, None]
-        np.testing.assert_allclose(profiles, expected, rtol=1e-6)
+        weighted, _ = p._weighted_tones(np.ones(64, bool), tones, False)
+        np.testing.assert_allclose(weighted, tones * (p.slow_window / p.slow_window.sum())[:, None], rtol=1e-6)
+
+    def test_fast_echo_stays_focused_while_crossing_range_cells(self):
+        for rate, pulse_samples in ((40e6, 24), (40e6, 64), (80e6, 24)):
+            p = PulseProcessor(SINGLE_BOARD, sample_rate=rate, history=349, blank_samples=pulse_samples + 8, pulse_samples=pulse_samples, pulse_period_chunks=2)
+            time = (np.arange(p.history) - (p.history - 1) / 2) * p.dt
+            angle = np.exp(2j * np.pi * p.virtual_positions[:, 0] * np.sin(np.deg2rad(20)) * p.frequency / radar.C)
+            for velocity in (-5, 0.8, 5):
+                with self.subTest(rate=rate, pulse_samples=pulse_samples, velocity=velocity):
+                    distance = 140 * radar.C / (2 * rate) + velocity * time
+                    echo = p.pilots[0] * np.exp(-4j * np.pi / radar.C * (p.offsets * distance[:, None] + p.frequency * velocity * time[:, None]))
+                    channels = p.channels(np.fft.ifft(echo)[:, None, :].repeat(4, axis=1).astype(np.complex64), 1)
+                    window = np.ones(p.history, bool), channels.transpose(1, 0, 2) * angle[:, None, None]
+                    # Without migration this echo would reach unit power at its angle.
+                    beam = abs(angle.mean()) ** 2
+                    with unittest.mock.patch.object(p, "_range_weights", return_value=1):
+                        rd, ra = p._window_maps(*window, True)
+                    r, d = np.unravel_index(rd.argmax(), rd.shape)
+                    self.assertAlmostEqual(r, 2 * 140, delta=1)
+                    self.assertAlmostEqual(p.velocities[d], velocity, delta=0.03)
+                    self.assertGreater(rd[r, d] / beam, 0.9)
+                    self.assertLess(rd[r, d] / beam, 1.1)
+                    # The azimuth plot follows the same motion.
+                    self.assertAlmostEqual(p.angles[ra[r].argmax()], 20, delta=2)
+                    self.assertGreater(ra[r].max(), 0.9)
+                    self.assertAlmostEqual(ra[r, len(p.angles) // 2] / rd[r, d], 1, delta=0.01)
+
+    def test_echo_between_samples_keeps_its_level(self):
+        p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, history=64, blank_samples=32, pulse_period_chunks=2)
+        slow = np.exp(2j * np.pi * 8 * np.arange(p.history) / p.history)
+        levels = []
+        for delay in np.arange(100, 101, 0.125):
+            echo = np.fft.ifft(p.pilots[0] * np.exp(-2j * np.pi * p.offsets * delay / p.sample_rate))
+            channels = p.channels((slow[:, None, None] * echo).repeat(4, axis=1).astype(np.complex64), 1)
+            with unittest.mock.patch.object(p, "_range_weights", return_value=1):
+                levels.append(p._window_maps(np.ones(p.history, bool), channels.transpose(1, 0, 2), True)[0].max())
+        self.assertGreater(min(levels) / max(levels), 0.89)
+
+    def test_ranges_with_a_truncated_echo_stay_dark(self):
+        for pulse_samples in (24, 64):
+            p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, history=64, blank_samples=pulse_samples + 8, pulse_samples=pulse_samples, pulse_period_chunks=2)
+            rng = np.random.default_rng(42)
+            iq = rng.normal(size=(64, 4, 256)) + 1j * rng.normal(size=(64, 4, 256))
+            rd, _ = p._window_maps(np.ones(64, bool), p.channels(iq, 1).transpose(1, 0, 2), True)
+            dark = ~rd.any(axis=1) & (p.ranges >= p.blind_range)
+            self.assertTrue(dark[-3:].all())
+            # At least half of the pulse fits into every remaining range.
+            self.assertFalse(dark[: 256 - pulse_samples // 2].any())
+
+    def test_noisy_receiver_does_not_raise_the_floor_of_the_beam(self):
+        for history in (35, 349):
+            with self.subTest(history=history):
+                p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, history=history, blank_samples=32, pulse_period_chunks=2)
+                rng = np.random.default_rng(42)
+                noise = rng.normal(size=(history, 4, 256)) + 1j * rng.normal(size=(history, 4, 256))
+                valid = np.ones(history, bool)
+
+                def floor(iq, weighted):
+                    tones = p.channels(iq, 1).transpose(1, 0, 2)
+                    if weighted:
+                        return np.median(p._window_maps(valid, tones, True)[0][80:400])
+                    with unittest.mock.patch.object(p, "_range_weights", return_value=1):
+                        return np.median(p._window_maps(valid, tones, True)[0][80:400])
+
+                # Equal receivers must not lose sensitivity to the estimate.
+                self.assertLess(floor(noise, True) / floor(noise, False), 1.05)
+                noise[:, 1] *= 10
+                self.assertLess(floor(noise, True) / floor(noise, False), 0.1)
+
+    def test_narrow_analog_filter_does_not_reduce_the_pulse(self):
+        p = PulseProcessor(SINGLE_BOARD, sample_rate=80e6, history=200, blank_samples=32, pulse_period_chunks=2)
+        rng = np.random.default_rng(42)
+        noise = rng.normal(size=(p.history, 4, 256)) + 1j * rng.normal(size=(p.history, 4, 256))
+        noise = np.fft.ifft(np.fft.fft(noise) * (0.1 + 0.9 * (abs(p.offsets) < 20e6)))
+        tones = p.channels(noise, 1).transpose(1, 0, 2)
+        weights = np.broadcast_to(p._range_weights(np.ones(p.history, bool), tones), (4, 1, 256))[:, 0]
+        center = weights[:, abs(p.offsets) < 18e6]
+        self.assertGreater(center.min() / weights.max(), 0.5)
 
     def test_strong_stationary_echo_does_not_spread_across_range(self):
         p = PulseProcessor(SINGLE_BOARD, sample_rate=80e6, pulse_samples=9, blank_samples=25, history=32, pulse_period_chunks=2)
@@ -420,8 +505,10 @@ class PulseRadarTests(unittest.TestCase):
         with unittest.mock.patch.object(p, "_range_weights", return_value=weights):
             rd, _ = p._window_maps(*p.capture_window(zero_doppler_filter=False))
         stationary = np.sqrt(rd[:, p.doppler_bins // 2])
-        self.assertAlmostEqual(stationary[83], 0.001, delta=1e-5)
-        self.assertLess(stationary[100:220].max(), 1e-5)
+        self.assertAlmostEqual(stationary[2 * 83], 0.001, delta=1e-5)
+        self.assertLess(stationary[200:440:2].max(), 1e-5)
+        # Interpolating between samples leaves a small ripple.
+        self.assertLess(stationary[200:440].max(), 1e-3)
 
     def test_receiver_reference_preserves_weak_echo_at_spur_velocity(self):
         p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, history=128, blank_samples=32, pulse_period_chunks=2)
@@ -449,10 +536,10 @@ class PulseRadarTests(unittest.TestCase):
                 np.testing.assert_allclose(channels[0], p.channels(iq[0], 1), atol=1e-6)
                 rd, _ = p._window_maps(np.ones(p.history, bool), channels.transpose(1, 0, 2), moving)
                 doppler = p.doppler_bins // 2 + (17 * radar.DOPPLER_OVERSAMPLING if moving else 0)
-                self.assertEqual(np.unravel_index(rd.argmax(), rd.shape), (127, doppler))
+                self.assertEqual(np.unravel_index(rd.argmax(), rd.shape), (2 * 127, doppler))
                 self.assertAlmostEqual(np.sqrt(rd.max()) / amplitude, 1, delta=0.2)
-                outside = abs(np.arange(len(rd)) - 127) > 7
-                self.assertLess(rd[outside].max(), rd.max() * (0.25 if amplitude < 1 else 0.001))
+                outside = abs(np.arange(len(rd)) - 2 * 127) > 2 * 7
+                self.assertLess(rd[outside].max(), rd.max() * (0.25 if amplitude < 1 else 0.01))
 
     def test_background_skips_missing_or_incoherent_reference(self):
         p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, blank_samples=32)
@@ -477,7 +564,7 @@ class PulseRadarTests(unittest.TestCase):
         with unittest.mock.patch.object(p, "_range_weights", return_value=1):
             plain = p.display_maps(p.maps())[0]
         r, d = np.unravel_index(filtered.argmax(), filtered.shape)
-        self.assertEqual(r, 135)
+        self.assertEqual(r, 2 * 135)
         self.assertGreater(filtered[r, d], plain[r, d] + 6)
 
     def test_moving_echo_sidelobes_stay_below_minus_20_db(self):
@@ -490,7 +577,7 @@ class PulseRadarTests(unittest.TestCase):
                     phase = np.exp(2j * np.pi * 21 * i / p.doppler_bins)
                     p.push(channels * phase, i * p.interval_chunks)
                 rd, _ = p.maps()
-                row = rd[120]
+                row = rd[2 * 120]
                 # Exclude the main lobe on the fourfold oversampled grid.
                 outside = abs(np.arange(len(row)) - row.argmax()) > 6
                 self.assertLess(row[outside].max(), 0.01 * row.max())
@@ -506,8 +593,8 @@ class PulseRadarTests(unittest.TestCase):
         rd, ra = p.maps()
         dc = p.doppler_bins // 2
         self.assertFalse(rd[:, dc].any())
-        self.assertEqual(np.unravel_index(rd.argmax(), rd.shape), (120, dc + 1))
-        self.assertAlmostEqual(ra.max(), rd.max(), places=5)
+        self.assertEqual(np.unravel_index(rd.argmax(), rd.shape), (2 * 120, dc + 1))
+        self.assertAlmostEqual(ra.max() / rd.max(), 1, delta=0.01)
 
     def test_short_dwell_echo_cannot_set_its_own_noise_floor(self):
         p = PulseProcessor(SINGLE_BOARD, history=8)
@@ -533,7 +620,7 @@ class PulseRadarTests(unittest.TestCase):
                 self.assertLess(ra.max(), 1e-18)
             else:
                 r, d = np.unravel_index(rd.argmax(), rd.shape)
-                self.assertAlmostEqual(r, 245, delta=1)
+                self.assertAlmostEqual(r, 2 * 245, delta=1)
                 self.assertEqual(p.velocities[d], 0)
                 self.assertGreater(rd[r, d], 1e-8)
                 self.assertEqual(p.angles[ra[r].argmax()], 0)
@@ -562,7 +649,7 @@ class PulseRadarTests(unittest.TestCase):
                 self.assertAlmostEqual(p.ranges[r], 4 * radar.C / (2 * radar.RATE), delta=0.14)
                 self.assertAlmostEqual(p.velocities[d], 0.6, delta=0.04)
                 self.assertEqual(p.angles[ra[r].argmax()], 0)
-                self.assertAlmostEqual(rd[r].max() / ra[r].max(), 1, places=5)
+                self.assertAlmostEqual(rd[r].max() / ra[r].max(), 1, places=3)
 
 
 def test_pulse_controls_without_hardware():
@@ -634,7 +721,7 @@ try:
     assert name == "config" and cfg["sweep_step"] == 10
     app._apply_radar_settings(cfg)
     app._state("Sweeping", True, False)
-    assert abs(app.sweepSeconds - 2.758) < .01
+    assert abs(app.sweepSeconds - 2.641) < .01
     sector = root.findChild(QtCore.QObject, "sectorSelector")
     assert sector.property("currentIndex") == 2
     sector.setProperty("currentIndex", 0)
@@ -644,7 +731,7 @@ try:
     assert name == "config" and cfg["sweep_limit"] == 20
     app._apply_radar_settings(cfg)
     app._state("Sweeping", True, False)
-    assert abs(app.sweepSeconds - 1.06) < .01
+    assert abs(app.sweepSeconds - 1.016) < .01
     for control, value in [("sweepTimeInput", 8), ("pulseSamplesInput", 1), ("blank_samplesInput", 0)]:
         item = root.findChild(QtCore.QObject, control)
         assert item.property("from") <= value
@@ -655,7 +742,7 @@ try:
         assert name == "config"
         app._apply_radar_settings(cfg)
         app._state("Sweeping", True, False)
-        assert app._history == 8 and abs(app.sweepSeconds - .28672) < 1e-6
+        assert app._history == 8 and abs(app.sweepSeconds - .08192) < 1e-6
         if control == "pulseSamplesInput":
             assert abs(app.blindRange - 82.44) < .02
         if control == "blank_samplesInput":

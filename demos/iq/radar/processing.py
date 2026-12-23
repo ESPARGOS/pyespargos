@@ -10,6 +10,7 @@ from scipy.fft import next_fast_len
 
 SAMPLES = 256
 PULSE_SAMPLES = 24
+MAX_PULSE_SAMPLES = 64
 EDGE_BINS = 8  # Leave 2.5 MHz at each band edge at 80 MSa/s.
 RATE = 80e6
 C = 299792458.0
@@ -21,6 +22,7 @@ COUNTER_MODULUS = 1 << 32  # Accumulation packets carry a 32-bit source chunk in
 # allows (5.7 ms) and one window follows the next. The sensor averages as many
 # repetitions of a window as it can process, which sets the noise floor.
 ACCUMULATION_CHUNKS = {80e6: 1792, 40e6: 896, 20e6: 448, 10e6: 224, 8e6: 180, 4e6: 90}
+SHORT_WINDOW = 1.6384e-3  # seconds
 SAMPLE_RATES = tuple(ACCUMULATION_CHUNKS)
 # Each RX chunk must span a power-of-two number of TX samples.
 PULSE_RATES = (80e6, 40e6, 20e6, 10e6)
@@ -38,6 +40,7 @@ class Sampling:
     rate: float = RATE
     pulse: bool = False
     listen_stop: int = SAMPLES
+    short_windows: bool = False
 
     def __post_init__(self):
         if self.pulse and self.rate not in PULSE_RATES:
@@ -69,6 +72,10 @@ class Sampling:
     def interval_chunks(self):
         # Doppler uses the distance between delivered windows. A sensor would
         # skip windows if more than 180 per second were requested.
+        if self.short_windows:
+            # Batched profiles are half as large when they average at most
+            # 64 pulses. Four receivers can then send one every 1.64 ms.
+            return round(SHORT_WINDOW * self.rate) // SAMPLES
         offered = int(self.rate) // SAMPLES // self.accumulation_chunks
         stride = max(1, math.ceil(offered / 180))
         return stride * self.accumulation_chunks
@@ -92,7 +99,9 @@ class Sampling:
         if isinstance(requested, bool) or not math.isfinite(requested) or requested < 0:
             raise ValueError("Range maximum must be a finite nonnegative number (metres)")
         if self.pulse:
-            return min(requested or self.range_maximum, self.range_maximum)
+            # End on a point of the range FFT, which has two per sample.
+            step = self.unambiguous_range / (2 * SAMPLES)
+            return step * math.ceil(min(requested or self.range_maximum, self.range_maximum) / step - 1e-6)
         # Keep the endpoint below the repeated zero-delay response.
         return min(requested or self.range_maximum, math.floor(self.unambiguous_range))
 
@@ -116,11 +125,11 @@ class RadarProcessor:
     def sampling_for(cls, config):
         return Sampling(config["sample_rate"] * 1e6, cls.pulse)
 
-    def __init__(self, positions, frequency=2385e6, history=DOPPLER_WINDOWS, sample_rate=RATE, range_maximum=0, blank_samples=0, pulse_samples=PULSE_SAMPLES, pulse_period_chunks=1, listen_stop=SAMPLES):
+    def __init__(self, positions, frequency=2385e6, history=DOPPLER_WINDOWS, sample_rate=RATE, range_maximum=0, blank_samples=0, pulse_samples=PULSE_SAMPLES, pulse_period_chunks=1, listen_stop=SAMPLES, short_windows=False):
         positions = np.asarray(positions).reshape(-1, 2)
-        self.plot_config = (type(self), tuple(map(tuple, positions)), frequency, history, sample_rate, range_maximum, blank_samples, pulse_samples, pulse_period_chunks, listen_stop)
+        self.plot_config = (type(self), tuple(map(tuple, positions)), frequency, history, sample_rate, range_maximum, blank_samples, pulse_samples, pulse_period_chunks, listen_stop, short_windows)
         self.pulse_samples = pulse_samples
-        self.sampling = Sampling(sample_rate, self.pulse, listen_stop)
+        self.sampling = Sampling(sample_rate, self.pulse, listen_stop, short_windows)
         self.blank_samples = blank_samples
         self.blind_range = blank_samples * C / (2 * sample_rate)
         if self.blind_range >= self.sampling.display_range(range_maximum):
@@ -135,7 +144,10 @@ class RadarProcessor:
         self.interval_chunks = self.sampling.interval_chunks
         self.history = history
         self.dt = self.sampling.dt
-        self.ranges = np.linspace(0, self.sampling.display_range(range_maximum), 257 if self.pulse else 121)
+        # Two points per received sample. With one, a pulse echo halfway
+        # between them would lose 1.5 dB.
+        maximum = self.sampling.display_range(range_maximum)
+        self.ranges = np.linspace(0, maximum, round(maximum / self.sampling.unambiguous_range * 2 * SAMPLES) + 1 if self.pulse else 121)
         self.doppler_bins = self.sampling.doppler_bins(history)
         self.processing_doppler_bins = 2 * history
         self.velocities = -np.fft.fftshift(np.fft.fftfreq(self.doppler_bins, self.dt)) * C / (2 * frequency)

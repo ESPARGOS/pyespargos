@@ -283,8 +283,8 @@ Common.ESPARGOSApplication {
                 enabled: !backend.busy
                 title: "TX pulse length in RX samples"
                 from: 1
-                to: 24
-                toolTipText: "Very short pulses carry less energy and can spread beyond the selected chirp bandwidth."
+                to: 64
+                toolTipText: "Longer pulses reveal weaker echoes but increase the blind range. Very short pulses can spread beyond the selected chirp bandwidth."
                 stepSize: 1
                 property string configKey: "pulse_samples"
                 property string configProp: "value"
@@ -304,6 +304,19 @@ Common.ESPARGOSApplication {
                 function encode(value) { return [1, 2, 4][value] }
                 Component.onCompleted: if (backend.pulse) settings.register(this)
                 onActivated: settings.onControlChanged(this)
+            }
+            Label { visible: backend.pulse; text: "Short windows" }
+            Switch {
+                objectName: "short_windowsSwitch"
+                visible: backend.pulse
+                enabled: !backend.busy
+                Accessible.name: "Short windows for fast targets"
+                ToolTip.visible: hovered
+                ToolTip.text: "Follow velocities up to ±19 m/s at the default frequency. Turn off for slow targets."
+                property string configKey: "short_windows"
+                property string configProp: "checked"
+                Component.onCompleted: if (backend.pulse) settings.register(this)
+                onToggled: settings.onControlChanged(this)
             }
             Label { visible: backend.pulse; text: "TX RF blanking" }
             Switch {
