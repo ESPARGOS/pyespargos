@@ -11,7 +11,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 from demos.iq.radar.application import RadarApplication, run
-from demos.iq.radar.processing import COUNTER_MODULUS, PULSE_RATES, PULSE_SAMPLES, RATE, SAMPLES
+from demos.iq.radar.processing import PULSE_RATES, PULSE_SAMPLES, RATE, SAMPLES
 from PyQt6 import QtCore
 from espargos import IQBlanking
 from espargos.iq.blanking import round_to_tick
@@ -106,7 +106,6 @@ class PulseRadar(RadarApplication):
         return super()._needs_calibration(config) or ((config["tx_blanking"] or config["rx_blanking"]) and config["pulse_samples"] != self._settings["pulse_samples"])
 
     def _prepare_blanking(self):
-        self._background_key = None
         if not (self._settings["tx_blanking"] or self._settings["rx_blanking"]):
             return
         # All sensors still receive here. Measure both switch directions
@@ -222,56 +221,8 @@ class PulseRadar(RadarApplication):
             self._capture_boundary()
         self._capturing = True
 
-    def _measure_background(self):
-        # Keep the RF switches running at the same gain. Muting the waveform
-        # keeps both stationary and moving echoes out of the reference.
-        self.workerState.emit("Measuring receiver background…", False, True)
-        self._transmitters.stop_transmission()
-        self._capture_boundary()
-        p = self._processor
-        first = None
-        captures = np.zeros((round(0.734 / p.dt), p.receiver_count, SAMPLES), dtype=np.complex64)
-        deadline = time.monotonic() + 2
-        while not self.stopping.is_set() and time.monotonic() < deadline:
-            try:
-                index, iq = self._captures.get(timeout=0.1)
-            except queue.Empty:
-                continue
-            if first is None:
-                first = int(index)
-            delta = (int(index) - first) % COUNTER_MODULUS
-            slot, remainder = divmod(delta, p.interval_chunks)
-            if delta >= COUNTER_MODULUS // 2 or remainder:
-                continue
-            if slot >= len(captures):
-                break
-            captures[slot] = iq
-        if self.stopping.is_set():
-            return None
-        if first is None:
-            raise RuntimeError("No complete IQ captures while measuring the receiver background. Check the array and recalibrate.")
-        background = p.measure_background(captures, self._correction)
-        if self.stopping.is_set():
-            return None
-        self._transmitters.start_transmission()
-        self._check_transmitters()
-        self._capture_boundary()
-        return background
-
     def _resume_capture(self):
-        if not self._capturing or self.stopping.is_set():
-            return
-        # A new calibration invalidates the reference in _prepare_blanking.
-        # Changes to integration time or sweep direction can reuse it.
-        if self._settings["blank_samples"] == -1:
-            key = self._rx_gain, self._settings["rx_feed"], self._processor.blank_samples
-            if self._background_key != key:
-                self._background = self._measure_background()
-                self._background_key = key
-            self._processor.background = self._background
-        else:
-            self._processor.background = None
-        if not self.sweepStep or self.stopping.is_set():
+        if not self._capturing or not self.sweepStep or self.stopping.is_set():
             return
         tx = self._pool.iq_tx
         (beam,) = tx.signals

@@ -57,7 +57,6 @@ We measured the following on one array at 2385 MHz.
 * The minimum of eight windows per angle gives 13.0 ms of integration and a 0.21 s sweep at 10° steps across ±60°. Use `-o app.sweep_integration_time=0.0132` for this setting.
 * **Radar → TX pulse** adjusts the pulse from 1 to 64 receive samples. At 40 MSa/s, `-o app.pulse_samples=8` reduces the nominal blind range to 60.0 m. At the minimum setting of one receive sample, the nominal blind range is 33.7 m. Very short pulses carry less energy, offer little pulse compression and can spread beyond the chirp bandwidth.
 * The **Discard RX samples** control defaults to **Auto**. It skips the pulse and at least six recovery samples, or more with an analog filter below 40 MHz, which takes longer to settle. With RX RF blanking enabled, recovery takes at least 200 ns (eight samples at 40 MSa/s). Slide the control fully left to restore **Auto**.
-* **Auto** also mutes the transmitters for about a second to measure receiver interference at the selected gain. The demo repeats this measurement after calibration or a change of RX gain or input. A manual discard length bypasses this correction.
 * An echo from near the maximum range arrives as the capture ends. The plots leave out the last few cells, where less than a quarter of its energy remains.
 * The shaded area marks the blind range. **Radar → Discard RX samples** sets its duration in received samples. Lower sample rates increase both the blind range and the displayed range limit.
 * Turn off **App → Zero-Doppler filter** to see stationary reflections, including clutter. You can also start with `-o app.zero_doppler_filter=false`. The demo estimates a repeating 200 ns interference pattern from the later part of each capture, where strong nearby echoes have less influence.
@@ -76,11 +75,9 @@ See [IQ radar](../../../docs/iq-radar.rst) for gain settings, calibration and ti
 
 A bright spot can come from the receiver itself. Reconnecting the RF input
 after a pulse can produce a stationary peak near the blind range. A narrow
-tone whose phase advances between captures can look like motion. In **Auto**,
-the demo uses the muted recording to estimate the switch transient and
-identify those tones. It fits their amplitudes separately on each receiver
-before pulse compression. A real echo at the same velocity can still appear.
-Residual interference, especially near the blind range, can remain visible.
+tone whose phase advances between captures can look like motion. The
+**Zero-Doppler filter** also gives noisy frequencies less weight, which
+suppresses such tones. With the filter off, they can appear as moving targets.
 
 Each pulse also upsets the receivers for several microseconds. With one array
 at rest and then in motion, 97% or more of the stationary signal between 120
@@ -94,10 +91,6 @@ the blind range. The replay buffer has no room for two pulses with a period of
 1024 samples at 10 MSa/s, so this setting shows the full response when the
 zero-Doppler filter is off. The controller and all sensors need firmware that
 supports the `alternate` trigger setting.
-
-The switch transient drifts as the array warms up. After a few minutes it can
-appear within about 20 m of the blind range, a few dB above the noise, with a
-velocity that changes slowly over minutes. Recalibrating measures it again.
 
 Both plots default to a fixed color scale of 13 to 19 dB above estimated noise. **Auto-adjust** lets the strongest visible range–Doppler peak raise the upper limit. With thousands of range and velocity
 bins, even noise alone often puts a few pixels above the default 13 dB
