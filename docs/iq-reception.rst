@@ -342,6 +342,18 @@ The sensor adds corresponding samples across repetitions and returns one
 The controller and sensors must both support these settings. Older sensors
 ignore the selection even when the controller accepts it.
 
+**Adding and subtracting in turn**
+
+With ``"alternate": True``, the sensor adds the first vector of each window,
+subtracts the second, adds the third and so on. A waveform that inverts every
+second repetition, such as :class:`NLFM(alternate=True)
+<espargos.iq.tx.waveforms.NLFM>`, then adds up as usual. DC offsets, clock spurs
+that repeat with the vector period and receiver disturbances that ignore
+the polarity cancel. The window must contain an even number of vector periods.
+The setting works in both accumulation modes and requires current controller
+and sensor firmware. Older sensors add all vectors, so the signal cancels.
+Check :attr:`~espargos.IQAccumCluster.alternating` to detect this.
+
 At high sample rates the sensors can only process a fraction of the input.
 They select the same repetitions throughout each window. Check
 ``input_coverage`` for the fraction each sensor used. The predicate above

@@ -51,6 +51,11 @@ def test_accumulation_packet_decodes_exact_sums_and_normalized_iq():
     np.testing.assert_allclose(packet.decode_iq(), expected)
 
 
+def test_sensor_reports_alternating_signs():
+    assert IQAccumPacket(make_packet(flags=1 << 11)).is_alternating
+    assert not IQAccumPacket(make_packet()).is_alternating
+
+
 def test_two_chunk_vectors_in_thirteen_five_chunk_periods():
     assert IQAccumPacket(make_packet(window=65, nominal=13)).nominal_chunks == 13
     with pytest.raises(ValueError, match="nominal"):

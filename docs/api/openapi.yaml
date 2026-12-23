@@ -2732,6 +2732,10 @@ components:
           maximum: 65534
           default: 0
           description: Chunks skipped at the start of each vector period. The full vector must fit after the offset.
+        alternate:
+          type: boolean
+          default: false
+          description: Subtract every second vector of an accumulation window instead of adding it. The window must contain an even number of vector periods.
         profile_length_chunks:
           type: integer
           description: Length of each folded profile in 256-sample chunks.

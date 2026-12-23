@@ -160,6 +160,15 @@ class IQAccumCluster(SensorCluster):
         return self._flags
 
     @property
+    def alternating(self) -> np.ndarray:
+        """Whether each sensor subtracted every second vector.
+
+        Sensors with older firmware ignore the ``alternate`` trigger setting
+        and add all vectors. An alternating signal then cancels.
+        """
+        return np.all(self._flags & iq_packet.IQ_ACCUM_FLAG_ALTERNATE, axis=-1)
+
+    @property
     def deadline_aborts(self) -> np.ndarray:
         """Cumulative sensor-side source-stage misses at this section."""
 

@@ -40,6 +40,7 @@ IQ_ACCUM_FLAG_PARTIAL = 1 << 0
 IQ_ACCUM_FLAG_DEADLINE_ABORT = 1 << 1
 IQ_ACCUM_FLAG_INT16 = 1 << 8
 IQ_ACCUM_FLAG_BATCHED = 1 << 9
+IQ_ACCUM_FLAG_ALTERNATE = 1 << 11
 IQ_CHUNK_FLAG_SIGNAL_CAPTURE = 1 << 8
 IQ_CHUNK_FLAG_SIGNAL_FIRST = 1 << 9
 IQ_CHUNK_FLAG_SIGNAL_LAST = 1 << 10
@@ -217,6 +218,11 @@ class IQAccumPacket:
     @property
     def is_batched(self) -> bool:
         return bool(self.flags & IQ_ACCUM_FLAG_BATCHED)
+
+    @property
+    def is_alternating(self) -> bool:
+        """Whether the sensor subtracted every second vector."""
+        return bool(self.flags & IQ_ACCUM_FLAG_ALTERNATE)
 
     @property
     def is_partial(self) -> bool:

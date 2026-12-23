@@ -219,7 +219,7 @@ class IQRxMode(_IQMode):
             # needs no write unless a previous selection has to be cleared.
             previous = _iq_config(ctx).get("trigger", {})
             if trigger.get("mode") in ("accumulate", "batched_accumulate"):
-                for key in ("vector_period_chunks", "vector_offset_chunks"):
+                for key in ("vector_period_chunks", "vector_offset_chunks", "alternate"):
                     if trigger.get(key) == 0 and key not in previous:
                         settings["trigger"].pop(key)
             if receive_sample_rate(_iq_config(ctx) | settings) != receive_sample_rate(_iq_config(ctx)):
