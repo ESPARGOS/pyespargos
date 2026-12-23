@@ -24,6 +24,14 @@ class PulseRadar(RadarApplication):
     supported_rates = PULSE_RATES
     # Leave margin for variation between pulses and steering directions.
     GAIN_TARGET_DBFS = -2.0
+    # From about 52 upwards the receiver's own noise sets the floor. In
+    # paired measurements SNR was best at 68, by 0.25 dB over 60 and 0.35 dB
+    # over 76. Going higher only costs headroom.
+    MAX_AUTOMATIC_GAIN = 68
+    # Direct leakage appears in every pulse, radio traffic only in a few.
+    # Averaging hundreds of pulses tolerates an occasional overload, while
+    # reducing the gain for it would hide weak echoes all the time.
+    GAIN_OVERLOAD_FRACTION = 0.1
     SATURATION_DBFS = -0.3
     DEFAULT_CONFIG = dict(
         RadarApplication.DEFAULT_CONFIG,
@@ -156,15 +164,19 @@ class PulseRadar(RadarApplication):
 
         subscription = self._pool.iq_rx.measurements["interval"].subscribe(capture)
         try:
-            peak = 0
+            allowed = int(windows * self.GAIN_OVERLOAD_FRACTION)
+            strongest = []
             for _ in range(windows):
                 if self.stopping.is_set():
                     return None
-                peak = max(peak, peaks.get(timeout=timeout))
+                # Keep one more peak than we may ignore. The smallest of
+                # them is the level that the remaining pulses stay below.
+                strongest = sorted([*strongest, peaks.get(timeout=timeout)])[-allowed - 1 :]
                 # Once saturated, more samples cannot tell us how far
                 # above full scale the signal was.
-                if peak >= 512 * 10 ** (self.SATURATION_DBFS / 20):
+                if len(strongest) > allowed and strongest[0] >= 512 * 10 ** (self.SATURATION_DBFS / 20):
                     break
+            peak = strongest[0]
         except queue.Empty as error:
             raise RuntimeError("No complete raw IQ captures while adjusting RX gain. Check the array and recalibrate.") from error
         finally:
@@ -181,7 +193,7 @@ class PulseRadar(RadarApplication):
         self._capturing = False
         try:
             self._receivers.configure(trigger=interval)
-            ceiling = 76
+            ceiling = self.MAX_AUTOMATIC_GAIN
             for _ in range(16):
                 self._capture_boundary()
                 dbfs = self._raw_listening_peak(windows, timeout)

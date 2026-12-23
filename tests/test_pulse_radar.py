@@ -99,13 +99,13 @@ class PulseRadarTests(unittest.TestCase):
 
     def test_gain_check_rejects_stale_frames_and_stops_on_overload(self):
         app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
-        radar = Mock(SATURATION_DBFS=app.SATURATION_DBFS, _index=slice(None), _epochs=[1], _generations=[2])
+        radar = Mock(SATURATION_DBFS=app.SATURATION_DBFS, GAIN_OVERLOAD_FRACTION=app.GAIN_OVERLOAD_FRACTION, _index=slice(None), _epochs=[1], _generations=[2])
         radar.stopping.is_set.return_value = False
         radar._processor.listening_peak.side_effect = lambda iq, _: abs(iq).max()
         subscription = Mock()
 
         def subscribe(capture):
-            for generation, value in [(1, 700), (2, np.nan), (2, 100), (2, 511)]:
+            for generation, value in [(1, 700), (2, np.nan), (2, 100)] + [(2, 511)] * 7:
                 capture(Mock(fire_time_ns=np.array([1]), config_generation=np.array([generation]), iq=np.array([value])))
             return subscription
 
@@ -113,9 +113,32 @@ class PulseRadarTests(unittest.TestCase):
         self.assertAlmostEqual(app._raw_listening_peak(radar, 64, 0), 20 * np.log10(511 / 512))
         subscription.close.assert_called_once()
 
+    def test_gain_ignores_rare_bursts_but_not_repeated_leakage(self):
+        app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
+        for bursts, expected in ((6, 100), (7, 700)):
+            radar = Mock(SATURATION_DBFS=app.SATURATION_DBFS, GAIN_OVERLOAD_FRACTION=app.GAIN_OVERLOAD_FRACTION, _index=slice(None), _epochs=[1], _generations=[2])
+            radar.stopping.is_set.return_value = False
+            radar._processor.listening_peak.side_effect = lambda iq, _: abs(iq).max()
+
+            def subscribe(capture):
+                for value in [700] * bursts + [100] * (64 - bursts):
+                    capture(Mock(fire_time_ns=np.array([1]), config_generation=np.array([2]), iq=np.array([value])))
+                return Mock()
+
+            radar._pool.iq_rx.measurements = {"interval": Mock(subscribe=subscribe)}
+            self.assertAlmostEqual(app._raw_listening_peak(radar, 64, 0), 20 * np.log10(expected / 512))
+
+        # Receiver noise sets the floor long before the gain runs out.
+        radar = Mock(GAIN_TARGET_DBFS=app.GAIN_TARGET_DBFS, SATURATION_DBFS=app.SATURATION_DBFS, MAX_AUTOMATIC_GAIN=app.MAX_AUTOMATIC_GAIN, _rx_gain=50)
+        radar._sampling = Mock(sample_step=2)
+        radar._set_gain.side_effect = lambda value: setattr(radar, "_rx_gain", value)
+        radar._raw_listening_peak.side_effect = [-25, -15]
+        app._tune_gain(radar)
+        self.assertEqual(radar._rx_gain, app.MAX_AUTOMATIC_GAIN)
+
     def test_gain_check_restores_accumulation_even_on_timeout(self):
         app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
-        radar = Mock(GAIN_TARGET_DBFS=app.GAIN_TARGET_DBFS, SATURATION_DBFS=app.SATURATION_DBFS, _rx_gain=50)
+        radar = Mock(GAIN_TARGET_DBFS=app.GAIN_TARGET_DBFS, SATURATION_DBFS=app.SATURATION_DBFS, MAX_AUTOMATIC_GAIN=app.MAX_AUTOMATIC_GAIN, _rx_gain=50)
         radar._sampling = Mock(sample_step=8)
         radar._accumulation_trigger = dict(mode="accumulate", vector_chunks=1, vector_period_chunks=4, vector_offset_chunks=0, interval_chunks=512)
         radar._set_gain.side_effect = lambda value: setattr(radar, "_rx_gain", value)
