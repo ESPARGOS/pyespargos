@@ -95,6 +95,8 @@ class Waveform:
                 z += np.column_stack((sine(phase2 + 1024), sine(phase2)))
             if kind in ("lfm", "nlfm"):
                 z[local >= length] = 0
+                if recipe.get("alternate"):
+                    z[t // period % 2 == 1] *= -1
         peak = max(1, int(np.abs(z).max()))
         z = (z * 511 * 65536 + peak * 32768) // (peak * 65536)
         return (z[:, 0] + 1j * z[:, 1]) / 511
@@ -127,12 +129,18 @@ class TwoTone(Waveform):
 
 @dataclass(frozen=True)
 class LFM(Waveform):
-    """A chirp whose frequency changes at a constant rate."""
+    """A chirp whose frequency changes at a constant rate.
+
+    With ``alternate``, the replay buffer holds two chirps half its length
+    apart, the second one inverted. Responses that ignore the polarity then
+    differ from echoes.
+    """
 
     start_hz: float = -40e6
     stop_hz: float = 40e6
     duration_s: float = 0.4e-6
     delay_s: float = 0
+    alternate: bool = False
 
     def recipe(self, samples, *, sample_rate_hz=SAMPLE_RATE) -> dict:
         for name in ("start_hz", "stop_hz"):
@@ -143,9 +151,12 @@ class LFM(Waveform):
         if abs(active - round(active)) > 1e-6 or abs(offset - round(offset)) > 1e-6:
             raise ValueError("Chirp timing must use whole samples at the selected rate")
         active, offset = round(active), round(offset)
-        if active < 1 or offset < 0 or active + offset > samples:
-            raise ValueError("Chirp duration and delay must fit inside the replay buffer")
-        return dict(type="lfm", samples=samples, start_hz=self.start_hz, stop_hz=self.stop_hz, chirp_samples=active, pause_samples=samples - active, offset_samples=offset)
+        period = samples // 2 if self.alternate else samples
+        if active < 1 or offset < 0 or active + offset > period:
+            raise ValueError("Chirp duration and delay must fit inside the replay buffer, or half of it if chirps alternate")
+        recipe = dict(type="lfm", samples=samples, start_hz=self.start_hz, stop_hz=self.stop_hz, chirp_samples=active, pause_samples=period - active, offset_samples=offset)
+        # Older firmware accepts recipes without this field.
+        return {**recipe, "alternate": True} if self.alternate else recipe
 
 
 @dataclass(frozen=True)

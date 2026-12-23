@@ -55,7 +55,7 @@ class SynthesisTest(unittest.TestCase):
                 cleanup.callback(FreeLibrary, library._handle)
             generate = library.iq_tx_synthesize
             for n in (256, 512, 1024, 2048, 4096, 8192):
-                for source in (CW(1.234e6), CW(-2.345e6), TwoTone(-3.1e6, 7.7e6), TwoTone(30e6, -35e6), TwoTone(1e6, 1e6), LFM(), LFM(-9.3e6, 7.7e6, 1e-6, 0.2e-6), NLFM(), NLFM(20e6, -20e6, 0.6e-6, 0.2e-6), NLFM(-40e6, 40e6, n / 80e6), Noise(0), Noise(0xFFFFFFFF), QPSK(123)):
+                for source in (CW(1.234e6), CW(-2.345e6), TwoTone(-3.1e6, 7.7e6), TwoTone(30e6, -35e6), TwoTone(1e6, 1e6), LFM(), LFM(-9.3e6, 7.7e6, 1e-6, 0.2e-6), NLFM(), NLFM(20e6, -20e6, 0.6e-6, 0.2e-6), NLFM(-40e6, 40e6, n / 80e6), NLFM(-20e6, 20e6, 1.2e-6, 0.2e-6, alternate=True), LFM(-9.3e6, 7.7e6, 1e-6, alternate=True), Noise(0), Noise(0xFFFFFFFF), QPSK(123)):
                     r = source.recipe(n)
                     recipe = Recipe(
                         version=6,
@@ -68,6 +68,7 @@ class SynthesisTest(unittest.TestCase):
                         stop_bin=math.floor(r.get("second_hz", r.get("stop_hz", 0)) * n / 80e6 + 0.5),
                         chirp_samples=r.get("chirp_samples", 0),
                         pause_samples=r.get("pause_samples", 0),
+                        variant=int(r.get("alternate", False)),
                         offset_samples=r.get("offset_samples", 0),
                     )
                     words, z = (c.c_uint32 * n)(), (c.c_int32 * (2 * n))()

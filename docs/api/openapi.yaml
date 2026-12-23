@@ -2535,6 +2535,7 @@ components:
         chirp_samples: {type: integer}
         pause_samples: {type: integer}
         offset_samples: {type: integer}
+        alternate: {type: boolean, description: Invert every second chirp}
         first_hz: {type: number}
         second_hz: {type: number}
         frequency_hz: {type: number}
@@ -2779,6 +2780,7 @@ components:
             chirp_samples: {type: integer}
             pause_samples: {type: integer}
             offset_samples: {type: integer}
+            alternate: {type: boolean, description: Invert every second chirp}
             first_hz: {type: number}
             second_hz: {type: number}
             frequency_hz: {type: number}

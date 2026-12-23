@@ -157,6 +157,10 @@ sidelobes and slightly less resolution than a linear chirp. Sensors with older
 firmware reject this waveform. For them, pass the samples from
 :meth:`synthesize() <espargos.iq.tx.waveforms.Waveform.synthesize>` to :class:`IQSamples <espargos.iq.tx.waveforms.IQSamples>`.
 
+With ``alternate=True``, either chirp repeats after half the replay buffer with
+inverted polarity. A radar can then tell echoes from responses of the receiver
+that ignore the polarity. This also requires current firmware.
+
 :class:`IQSamples <espargos.iq.tx.waveforms.IQSamples>` copies a one-dimensional complex array and quantizes it once.
 Each I and Q value must lie within ±1. Files may contain a complex NumPy array
 or two columns of I/Q values in CSV or whitespace-separated text. The sample
