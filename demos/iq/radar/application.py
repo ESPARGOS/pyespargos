@@ -494,7 +494,7 @@ class RadarApplication(ESPARGOSIQApplication):
             feed=FEEDS[self._settings["tx_feed"]],
         )
         try:
-            with tx.update(samples=self._processor.tx_samples):
+            with tx.update(samples=self._processor.replay_samples):
                 if self.pulse:
                     tx.signals.add(
                         waveform=self._processor.waveforms[0],
@@ -530,13 +530,17 @@ class RadarApplication(ESPARGOSIQApplication):
         period = int(self._settings.get("pulse_period_chunks", 1))
         if period > 1:
             trigger.update(vector_period_chunks=period, vector_offset_chunks=0)
+        if self._processor.alternating:
+            trigger["alternate"] = True
         try:
             self._receivers.configure(trigger=trigger)
         except espargos.EspargosHTTPStatusError as error:
-            if period > 1 and error.status == 400 and "unknown field for trigger mode" in (error.body or ""):
-                raise RuntimeError("This controller cannot skip chunks between pulses. Choose a 256-sample pulse period " "(-o app.pulse_period_chunks=1) or update the controller and sensor firmware.") from error
+            if self.pulse and error.status == 400 and "unknown field for trigger mode" in (error.body or ""):
+                raise RuntimeError("This controller cannot average alternating pulses. Update the controller and sensor firmware.") from error
             raise
         self._accumulation_trigger = trigger
+        if self._processor.alternating:
+            self._require_alternating_sums(trigger["mode"])
         self._callback = self._pool.iq_rx.measurements[trigger["mode"]].subscribe(self._capture, accept_when=lambda w: w.coverage_consistent)
         self._set_running(True)
 
@@ -544,6 +548,31 @@ class RadarApplication(ESPARGOSIQApplication):
             status("Measuring receiver frequency response…")
             self._measure_range_response()
         self.logger.info("TX–RX hardware delays (ns): %s", {str(a): round(d * 1e9, 3) for a, d in self._tx_rx_delays.items()})
+
+    def _require_alternating_sums(self, mode, timeout=2):
+        """Older sensors ignore the setting and add all pulses, which cancels every echo."""
+        reports = queue.SimpleQueue()
+        idx = self._index
+
+        def capture(cluster):
+            if np.all(cluster.counts[idx] > 0):
+                reports.put(bool(cluster.alternating[idx].all()))
+
+        subscription = self._pool.iq_rx.measurements[mode].subscribe(capture)
+        deadline = time.monotonic() + timeout
+        received = False
+        try:
+            # Windows from before the change can still arrive.
+            while not self.stopping.is_set():
+                if reports.get(timeout=max(0, deadline - time.monotonic())):
+                    return
+                received = True
+        except queue.Empty:
+            pass
+        finally:
+            subscription.close()
+        if received:
+            raise RuntimeError("The sensors do not subtract alternating pulses, so all echoes would cancel. Update the sensor firmware.")
 
     def _use_calibration(self, calibration):
         """Update RX corrections and check that range zero is still valid."""

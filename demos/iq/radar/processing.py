@@ -23,6 +23,7 @@ COUNTER_MODULUS = 1 << 32  # Accumulation packets carry a 32-bit source chunk in
 # repetitions of a window as it can process, which sets the noise floor.
 ACCUMULATION_CHUNKS = {80e6: 1792, 40e6: 896, 20e6: 448, 10e6: 224, 8e6: 180, 4e6: 90}
 SHORT_WINDOW = 1.6384e-3  # seconds
+MAX_REPLAY_SAMPLES = 8192
 SAMPLE_RATES = tuple(ACCUMULATION_CHUNKS)
 # Each RX chunk must span a power-of-two number of TX samples.
 PULSE_RATES = (80e6, 40e6, 20e6, 10e6)
@@ -135,6 +136,9 @@ class RadarProcessor:
         if self.blind_range >= self.sampling.display_range(range_maximum):
             raise ValueError("Increase maximum range or shorten receive blanking")
         self.tx_samples = self.sampling.tx_samples * pulse_period_chunks
+        # Pulses alternate in polarity where the replay buffer has room for two.
+        self.alternating = self.pulse and 2 * self.tx_samples <= MAX_REPLAY_SAMPLES
+        self.replay_samples = self.tx_samples * (2 if self.alternating else 1)
         self._setup_aperture(positions, sample_rate)
         self.receiver_count = len(self.rx_indices)
         self.path_count = len(self.virtual_positions)
@@ -156,7 +160,7 @@ class RadarProcessor:
         self.walking_bins = abs(self.velocities) <= 2
         self.offsets = np.fft.fftfreq(SAMPLES, 1 / sample_rate)
         indices = np.arange(SAMPLES) * self.sampling.sample_step % self.tx_samples
-        self.pilots = np.stack([np.fft.fft(p.synthesize(samples=self.tx_samples)[indices]) for p in self.waveforms])
+        self.pilots = np.stack([np.fft.fft(p.synthesize(samples=self.replay_samples)[indices]) for p in self.waveforms])
         self._setup_filter()
         self.delay_matrix = np.exp(2j * np.pi * self.offsets[:, None] * (2 * self.ranges[None, :] / C)).astype(np.complex64)
         # Each TX uses only its own tones. Keep compact matrices ready for the

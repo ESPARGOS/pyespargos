@@ -82,6 +82,19 @@ identify those tones. It fits their amplitudes separately on each receiver
 before pulse compression. A real echo at the same velocity can still appear.
 Residual interference, especially near the blind range, can remain visible.
 
+Each pulse also upsets the receivers for several microseconds. With one array
+at rest and then in motion, 97% or more of the stationary signal between 120
+and 450 m stayed constant, so it did not come from the surroundings. The
+response follows the power of the pulse and keeps its sign when the pulse is
+inverted. The demo therefore inverts every second pulse, and the sensors
+subtract these pulses instead of adding them. Echoes add up, while the response
+cancels within each window. Between 150 and 310 m, this lowers false stationary
+targets by about 10 to 20 dB. Weaker ones remain, mostly within about 20 m of
+the blind range. The replay buffer has no room for two pulses with a period of
+1024 samples at 10 MSa/s, so this setting shows the full response when the
+zero-Doppler filter is off. The controller and all sensors need firmware that
+supports the `alternate` trigger setting.
+
 The switch transient drifts as the array warms up. After a few minutes it can
 appear within about 20 m of the blind range, a few dB above the noise, with a
 velocity that changes slowly over minutes. Recalibrating measures it again.

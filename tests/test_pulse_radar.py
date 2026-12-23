@@ -11,6 +11,11 @@ PulseProcessor = pulse.PulseProcessor
 SINGLE_BOARD = np.array([(x, y) for y in (-0.03, 0.03) for x in (-0.09, -0.03, 0.03, 0.09)])
 
 
+def first_pulse(processor):
+    """First pulse period of the replay buffer, which can hold two."""
+    return processor.waveforms[0].synthesize(samples=processor.replay_samples)[: processor.tx_samples]
+
+
 class PulseRadarTests(unittest.TestCase):
     def test_pulse_gain_applied_after_calibration_and_released_on_pause(self):
         app = importlib.import_module("demos.iq.pulse-radar.main").RadarApplication
@@ -46,6 +51,32 @@ class PulseRadarTests(unittest.TestCase):
         radar_app._transmitters.reset_mock()
         app._measure_background(radar_app)
         radar_app._transmitters.start_transmission.assert_not_called()
+
+    def test_outdated_sensors_stop_the_radar_instead_of_hiding_echoes(self):
+        app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
+
+        def run(*windows):
+            def subscribe(capture):
+                for counts, alternating in windows:
+                    capture(Mock(counts=np.array(counts), alternating=np.array(alternating)))
+                return subscription
+
+            subscription = Mock()
+            radar_app = Mock(_index=np.arange(2))
+            radar_app.stopping.is_set.return_value = False
+            radar_app._pool.iq_rx.measurements = {"accumulate": Mock(subscribe=subscribe)}
+            try:
+                app._require_alternating_sums(radar_app, "accumulate", timeout=0.01)
+            finally:
+                subscription.close.assert_called_once()
+
+        # A window from before the change can still arrive first.
+        run(([64, 64], [False, False]), ([64, 64], [True, True]))
+        for windows in ([([64, 64], [False, False])], [([64, 64], [True, False])]):
+            with self.assertRaisesRegex(RuntimeError, "Update the sensor firmware"):
+                run(*windows)
+        # Other checks report missing captures.
+        run(([64, 0], [True, False]))
 
     def test_rx_isolates_before_tx_connects(self):
         from espargos import Sensor
@@ -161,7 +192,7 @@ class PulseRadarTests(unittest.TestCase):
             with self.subTest(rate=rate):
                 p = PulseProcessor(SINGLE_BOARD, sample_rate=rate, history=8)
                 length = p.pulse_samples * p.sampling.sample_step
-                chirp = p.waveforms[0].synthesize(samples=p.tx_samples)[:length]
+                chirp = first_pulse(p)[:length]
                 # Phase differences measure frequency halfway between samples.
                 hz = np.angle(chirp[1:] * chirp[:-1].conj()) * radar.RATE / (2 * np.pi)
                 np.testing.assert_allclose(abs(chirp), 1, atol=0.01)
@@ -181,7 +212,7 @@ class PulseRadarTests(unittest.TestCase):
         for rate in radar.PULSE_RATES:
             for period in (2, 4):
                 p = PulseProcessor(SINGLE_BOARD, sample_rate=rate, history=8, pulse_period_chunks=period)
-                data = p.waveforms[0].synthesize(samples=p.tx_samples)[:: p.sampling.sample_step]
+                data = first_pulse(p)[:: p.sampling.sample_step]
                 self.assertEqual(len(data), 256 * period)
                 self.assertGreater(abs(data[:24]).max(), 0)
                 self.assertFalse(data[24:].any())
@@ -237,7 +268,7 @@ class PulseRadarTests(unittest.TestCase):
                 # A plane wave arrives earlier at elements towards the source.
                 phase = 2j * np.pi * p.frequency / radar.C
                 path = np.exp(phase * positions[:, 0] * np.sin(np.deg2rad(angle)))
-                chirp = p.waveforms[0].synthesize(samples=p.tx_samples)[:: p.sampling.sample_step]
+                chirp = first_pulse(p)[:: p.sampling.sample_step]
                 echo = path[p.rx_indices, None] * np.roll(chirp, 167)
                 for i, azimuth in enumerate(sweep.angles):
                     tx = np.exp(-phase * positions[p.tx_indices, 0] * np.sin(np.deg2rad(azimuth)))
@@ -283,7 +314,7 @@ class PulseRadarTests(unittest.TestCase):
             for length in range(1, 25):
                 with self.subTest(rate=rate, length=length):
                     p = PulseProcessor(SINGLE_BOARD, sample_rate=rate, history=8, pulse_samples=length, blank_samples=length + 6)
-                    tx = p.waveforms[0].synthesize(samples=p.tx_samples)
+                    tx = first_pulse(p)
                     self.assertEqual(np.count_nonzero(tx), length * p.sampling.sample_step)
                     echo = np.roll(tx[:: p.sampling.sample_step], 40)
                     for i in range(8):
@@ -302,7 +333,7 @@ class PulseRadarTests(unittest.TestCase):
                 self.assertEqual(p.tx_samples.bit_count(), 1)
                 self.assertAlmostEqual(p.ranges[-1], radar.C * radar.SAMPLES / (2 * rate))
                 self.assertAlmostEqual(p.blind_range, radar.C * 30 / (2 * rate))
-                tx = p.waveforms[0].synthesize(samples=p.tx_samples)
+                tx = first_pulse(p)
                 pulse = tx[:: p.sampling.sample_step]
                 self.assertEqual(np.count_nonzero(pulse), radar.PULSE_SAMPLES)
                 for i in range(p.history):
@@ -327,7 +358,7 @@ class PulseRadarTests(unittest.TestCase):
         self.assertEqual(p.listening_peak(raw, correction), 5)
         raw[2, 24] = 400
         self.assertEqual(p.listening_peak(raw, correction), 400)
-        pulse = p.waveforms[0].synthesize(samples=256)
+        pulse = first_pulse(p)
         for i in range(p.history):
             # A varying overload during transmission and recovery must
             # disappear without attenuating the much weaker delayed echo.
@@ -375,7 +406,7 @@ class PulseRadarTests(unittest.TestCase):
         for rate in radar.PULSE_RATES:
             with self.subTest(rate=rate):
                 p = PulseProcessor(SINGLE_BOARD, sample_rate=rate, blank_samples=31, history=8)
-                pulse = p.waveforms[0].synthesize(samples=p.tx_samples)[:: p.sampling.sample_step]
+                pulse = first_pulse(p)[:: p.sampling.sample_step]
                 echo = np.roll(pulse, 146) * 0.001
                 clean = np.stack([np.roll(echo, d) for d in delays])
                 t = np.arange(256) / rate
@@ -393,7 +424,7 @@ class PulseRadarTests(unittest.TestCase):
 
     def test_azimuth_uses_only_visible_velocities(self):
         p = PulseProcessor(SINGLE_BOARD, history=128, blank_samples=30)
-        echo = np.roll(p.waveforms[0].synthesize(samples=256), 120)
+        echo = np.roll(first_pulse(p), 120)
         channels = p.channels(np.tile(echo, (4, 1)), 1)
         # A much stronger echo at the same range lies outside ±2 m/s.
         for i in range(p.history):
@@ -440,6 +471,21 @@ class PulseRadarTests(unittest.TestCase):
                     self.assertAlmostEqual(p.angles[ra[r].argmax()], 20, delta=2)
                     self.assertGreater(ra[r].max(), 0.9)
                     self.assertAlmostEqual(ra[r, len(p.angles) // 2] / rd[r, d], 1, delta=0.01)
+
+    def test_replay_alternates_polarity_in_whole_pairs_per_window(self):
+        for rate in radar.PULSE_RATES:
+            for period in (1, 2, 4):
+                for short_windows in (False, True):
+                    with self.subTest(rate=rate, period=period, short_windows=short_windows):
+                        p = PulseProcessor(SINGLE_BOARD, sample_rate=rate, history=8, pulse_period_chunks=period, short_windows=short_windows)
+                        # The replay buffer has no room for two of the longest periods.
+                        self.assertEqual(p.alternating, (rate, period) != (10e6, 4))
+                        self.assertLessEqual(p.replay_samples, 8192)
+                        if p.alternating:
+                            tx = p.waveforms[0].synthesize(samples=p.replay_samples)
+                            np.testing.assert_array_equal(tx[p.tx_samples :], -tx[: p.tx_samples])
+                            # The sensors add and subtract equally many pulses.
+                            self.assertEqual(p.interval_chunks % (2 * period), 0)
 
     def test_echo_between_samples_keeps_its_level(self):
         p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, history=64, blank_samples=32, pulse_period_chunks=2)
@@ -495,7 +541,7 @@ class PulseRadarTests(unittest.TestCase):
 
     def test_strong_stationary_echo_does_not_spread_across_range(self):
         p = PulseProcessor(SINGLE_BOARD, sample_rate=80e6, pulse_samples=9, blank_samples=25, history=32, pulse_period_chunks=2)
-        chirp = p.waveforms[0].synthesize(samples=p.tx_samples)[:256]
+        chirp = first_pulse(p)[:256]
         iq = np.roll(chirp, 28) + 0.001 * np.roll(chirp, 83)
         channels = p.channels(np.tile(iq, (4, 1)), 1)
         for i in range(p.history):
@@ -552,7 +598,7 @@ class PulseRadarTests(unittest.TestCase):
     def test_weak_echo_with_narrowband_interference(self):
         p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, history=128, blank_samples=32, pulse_period_chunks=2)
         rng = np.random.default_rng(42)
-        chirp = p.waveforms[0].synthesize(samples=p.tx_samples)[::2]
+        chirp = first_pulse(p)[::2]
         echo = np.roll(chirp, 135)[:256]
         interference = np.exp(2j * np.pi * 41 * np.arange(256) / 256)
         for i in range(p.history):
@@ -571,7 +617,7 @@ class PulseRadarTests(unittest.TestCase):
         for history in (35, 174):
             with self.subTest(history=history):
                 p = PulseProcessor(SINGLE_BOARD, blank_samples=30, history=history)
-                echo = np.roll(p.waveforms[0].synthesize(samples=256), 120)
+                echo = np.roll(first_pulse(p), 120)
                 channels = p.channels(np.tile(echo, (4, 1)), 1)
                 for i in range(history):
                     phase = np.exp(2j * np.pi * 21 * i / p.doppler_bins)
@@ -584,7 +630,7 @@ class PulseRadarTests(unittest.TestCase):
 
     def test_slow_echo_in_a_short_dwell_with_a_missing_window(self):
         p = PulseProcessor(SINGLE_BOARD, blank_samples=30, history=8)
-        echo = np.roll(p.waveforms[0].synthesize(samples=256), 120)
+        echo = np.roll(first_pulse(p), 120)
         for i in range(p.history):
             if i != 3:
                 # The moving echo is one Doppler bin away from stationary clutter.
@@ -607,7 +653,7 @@ class PulseRadarTests(unittest.TestCase):
 
     def test_filter_switch_preserves_existing_stationary_echo_and_history(self):
         p = PulseProcessor(SINGLE_BOARD, blank_samples=30)
-        pulse = p.waveforms[0].synthesize(samples=256)
+        pulse = first_pulse(p)
         # Present from the first frame, overlapping the following transmission.
         iq = pulse + 0.001 * np.roll(pulse, 245)
         for i in range(p.history):
@@ -635,7 +681,7 @@ class PulseRadarTests(unittest.TestCase):
                 p = PulseProcessor(positions, frequency=2385e6, range_maximum=15)
                 self.assertTrue(np.all(positions[p.tx_indices, 1] > 0))
                 self.assertTrue(np.all(positions[p.rx_indices, 1] < 0))
-                pulse = p.waveforms[0].synthesize(samples=256)
+                pulse = first_pulse(p)
                 self.assertEqual(np.count_nonzero(pulse), 24)
                 self.assertAlmostEqual(p.sampling.unambiguous_range, radar.C * 256 / (2 * radar.RATE))
                 # Direct coupling plus a moving echo four samples later.

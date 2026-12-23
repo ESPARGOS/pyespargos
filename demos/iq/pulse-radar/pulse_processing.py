@@ -166,7 +166,11 @@ class PulseProcessor(RadarProcessor):
         edge = self.sampling.rate / 2
         # Constant amplitude uses the full TX power, and the nonlinear sweep
         # keeps range sidelobes low.
-        self.waveforms = [NLFM(-edge, edge, duration_s=length / RATE)]
+        # Each pulse disturbs the receivers for microseconds. That response
+        # follows its power and looks like static echoes hundreds of meters
+        # away. Unlike an echo, it keeps its sign when the pulse is inverted.
+        # The sensors subtract every second pulse, which cancels it.
+        self.waveforms = [NLFM(-edge, edge, duration_s=length / RATE, alternate=self.alternating)]
         self.virtual_positions = positions[self.rx_indices].copy()
         self.virtual_positions[:, 1] = 0
 
@@ -362,18 +366,14 @@ class PulseProcessor(RadarProcessor):
         # and makes stationary noise look like a target. With DC visible,
         # keep the full bandwidth to avoid sidelobes around strong walls.
         if zero_doppler_filter:
-            tones = self._notch(weight, tones, energy)
+            stationary = np.einsum("t,...tf->...f", weight, tones)
+            tones = (tones - stationary[..., None, :]).astype(np.complex64)
+            # Normalize each Doppler template by its remaining energy
+            # after subtracting the mean, including near-stationary echoes.
+            energy -= abs(fft.fft(weight, n=self.doppler_bins)) ** 2
+            energy[0] = np.inf
             tones *= self._range_weights(valid, tones)
         return tones * weight[:, None].astype(np.float32), energy
-
-    def _notch(self, weight, tones, energy):
-        """Remove the mean over slow time."""
-        level = np.einsum("t,...tf->...f", weight, tones)
-        # Normalize each Doppler template by its remaining energy,
-        # including echoes next to the notch.
-        energy -= abs(fft.fft(weight, n=self.doppler_bins)) ** 2
-        energy[0] = np.inf
-        return (tones - level[..., None, :]).astype(np.complex64)
 
     def _doppler_spectrum(self, tones):
         """Doppler spectrum of each frequency, following echoes through range.
