@@ -241,6 +241,18 @@ a demo. Use [demos/custom](demos/custom) for local experiments.
 
 Most demos support both a single ESPARGOS One array and combined multi-board setups via command-line arguments or YAML configuration files.
 
+### Launcher
+
+The launcher finds arrays on your network and starts demos on them:
+
+```sh
+python demos/launcher/main.py
+```
+
+**Find arrays** scans the networks that your computer is part of, or any other network or address that you enter, such as `192.168.0.0/24`. It also finds arrays connected over USB, which can only run the WiFi demos. Boards of an aperture kit can be put together under **Find arrays → Build a kit**. The launcher does not save anything. To start with arrays that you already know, give it an [array layout](docs/array-layouts.rst) such as `config/aperture-kit-8x4.yml`, or a launcher file that lists several arrays, as in [example.yml](demos/launcher/example.yml). **Copy YAML** puts such a file for the current array on the clipboard. With `--kiosk`, the launcher fills the screen and offers only the arrays in the file. Its demos then open in kiosk mode, too, with a button that leads back to the launcher.
+
+A demo appears in the launcher if its directory contains a `demo.yml` and an `icon.svg`. Set `transmits: true` for demos that need transmit authorization and `usb: true` for those that work over USB.
+
 ### Running a Demo
 
 With the demo dependencies installed and your virtual environment active, run the **Instantaneous CSI** demo from the repository root. Replace the example address with your ESPARGOS One controller’s address.

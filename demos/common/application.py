@@ -53,6 +53,8 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         "generic": {
             # Generic application settings
             "kiosk_mode": False,
+            # Set by the launcher: leaving kiosk mode leads back to it
+            "return_to_launcher": False,
         },
     }
 
@@ -544,6 +546,10 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
     @PyQt6.QtCore.pyqtProperty(bool, constant=True)
     def kioskMode(self):
         return bool(self.genericconfig.get("kiosk_mode"))
+
+    @PyQt6.QtCore.pyqtProperty(bool, constant=True)
+    def returnToLauncher(self):
+        return bool(self.genericconfig.get("return_to_launcher"))
 
     @PyQt6.QtCore.pyqtSlot()
     def shutdownComputer(self):

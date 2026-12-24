@@ -1,0 +1,5 @@
+name: 3D Pattern
+description: Shows the received WiFi power in every direction as a 3D surface around the array.
+group: WiFi
+order: 20
+usb: true

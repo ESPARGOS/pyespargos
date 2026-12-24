@@ -1,0 +1,5 @@
+name: Channel
+description: Plots amplitude and phase of the WiFi channel for every antenna, over frequency or delay.
+group: WiFi
+order: 60
+usb: true

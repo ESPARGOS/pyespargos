@@ -1,0 +1,4 @@
+name: WiFi I/Q Channel
+description: Shows the channel of each spatial stream and the constellation of the received data symbols.
+group: WiFi I/Q
+order: 20

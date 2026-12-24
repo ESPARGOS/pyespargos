@@ -1,0 +1,4 @@
+name: Time Difference
+description: Plots how much earlier or later a packet reaches each antenna, in nanoseconds.
+group: WiFi I/Q
+order: 30

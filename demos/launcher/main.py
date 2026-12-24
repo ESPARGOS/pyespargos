@@ -1,0 +1,631 @@
+#!/usr/bin/env python
+"""Launcher: find ESPARGOS arrays and start demos on them."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+import ipaddress
+import logging
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import traceback
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from PyQt6 import QtCore, QtGui, QtMultimedia, QtNetwork, QtQml, QtWidgets
+import yaml
+
+from demos.launcher.catalog import GROUPS, load_demos
+from demos.launcher.setups import LauncherFile, Setup, as_launcher_yaml, assemble_kit, kit_presets
+from espargos import discovery
+from espargos.board import Board
+from espargos.hardware.uart import is_uart_host, parse_uart_host
+
+POLL_INTERVAL_MS = 5000
+ANSI_COLORS = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def local_networks():
+    """The networks this computer is part of, without VPNs. Of large ones, only the /24 around the own address."""
+    Flag = QtNetwork.QNetworkInterface.InterfaceFlag
+    Type = QtNetwork.QNetworkInterface.InterfaceType
+    networks = []
+    for interface in QtNetwork.QNetworkInterface.allInterfaces():
+        if not interface.flags() & Flag.IsRunning or interface.flags() & (Flag.IsLoopBack | Flag.IsPointToPoint) or interface.type() not in (Type.Ethernet, Type.Wifi):
+            continue
+        for entry in interface.addressEntries():
+            if entry.ip().protocol() == QtNetwork.QAbstractSocket.NetworkLayerProtocol.IPv4Protocol and not entry.ip().isLinkLocal():
+                networks.append(ipaddress.IPv4Network(f"{entry.ip().toString()}/{max(24, entry.prefixLength())}", strict=False))
+    return list(dict.fromkeys(networks))[:4] or discovery.local_networks()
+
+
+def describe_client(address):
+    own = {entry.toString() for entry in QtNetwork.QNetworkInterface.allAddresses()}
+    return "another program on this computer" if address in own else address
+
+
+def count_arrays(count):
+    return "1 array" if count == 1 else f"{count or 'no'} arrays"
+
+
+class Launcher(QtCore.QObject):
+    changed = QtCore.pyqtSignal()
+    scanChanged = QtCore.pyqtSignal()
+    failed = QtCore.pyqtSignal(str, str, str)  # title, message, log
+    _boardFound = QtCore.pyqtSignal(object)
+    _searchProgress = QtCore.pyqtSignal(int, int)
+    _searchDone = QtCore.pyqtSignal(object, str)  # addresses that were asked, error
+    _polled = QtCore.pyqtSignal(object)
+
+    def __init__(self, content, *, kiosk=False, parent=None):
+        super().__init__(parent)
+        self._setups = list(content.setups)
+        self._kiosk = kiosk or content.kiosk
+        self._options = content.options
+        self._demos = load_demos()
+        if unknown := content.options.keys() - {demo.id for demo in self._demos}:
+            raise ValueError(f"Options for unknown demos: {', '.join(sorted(unknown))}")
+        self._presets = kit_presets()
+        self._current = 0 if self._setups else -1
+        self._boards = {}  # host -> DiscoveredBoard, or None if it did not answer
+        self._found = {}
+        self._searching = False
+        self._scan_target = ""  # what is or was searched, in words
+        self._scan_text, self._scan_failed, self._scan_progress = "", False, 0.0
+        self._answered = set()
+        self._switch_to = ""
+        self._polling = False
+        self._closing = threading.Event()
+        self._cancelled = threading.Event()
+        self._process = None
+        self._group = None
+        self._running = None
+        self._stopped = False
+        self._output = b""
+        self._files = tempfile.TemporaryDirectory(prefix="espargos-launcher-")
+        self._workers = ThreadPoolExecutor(max_workers=8, thread_name_prefix="launcher")
+        self._boardFound.connect(self._on_board_found)
+        self._searchProgress.connect(self._on_search_progress)
+        self._searchDone.connect(self._on_search_done)
+        self._polled.connect(self._on_polled)
+        self._timer = QtCore.QTimer(self)
+        self._timer.setInterval(POLL_INTERVAL_MS)
+        self._timer.timeout.connect(self.poll)
+        self._timer.start()
+        self.poll()
+
+    # State shown by the window
+
+    @property
+    def temporary_directory(self):
+        return self._files.name
+
+    @property
+    def setup(self):
+        return self._setups[self._current] if self._current >= 0 else None
+
+    @QtCore.pyqtProperty(bool, constant=True)
+    def kiosk(self):
+        return self._kiosk
+
+    @QtCore.pyqtProperty(list, notify=changed)
+    def setupNames(self):
+        return [setup.name for setup in self._setups]
+
+    @QtCore.pyqtProperty(int, notify=changed)
+    def currentSetup(self):
+        return self._current
+
+    @QtCore.pyqtProperty(list, notify=changed)
+    def tiles(self):
+        if self.setup is None:
+            return []
+        boards = [(tile, self._boards.get(tile["host"])) for tile in self.setup.tiles()]
+        return [dict(tile, online=board is not None, name=board.name if board else "") for tile, board in boards]
+
+    @QtCore.pyqtProperty(bool, notify=changed)
+    def online(self):
+        return self.setup is not None and all(self._boards.get(host) for host in self.setup.hosts)
+
+    @QtCore.pyqtProperty(str, notify=changed)
+    def status(self):
+        if self.setup is None:
+            if self._found and not self._searching:
+                return f"Found {count_arrays(len(self._found))}. Choose one, or build a kit from several."
+            return self._scan_text or "No array yet"
+        hosts = self.setup.hosts
+        if any(host not in self._boards for host in hosts):
+            return "Connecting …"
+        found = [self._boards[host] for host in hosts]
+        if missing := [host for host, board in zip(hosts, found) if board is None]:
+            return "Waiting for " + ", ".join(missing)
+        if problems := [board.problem for board in found if board.problem]:
+            return problems[0]
+        if problem := self.setup.clock_problem({board.host: board.clock_role for board in found}):
+            return problem
+        if self.usedBy:
+            return f"In use by {self.usedBy}"
+        return "Ready, connected over USB" if any(map(is_uart_host, hosts)) else "Ready"
+
+    @QtCore.pyqtProperty(str, notify=changed)
+    def usedBy(self):
+        """Who else receives data from the array. Starting a demo would interrupt them."""
+        if self.setup is None or self._process is not None:
+            return ""
+        found = [self._boards.get(host) for host in self.setup.hosts]
+        return ", ".join(dict.fromkeys(describe_client(board.client) for board in found if board and board.client))
+
+    @QtCore.pyqtProperty(str, notify=changed)
+    def networkAddress(self):
+        """Where an array connected over USB could be found on the network."""
+        board = self._boards.get(self.setup.hosts[0]) if self.setup and len(self.setup.hosts) == 1 else None
+        return board.address if board and is_uart_host(board.host) else ""
+
+    @QtCore.pyqtProperty(list, constant=True)
+    def groups(self):
+        """The demos to show. What changes about them is in ``obstacles``."""
+
+        def describe(demo):
+            icon = QtCore.QUrl.fromLocalFile(str(demo.directory / "icon.svg")).toString()
+            return {"id": demo.id, "name": demo.name, "description": demo.description, "icon": icon}
+
+        groups = [{"name": name, "subtitle": subtitle, "demos": [describe(demo) for demo in self._demos if demo.group == name]} for name, subtitle in GROUPS.items()]
+        return [group for group in groups if group["demos"]]
+
+    @QtCore.pyqtProperty("QVariantMap", notify=changed)
+    def obstacles(self):
+        """Why demos cannot run, by demo ID."""
+        return {demo.id: {"text": demo.obstacle(self.setup, self._boards), "hint": demo.hint(self.setup, self._boards)} for demo in self._demos}
+
+    @QtCore.pyqtProperty(list, notify=changed)
+    def webInterfaces(self):
+        """Boards of the setup that answer on the network."""
+        found = [self._boards.get(host) for host in self.setup.hosts] if self.setup else []
+        return [{"host": board.host, "name": board.name} for board in found if board and not is_uart_host(board.host)]
+
+    @QtCore.pyqtProperty(bool, notify=changed)
+    def searching(self):
+        return self._searching
+
+    @QtCore.pyqtProperty("QVariantMap", notify=scanChanged)
+    def scan(self):
+        """What the search does or did, in words, and how far it got."""
+        return {"text": self._scan_text, "failed": self._scan_failed, "progress": self._scan_progress}
+
+    @QtCore.pyqtProperty(list, notify=changed)
+    def found(self):
+        return [
+            {"host": board.host, "usb": is_uart_host(board.host), "name": board.name, "role": board.clock_role or "", "problem": board.problem, "usedBy": describe_client(board.client) if board.client else ""}
+            for board in sorted(self._found.values(), key=lambda board: (board.name, board.host))
+        ]
+
+    @QtCore.pyqtProperty(list, constant=True)
+    def kits(self):
+        return [{"name": name, "tiles": Setup(name, layout).tiles()} for name, layout in self._presets]
+
+    @QtCore.pyqtProperty("QVariantMap", notify=changed)
+    def running(self):
+        """Name and icon of the demo that has the array, or nothing."""
+        return {"name": self._running.name, "icon": QtCore.QUrl.fromLocalFile(str(self._running.directory / "icon.svg")).toString()} if self._running else {}
+
+    @QtCore.pyqtProperty(bool, notify=changed)
+    def stopping(self):
+        return self._running is not None and self._stopped
+
+    # Setups
+
+    @QtCore.pyqtSlot(int)
+    def select(self, index):
+        if 0 <= index < len(self._setups) and index != self._current:
+            self._current = index
+            self.changed.emit()
+            self.poll()
+
+    def _add(self, setup):
+        for index, known in enumerate(self._setups):
+            if known.layout == setup.layout:
+                return self.select(index)
+        self._setups.append(setup)
+        self.select(len(self._setups) - 1)
+
+    @QtCore.pyqtSlot(str)
+    def useBoard(self, host):
+        for index, setup in enumerate(self._setups):
+            if setup.hosts == [host]:
+                return self.select(index)
+        self._add(Setup.single(host, self._found[host].name + (" (USB)" if is_uart_host(host) else "")))
+
+    @QtCore.pyqtSlot(int, "QVariantMap", result=bool)
+    def createKit(self, preset, hosts):
+        name, layout = self._presets[preset]
+        try:
+            setup = assemble_kit(name, layout, {board: host for board, host in hosts.items() if host})
+        except ValueError as error:
+            self.failed.emit("The kit is not complete", str(error), "")
+            return False
+        self._add(setup)
+        return True
+
+    @QtCore.pyqtSlot()
+    def copySetup(self):
+        if self.setup:
+            QtGui.QGuiApplication.clipboard().setText(as_launcher_yaml(self.setup))
+
+    # Boards. All network access happens on worker threads.
+
+    @QtCore.pyqtSlot()
+    def poll(self):
+        # A running demo has the array to itself.
+        if self._polling or self._process is not None or self.setup is None or self._closing.is_set():
+            return
+        self._polling = True
+        hosts, known = self.setup.hosts, dict(self._boards)
+
+        def probe(host):
+            # Do not open a serial port again and again
+            if is_uart_host(host) and known.get(host):
+                return known[host] if discovery.usb_connected(host) else None
+            return discovery.probe(host)
+
+        def ask():
+            try:
+                with ThreadPoolExecutor(max_workers=8) as workers:
+                    result = dict(zip(hosts, workers.map(probe, hosts)))
+            except Exception:
+                result = dict.fromkeys(hosts)
+            if not self._closing.is_set():
+                self._polled.emit(result)
+
+        self._workers.submit(ask)
+
+    def _on_polled(self, boards):
+        self._polling = False
+        changed = any(host not in self._boards or self._boards[host] != board for host, board in boards.items())
+        self._boards.update(boards)
+        if changed:
+            self.changed.emit()
+        if self.setup and any(host not in self._boards for host in self.setup.hosts):
+            self.poll()
+
+    @QtCore.pyqtSlot(result=str)
+    def localNetworks(self):
+        return ", ".join(map(str, local_networks()))
+
+    @QtCore.pyqtSlot()
+    @QtCore.pyqtSlot(str)
+    def search(self, where=""):
+        """Ask every address of the given networks, or of the networks of this computer."""
+        if self._searching or self._process is not None:
+            return
+        try:
+            hosts, networks = discovery.parse_targets(where.strip() or self.localNetworks())
+        except ValueError as error:
+            return self._set_scan(str(error), failed=True)
+        targets = [*hosts, *map(str, networks)]
+        if discovery.FACTORY_ADDRESS not in hosts and not any(ipaddress.ip_address(discovery.FACTORY_ADDRESS) in network for network in networks):
+            targets.append(f"the factory address {discovery.FACTORY_ADDRESS}")
+        known = [host for setup in self._setups for host in setup.hosts if not is_uart_host(host)]
+
+        def work(cancelled):
+            asked = {*hosts, *known, discovery.FACTORY_ADDRESS, *(str(address) for network in networks for address in network.hosts())}
+            discovery.discover([*hosts, *known], networks=networks, on_found=self._report, on_progress=self._report_progress, cancelled=cancelled)
+            return asked
+
+        self._search(" and ".join([", ".join(targets[:-1]), targets[-1]] if len(targets) > 1 else targets), work)
+
+    @QtCore.pyqtSlot()
+    def searchUsb(self):
+        if self._searching or self._process is not None:
+            return
+        hosts = discovery.usb_hosts()
+        devices = [parse_uart_host(host)[0] for host in hosts]
+        if not hosts:
+            return self._set_scan("No USB serial port of an array on this computer. Is the USB cable connected?", failed=True)
+        if locked := [device for device in devices if os.path.exists(device) and not os.access(device, os.R_OK | os.W_OK)]:
+            return self._set_scan(f"You are not allowed to open {', '.join(locked)}. On Linux, add your user to the group that owns it, then log in again.", failed=True)
+
+        def work(cancelled):
+            for index, host in enumerate(hosts):
+                if not cancelled() and (board := discovery.probe(host)):
+                    self._report(board)
+                self._report_progress(index + 1, len(hosts))
+            return set(hosts)
+
+        self._search(", ".join(devices), work)
+
+    @QtCore.pyqtSlot()
+    def switchToNetwork(self):
+        """Use the array over the network instead of USB, if it answers there."""
+        if self.networkAddress and not self._searching:
+            self._switch_to = self.networkAddress
+            self.search(self._switch_to)
+
+    @QtCore.pyqtSlot()
+    def stopSearch(self):
+        self._cancelled.set()
+
+    def _set_scan(self, text, *, failed=False, progress=0.0):
+        self._scan_text, self._scan_failed, self._scan_progress = text, failed, progress
+        self.scanChanged.emit()
+        self.changed.emit()
+
+    def _search(self, target, work):
+        self._searching = True
+        self._answered = set()
+        self._cancelled.clear()
+        self._scan_target = target
+        self._set_scan(f"Scanning {target} …")
+
+        def run():
+            asked, message = set(), ""
+            try:
+                asked = work(lambda: self._closing.is_set() or self._cancelled.is_set())
+            except Exception as error:
+                message = str(error) or type(error).__name__
+            if not self._closing.is_set():
+                self._searchDone.emit(asked, message)
+
+        self._workers.submit(run)
+
+    def _report(self, board):
+        if not self._closing.is_set():
+            self._boardFound.emit(board)
+
+    def _report_progress(self, done, total):
+        if not self._closing.is_set():
+            self._searchProgress.emit(done, total)
+
+    def _on_search_progress(self, done, total):
+        self._scan_progress = done / total
+        self.scanChanged.emit()
+
+    def _on_board_found(self, board):
+        self._answered.add(board.host)
+        self._found[board.host] = board
+        self._boards[board.host] = board
+        self.changed.emit()
+
+    def _on_search_done(self, asked, message):
+        self._searching = False
+        count = len(self._answered)
+        if message:
+            self._set_scan(f"The scan failed: {message}", failed=True)
+        elif self._cancelled.is_set():
+            self._set_scan(f"Scan stopped, {count_arrays(count)} so far.")
+        else:
+            # Forget arrays that did not answer again
+            self._found = {host: board for host, board in self._found.items() if host not in asked or host in self._answered}
+            self._set_scan(f"Found {count_arrays(count)}{' over USB' if any(map(is_uart_host, asked)) else ''}." if count else f"No array answered on {self._scan_target}.", progress=1.0)
+        wanted, self._switch_to = self._switch_to, ""
+        if wanted in self._answered:
+            self.useBoard(wanted)
+        elif wanted:
+            self.failed.emit("The array is not on the network", f"It does not answer at {wanted}. Is a network cable connected, and is this computer in the same network?", "")
+        elif self.setup is None and len(self._found) == 1:
+            self.useBoard(next(iter(self._found)))
+
+    @QtCore.pyqtSlot(str)
+    def blink(self, host):
+        """Let the lights of one array blink."""
+        if self._process is not None:
+            return
+
+        def ask():
+            try:
+                board = Board(host)
+                try:
+                    if board.api_version[0] >= 6:
+                        board.control.fetch("api/v6/device/identify", "")
+                    else:
+                        board.control.fetch("identify")
+                finally:
+                    board.close()
+            except Exception as error:
+                if not self._closing.is_set():
+                    self.failed.emit(f"{host} does not blink", str(error) or type(error).__name__, "")
+
+        self._workers.submit(ask)
+
+    @QtCore.pyqtSlot(str)
+    def openWebInterface(self, host):
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl("http://" + host))
+
+    # Demos
+
+    @QtCore.pyqtSlot(str)
+    def launch(self, demo_id):
+        demo = next(demo for demo in self._demos if demo.id == demo_id)
+        if self._process is not None or demo.obstacle(self.setup, self._boards):
+            return
+        self.stopSearch()  # leave the array to the demo
+        layout = Path(self._files.name) / "setup.yml"
+        layout.write_text(yaml.safe_dump(self.setup.layout, sort_keys=False), encoding="utf-8")
+        # A demo inherits the kiosk mode, and its exit button leads back here
+        inherited = {"generic.kiosk_mode": True, "generic.return_to_launcher": True} if self._kiosk else {}
+        program, arguments = demo.command(layout, {**inherited, **self._options.get(demo.id, {})}, camera_available=not demo.camera or bool(QtMultimedia.QMediaDevices.videoInputs()))
+        self._output, self._stopped = b"", False
+        self._process = process = QtCore.QProcess(self)
+        process.setProcessChannelMode(QtCore.QProcess.ProcessChannelMode.MergedChannels)
+        if sys.platform != "win32":
+            process.setUnixProcessParameters(QtCore.QProcess.UnixProcessFlag.CreateNewSession)  # see _end_helpers
+            process.started.connect(lambda: setattr(self, "_group", process.processId()))
+        process.readyRead.connect(self._read_output)
+        process.finished.connect(self._on_finished)
+        process.errorOccurred.connect(self._on_process_error)
+        self._running = demo
+        self.changed.emit()
+        process.start(program, arguments)
+
+    def _read_output(self):
+        data = bytes(self._process.readAll())
+        sys.stderr.buffer.write(data)
+        sys.stderr.flush()
+        self._output = (self._output + data)[-20000:]
+
+    def _on_process_error(self, error):
+        if error == QtCore.QProcess.ProcessError.FailedToStart:
+            self._on_finished(-1, QtCore.QProcess.ExitStatus.CrashExit)
+
+    def _end_helpers(self):
+        """Some demos calculate in processes of their own, which stay behind when the demo crashes or is killed."""
+        group, self._group = self._group, None
+        if group:
+            try:
+                os.killpg(group, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+    def _on_finished(self, code, status):
+        demo, process = self._running, self._process
+        self._read_output()
+        self._end_helpers()
+        self._process, self._running = None, None
+        process.deleteLater()
+        # Until the array noticed that the demo is gone, it would seem to be in use
+        self._boards = {host: board and replace(board, client="") for host, board in self._boards.items()}
+        self.changed.emit()
+        QtCore.QTimer.singleShot(1000, self.poll)
+        if not self._stopped and (code != 0 or status != QtCore.QProcess.ExitStatus.NormalExit):
+            lines = [line for line in ANSI_COLORS.sub("", self._output.decode("utf-8", "replace")).splitlines() if line.strip()]
+            self.failed.emit(f"{demo.name} stopped unexpectedly", lines[-1] if lines else process.errorString(), "\n".join(lines[-30:-1]))
+
+    @QtCore.pyqtSlot()
+    def stop(self):
+        """Ask the demo to close, so that it can leave the array in a clean state."""
+        if self._process is None or not self._process.processId():
+            return
+        self._stopped = True
+        self.changed.emit()
+        if sys.platform == "win32":
+            self._process.terminate()  # closes its windows
+        else:
+            os.kill(self._process.processId(), signal.SIGINT)
+        timeout = QtCore.QTimer(self._process)
+        timeout.setSingleShot(True)
+        timeout.timeout.connect(self._process.kill)
+        timeout.start(8000)
+
+    @QtCore.pyqtSlot()
+    def shutdownComputer(self):
+        subprocess.Popen(["systemctl", "poweroff"])
+
+    def close(self):
+        self._closing.set()
+        self._timer.stop()
+        if self._process is not None:
+            process = self._process
+            process.finished.disconnect(self._on_finished)
+            self.stop()
+            if not process.waitForFinished(8000):
+                process.kill()
+                process.waitForFinished(1000)
+            self._end_helpers()
+            self._process = None
+        self._workers.shutdown(wait=True, cancel_futures=True)
+        self._files.cleanup()
+
+
+class BoardMeshes(QtCore.QObject):
+    def __init__(self, geometries, parent):
+        super().__init__(parent)
+        self._geometries = geometries
+
+    @QtCore.pyqtProperty(QtCore.QObject, constant=True)
+    def body(self):
+        return self._geometries[0]
+
+    @QtCore.pyqtProperty(QtCore.QObject, constant=True)
+    def face(self):
+        return self._geometries[1]
+
+
+class BoardScene(QtCore.QObject):
+    """The array model for ArrayScene.qml."""
+
+    def __init__(self, directory, parent=None):
+        from demos.launcher.board_model import MeshGeometry, read_model
+
+        super().__init__(parent)
+        self._geometry, self._model = MeshGeometry, read_model()
+        self._texture = Path(directory) / "board.png"
+        self._texture.write_bytes(self._model["texture"])
+
+    @QtCore.pyqtSlot(result=QtCore.QObject)
+    def createMeshes(self):
+        """Meshes for one 3D view. Qt cannot share them between views that are not in a window yet."""
+        return BoardMeshes([self._geometry(self._model[name]) for name in ("case", "board")], self)
+
+    @QtCore.pyqtProperty(QtCore.QUrl, constant=True)
+    def boardTexture(self):
+        return QtCore.QUrl.fromLocalFile(str(self._texture))
+
+
+def load_scene(launcher):
+    """The 3D model, or None. Some Linux distributions package Qt Quick 3D separately."""
+    try:
+        return BoardScene(launcher.temporary_directory, launcher)
+    except (ImportError, OSError, ValueError, KeyError) as error:
+        print(f"Showing arrays as a drawing, because the 3D view is not available: {error}", file=sys.stderr)
+        return None
+
+
+def open_window(launcher):
+    """Return the QML engine, which owns the window. Let go of it before the launcher."""
+    for font in Path(__file__).parent.glob("fonts/*.ttf"):
+        QtGui.QFontDatabase.addApplicationFont(str(font))
+    QtWidgets.QApplication.setFont(QtGui.QFont("Carlito", 11))
+    engine = QtQml.QQmlApplicationEngine()
+    engine.rootContext().setContextProperty("launcher3d", load_scene(launcher))
+    engine.setInitialProperties({"launcher": launcher})
+    engine.load(QtCore.QUrl.fromLocalFile(str(Path(__file__).with_name("Main.qml"))))
+    return engine
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("file", nargs="?", help="Launcher file or array layout (YAML) with known arrays. Without it, the launcher searches the network.")
+    parser.add_argument("--kiosk", action="store_true", help="Full screen, limited to the arrays in the file")
+    arguments = parser.parse_args(argv)
+    try:
+        content = LauncherFile.load(arguments.file) if arguments.file else LauncherFile()
+        if (arguments.kiosk or content.kiosk) and not content.setups:
+            raise ValueError("Kiosk mode needs a file with at least one setup")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError) as error:
+        parser.error(str(error))
+
+    os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Material")
+    if sys.platform == "win32":
+        os.environ.setdefault("QSG_RENDER_LOOP", "basic")  # as for the demos
+    logging.getLogger("pyespargos.board").setLevel(logging.WARNING)  # boards are identified again and again
+    app = QtWidgets.QApplication(sys.argv[:1])
+    app.setApplicationName("ESPARGOS")
+    app.setDesktopFileName("espargos-launcher")
+    app.setWindowIcon(QtGui.QIcon(str(Path(__file__).with_name("icon.svg"))))
+    sys.excepthook = traceback.print_exception  # otherwise, an error in a button handler ends the program
+    signal.signal(signal.SIGINT, lambda *_: app.quit())
+    wake = QtCore.QTimer()  # lets Python notice Ctrl+C
+    wake.start(200)
+    wake.timeout.connect(lambda: None)
+
+    launcher = Launcher(content, kiosk=arguments.kiosk)
+    engine = open_window(launcher)
+    if not engine.rootObjects():
+        launcher.close()
+        return 1
+    if not content.setups:
+        launcher.search()
+    try:
+        return app.exec()
+    finally:
+        del engine  # the window goes before the object it shows
+        launcher.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

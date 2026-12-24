@@ -1,0 +1,4 @@
+name: Bluetooth Phases
+description: Shows the calibrated phase of single Bluetooth LE packets at each antenna.
+group: Bluetooth
+order: 20

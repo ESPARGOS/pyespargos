@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#125a63" stop-opacity="1"/><stop offset="1" stop-color="#0b2126" stop-opacity="1"/></linearGradient></defs>
+<rect x="1.5" y="1.5" width="93" height="93" rx="21" fill="url(#bg)" stroke="#45d3dd" stroke-opacity="0.45" stroke-width="2"/>
+<path d="M48 17v62M17 48h62" fill="none" stroke="#f2fff6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.35"/>
+<circle cx="23.3" cy="22.5" r="2.5" fill="#45d3dd" fill-opacity="0.95"/>
+<circle cx="24.1" cy="25.1" r="2.5" fill="#45d3dd" fill-opacity="0.95"/>
+<circle cx="26.2" cy="24.7" r="2.5" fill="#45d3dd" fill-opacity="0.95"/>
+<circle cx="23.7" cy="39.0" r="2.5" fill="#5cf08a" fill-opacity="0.95"/>
+<circle cx="25.6" cy="42.7" r="2.5" fill="#5cf08a" fill-opacity="0.95"/>
+<circle cx="24.9" cy="38.4" r="2.5" fill="#5cf08a" fill-opacity="0.95"/>
+<circle cx="23.1" cy="58.3" r="2.5" fill="#f0c64e" fill-opacity="0.95"/>
+<circle cx="24.8" cy="53.3" r="2.5" fill="#f0c64e" fill-opacity="0.95"/>
+<circle cx="24.4" cy="54.2" r="2.5" fill="#f0c64e" fill-opacity="0.95"/>
+<circle cx="23.6" cy="70.9" r="2.5" fill="#ff9b7a" fill-opacity="0.95"/>
+<circle cx="23.4" cy="72.4" r="2.5" fill="#ff9b7a" fill-opacity="0.95"/>
+<circle cx="24.4" cy="70.7" r="2.5" fill="#ff9b7a" fill-opacity="0.95"/>
+<circle cx="40.8" cy="25.7" r="2.5" fill="#5cf08a" fill-opacity="0.95"/>
+<circle cx="37.7" cy="24.1" r="2.5" fill="#5cf08a" fill-opacity="0.95"/>
+<circle cx="38.7" cy="24.2" r="2.5" fill="#5cf08a" fill-opacity="0.95"/>
+<circle cx="38.3" cy="40.2" r="2.5" fill="#f0c64e" fill-opacity="0.95"/>
+<circle cx="40.1" cy="39.7" r="2.5" fill="#f0c64e" fill-opacity="0.95"/>
+<circle cx="38.6" cy="39.6" r="2.5" fill="#f0c64e" fill-opacity="0.95"/>
+<circle cx="38.6" cy="53.9" r="2.5" fill="#ff9b7a" fill-opacity="0.95"/>
+<circle cx="40.5" cy="54.2" r="2.5" fill="#ff9b7a" fill-opacity="0.95"/>
+<circle cx="42.0" cy="57.0" r="2.5" fill="#ff9b7a" fill-opacity="0.95"/>
+<circle cx="37.2" cy="72.0" r="2.5" fill="#45d3dd" fill-opacity="0.95"/>
+<circle cx="38.5" cy="71.6" r="2.5" fill="#45d3dd" fill-opacity="0.95"/>
+<circle cx="40.3" cy="68.6" r="2.5" fill="#45d3dd" fill-opacity="0.95"/>
+<circle cx="55.5" cy="24.1" r="2.5" fill="#f0c64e" fill-opacity="0.95"/>
+<circle cx="57.3" cy="22.7" r="2.5" fill="#f0c64e" fill-opacity="0.95"/>
+<circle cx="57.0" cy="22.9" r="2.5" fill="#f0c64e" fill-opacity="0.95"/>
+<circle cx="55.4" cy="38.9" r="2.5" fill="#ff9b7a" fill-opacity="0.95"/>
+<circle cx="58.1" cy="41.1" r="2.5" fill="#ff9b7a" fill-opacity="0.95"/>
+<circle cx="59.5" cy="41.2" r="2.5" fill="#ff9b7a" fill-opacity="0.95"/>
+<circle cx="57.2" cy="57.2" r="2.5" fill="#45d3dd" fill-opacity="0.95"/>
+<circle cx="55.0" cy="55.8" r="2.5" fill="#45d3dd" fill-opacity="0.95"/>
+<circle cx="57.9" cy="55.3" r="2.5" fill="#45d3dd" fill-opacity="0.95"/>
+<circle cx="56.2" cy="71.6" r="2.5" fill="#5cf08a" fill-opacity="0.95"/>
+<circle cx="56.8" cy="71.1" r="2.5" fill="#5cf08a" fill-opacity="0.95"/>
+<circle cx="55.7" cy="72.0" r="2.5" fill="#5cf08a" fill-opacity="0.95"/>
+<circle cx="71.8" cy="23.2" r="2.5" fill="#ff9b7a" fill-opacity="0.95"/>
+<circle cx="72.9" cy="22.6" r="2.5" fill="#ff9b7a" fill-opacity="0.95"/>
+<circle cx="69.8" cy="22.6" r="2.5" fill="#ff9b7a" fill-opacity="0.95"/>
+<circle cx="73.1" cy="39.7" r="2.5" fill="#45d3dd" fill-opacity="0.95"/>
+<circle cx="70.1" cy="38.5" r="2.5" fill="#45d3dd" fill-opacity="0.95"/>
+<circle cx="72.2" cy="38.6" r="2.5" fill="#45d3dd" fill-opacity="0.95"/>
+<circle cx="69.7" cy="56.8" r="2.5" fill="#5cf08a" fill-opacity="0.95"/>
+<circle cx="69.8" cy="55.4" r="2.5" fill="#5cf08a" fill-opacity="0.95"/>
+<circle cx="71.6" cy="55.2" r="2.5" fill="#5cf08a" fill-opacity="0.95"/>
+<circle cx="71.5" cy="73.6" r="2.5" fill="#f0c64e" fill-opacity="0.95"/>
+<circle cx="70.8" cy="69.7" r="2.5" fill="#f0c64e" fill-opacity="0.95"/>
+<circle cx="68.8" cy="71.3" r="2.5" fill="#f0c64e" fill-opacity="0.95"/>
+</svg>

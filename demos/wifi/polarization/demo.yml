@@ -1,0 +1,6 @@
+name: Polarization
+description: Measures the dominant polarization of incoming WiFi signals with the dual-feed antennas.
+group: WiFi
+order: 40
+usb: true
+options: {pool.rf_switch: 4}  # both polarizations in turn

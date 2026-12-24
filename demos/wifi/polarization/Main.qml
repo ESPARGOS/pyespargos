@@ -304,6 +304,7 @@ Common.ESPARGOSApplication {
 
                     Label {
                         text: "For this demo, choose RF switch state \"Random\""
+                        opacity: window.rfSwitchMode === 4 ? 0 : 1
                         color: textColor
                         horizontalAlignment: Text.AlignHCenter
                         Layout.alignment: Qt.AlignHCenter

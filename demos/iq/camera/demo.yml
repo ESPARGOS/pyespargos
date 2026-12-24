@@ -1,0 +1,5 @@
+name: Signal Camera
+description: Locates any signal in the 2.4 GHz band from raw I/Q samples, without decoding packets.
+group: I/Q signals
+order: 10
+camera: true

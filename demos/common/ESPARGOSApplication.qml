@@ -298,12 +298,12 @@ ApplicationWindow {
 		anchors.right: parent.right
 		anchors.bottom: parent.bottom
 		anchors.margins: 10
-		text: "✕ Exit"
+		text: backend.returnToLauncher ? "← Back" : "✕ Exit"
 		flat: true
 		font.pixelSize: 14
 		Material.background: "#227b3d"
 		Material.foreground: "#ffffffff"
-		onClicked: kioskExitDialog.open()
+		onClicked: backend.returnToLauncher ? root.close() : kioskExitDialog.open()
 	}
 
 	// Kiosk mode: Exit confirmation dialog

@@ -1,0 +1,4 @@
+name: Bluetooth Channel
+description: Plots amplitude and phase of the Bluetooth LE channel for every antenna, over 1 or 2 MHz.
+group: Bluetooth
+order: 30

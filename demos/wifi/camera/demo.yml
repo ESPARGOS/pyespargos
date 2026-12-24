@@ -1,0 +1,6 @@
+name: WiFi Camera
+description: Overlays the directions of incoming WiFi signals on the live camera image.
+group: WiFi
+order: 10
+camera: true
+usb: true

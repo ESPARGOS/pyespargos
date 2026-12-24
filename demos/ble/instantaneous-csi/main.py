@@ -8,6 +8,7 @@ from PyQt6 import QtCore, QtCharts
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from demos.ble.common.application import ESPARGOSBluetoothApplication
+from espargos.layout import Layout
 
 
 class BLEChannelApplication(ESPARGOSBluetoothApplication):
@@ -21,6 +22,9 @@ class BLEChannelApplication(ESPARGOSBluetoothApplication):
     def _process_args(self):
         super()._process_args()
         hosts = self.get_initial_config("pool", "hosts")
+        if not hosts and self.get_initial_config("boards"):
+            # Each board has its own curves, so only the addresses of a layout matter
+            hosts = self.initial_config["pool"]["hosts"] = list(Layout(self.initial_config).hosts)
         if not hosts or any(host.lower().endswith((".yaml", ".yml")) and not host.startswith("uart:") for host in hosts):
             raise SystemExit("BLE instantaneous CSI needs a comma-separated list of board hosts (or pool.hosts in a settings file).")
         self._plot_references = {}
