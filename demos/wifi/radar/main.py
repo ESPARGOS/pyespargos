@@ -68,6 +68,11 @@ class EspargosDemoRadarCSI(TransmitScheduleMixin, ESPARGOSWiFiApplication):
     def chosen_receiver_settings(self):
         return {**super().chosen_receiver_settings(), "force_lltf": True}
 
+    def _create_pool_drawer(self):
+        # The array stores this setting, but the user has not chosen it. Other demos should find what was there before.
+        self._sensors_without_lltf = [sensor for sensor, row in self.pool.configuration(per_sensor=True).items() if not row["csi_acquisition"].get("acquire_csi_force_lltf")]
+        return super()._create_pool_drawer()
+
     def _on_update_app_state(self, newcfg):
         # Without a calibration, the schedule starts after the next one
         if "transmitter" in newcfg and self.ready and self._radar_enabled and not self.pooldrawer.calibration_running and self.receiver.calibration is not None:
@@ -288,6 +293,11 @@ class EspargosDemoRadarCSI(TransmitScheduleMixin, ESPARGOSWiFiApplication):
         except Exception:
             pass
         self.pool.stop_processing()
+        try:
+            if getattr(self, "_sensors_without_lltf", None):
+                self.pool.select(sensors=self._sensors_without_lltf).configure(csi_acquisition={"acquire_csi_force_lltf": False})
+        except Exception as error:
+            self.logger.warning(f"Could not restore the training field setting of the array: {error}")
         super().onAboutToQuit()
 
 

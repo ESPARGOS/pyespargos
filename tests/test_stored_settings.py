@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import os
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 import time
 
@@ -323,6 +324,27 @@ def test_the_wifi_radar_transmits_only_with_a_calibration(monkeypatch, calibrati
 
     Radar()._on_update_app_state({"transmitter": {"slot_s": 0.002}})
     assert bool(sent) == (calibration is not None)
+
+
+@pytest.mark.parametrize(
+    "demo",
+    ["azimuth-delay", "camera", "instantaneous-csi", "music-spectrum", "phases-by-antenna", "phases-over-time", "polarization", "power-over-time", "radiation-pattern-3d", "stochastic-fading", "tdoas-over-time"],
+)
+def test_wifi_demos_store_every_training_field_they_can_show(monkeypatch, demo):
+    """Packets without an L-LTF estimate stay invisible otherwise."""
+    monkeypatch.syspath_prepend(str(ROOT / "demos/wifi" / demo))
+    module = load(f"wifi/{demo}")
+    monkeypatch.delitem(sys.modules, "backend", raising=False)
+    demos = [value for value in vars(module).values() if isinstance(value, type) and value.__module__ == module.__name__ and issubclass(value, ESPARGOSWiFiApplication)]
+    assert demos
+    for base in demos:
+
+        class Demo(base):
+            def __init__(self, chosen):
+                self.appconfig = SimpleNamespace(get=lambda *path: {("packets", "format"): chosen}[path])
+
+        assert Demo("auto")._stored_csi_formats() == {"lltf", "ht20", "ht40", "he20"}
+        assert Demo("ht40")._stored_csi_formats() == {"ht40"}
 
 
 def test_transmit_beams():

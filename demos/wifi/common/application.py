@@ -148,6 +148,9 @@ class CSIBacklogMixin:
 
     def _stored_csi_formats(self):
         """Channel estimates that the backlog keeps of every packet."""
+        if self._uses_single_csi_format():
+            selected = self._preamble_format()
+            return set(self.CSI_FORMATS) if selected == "auto" else {selected}
         return {"lltf", "dsss"}.intersection(self.CSI_FORMATS)
 
     def _finalize_pool_init(self, backlog_cb_predicate, calibrate):
@@ -219,10 +222,6 @@ class SingleCSIFormatMixin:
 
     def _preamble_format(self):
         return self.appconfig.get("packets", "format") or "auto"
-
-    def _stored_csi_formats(self):
-        selected = self._preamble_format()
-        return set(self.CSI_FORMATS) if selected == "auto" else {selected}
 
     def _ensure_backlog_fields_for_preamble_format(self):
         if not self._uses_backlog() or not hasattr(self, "backlog"):

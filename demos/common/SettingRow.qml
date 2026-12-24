@@ -241,7 +241,7 @@ RowLayout {
             readonly property var entries: row.setting.several ? text.split(",").map(entry => entry.trim()).filter(entry => entry !== "") : [text.trim()]
             // JavaScript has a flag instead of (?i)
             readonly property bool valid: entries.every(entry => entry === "" || new RegExp("^(?:" + (row.setting.pattern.replace("(?i)", "") || ".*") + ")$", "i").test(entry))
-            placeholderText: row.optional ? row.setting.none : row.setting.example ? "e.g. " + row.setting.example : ""
+            placeholderText: text ? "" : row.optional ? row.setting.none : row.setting.example ? "e.g. " + row.setting.example : ""
             color: valid ? "#ffffff" : "#ff6b6b"
             Accessible.name: row.setting.label
             Binding on text { value: row.setting.several ? (row.value ?? []).join(", ") : row.value ?? ""; restoreMode: Binding.RestoreNone }
