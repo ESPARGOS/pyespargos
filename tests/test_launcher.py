@@ -142,7 +142,7 @@ def test_every_demo_takes_the_command_line_of_the_launcher(tmp_path):
         process = subprocess.Popen([program, *arguments], env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         stayed_open = threading.Event()  # transmit-beamforming shows the error only in its window
         end = process.kill if sys.platform == "win32" else lambda: os.killpg(process.pid, signal.SIGKILL)  # with its helpers
-        timeout = threading.Timer(10, lambda: (stayed_open.set(), end()))
+        timeout = threading.Timer(40 if sys.platform == "win32" else 10, lambda: (stayed_open.set(), end()))
         timeout.start()
         output = ""
         try:

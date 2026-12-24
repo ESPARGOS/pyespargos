@@ -3,8 +3,6 @@
 
 import os
 import math
-import multiprocessing
-from concurrent.futures import ProcessPoolExecutor
 import pathlib
 import queue
 import signal
@@ -21,6 +19,7 @@ from PyQt6 import QtCore, QtGui, QtQuick, QtQml
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
 from demos.common import shared_settings as shared
+from demos.common.helper_process import helper_process
 from demos.common.settings import ESSENTIAL, EXPERT, Choice, Group, Number, SettingsError, Switch, flatten, nested
 from demos.iq.common.application import ESPARGOSIQApplication
 import espargos
@@ -779,7 +778,7 @@ class RadarApplication(ESPARGOSIQApplication):
         if config is not None:
             self._apply_radar_settings(config)
         self._pool = None
-        plot_worker = ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"))
+        plot_worker = helper_process()
         pending_plot = None
         plot_valid = False
 

@@ -6,10 +6,8 @@ before estimating arrival directions.
 """
 
 import argparse
-import multiprocessing
 import os
 from collections import deque
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 import pathlib
 import sys
@@ -32,6 +30,7 @@ import espargos
 from demos.common.camera.view import CameraView
 from demos.common.application import CombinedArrayMixin
 from demos.common.camera import settings as shared
+from demos.common.helper_process import helper_process
 from demos.common.settings import EXPERT, Choice, Group, Number, Switch
 from espargos import CHUNK_SAMPLES
 from espargos.iq.rx.packet import IQ_SYNC_INFO_GRID_SYNCED
@@ -161,7 +160,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         # is rendered from the newest one, as often as the worker manages.
         self._interval_pending = deque()
         self._wake = threading.Event()
-        self._dsp_executor = ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"))
+        self._dsp_executor = helper_process()
         self._dsp_executor.submit(initialize_processor)
         self.dsp_ms = 0.0
         self._processor = threading.Thread(target=self._process_pending, daemon=True)

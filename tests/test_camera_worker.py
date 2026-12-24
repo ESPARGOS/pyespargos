@@ -1,9 +1,12 @@
 """The spawned worker accepts plain captures and returns only display data."""
 
-from concurrent.futures import ProcessPoolExecutor
-import multiprocessing
+from pathlib import Path
+import subprocess
+import sys
+
 import numpy as np
 
+from demos.common.helper_process import helper_process
 from demos.iq.camera.processing import channelize
 from demos.iq.camera.worker import CaptureProcessor, process_capture
 from demos.iq.camera.main import EspargosIQCamera
@@ -20,7 +23,7 @@ def test_spawned_processor_matches_local_processor():
     config = settings(EspargosIQCamera)
     args = (channelize(samples, (np.hanning(256) / np.hanning(256).sum()).astype(np.float32)), (2, 4), 299792458 / (2 * 0.06), 80e6, ("signal",), config["beamformer"], config["display"], 1.0)
     expected = CaptureProcessor().process(*args)
-    with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn")) as pool:
+    with helper_process() as pool:
         actual = pool.submit(process_capture, *args).result(timeout=20)
         # A second request uses the same processor, with its noise history.
         again = pool.submit(process_capture, *args).result(timeout=20)
@@ -29,6 +32,24 @@ def test_spawned_processor_matches_local_processor():
     assert again["rows"].shape == (8, 256, 4)
     assert actual["strongest"] is not None
     np.testing.assert_allclose(peak_directions(actual["image"], actual["image"].max() * 0.5)[0], (0.25, -0.15), atol=0.02)
+
+
+def test_helper_ends_with_a_killed_demo(tmp_path):
+    script = tmp_path / "demo.py"
+    script.write_text(f"""
+import sys, time
+sys.path.insert(0, {str(Path(__file__).parents[1])!r})
+from demos.common.helper_process import helper_process
+if __name__ == "__main__":
+    helper = helper_process()
+    helper.submit(print, "ready", flush=True).result()
+    time.sleep(60)
+""")
+    demo = subprocess.Popen([getattr(sys, "_base_executable", sys.executable), script], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    assert demo.stdout.readline() == "ready\n"
+    demo.kill()
+    # The output stays open for as long as the helper runs
+    demo.communicate(timeout=20)
 
 
 def test_burst_and_trigger_backlogs_include_quiet_rows_and_evict_whole_events():

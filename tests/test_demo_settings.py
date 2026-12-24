@@ -79,7 +79,13 @@ def panel():
     os.environ["QT_QUICK_CONTROLS_STYLE"] = "Material"
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     messages, engines = [], []
-    previous = QtCore.qInstallMessageHandler(lambda kind, context, message: messages.append(message))
+
+    def keep(kind, context, message):
+        # Without a screen, Qt has no fonts on Windows
+        if not message.startswith("QFontDatabase: Cannot find font directory"):
+            messages.append(message)
+
+    previous = QtCore.qInstallMessageHandler(keep)
     qml = """
 import QtQuick
 import QtQuick.Controls

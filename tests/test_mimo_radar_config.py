@@ -93,7 +93,7 @@ import main
 from demo_settings import flat_settings
 
 from demos.iq.radar import application
-application.ProcessPoolExecutor = Mock()
+application.helper_process = Mock()
 radar = SimpleNamespace(
     processor_type=main.MIMOProcessor, _settings=flat_settings(main.MIMORadar),
     RECALIBRATION_SETTINGS=main.MIMORadar.RECALIBRATION_SETTINGS,
