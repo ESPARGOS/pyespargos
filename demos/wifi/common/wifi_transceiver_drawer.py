@@ -110,6 +110,13 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
         "channel": ("channel",),
         "secondary_channel": ("secondary_channel",),
     }
+    # Entries of a setting that have a field of their own
+    _ENTRY_CONTROLS = {
+        "csi_acquisition.acquire_csi_force_lltf": ("force_lltf",),
+        "csi_acquisition.lltf_8bit_mode": ("lltf_8bit",),
+        "csi_acquisition.lltf_bit_mode": ("lltf_8bit",),
+        "csi_acquisition.compress_csi": ("compress_csi",),
+    }
 
     def _read_config_from_pool(self, overridden=None) -> dict:
         """
@@ -126,18 +133,20 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
         first = next(iter(rows.values()))
         conflicts, controls = [], []
 
-        def common(key, what, report=True, unused=()):
-            """The value all sensors share, or None when they disagree. Entries in ``unused`` may differ."""
+        def common(key, what, report=True, unused=(), partial=False):
+            """The value all sensors share, or None when they disagree. Entries in ``unused`` may differ. ``partial`` returns the entries they agree on."""
             differences = {name: where for name, where in setting_differences(rows, [key]).items() if name not in unused}
             if not differences:
                 return first[key]
-            if report and not any(field in (overridden or {}) for field in self._CONTROLS[key]):
-                controls.extend(self._CONTROLS[key])
-                for name, where in differences.items():
-                    # Entries of a nested setting are named "setting.entry".
-                    entry = name[len(key) + 1 :]
-                    conflicts.append(f"{what} ({entry}): {where}" if entry else f"{what}: {where}")
-            return None
+            for name, where in differences.items() if report else ():
+                fields = self._ENTRY_CONTROLS.get(name, self._CONTROLS[key])
+                if any(field in (overridden or {}) for field in fields):
+                    continue
+                controls.extend(field for field in fields if field not in controls)
+                # Entries of a nested setting are named "setting.entry".
+                entry = name[len(key) + 1 :]
+                conflicts.append(f"{what} ({entry}): {where}" if entry else f"{what}: {where}")
+            return {entry: value for entry, value in first[key].items() if f"{key}.{entry}" not in differences} if partial else None
 
         # The pool reports either automatic correction or the fixed value in use.
         cfo = common("cfo_correction_hz", "CFO correction")
@@ -147,7 +156,7 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
                 cfg_out["cfo_hz"] = float(cfo)
 
         # CSI acquire config -> UI fields
-        csi_cfg = common("csi_acquisition", "CSI acquisition")
+        csi_cfg = common("csi_acquisition", "CSI acquisition", partial=True)
         if isinstance(csi_cfg, dict) and "acquire_csi_force_lltf" in csi_cfg:
             cfg_out["force_lltf"] = bool(csi_cfg["acquire_csi_force_lltf"])
         if isinstance(csi_cfg, dict) and "compress_csi" in csi_cfg:
