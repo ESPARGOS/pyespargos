@@ -29,6 +29,8 @@ def board_views(cluster):
 
 class ESPARGOSBluetoothApplication(ESPARGOSApplication):
     CONTROLLER_MODE = SENSOR_MODE = "ble"
+    # Many devices advertise rarely. The first one heard may not come back for a while.
+    LISTEN_BEFORE_SELECTION_MS = 1500
 
     DEFAULT_CONFIG = {
         "receiver": BLEController.DEFAULT_CONFIG,
@@ -95,9 +97,18 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
 
     def _observe(self, record):
         self.advertisers.observe(record)
-        if self._initial_advertiser is not None and self._initial_advertiser in ("", record["address"], record["identity"]):
+        if self._initial_advertiser is None:
+            return
+        if self._initial_advertiser == "":
+            self._initial_advertiser = None
+            QtCore.QTimer.singleShot(self.LISTEN_BEFORE_SELECTION_MS, self._select_most_active)
+        elif self._initial_advertiser in (record["address"], record["identity"]):
             self._initial_advertiser = None
             self.advertisers.selectOnly(record["identity"])
+
+    def _select_most_active(self):
+        if not self._closing and not self.advertisers.selected:
+            self.advertisers.selectOnly(self.advertisers.most_active)
 
     def _selection_changed(self):
         self._selected = next(iter(self.advertisers.selected), "")

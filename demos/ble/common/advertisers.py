@@ -60,6 +60,11 @@ class Advertisers(QtCore.QAbstractListModel):
     def selected(self):
         return {item["identity"] for item in self.rows if item["selected"]}
 
+    @property
+    def most_active(self):
+        """Identity of the advertiser with the most packets, or an empty string."""
+        return max(self.rows, key=lambda item: item["packets"], default={"identity": ""})["identity"]
+
     @QtCore.pyqtSlot(str, bool)
     def select(self, identity, selected):
         for row, item in enumerate(self.rows):
