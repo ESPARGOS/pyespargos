@@ -9,7 +9,7 @@ python demos/wifi/music-spectrum/main.py -c config/aperture-kit-8x4.yml
 ```
 
 Use a WiFi transmitter on the receive channel. For channel 5, HT20, add
-`-o pool.channel=5 -o pool.secondary_channel=0`. Calibration runs at startup.
+`-o receiver.channel=5 -o receiver.secondary_channel=0`. Calibration runs at startup.
 Combined boards need a shared reference and the cable lengths in the layout.
 Use antennas with the same polarization.
 

@@ -8,13 +8,14 @@ Run from the pyespargos directory:
 ./demos/iq/transmit-beamforming/main.py -c config/aperture-kit-8x4.yml
 ```
 
-Enable transmit authorization on each controller first. The demo puts all
+Enable transmit authorization on each controller first. Beams can be set up in
+advance, too, with settings such as `-o beams.beam_1.waveform=lfm`. The demo puts all
 sensors into IQ TX mode, calibrates through REF, then starts transmission on
 the right antenna feed. Single arrays use monitor calibration. Combined arrays
 use reciprocity. Choose either method in the TX drawer for recalibration.
 Reciprocity supports the reference network or either antenna feed. Controller
-monitor calibration needs a bidirectional REF path. Use `--tx-calibration` and
-`--calibration-path` to choose the startup method and path.
+monitor calibration needs a bidirectional REF path. Use `-o calibration.method=reciprocity`
+and `-o calibration.feed=antenna_r` to choose the startup method and path.
 
 Choose waveforms in the beam tabs and drag the numbered points to steer.
 Settings apply immediately. The TX drawer contains RF settings, calibration

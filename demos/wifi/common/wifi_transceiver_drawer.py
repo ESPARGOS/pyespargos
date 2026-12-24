@@ -77,6 +77,7 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
                 self.initFailed.emit(str(error))
                 return
             self.cfgman.set(current_config)
+            self.force_config = shared.complete_channel(self.force_config, current_config)
             if self.force_config:
                 self.cfgman.forceConfigAppApplied.connect(self.initComplete)
                 self.cfgman.force(dict(self.force_config))

@@ -50,14 +50,12 @@ transmitters to ``iq_tx`` and its receiving sensors to ``iq_rx``.
 Packet backlog controls
 -----------------------
 
-BLE, WiFi and WiFi IQ packet demos place **Packet backlog** at the top of
-the App drawer. Use **Packets** to set the window size. Demos with an age
-cutoff or a packet admission threshold also show **Max age** or **Min. antennas**.
-WiFi storage and format filters appear below these controls.
-
-Use ``common/BacklogWindowSettings.qml`` to bind these controls to a demo's
-existing settings. CSI demos use ``wifi/common/CSIBacklogSettings.qml``,
-which binds the packet count and storage filters to the CSI backlog.
+BLE, WiFi and WiFi IQ packet demos have a **Packets** group in the App
+drawer. **Packets to combine** sets the window size. Demos with an age
+cutoff or a packet admission threshold also show **Longest age** or
+**Antennas required**. The mixins in ``wifi/common/application.py`` declare
+these settings and apply them to the CSI backlog, so that demos get them
+without code of their own.
 Both WiFi demos subscribe to ``receiver.measurements``. When another sensor
 reports a displayed packet, its existing backlog row gains that CSI.
 Use ``backlog.version`` to detect such changes between redraws.
@@ -103,7 +101,7 @@ in ``wifi/common/instantaneous_csi.py`` and the same chart window.
 For example, run the WiFi IQ camera on channel 5 with the video input disabled::
 
    python demos/wifi_iq/camera/main.py -s 192.168.1.3 --no-camera \
-       -o wifi_iq.channel=5 -o wifi_iq.rx_gain=30
+       -o receiver.channel=5 -o receiver.rx_gain=30
 
 All four radio cameras use the video and overlay components in
 ``demos/common/camera``. Their receiver-specific calculations stay with the
@@ -114,8 +112,9 @@ Drawers and workers
 
 The shared QML window accepts ``receiverDrawerComponent`` on the left and
 ``appDrawerComponent`` on the right. An omitted drawer has no button.
-``initialize_qml()`` exposes the application as ``backend`` and the settings
-as ``appconfig`` and ``genericconfig``. Pass additional objects in
+A drawer without contents of its own shows the settings of the demo (see
+:ref:`demo-settings`). ``initialize_qml()`` exposes the application as
+``backend`` and the settings as ``appconfig`` and ``receiverconfig``. Pass additional objects in
 ``context_props``. For example, both CSI cameras use the same window and each
 assigns a different receiver drawer in its own ``Main.qml``.
 
@@ -133,19 +132,74 @@ assigns a different receiver drawer in its own ``Main.qml``.
   playback. The window calls ``txcontrol.close()`` so the worker can mute the
   transmitters before Qt exits. The default calibration method is monitor for
   a standalone board and reciprocity for multiple boards or a dedicated
-  master. Use ``--tx-calibration`` to choose the method for your wiring.
+  master. Use ``-o calibration.method=monitor`` or ``reciprocity`` to choose the
+  method for your wiring.
 
-Configuration
--------------
+.. _demo-settings:
 
-A demo declares its ``app`` settings and their defaults in ``DEFAULT_CONFIG``. The framework merges
-these defaults with the YAML file passed via ``-c``, then applies each dotted
-``-o KEY=VALUE`` override. Values use YAML types. Run a demo with ``--help`` to see its settings and defaults.
+Settings
+--------
 
-For instance, to keep a longer history in a CSI demo, use
-``-o backlog.size=64``. To turn off video, pass
-``-o app.camera.enable=false`` or use the equivalent YAML::
+A demo describes each of its settings once, in ``SETTINGS``. The command line,
+the configuration file, the drawers and the launcher all use this description::
 
-   app:
-     camera:
-       enable: false
+   from demos.common.settings import ESSENTIAL, EXPERT, Choice, Group, Number, Switch
+
+   class MyDemo(CSIBacklogMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
+       SETTINGS = {
+           "display": Group(
+               "Display",
+               mode=Choice("power", "View", options={"power": "Power", "phase": "Phase"}, level=ESSENTIAL),
+               smoothing=Number(0.5, "Smoothing", "Average over this time", range=(0, 5), step=0.1, unit="s"),
+               grid=Switch(True, "Show the grid", level=EXPERT),
+           ),
+       }
+       DEFAULTS = {"packets": {"backlog_size": 32}}
+
+Base classes and mixins contribute groups of their own. Groups with the same
+name are merged, and ``DEFAULTS`` changes defaults that a base class
+chose. The **level** decides how prominent a setting is. The launcher shows
+essential settings first, and expert settings are hidden until somebody asks for them.
+``when`` hides a setting that has no effect because of another one, such as
+the manual gain while the gain is automatic. A setting that only developers
+would change should not be a setting at all, but a constant in the code.
+
+``self.appconfig.get("display", "smoothing")`` returns the current value.
+Override ``_on_update_app_state()`` to react to changes from the drawers. If
+the program itself changes a setting, use ``change_setting()``, which updates the drawers, too.
+
+To see all settings of a demo with their defaults, run it with ``--help``.
+Choose a value at the start with ``-o``, or write several into a YAML file for ``-c``::
+
+   python demos/wifi/camera/main.py -s 192.168.1.2 -o camera.enable=false -o packets.backlog_size=64
+
+.. code-block:: yaml
+
+   boards:
+     array: {host: 192.168.1.2}
+   apertures:
+     panel: {boards: {array: {top_left: [0, 0]}}}
+   camera:
+     enable: false
+   packets:
+     backlog_size: 64
+
+A command-line option wins over the file. Unknown names and values outside
+the valid range end the program with an explanation. **Copy settings as YAML** in
+the App drawer puts the settings that you changed on the clipboard in this format.
+
+Settings stored on the array
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The array stores the settings of its WiFi receiver itself, such as the
+channel. You can also change them in the web interface. If you do not choose
+a value, the array's own value applies. The demo reads it and shows it in the RX
+drawer, but does not write it. A value that you choose with ``-o``, in a file, in
+the launcher or in the drawer is written to all boards of the array and stays there after the demo
+ends. ``-o receiver.channel=null`` or **As set on the array** in the launcher returns to the array's value.
+
+Declare such a setting with ``stored=True``. Its default is only used by
+**Reset to defaults** in the drawer. The WiFi and WiFi IQ demos, the signal analyzer
+and the transmit beams use settings from the array. The Bluetooth demos, the
+IQ camera and the radars always start with their own settings, because they
+only work with suitable ones.

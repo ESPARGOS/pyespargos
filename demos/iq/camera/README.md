@@ -6,7 +6,7 @@ Tune the receiver to the transmitter you want to see. For example, to look
 at WiFi channel 10 on a single ESPARGOS board, run:
 
 ```sh
-./demos/iq/camera/main.py -s 172.16.0.212 -o app.capture.frequency_hz=2457000000
+./demos/iq/camera/main.py -s 172.16.0.212 -o receiver.frequency_hz=2457000000
 ```
 
 Use `-c config/aperture-kit-8x4.yml` for the combined array.
@@ -29,51 +29,50 @@ including quiet rows before and after the trigger.
 
 ## Choosing a trigger
 
-* **Signal** is the default on one board. All eight sensors record the same
+* **Strong signals** is the default on one board. All eight sensors record the same
   56-chunk capture when a selected sensor crosses the amplitude threshold.
   The camera can already show a direction from synchronized chunks while
   the complete capture is arriving. The receiver adapts the trigger threshold
-  to the observed noise. Uncheck **Automatic trigger threshold** in RX to
-  set it manually. **App → Backlog** selects 1–16 recent signal triggers.
+  to the observed noise. Turn off **Automatic threshold** in RX to
+  set it manually. **Signals to combine** selects 1–16 recent signal triggers.
   With one trigger (the default), the final estimate uses the whole capture.
   With several triggers, the camera pools the completed captures and skips previews.
-* **Interval** is the default on a combined array. It samples all boards on a
+* **Regular intervals** is the default on a combined array. It samples all boards on a
   shared grid. Single-board signal triggers cannot form a synchronized event
   across independent controllers. The default interval of 4096 chunks at
   80 MS/s gives one snapshot every 13.1 ms. A shorter interval samples more often and uses
   more bandwidth. Short packets can fall between snapshots.
-  **App → Backlog** selects 1–100 recent bursts (default 16). All processed
+  **Recordings to combine** selects 1–100 recent bursts (default 16). All processed
   chunks from the same scheduled burst count as one entry, even if a chunk
   is missing. A longer backlog averages more observations in each band and follows
   changes in direction more slowly.
 * **Accumulate** combines observations coherently at the configured period.
-  For **Accumulate** and **Batched Accumulate**, **Windows** selects
+  For **Accumulate** and **Accumulate in batches**, **Averages to combine** selects
   how many completed windows contribute to the covariance (1–100, default 1).
-* **Digital downsampling** continuously receives narrowband IQ on the Bluetooth
+* **Continuous** recording with digital downsampling constantly receives narrowband IQ on the Bluetooth
   capture path. Select an output rate of 16, 32, 64, 80 or 100 kSa/s in **RX**.
   After a rate change, press **Sync + Calibration**. The waterfall shows one
-  128-sample FFT per received array block. **Frames** selects
-  1–512 groups of about 32 ms each (default 16, about half a second).
-  Hover over the slider to see the duration. Missing blocks leave gaps in acquisition time. The camera computes each FFT
+  128-sample FFT per received array block. **Blocks to combine** selects
+  1–512 groups of about 32 ms each (default 16, about half a second). Missing blocks leave gaps in acquisition time. The camera computes each FFT
   within a single synchronized block.
 
 Changing the backlog size uses the available capture history on the next estimate.
 The backlog also works with the waterfall hidden.
 
-Use `-o app.capture.trigger.mode=interval` to start a single board in interval
+Use `-o receiver.trigger.mode=interval` to start a single board in interval
 mode. For example, to start continuous reception at 32 kSa/s:
 
 ```sh
-./demos/iq/camera/main.py -s 172.16.0.212 -o app.capture.trigger.mode=downsample -o app.capture.trigger.sample_rate_hz=32000
+./demos/iq/camera/main.py -s 172.16.0.212 -o receiver.trigger.mode=downsample -o receiver.trigger.sample_rate_hz=32000
 ```
 
 One antenna feed stays selected until you change it in RX. Switching
 feeds can change which direct or reflected arrival is strongest. Switching
-between Signal and Interval at the same receiver settings preserves calibration.
+between strong signals and regular intervals at the same receiver settings preserves calibration.
 
-For a weak, persistent source, use **Digital downsampling** if the signal fits
-in the stream bandwidth, or **Interval** for wider signals. Increase the backlog and
-enable **Limit band** if you know the frequencies of interest.
+For a weak, persistent source, use **Continuous** recording if the signal fits
+in the stream bandwidth, or **Regular intervals** for wider signals. Increase the backlog and
+enable **Limit the frequencies** if you know the frequencies of interest.
 A continuous stream covers only the selected bandwidth around the tuning
 frequency. For a wideband emitter, try 100 kSa/s first. At lower rates the
 same backlog contains fewer independent observations, and a weak direction
@@ -85,7 +84,7 @@ between receivers even when their independent noise dominates total power.
 Bartlett, MVDR and MUSIC scan directions in each frequency band. Bartlett measures
 beam power, MVDR suppresses power arriving from competing directions, and MUSIC
 looks for directions consistent with the estimated signal subspace. Root-MUSIC
-fits directions directly. For either MUSIC method, enable **Multipath** to estimate
+fits directions directly. For either MUSIC method, enable **Several directions** to estimate
 the number of arrivals or disable it to assume one. See the
 [direction-finding guide](../../../docs/beamforming.rst) for a comparison on
 the same measurements. The camera adds directional power
@@ -101,19 +100,19 @@ A new arrival updates the overlay immediately after processing. With the default
 last detection stays bright for 0.5 s and fades over the next 0.2 s. This
 keeps short packet gaps from looking like transmitter movement. Video updates
 independently. During overload the camera processes the latest waiting capture.
-`-o app.visualization.flash_width_deg=…` sets the size of the drawing.
+`-o display.marker_width=…` sets the size of the drawing.
 
 The waterfall is on by default and shows the FFT rows from processed captures. At
 80 MS/s each row represents 3.2 µs. Time between captures is omitted.
 Power is digital power at the ADC in dBFS.
 
 For narrowband measurements, select a frequency region with
-`app.beamformer.band_limit=true`, `app.beamformer.band_low_mhz` and
-`app.beamformer.band_high_mhz`. The default DC rejection excludes the five
+`beamformer.band_limit=true`, `beamformer.band_low_hz` and
+`beamformer.band_high_hz`. The default DC rejection excludes the five
 center FFT bins. A tone at the center frequency needs
-`app.beamformer.reject_dc=false`, or a small offset in tuning.
-`app.beamformer.persistence_s` controls how quickly new direction estimates
-replace earlier ones. `app.visualization.display_mode=spectrum` shows the
+`beamformer.reject_dc=false`, or a small offset in tuning.
+`display.persistence` controls how quickly new direction estimates
+replace earlier ones. `display.style=spectrum` shows the
 directional spectrum or the fitted Root-MUSIC directions.
 
 ## Camera alignment and interpretation

@@ -297,10 +297,10 @@ reports that arrive after the raw samples.
 Demos
 -----
 
-The demos share an **RX** drawer. Choose the channel, antenna feed,
-gain mode and analog filter there. Select **Automatic** to let each sensor set its gain, or **Manual** to set
-a common **RX Gain**. Under **Packet capture**, select the
-capture duration, packet rate limit and which sensors can trigger a shared capture.
+The demos share an **RX** drawer. Choose the channel, antenna feed and
+gain there. Select **Automatic** to let each sensor set its gain, or **Manual** to set
+a common **Receiver gain**. **Show all settings** adds the analog filter, the
+capture duration, the packet rate limit and which sensors can trigger a shared capture.
 Edits take effect immediately. **Waveform fields** selects the estimator and defaults to training plus header. After a channel change, **Trigger Calibration** turns red.
 Press it to measure a new reference. The demo calibrates automatically only at startup. The MAC
 filter selects a transmitter from the received packets and can be changed
@@ -309,23 +309,23 @@ without recalibrating.
 Camera demo
 ~~~~~~~~~~~
 
-The demos use the array's current WiFi IQ settings, including channel, gain, feed and shared trigger. To start with fixed gain instead, pass e.g. ``-o wifi_iq.rx_gain=30``. To select a channel at startup, pass it on the command line::
+The demos use the array's current WiFi IQ settings, including channel, gain, feed and shared trigger. To start with fixed gain instead, pass e.g. ``-o receiver.rx_gain=30``. To select a channel at startup, pass it on the command line::
 
-   python demos/wifi_iq/camera/main.py -s 192.168.1.2 -o wifi_iq.channel=6
+   python demos/wifi_iq/camera/main.py -s 192.168.1.2 -o receiver.channel=6
 
 The camera calibrates one array, then overlays the directions of received
 802.11b and OFDM packets on the video. It uses the same beamformers and camera
 alignment controls as the native CSI camera. Add ``--no-camera`` to view the
 radio overlay alone.
 
-The camera and instantaneous CSI demos default to **Spatial stream → Auto**.
+The camera and instantaneous CSI demos default to **Spatial stream → Automatic**.
 When most packets in the backlog are HT40, the demos use the first stream's
 HT training field across both channels. Otherwise they use the common
 preamble on the primary channel. Choose **Common preamble** to compare
 packets with different PHY formats, or **Stream 1** through **Stream 8**
 to keep only packets with that stream. On the command line, use
-``-o csi.space_time_stream=0`` for the common preamble or, for example,
-``-o csi.space_time_stream=2`` for the second stream.
+``-o packets.spatial_stream=0`` for the common preamble or, for example,
+``-o packets.spatial_stream=2`` for the second stream.
 
 Both demos refer CSI amplitudes to RX gain index 20,
 using each sensor's gain during the selected training field. This also applies
@@ -342,22 +342,22 @@ Instantaneous CSI demo
 
 To inspect the channel on each sensor, run::
 
-   python demos/wifi_iq/instantaneous-csi/main.py 192.168.1.2 -o wifi_iq.channel=6
+   python demos/wifi_iq/instantaneous-csi/main.py 192.168.1.2 -o receiver.channel=6
 
 For a 40 MHz transmitter on channel 5 with the secondary channel above, run::
 
-   python demos/wifi_iq/instantaneous-csi/main.py 192.168.1.2 -o wifi_iq.channel=5 -o wifi_iq.secondary_channel=1
+   python demos/wifi_iq/instantaneous-csi/main.py 192.168.1.2 -o receiver.channel=5 -o receiver.secondary_channel=1
 
 The HT40 plot spans subcarrier indices −58 to +58 around the bonded center
 frequency. The three central nulls are interpolated for display. The common
 OFDM preamble spans −26 to +26 around the primary channel instead. By default a packet
-can appear even if only one sensor has usable training. Increase **App → Packet backlog → Min. antennas**
+can appear even if only one sensor has usable training. Increase **Antennas required** in the App drawer
 when you need the same packet on several sensors.
 Use the settings drawer to switch to the impulse response, MUSIC or MVDR delay
-profile. **Channel constellation** plots the complex channel coefficients on
+profile. **Constellation of the channel** plots the complex channel coefficients on
 fixed I and Q axes from -2048 to 2047, so changes in gain remain visible.
 
-**Data symbol constellation** shows one received packet at a time. For 802.11b it shows
+**Constellation of the data** shows one received packet at a time. For 802.11b it shows
 differential preamble symbols and, when captured, payload symbols or CCK chips.
 For OFDM, the colors distinguish preamble, signaling, pilots and payload. The points are
 equalized measurements, so their spread shows up in the plot. Payload points
@@ -374,7 +374,7 @@ Time difference of arrival
 
 Compare the hardware timestamps with estimates from the channel response::
 
-   python demos/wifi_iq/tdoas-over-time/main.py 192.168.1.2 -o wifi_iq.channel=6
+   python demos/wifi_iq/tdoas-over-time/main.py 192.168.1.2 -o receiver.channel=6
 
 Choose **Sensor Timestamp** to plot delays relative to the first antenna.
 A missing timestamp leaves that antenna out of the plot for this packet.

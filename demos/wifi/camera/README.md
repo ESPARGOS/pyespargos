@@ -12,23 +12,23 @@ from packet waveforms, including 802.11b packets, use the
 [WiFi IQ camera](../../wifi_iq/camera).
 
 Choose the beamformer in the **App** drawer. Bartlett shows received power
-across directions and can color the map by relative delay. MVDR and MUSIC
+across directions and can color the map by relative delay under **Colors**. MVDR and MUSIC
 scan the packet backlog using each antenna's reported feed. Root-MUSIC
-displays fitted bearings on a filled rectangular array. **Multipath** lets
+displays fitted bearings on a filled rectangular array. **Several directions** lets
 MUSIC and Root-MUSIC estimate the number of arrivals. The
 [direction-finding guide](../../../docs/beamforming.rst) explains how to
 interpret these estimates and use the same SDK methods in Python.
 
-Turn on **Polarization** to draw ellipses when the observed feeds distinguish
+Turn on **Show the polarization** to draw ellipses when the observed feeds distinguish
 the two polarization components. Choose random antenna feeds to collect a
 range of feed combinations. Camera field of view, alignment and flip settings
 are shared with the other radio cameras.
 
-To change the minimum packet coverage, pass a configuration override at
-startup:
+Every setting can also be given at startup. For example, this uses packets
+that only two antennas received:
 
 ```sh
--o app.receiver.min_antennas=2
+python demos/wifi/camera/main.py -s 192.168.1.2 -o packets.min_antennas=2
 ```
 
 A per-sensor phase and delay that the cabled reference cannot see belongs in

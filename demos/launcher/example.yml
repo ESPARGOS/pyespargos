@@ -7,6 +7,8 @@ setups:
   - name: Aperture kit
     layout: ../../config/aperture-kit-8x4.yml
 
-# Settings for single demos, as with their -o option:
+# Settings for single demos. The button "Copy YAML" in the launcher writes them for you:
 # options:
-#   wifi/camera: {app.camera.fov_azimuth: 64, app.camera.fov_elevation: 50}
+#   wifi/camera:
+#     camera: {fov_azimuth: 64, fov_elevation: 50}
+#     receiver: {channel: 6}

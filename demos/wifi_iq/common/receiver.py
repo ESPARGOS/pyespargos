@@ -13,7 +13,7 @@ RECEIVER_SETTINGS = Group(
     "Receiver",
     "What the array listens to. It stores most of these settings itself",
     channel=shared.wifi_channel(14),
-    secondary_channel=shared.secondary_channel(),
+    secondary_channel=shared.secondary_channel(14),
     feed=shared.feed(stored=True),
     gain_mode=shared.gain_mode(stored=True),
     rx_gain=shared.rx_gain(stored=True),
@@ -114,6 +114,7 @@ class WiFiIQControls(QtCore.QObject):
         try:
             if "channel" not in settings or "secondary_channel" not in settings:
                 channels = [(s["channel"], s.get("secondary_channel", 0)) for s in self.pool.configuration(per_sensor=True).values()]
+                settings = shared.complete_channel(settings, {"secondary_channel": channels[0][1]})
                 if len(set(channels)) > 1:
                     channel, secondary = max(channels, key=channels.count)
                     logging.getLogger(__name__).warning("Boards disagree on WiFi channels %s, using %s", sorted(set(channels)), (channel, secondary))
@@ -193,7 +194,7 @@ class WiFiIQControls(QtCore.QObject):
         """Keep channel, secondary channel and capture window consistent."""
         channel, secondary = (changes.get(key, self.config.get(key)) for key in ("channel", "secondary_channel"))
         secondary = secondary or 0
-        if secondary and not (channel <= 13 and 1 <= channel + 4 * secondary <= 13):
+        if channel and secondary not in shared.SECONDARY_CHANNELS[channel]:
             secondary = 0
         changes["secondary_channel"] = secondary
         if bool(secondary) != bool(self._settings.get("secondary_channel")):

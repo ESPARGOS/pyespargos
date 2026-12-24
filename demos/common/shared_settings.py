@@ -16,9 +16,35 @@ def wifi_channel(count=13):
     return Choice(13, "Channel", level=ESSENTIAL, stored=True, options={channel: f"{channel} ({mhz / 1000:.3f} GHz)" for channel, mhz in frequencies.items()})
 
 
-def secondary_channel():
+# The secondary channel is four channels away. Channel 14 has none
+SECONDARY_CHANNELS = {channel: [0, *(offset for offset in (1, -1) if channel < 14 and 1 <= channel + 4 * offset <= 13)] for channel in range(1, 15)}
+
+
+def secondary_channel(count=13):
     options = {0: "None (20 MHz)", 1: "Above (40 MHz)", -1: "Below (40 MHz)"}
-    return Choice(-1, "Secondary channel", "Needed to receive 40 MHz wide packets", level=ESSENTIAL, stored=True, options=options)
+    return Choice(
+        -1,
+        "Secondary channel",
+        "Needed to receive 40 MHz wide packets",
+        level=ESSENTIAL,
+        stored=True,
+        options=options,
+        limited_by="receiver.channel",
+        limits={channel: allowed for channel, allowed in SECONDARY_CHANNELS.items() if channel <= count},
+    )
+
+
+def complete_channel(chosen, stored):
+    """
+    A chosen channel may not fit the secondary channel that the array has stored.
+
+    :param chosen: Settings that the user chose
+    :param stored: Settings of the array
+    :return: The chosen settings, without a secondary channel if the stored one is impossible
+    """
+    if "channel" in chosen and "secondary_channel" not in chosen and stored.get("secondary_channel") not in (None, *SECONDARY_CHANNELS[chosen["channel"]]):
+        return {**chosen, "secondary_channel": 0}
+    return chosen
 
 
 # Only packet receivers can change between both polarizations from packet to packet

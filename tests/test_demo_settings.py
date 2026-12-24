@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PyQt6")
@@ -195,3 +196,33 @@ def test_stored_settings_can_go_back_to_the_array(panel):
     choose(panel, window, "receiver.channel", None)
     assert config.get("receiver", "channel") is None
     window.close()
+
+
+def documented_options():
+    """Every ``-o name=value`` in the documentation, with the demo that the text or its directory names."""
+    files = [path for pattern in ("README.md", "docs/*.rst", "demos/*/*/README.md") for path in ROOT.glob(pattern) if "custom" not in path.parts]
+    for path in files:
+        demo = path.parent.relative_to(ROOT / "demos").as_posix() if path.name == "README.md" and path.parent != ROOT else None
+        for line in path.read_text(encoding="utf-8").replace("\\\n", " ").splitlines():
+            named = re.search(r"demos/([\w-]+/[\w-]+)/main\.py", line)
+            for option in re.findall(r"-o '?([\w.]+=[^\s`',]*(?:\"[^\s`']*)?)", line):
+                yield path.relative_to(ROOT).as_posix(), named[1] if named else demo, option
+
+
+def test_options_in_the_documentation():
+    options = list(documented_options())
+    assert len(options) > 30
+    for file, demo, option in options:
+        name, _, value = option.partition("=")
+        if value in ("…", "VALUE"):
+            continue
+        candidates = [demo] if demo in DEMOS else DEMOS
+        settings = [setting for candidate in candidates for group in descriptions()[candidate] for setting in group["settings"] if setting["key"] == name]
+        assert settings, f"{file}: {option}"
+        value = yaml.safe_load(value)
+        for setting in settings:
+            if setting["kind"] == "choice" and value is not None:
+                assert value in [choice["value"] for choice in setting["options"]], f"{file}: {option}"
+            if setting["kind"] == "number" and value is not None:
+                low, high = setting["range"]
+                assert low <= value <= high, f"{file}: {option}"

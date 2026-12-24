@@ -14,11 +14,11 @@ From the repository root, with the demo dependencies installed:
 python demos/ble/camera/main.py -s 192.168.0.234
 ```
 
-Use `--no-camera` (or `-o app.camera.enable=false`) for an overlay on black. To select advertisers on startup:
+Use `--no-camera` (or `-o camera.enable=false`) for an overlay on black. To select advertisers on startup:
 
 ```sh
-python demos/ble/camera/main.py -s 192.168.0.234 -o app.camera.enable=false \
-  -o 'app.receiver.advertisers=["c8:12:0b:62:de:49"]'
+python demos/ble/camera/main.py -s 192.168.0.234 -o camera.enable=false \
+  -o 'packets.advertisers=["c8:12:0b:62:de:49"]'
 ```
 
 The compact overlay lists MAC addresses, packet counts and seconds since the
@@ -27,8 +27,8 @@ spatial spectra. Unselected advertisers remain discoverable. Old observations
 fade and disappear after one second. The list is bounded to 128 advertisers,
 with selected rows retained when older unselected rows are replaced.
 
-Open RX for receiver settings and App for the shared camera controls, including
-Camera or Beamspace display. Both drawers stay closed until opened.
+Open RX for receiver settings and App for the shared camera controls. **View**
+switches between the camera image and beamspace. Both drawers stay closed until opened.
 
 The receiver listens on one channel at a time. RX exposes all 40 channels,
 LE 1M and LE 2M, automatic or fixed gain and sample rate.
@@ -63,7 +63,7 @@ The demo needs a controller that supports Bluetooth LE packet IQ capture (API 5 
 and LE 2M with either automatic or fixed gain. LE Coded is unsupported.
 LE 2M calibration needs
 an external reference because the controller generates LE 1M only. Set its
-advertiser address with `-o 'app.receiver.reference_address="aa:bb:cc:dd:ee:ff"'`.
+advertiser address with `-o 'receiver.reference_address="aa:bb:cc:dd:ee:ff"'`.
 Other advertisers are excluded from calibration even if their packets leak into REF. The advertiser list can count a packet heard by a single sensor. Direction
 estimation needs phase measurements from at least two sensors on the same
 packet. Complete events are available immediately. The camera also accepts
@@ -72,13 +72,13 @@ their transmitters are not the advertiser named in the request.
 
 App settings offer Bartlett, MVDR, MUSIC and Root-MUSIC. The first three
 produce a spatial spectrum. Root-MUSIC fits directions on a rectangular
-aperture. With Multipath enabled, MUSIC and Root-MUSIC estimate the number of arrivals.
+aperture. With **Several directions** enabled, MUSIC and Root-MUSIC estimate the number of arrivals.
 With it disabled, they assume one. A strong reflection can produce its own
 peak. Each advertiser has a separate backlog of up to eight observations
 over half a second by default. A single fixed-feed packet can already
 provide a bearing.
 For slower advertisers or sparse random-feed coverage, increase
-`app.beamformer.backlog_age` and `app.beamformer.backlog_size`. A longer window
+**Longest age** and **Packets to combine** (`packets.max_age` and `packets.backlog_size`). A longer window
 also averages over more of a moving transmitter’s previous positions.
 
 When processing falls behind, the camera keeps up to the configured packet count
@@ -113,8 +113,8 @@ Select any number of advertisers in the overlay. Each keeps an independent
 short backlog, spatial result and MAC-labeled markers. Multiple markers with
 the same MAC are candidate paths from one advertiser, not extra transmitters.
 
-Turn on **Polarization** in the App drawer to overlay H/V ellipses.
-Choose **Random** in the RX drawer to collect both feeds. With a fixed feed
+Turn on **Show the polarization** in the App drawer to overlay H/V ellipses.
+Choose the random RF input in the RX drawer to collect both feeds. With a fixed feed
 on equally oriented antennas, the camera can still show the bearing.
 
 MUSIC and MVDR use the measured feed of each antenna. Even one packet can
@@ -132,5 +132,5 @@ A new bearing can appear while the previous ellipse is still visible.
 The camera holds the ellipse for up to the backlog age after the last
 polarization measurement. Independent advertisers add in power. Where they
 overlap with different polarizations, the displayed degree of polarization
-falls. **Grid spacing** sets the distance between ellipses and **Phasor
+falls. **Ellipse spacing** sets the distance between ellipses and **Rotation
 speed** controls the animation. Set the speed to zero to pause it.

@@ -249,9 +249,13 @@ The launcher finds arrays on your network and starts demos on them. It is instal
 espargos-launcher
 ```
 
-**Find arrays** scans the networks that your computer is part of, or any other network or address that you enter, such as `192.168.0.0/24`. It also finds arrays connected over USB, which can only run the WiFi demos. Boards of an aperture kit can be put together under **Find arrays → Build a kit**. The launcher does not save anything. To start with arrays that you already know, give it an [array layout](docs/array-layouts.rst) such as `config/aperture-kit-8x4.yml`, or a launcher file that lists several arrays, as in [example.yml](demos/launcher/example.yml). **Copy YAML** puts such a file for the current array on the clipboard. With `--kiosk`, the launcher fills the screen and offers only the arrays in the file. Its demos then open in kiosk mode, too, with a button that leads back to the launcher.
+**Find arrays** scans the networks that your computer is part of, or any other network or address that you enter, such as `192.168.0.0/24`. It also finds arrays connected over USB, which can only run the WiFi demos. Boards of an aperture kit can be put together under **Find arrays → Build a kit**. The launcher does not save anything. To start with arrays that you already know, give it an [array layout](docs/array-layouts.rst) such as `config/aperture-kit-8x4.yml`, or a launcher file that lists several arrays, as in [example.yml](demos/launcher/example.yml). With `--kiosk`, the launcher fills the screen and offers only the arrays in the file. Its demos then open in kiosk mode, too, with a button that leads back to the launcher.
 
-A demo appears in the launcher if its directory contains a `demo.yml` and an `icon.svg`. Set `transmits: true` for demos that need transmit authorization and `usb: true` for those that work over USB. Settings under `options` are passed on like those of `-o`.
+The gear on each demo opens all its settings, the most important ones first. The launcher keeps your changes until it closes, except in kiosk mode, where they only apply to one start. To keep them for good, use **Copy YAML**. In the main window, it puts a launcher file with the current array and all changed settings on the clipboard. In the settings of a demo, it copies a file that starts this demo without the launcher, with `python demos/wifi/camera/main.py -c FILE`.
+
+**As set on the array** means that the demo uses the value stored on the array, such as the WiFi channel from the web interface. If you choose another value, the demo writes it to the array.
+
+A demo appears in the launcher if its directory contains a `demo.yml` and an `icon.svg`. Set `transmits: true` for demos that need transmit authorization and `usb: true` for those that work over USB. Settings under `options` are passed on like those of `-o`. The launcher gets the descriptions of the settings [from the demo itself](docs/application-framework.rst).
 
 ### Running a Demo
 

@@ -186,7 +186,7 @@ At the default 40 MSa/s, the 24-sample chirp lasts 600 ns and repeats
 every 12.8 µs. It sweeps faster near both ends of its band
 (:class:`NLFM <espargos.iq.tx.waveforms.NLFM>`), which keeps range sidelobes
 low at constant transmit power. The receivers accumulate the first 256 samples of each
-period. With **Discard RX samples** set to **Auto**, the demo skips the
+period. With **Samples to discard** set to **Automatic**, the demo skips the
 first 32 samples to allow for the pulse and receiver recovery. That leaves
 a blind range of about 120 m.
 
