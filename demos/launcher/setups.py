@@ -109,8 +109,9 @@ def kit_presets():
             continue
         tiles = Setup(path.stem, layout).tiles()
         size = f"{max(t['x'] + t['columns'] for t in tiles)} × {max(t['y'] + t['rows'] for t in tiles)}"
-        presets.append((f"{size} kit" + (", boards horizontal" if tiles[0]["columns"] == 4 else ""), layout))
-    return presets
+        presets.append((f"{size} kit", tiles[0]["columns"] == 4, layout))
+    sizes = [name for name, _, _ in presets]
+    return [(name + (", boards horizontal" if horizontal and sizes.count(name) > 1 else ""), layout) for name, horizontal, layout in presets]
 
 
 def assemble_kit(name, preset, hosts):
