@@ -18,7 +18,10 @@ import traceback
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from PyQt6 import QtCore, QtGui, QtMultimedia, QtNetwork, QtQml, QtWidgets
+try:
+    from PyQt6 import QtCore, QtGui, QtMultimedia, QtNetwork, QtQml, QtWidgets
+except ImportError as error:
+    sys.exit(f"The launcher and the demos need the additional packages of pyespargos[demos]. {error}")
 import yaml
 
 from demos.launcher.catalog import GROUPS, load_demos
