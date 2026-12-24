@@ -6,7 +6,6 @@ from .images import OverlayImages
 
 
 class CameraOverlayModel(QtCore.QObject):
-    polarization_methods = ("FFT",)
     imageRevisionChanged = QtCore.pyqtSignal()
     visualizationSpaceChanged = QtCore.pyqtSignal()
     resolutionAzimuthChanged = QtCore.pyqtSignal()
@@ -94,7 +93,6 @@ class CameraOverlayModel(QtCore.QObject):
     def _shared_update(self, changes):
         groups = {
             "beamformer": {
-                "method": self.polarizationVisibleChanged,
                 "resolution_azimuth": self.resolutionAzimuthChanged,
                 "resolution_elevation": self.resolutionElevationChanged,
             },
@@ -146,7 +144,7 @@ class CameraOverlayModel(QtCore.QObject):
 
     @QtCore.pyqtProperty(bool, notify=polarizationVisibleChanged)
     def polarizationVisible(self):
-        return bool(self._polarization_available and self.appconfig.get("beamformer", "method") in self.polarization_methods and self.appconfig.get("display", "polarization"))
+        return bool(self._polarization_available and self.appconfig.get("display", "polarization"))
 
     @QtCore.pyqtProperty(float, notify=gridSpacingChanged)
     def gridSpacing(self):

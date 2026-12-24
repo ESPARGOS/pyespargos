@@ -9,7 +9,6 @@ from demos.common.camera.overlay import CameraOverlayModel
 
 
 class CSIOverlay(CameraOverlayModel):
-    polarization_methods = ("Bartlett", "MUSIC", "MVDR", "Root-MUSIC")
     receiverPowerChanged = PyQt6.QtCore.pyqtSignal(float)
     receiverPowerUnitChanged = PyQt6.QtCore.pyqtSignal()
     activeAntennasChanged = PyQt6.QtCore.pyqtSignal(float)

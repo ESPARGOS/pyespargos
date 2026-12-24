@@ -26,7 +26,6 @@ from espargos.polarization import polarization_ellipse
 
 
 class BLEOverlay(CameraOverlayModel):
-    polarization_methods = ("Bartlett", "MVDR", "MUSIC", "Root-MUSIC")
     resolution = (128, 96)
     edge_markers = True
 

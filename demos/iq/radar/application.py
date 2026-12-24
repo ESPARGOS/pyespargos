@@ -26,7 +26,7 @@ from demos.iq.common.application import ESPARGOSIQApplication
 import espargos
 from espargos.calibration import CalibrationState
 from espargos.steering import Bartlett, Beamspace
-from .processing import C, RATE, SAMPLES, PULSE_SAMPLES, INTERVAL, DOPPLER_WINDOWS, SAMPLE_RATES, Sampling, render_maps
+from .processing import C, RATE, SAMPLES, PULSE_SAMPLES, INTERVAL, DOPPLER_WINDOWS, SAMPLE_RATES, render_maps
 from espargos.iq import control as iq_control
 
 

@@ -7,7 +7,7 @@ from scipy import fft
 
 from espargos.algorithms.beamforming import steering_vector
 from espargos.iq.tx.waveforms import NLFM
-from demos.iq.radar.processing import C, COUNTER_MODULUS, DOPPLER_OVERSAMPLING, RATE, SAMPLES, RadarProcessor, Sampling
+from demos.iq.radar.processing import COUNTER_MODULUS, DOPPLER_OVERSAMPLING, RATE, SAMPLES, RadarProcessor, Sampling
 
 # Half-power edges relative to the chirp. Isolate RX before connecting TX.
 RX_LEAD_NS = 650
