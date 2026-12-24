@@ -499,6 +499,45 @@ def test_run_and_stop_a_demo(make_launcher, monkeypatch, tmp_path):
     assert "stopped unexpectedly" in failures[0][0] and "it broke" in failures[0][1]
 
 
+@pytest.mark.parametrize("end", ["by itself", "crash", "stop", "close"])
+def test_array_is_silent_after_a_demo_that_could_not_clean_up(app, monkeypatch, tmp_path, end):
+    script = tmp_path / "main.py"
+    script.write_text("import signal, sys, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\nprint('ready', flush=True)\n" + {"by itself": "", "crash": "sys.exit(1)"}.get(end, "time.sleep(60)"))
+    monkeypatch.setattr(Demo, "command", lambda *_, **__: (sys.executable, [str(script)]))
+    monkeypatch.setattr(launcher_main, "STOP_TIMEOUT_MS", 300)
+    controller = FakeController()
+    launcher = launcher_main.Launcher(LauncherFile([Setup.single(controller.host)]))
+    try:
+        wait_for(lambda: launcher.online)
+        launcher.launch("iq/transmit-beamforming")
+        wait_for(lambda: b"ready" in launcher._output)
+        if end in ("stop", "close"):
+            getattr(launcher, end)()
+        wait_for(lambda: not launcher.running or end == "close")
+    finally:
+        launcher.close()
+        controller.close()
+    assert controller.muted == (end != "by itself")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="other systems use signals")
+def test_a_demo_can_close_itself_on_windows(make_launcher, monkeypatch, tmp_path):
+    script = tmp_path / "main.py"
+    script.write_text(
+        "import sys\nfrom PyQt6 import QtWidgets\napp = QtWidgets.QApplication(['', '-platform', 'windows'])\nwindow = QtWidgets.QWidget()\nwindow.show()\nprint('ready', sys.executable, flush=True)\napp.exec()\nprint('cleaned up', flush=True)"
+    )
+    monkeypatch.setattr(Demo, "command", lambda *_, **__: (sys.executable, [str(script)]))
+    launcher, online = make_launcher(LauncherFile([Setup.single(HOSTS[0])]))
+    online[HOSTS[0]] = board(HOSTS[0])
+    wait_for(lambda: launcher.online or launcher.poll())
+    launcher.launch("wifi/camera")
+    wait_for(lambda: b"ready" in launcher._output)
+    launcher.stop()
+    wait_for(lambda: not launcher.running)
+    assert b"cleaned up" in launcher._output
+    assert sys.executable.encode() in launcher._output  # still in the virtual environment
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups")
 @pytest.mark.parametrize("end", ["crash", "close"])
 def test_helpers_of_a_demo_do_not_stay_behind(make_launcher, monkeypatch, tmp_path, end):

@@ -33,6 +33,7 @@ from espargos.board import Board
 from espargos.hardware.uart import is_uart_host, parse_uart_host
 
 POLL_INTERVAL_MS = 5000
+STOP_TIMEOUT_MS = 8000  # a demo that needs longer is killed
 ANSI_COLORS = re.compile(r"\x1b\[[0-9;]*m")
 
 
@@ -532,6 +533,13 @@ class Launcher(QtCore.QObject):
         if sys.platform != "win32":
             process.setUnixProcessParameters(QtCore.QProcess.UnixProcessFlag.CreateNewSession)  # see _end_helpers
             process.started.connect(lambda: setattr(self, "_group", process.processId()))
+        elif program == sys.executable != sys._base_executable:
+            # The python.exe of a virtual environment only starts the real interpreter, so
+            # stop() would not reach the demo. Start that one directly, like multiprocessing.
+            program = sys._base_executable
+            environment = QtCore.QProcessEnvironment.systemEnvironment()
+            environment.insert("__PYVENV_LAUNCHER__", sys.executable)
+            process.setProcessEnvironment(environment)
         process.readyRead.connect(self._read_output)
         process.finished.connect(self._on_finished)
         process.errorOccurred.connect(self._on_process_error)
@@ -558,17 +566,33 @@ class Launcher(QtCore.QObject):
             except (ProcessLookupError, PermissionError):
                 pass
 
+    def _silence(self, hosts):
+        """An array keeps transmitting when a demo crashes or is killed."""
+        for host in hosts:
+            try:
+                board = Board(host)
+                try:
+                    board.api.post("iq/tx", {"muted": True})
+                finally:
+                    board.close()
+            except Exception as error:
+                if not self._closing.is_set():
+                    self.failed.emit(f"{host} may still be transmitting", str(error) or type(error).__name__, "")
+
     def _on_finished(self, code, status):
         demo, process = self._running, self._process
+        clean = code == 0 and status == QtCore.QProcess.ExitStatus.NormalExit
         self._read_output()
         self._end_helpers()
+        if demo.transmits and not clean:
+            self._workers.submit(self._silence, self.setup.hosts)
         self._process, self._running = None, None
         process.deleteLater()
         # Until the array noticed that the demo is gone, it would seem to be in use
         self._boards = {host: board and replace(board, client="") for host, board in self._boards.items()}
         self.changed.emit()
         QtCore.QTimer.singleShot(1000, self.poll)
-        if not self._stopped and (code != 0 or status != QtCore.QProcess.ExitStatus.NormalExit):
+        if not self._stopped and not clean:
             lines = [line for line in ANSI_COLORS.sub("", self._output.decode("utf-8", "replace")).splitlines() if line.strip()]
             if code == 2 and lines and (refused := re.fullmatch(r"\S+: error: (.*)", lines[-1])):
                 return self.failed.emit(f"{demo.name} cannot start with these settings", refused[1], "")
@@ -588,7 +612,7 @@ class Launcher(QtCore.QObject):
         timeout = QtCore.QTimer(self._process)
         timeout.setSingleShot(True)
         timeout.timeout.connect(self._process.kill)
-        timeout.start(8000)
+        timeout.start(STOP_TIMEOUT_MS)
 
     @QtCore.pyqtSlot()
     def shutdownComputer(self):
@@ -601,10 +625,12 @@ class Launcher(QtCore.QObject):
             process = self._process
             process.finished.disconnect(self._on_finished)
             self.stop()
-            if not process.waitForFinished(8000):
+            if not process.waitForFinished(STOP_TIMEOUT_MS):
                 process.kill()
                 process.waitForFinished(1000)
             self._end_helpers()
+            if self._running.transmits and (process.exitCode() != 0 or process.exitStatus() != QtCore.QProcess.ExitStatus.NormalExit):
+                self._silence(self.setup.hosts)
             self._process = None
         for settings in self._settings.values():
             settings.close()

@@ -14,14 +14,17 @@ class FakeController:
         self.name, self.role, self.authorized, self.legacy = name, role, authorized, legacy
         self.stream = {"transport": "none", "address": "", "port": 0}
         self.requests = []
+        self.muted = False
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
             def answer(self):
-                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                received = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 fake.requests.append((self.command, self.path))
+                if (self.command, self.path) == ("POST", "/api/v6/iq/tx"):
+                    fake.muted = json.loads(received)["muted"]
                 answer = fake.answer(self.command, self.path)
                 body = json.dumps(answer).encode() if answer is not None else b"not found"
                 self.send_response(200 if answer is not None else 404)
@@ -47,6 +50,8 @@ class FakeController:
             return resources.get(path) if method == "GET" else None
         if (method, path) == ("POST", "/api/v6/device/identify"):
             return "ok"
+        if (method, path) == ("POST", "/api/v6/iq/tx"):
+            return {"muted": self.muted}
         resources = {
             "/api_info": dict(info, control_api="/api/v6", control_api_minor=6),
             "/api/v6/config/network": network,
