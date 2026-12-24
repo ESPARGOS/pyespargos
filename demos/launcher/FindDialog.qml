@@ -19,8 +19,13 @@ LauncherDialog {
     width: Math.min(parent.width - 40, 1000)
     height: Math.min(parent.height - 40, 680)
     title: kitMode ? "Build a kit" : "Find arrays"
-    onAboutToShow: { kitMode = false; if (launcher.found.length === 0) scan() }
-    onOpened: if (!where.edited) where.text = launcher.localNetworks()
+    // A click beside the dialog must not throw away a kit in the making
+    closePolicy: kitMode ? Popup.CloseOnEscape : Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    onAboutToShow: {
+        kitMode = false
+        if (!where.edited) where.text = launcher.localNetworks()
+        if (!launcher.searching) scan()
+    }
 
     function scan() { launcher.search(where.text) }
 
@@ -79,7 +84,6 @@ LauncherDialog {
                     property bool edited: false
                     Layout.fillWidth: true
                     Layout.preferredHeight: 46
-                    enabled: !dialog.launcher.searching
                     placeholderText: "Network or address"
                     font.pixelSize: 16
                     selectByMouse: true
@@ -115,11 +119,13 @@ LauncherDialog {
                     anchors.fill: parent
                     clip: true
                     spacing: 8
-                    model: dialog.launcher.found
+                    // By number, so that a new scan does not replace the rows, and a click on one is not lost
+                    model: dialog.launcher.found.length
                     ScrollBar.vertical: ScrollBar { }
                     delegate: Rectangle {
                         id: row
-                        required property var modelData
+                        required property int index
+                        readonly property var modelData: dialog.launcher.found[index] ?? {host: "", usb: false, name: "", role: "", problem: "", usedBy: ""}
                         readonly property bool usable: modelData.problem === ""
                         readonly property bool chosen: dialog.kitMode && dialog.chosen === modelData.host
                         readonly property bool current: dialog.launcher.tiles.length === 1 && dialog.launcher.tiles[0].host === modelData.host
@@ -129,7 +135,7 @@ LauncherDialog {
                         radius: 10
                         color: chosen ? "#1b3a2b" : Theme.raised
                         border { width: chosen ? 2 : 1; color: chosen ? Theme.accent : Theme.border }
-                        TapHandler { enabled: dialog.kitMode && row.usable; onTapped: dialog.chosen = row.modelData.host }
+                        MouseArea { anchors.fill: parent; enabled: dialog.kitMode && row.usable; onClicked: dialog.chosen = row.modelData.host }
                         RowLayout {
                             anchors { fill: parent; leftMargin: 14; rightMargin: 10 }
                             spacing: 4

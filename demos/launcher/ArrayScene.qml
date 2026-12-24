@@ -29,8 +29,8 @@ Item {
     // Where the waves come from, as the sine of azimuth and elevation
     property real driftTime: 0
     NumberAnimation on driftTime { from: 0; to: 2 * Math.PI; duration: 19000; loops: Animation.Infinite; running: scene.active && scene.visible }
-    readonly property point pointer: hover.hovered && !frontal
-        ? Qt.point(Math.max(-0.75, Math.min(0.75, ((hover.point.position.x - offsetX) / width - 0.5) * 1.7)), Math.max(-0.75, Math.min(0.75, (0.5 - (hover.point.position.y - offsetY) / height) * 1.7)))
+    readonly property point pointer: mouse.containsMouse && !frontal
+        ? Qt.point(Math.max(-0.75, Math.min(0.75, ((mouse.mouseX - offsetX) / width - 0.5) * 1.7)), Math.max(-0.75, Math.min(0.75, (0.5 - (mouse.mouseY - offsetY) / height) * 1.7)))
         : Qt.point(0.5 * Math.sin(driftTime), 0.3 * Math.sin(2 * driftTime + 1))
     property real directionX: pointer.x
     property real directionY: pointer.y
@@ -48,8 +48,8 @@ Item {
     property real pitch: 0
     readonly property bool anyOnline: tiles.some(t => t.online)
     function resetView() { yaw = 0; pitch = 0 }
-    Behavior on yaw { enabled: !drag.active; NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
-    Behavior on pitch { enabled: !drag.active; NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
+    Behavior on yaw { enabled: !mouse.dragging; NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
+    Behavior on pitch { enabled: !mouse.dragging; NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
 
     View3D {
         id: view
@@ -207,7 +207,7 @@ Item {
             property int hoveredBoard: scene.hoveredBoard
             x: spot.x - width / 2
             y: spot.y - height / 2
-            width: text.width + 18
+            width: text.contentWidth + 18
             height: text.implicitHeight + 8
             radius: 6
             color: "#e011191e"
@@ -216,43 +216,48 @@ Item {
                 id: text
                 anchors.centerIn: parent
                 // Side by side, the names must not cover each other
-                width: scene.frontal ? Math.max(14, Math.min(implicitWidth, (tag.tile.columns ?? 4) * scene.cell / camera.pixel - 26)) : implicitWidth
+                width: scene.frontal ? Math.max(14, (tag.tile.columns ?? 4) * scene.cell / camera.pixel - 26) : implicitWidth
                 text: tag.label
                 color: Theme.text
                 font.pixelSize: 14
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: scene.frontal ? Text.WrapAnywhere : Text.NoWrap
+                maximumLineCount: scene.frontal ? Math.max(1, Math.floor(((tag.tile.rows ?? 2) * scene.cell / camera.pixel - 14) / 18)) : 2
+                elide: scene.frontal ? Text.ElideRight : Text.ElideNone
             }
         }
     }
 
     property int hoveredBoard: -1
-    HoverHandler {
-        id: hover
+    // Not pointer handlers, which would also react to clicks on a dialog in front of the scene
+    MouseArea {
+        id: mouse
+        anchors.fill: parent
         enabled: scene.interactive
+        hoverEnabled: true
         cursorShape: scene.hoveredBoard >= 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
-        onPointChanged: scene.hoveredBoard = hovered ? scene.boardAt(point.position.x, point.position.y) : -1
-        onHoveredChanged: if (!hovered) scene.hoveredBoard = -1
-    }
-    TapHandler {
-        enabled: scene.interactive
-        onSingleTapped: point => {
-            const index = scene.boardAt(point.position.x, point.position.y)
-            if (index >= 0) scene.boardClicked(scene.tiles[index].board, scene.tiles[index].host)
-        }
-        onDoubleTapped: scene.resetView()
-    }
-    DragHandler {
-        id: drag
-        enabled: scene.interactive && !scene.frontal
-        target: null
+        property bool dragging: false
+        property point start
         property real startYaw: 0
         property real startPitch: 0
-        onActiveChanged: if (active) { startYaw = scene.yaw; startPitch = scene.pitch }
-        onTranslationChanged: if (active) {
-            scene.yaw = startYaw + activeTranslation.x * 0.4
-            scene.pitch = Math.max(-75, Math.min(60, startPitch + activeTranslation.y * 0.3))
+        onPressed: { dragging = false; start = Qt.point(mouseX, mouseY); startYaw = scene.yaw; startPitch = scene.pitch }
+        onPositionChanged: {
+            scene.hoveredBoard = scene.boardAt(mouseX, mouseY)
+            if (!pressed || scene.frontal) return
+            const x = mouseX - start.x, y = mouseY - start.y
+            if (Math.hypot(x, y) > Application.styleHints.startDragDistance) dragging = true
+            if (!dragging) return
+            scene.yaw = startYaw + x * 0.4
+            scene.pitch = Math.max(-75, Math.min(60, startPitch + y * 0.3))
         }
+        onReleased: Qt.callLater(() => dragging = false)
+        onCanceled: dragging = false
+        onExited: scene.hoveredBoard = -1
+        onClicked: {
+            const index = dragging ? -1 : scene.boardAt(mouseX, mouseY)
+            if (index >= 0) scene.boardClicked(scene.tiles[index].board, scene.tiles[index].host)
+        }
+        onDoubleClicked: scene.resetView()
     }
     function blink(name) {
         for (let i = 0; i < tiles.length; ++i)

@@ -66,6 +66,7 @@ class Launcher(QtCore.QObject):
     def __init__(self, content, *, kiosk=False, parent=None):
         super().__init__(parent)
         self._setups = list(content.setups)
+        self._scanned = set()  # addresses of the setups that are there because a scan found them
         self._kiosk = kiosk or content.kiosk
         self._options = content.options
         self._demos = load_demos()
@@ -116,7 +117,8 @@ class Launcher(QtCore.QObject):
 
     @QtCore.pyqtProperty(list, notify=changed)
     def setupNames(self):
-        return [setup.name for setup in self._setups]
+        names = [setup.name for setup in self._setups]
+        return [f"{name} ({setup.hosts[0]})" if names.count(name) > 1 and len(setup.hosts) == 1 else name for name, setup in zip(names, self._setups)]
 
     @QtCore.pyqtProperty(int, notify=changed)
     def currentSetup(self):
@@ -236,10 +238,30 @@ class Launcher(QtCore.QObject):
 
     @QtCore.pyqtSlot(str)
     def useBoard(self, host):
-        for index, setup in enumerate(self._setups):
-            if setup.hosts == [host]:
-                return self.select(index)
-        self._add(Setup.single(host, self._found[host].name + (" (USB)" if is_uart_host(host) else "")))
+        self._list_board(self._found[host])
+        self.select(next(index for index, setup in enumerate(self._setups) if setup.hosts == [host]))
+
+    def _list_board(self, board):
+        setup = Setup.single(board.host, board.name + (" (USB)" if is_uart_host(board.host) else ""))
+        for index, known in enumerate(self._setups):
+            if known.hosts == [board.host]:
+                if board.host in self._scanned:
+                    self._setups[index] = setup  # it may have a new name
+                return
+        self._setups.append(setup)
+        self._scanned.add(board.host)
+
+    def _list_found(self):
+        """Show what the last scan found: new arrays, new names, and without the arrays that are gone."""
+        current = self.setup
+        gone = {host for host in self._scanned - self._found.keys() if not (current and current.hosts == [host] and self._boards.get(host))}
+        self._scanned -= gone
+        self._setups = [setup for setup in self._setups if len(setup.hosts) > 1 or setup.hosts[0] not in gone]
+        in_kits = {host for setup in self._setups if len(setup.hosts) > 1 for host in setup.hosts}
+        for board in sorted(self._found.values(), key=lambda board: (board.name, board.host)):
+            if board.host not in in_kits:
+                self._list_board(board)
+        self._current = next((index for index, setup in enumerate(self._setups) if current and setup.hosts == current.hosts), -1)
 
     @QtCore.pyqtSlot(int, "QVariantMap", result=bool)
     def createKit(self, preset, hosts):
@@ -397,10 +419,12 @@ class Launcher(QtCore.QObject):
         if message:
             self._set_scan(f"The scan failed: {message}", failed=True)
         elif self._cancelled.is_set():
+            self._list_found()
             self._set_scan(f"Scan stopped, {count_arrays(count)} so far.")
         else:
             # Forget arrays that did not answer again
-            self._found = {host: board for host, board in self._found.items() if host not in asked or host in self._answered}
+            self._found = {host: board for host, board in self._found.items() if (discovery.usb_connected(host) if is_uart_host(host) else host not in asked) or host in self._answered}
+            self._list_found()
             self._set_scan(f"Found {count_arrays(count)}{' over USB' if any(map(is_uart_host, asked)) else ''}." if count else f"No array answered on {self._scan_target}.", progress=1.0)
         wanted, self._switch_to = self._switch_to, ""
         if wanted in self._answered:

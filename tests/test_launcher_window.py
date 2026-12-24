@@ -94,6 +94,10 @@ class Window:
         self.pump(0.1)
         return card
 
+    def row(self, name):
+        """The array with this name in the dialog. The list in the window has it too."""
+        return next(item for item in self.items(self.item("foundList")) if str(item.property("text")).endswith(name))
+
     def picture(self, item=None):
         image = self.window.grabWindow().convertToFormat(QtGui.QImage.Format.Format_RGBA8888)
         pixels = np.frombuffer(image.constBits().asstring(image.sizeInBytes()), np.uint8).reshape(image.height(), image.bytesPerLine() // 4, 4)
@@ -193,7 +197,7 @@ def test_find_boards_and_build_a_kit(make_window, controllers, network):
     # Place the boards from right to left
     wanted = dict(zip(("ba3", "ba2", "ba1"), boards))
     for x, board in zip((0.8, 0.5, 0.2), wanted.values()):
-        ui.click("kit-" + board.name[-1])
+        ui.click(ui.row(board.name))
         ui.click(view, x)
     assert gold(ui.picture(view)) > 0.03
     ui.click("Use kit")
@@ -213,7 +217,7 @@ def test_scanning_from_the_dialog(make_window, controllers, monkeypatch):
     ui = make_window()
     ui.click("Find arrays")
     ui.wait_for(lambda: ui.item("where").property("text") == "10.9.8.0/24")
-    assert "Scanning 10.9.8.0/24" in ui.item("scanText").property("text") and not ui.item("where").isEnabled()
+    assert "Scanning 10.9.8.0/24" in ui.item("scanText").property("text")
     ui.click("Stop")
     ui.wait_for(lambda: ui.shown("Scan network"))
     assert "stopped" in ui.item("scanText").property("text")
@@ -271,17 +275,88 @@ def test_moving_and_removing_boards_in_a_kit(make_window, controllers, network):
     ui.pump(0.5)
     dialog, view = ui.window.findChild(QtCore.QObject, "findDialog"), ui.item("kitView")
     places = lambda: dialog.property("places").toVariant()
-    ui.click("kit-0")
+    ui.click(ui.row("kit-0"))
     ui.click(view, 0.2)
     assert places() == {"ba1": boards[0].host}
-    ui.click(next(i for i in ui.items() if str(i.property("text")).endswith("kit-0")))
+    ui.click(ui.row("kit-0"))
     ui.click(view, 0.8)
     assert places() == {"ba3": boards[0].host}  # moved
-    ui.click(next(i for i in ui.items() if str(i.property("text")).endswith("kit-0")))
+    ui.click(ui.row("kit-0"))
     ui.click(view, 0.8)
     assert places() == {}  # removed
+    ui.click(ui.window.contentItem(), 0.99, 0.02)  # beside the dialog
+    assert dialog.property("opened")
     ui.click("Use kit" if ui.shown("Use kit") else "3 boards to go")
     assert ui.launcher.setup is None  # an incomplete kit cannot be used
+
+
+def test_clicks_on_a_dialog_stay_in_it(make_window, controllers, network):
+    boards = [controllers(f"kit-{i}", "slave" if i else "master") for i in range(4)]
+    network(*boards)
+    ui = make_window(LauncherFile([Setup.single(boards[0].host)]))
+    ui.wait_for(lambda: ui.launcher.online)
+    behind = []
+    for card in [item for item in ui.items() if item.objectName().startswith("demo:")]:
+        card.launched.connect(lambda name=card.objectName(): behind.append(name))
+        card.explained.connect(lambda name=card.objectName(): behind.append(name))
+    ui.click("Find arrays")
+    ui.wait_for(lambda: len(ui.launcher.found) == 4 and not ui.launcher.searching)
+    ui.click("Build a kit")
+    dialog = ui.window.findChild(QtCore.QObject, "findDialog")
+    # Without the row of buttons at the bottom
+    left, top, width, height = (int(dialog.property(name)) for name in ("x", "y", "width", "height"))
+    for y in range(top + 6, top + height - 60, 23):
+        for x in range(left + 6, left + width, 47):
+            point = QtCore.QPoint(x, y)
+            QTest.mouseClick(ui.window, QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, point)
+            ui.pump(0.005)
+    assert dialog.property("opened") and dialog.property("kitMode")
+    assert not behind and not ui.launcher.running
+    ui.click("Back")
+    dialog.close()
+    ui.pump(0.3)
+    ui.click("demo:wifi/camera", 0.5, 0.3)  # the dialog is gone, and the card reacts again
+    assert behind == ["demo:wifi/camera"]
+
+
+def test_find_arrays_again(make_window, controllers, network):
+    first, second = controllers("first"), controllers("second")
+    network(first)
+    ui = make_window()
+    ui.click("Find arrays")
+    ui.wait_for(lambda: ui.launcher.setupNames == ["first"] and not ui.launcher.searching)
+    ui.click("Close")
+    # The list in the window follows without choosing anything in the dialog. The rows stay, so that no click is lost.
+    network(first, second)
+    first.name = "renamed"
+    ui.click("Find arrays")
+    ui.wait_for(lambda: ui.launcher.setupNames == ["renamed", "second"] and not ui.launcher.searching)
+    row = ui.row("second")
+    ui.click("Scan network")
+    ui.wait_for(lambda: ui.launcher.setupNames == ["renamed", "second"] and not ui.launcher.searching)
+    assert ui.row("second") is row and row.isVisible()
+    ui.click("Close")
+    ui.click("second")
+    assert ui.launcher.setup.hosts == [second.host]
+
+
+@pytest.mark.skipif(not HAS_DISPLAY, reason="requires a display with GPU support")
+def test_dragging_turns_the_array(make_window, controllers):
+    ui = make_window(LauncherFile([Setup.single(controllers().host)]))
+    ui.wait_for(lambda: ui.launcher.online)
+    scene = next(item for item in ui.items() if item.property("yaw") is not None)
+    left, none = QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier
+    start = scene.mapToScene(QtCore.QPointF(scene.width() / 2, scene.height() / 2)).toPoint()
+    QTest.mousePress(ui.window, left, none, start)
+    for step in range(1, 11):
+        QTest.mouseMove(ui.window, start + QtCore.QPoint(8 * step, 0))
+        ui.pump(0.01)
+    QTest.mouseRelease(ui.window, left, none, start + QtCore.QPoint(80, 0))
+    ui.pump(0.1)
+    assert scene.property("yaw") == pytest.approx(32, abs=1)
+    QTest.mouseDClick(ui.window, left, none, start)
+    ui.pump(0.8)
+    assert abs(scene.property("yaw")) < 1
 
 
 def test_locked_demo_explains_itself_and_unlocks(make_window, controllers, monkeypatch, tmp_path):

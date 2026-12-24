@@ -15,9 +15,9 @@ Rectangle {
 
     implicitHeight: Math.max(84, texts.implicitHeight + 22)
     radius: 12
-    color: hover.hovered ? "#22313a" : Theme.raised
-    border { width: activeFocus ? 2 : 1; color: activeFocus ? Theme.text : hover.hovered && ready ? Theme.accent : Theme.border }
-    scale: tap.pressed ? 0.97 : 1
+    color: mouse.containsMouse ? "#22313a" : Theme.raised
+    border { width: activeFocus ? 2 : 1; color: activeFocus ? Theme.text : mouse.containsMouse && ready ? Theme.accent : Theme.border }
+    scale: mouse.pressed ? 0.97 : 1
     Behavior on color { ColorAnimation { duration: 150 } }
     Behavior on scale { NumberAnimation { duration: 90 } }
 
@@ -41,7 +41,7 @@ Rectangle {
             Layout.preferredWidth: 62
             Layout.preferredHeight: 62
             opacity: card.ready ? 1 : 0.38
-            scale: hover.hovered && card.ready ? 1.07 : 1
+            scale: mouse.containsMouse && card.ready ? 1.07 : 1
             Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 3 } }
         }
         ColumnLayout {
@@ -79,10 +79,10 @@ Rectangle {
         visible: card.locked
         anchors { right: parent.right; top: parent.top; margins: 9 }
         width: 20; height: 20; radius: 10
-        color: hover.hovered ? Theme.warning : "transparent"
+        color: mouse.containsMouse ? Theme.warning : "transparent"
         border { width: 1.5; color: Theme.warning }
-        Text { anchors.centerIn: parent; text: "i"; color: hover.hovered ? Theme.background : Theme.warning; font { pixelSize: 14; bold: true } }
+        Text { anchors.centerIn: parent; text: "i"; color: mouse.containsMouse ? Theme.background : Theme.warning; font { pixelSize: 14; bold: true } }
     }
-    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-    TapHandler { id: tap; onTapped: card.activate() }
+    // Not a TapHandler, which would also react to clicks on a dialog in front of the card
+    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: card.activate() }
 }

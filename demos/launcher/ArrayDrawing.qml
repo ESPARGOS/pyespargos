@@ -83,13 +83,13 @@ Item {
                 Rectangle {
                     visible: view.frontal && text.text !== ""
                     anchors.centerIn: parent
-                    width: Math.min(board.width - 6, text.implicitWidth + 16)
+                    width: text.contentWidth + 16
                     height: text.height + 8
                     radius: 6
                     color: "#e011191e"
-                    Text { id: text; anchors.centerIn: parent; width: Math.min(implicitWidth, board.width - 14); text: view.labels[board.tile.board] ?? ""; color: Theme.text; font.pixelSize: 14; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WrapAnywhere }
+                    Text { id: text; anchors.centerIn: parent; width: board.width - 22; text: view.labels[board.tile.board] ?? ""; color: Theme.text; font.pixelSize: 14; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WrapAnywhere; maximumLineCount: Math.max(1, Math.floor((board.height - 14) / 18)); elide: Text.ElideRight }
                 }
-                TapHandler { enabled: view.interactive; onTapped: view.boardClicked(board.tile.board, board.tile.host) }
+                MouseArea { anchors.fill: parent; enabled: view.interactive; onClicked: view.boardClicked(board.tile.board, board.tile.host) }
             }
         }
     }

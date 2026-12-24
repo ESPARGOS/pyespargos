@@ -49,7 +49,7 @@ Rectangle {
         Flow {
             Layout.fillWidth: true
             Layout.maximumWidth: panel.wide ? details.width : -1
-            visible: panel.launcher.setupNames.length > 1
+            visible: panel.launcher.setupNames.length > (panel.hasSetup ? 1 : 0)
             spacing: 6
             Repeater {
                 model: panel.launcher.setupNames

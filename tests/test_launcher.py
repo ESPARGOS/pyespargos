@@ -177,6 +177,15 @@ def test_transmitting_demos_need_authorization_on_every_board():
     assert camera.obstacle(kit, boards) == "1 of 4 boards not connected"
 
 
+def test_kits():
+    kits = dict(kit_presets())
+    assert list(kits) == ["4 × 4 kit", "6 × 4 kit", "8 × 4 kit", "8 × 4 kit, boards horizontal"]
+    upper, lower = Setup("kit", kits["4 × 4 kit"]).tiles()
+    assert (upper["host"], upper["x"], upper["y"], upper["columns"]) == ("192.168.1.3", 0, 0, 4)
+    assert (lower["host"], lower["x"], lower["y"], lower["columns"]) == ("192.168.1.4", 0, 2, 4)
+    assert Setup("kit", kits["4 × 4 kit"]).clock_problem({"192.168.1.3": "slave", "192.168.1.4": "master"}) == "The clock master is 192.168.1.4, not 192.168.1.3 as in the layout"
+
+
 @pytest.mark.parametrize("name, layout", kit_presets())
 def test_kits_round_trip_through_a_launcher_file(tmp_path, name, layout):
     kit = assemble_kit(name, layout, dict(zip(layout["boards"], HOSTS)))
@@ -322,15 +331,58 @@ def test_scan_says_what_it_does(make_launcher, monkeypatch):
     wait_for(lambda: not launcher.searching)
     assert launcher.scan["text"] == "Found 2 arrays." and [b["host"] for b in launcher.found] == HOSTS[:2]
 
-    # Only addresses that were asked and did not answer are forgotten
-    online.clear()
-    launcher.search(HOSTS[0])
+    # The arrays in the list are asked again wherever the scan looks, and forgotten if they do not answer
+    del online[HOSTS[0]]
+    launcher.search("10.9.9.9")
     wait_for(lambda: not launcher.searching)
     assert [b["host"] for b in launcher.found] == [HOSTS[1]]
 
     for text in ("10.0.0.0/8", "10.0.0"):
         launcher.search(text)
         assert not launcher.searching and launcher.scan["failed"] and launcher.scan["text"]
+
+
+def test_every_scan_updates_the_list_of_arrays(make_launcher):
+    known = Setup.single(HOSTS[3], "From the file")
+    launcher, online = make_launcher(LauncherFile([known]))
+
+    def scan(names):
+        launcher.search("10.0.0.0/28")
+        wait_for(lambda: not launcher.searching)
+        assert launcher.setupNames == names
+
+    online.update({host: DiscoveredBoard(host, name) for host, name in zip(HOSTS, ("left", "right"))})
+    scan(["From the file", "left", "right"])
+    assert launcher.setup is known
+    launcher.useBoard(HOSTS[0])
+    wait_for(lambda: launcher.online)
+
+    # Another name, an array that is gone and a new one. Equal names get their address.
+    online.update({HOSTS[0]: DiscoveredBoard(HOSTS[0], "middle"), HOSTS[2]: DiscoveredBoard(HOSTS[2], "middle")})
+    del online[HOSTS[1]]
+    scan(["From the file", f"middle ({HOSTS[0]})", f"middle ({HOSTS[2]})"])
+    assert launcher.setup.hosts == [HOSTS[0]]
+
+    # Boards of a kit are not offered again when they come back
+    preset = [kit["name"] for kit in launcher.kits].index("4 × 4 kit")
+    assert launcher.createKit(preset, {"ba1": HOSTS[0], "ba2": HOSTS[2]})
+    boards = dict(online)
+    online.clear()
+    scan(["From the file", "4 × 4 kit"])
+    online.update(boards)
+    scan(["From the file", "4 × 4 kit"])
+    assert launcher.setup.name == "4 × 4 kit"
+
+    # The array in use is gone, too
+    online[HOSTS[1]] = DiscoveredBoard(HOSTS[1], "right")
+    scan(["From the file", "4 × 4 kit", "right"])
+    launcher.useBoard(HOSTS[1])
+    wait_for(lambda: launcher.online)
+    online.clear()
+    launcher.poll()
+    wait_for(lambda: not launcher.online)
+    scan(["From the file", "4 × 4 kit"])
+    assert launcher.setup is None
 
 
 def test_scan_can_be_stopped(make_launcher, monkeypatch):
