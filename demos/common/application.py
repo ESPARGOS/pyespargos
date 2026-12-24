@@ -9,6 +9,7 @@ import espargos
 import re
 import signal
 import subprocess
+import json
 import os
 import sys
 import threading
@@ -19,6 +20,7 @@ import logging
 
 from . import limit_math_threads
 from .config_manager import ConfigManager, deep_update
+from .settings import MAC_ADDRESS, Group, Schema, SettingsError, Switch, Text, flatten, nested
 
 
 class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
@@ -44,74 +46,38 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
 
     REQUIRES_LAYOUT = False
 
-    BASE_DEFAULT_CONFIG = {
-        "pool": {
-            # Pool configuration settings; "hosts" is generic, additional keys
-            # are contributed by the modality subclass and its drawer backend
-            "hosts": [],
-        },
-        "generic": {
-            # Generic application settings
-            "kiosk_mode": False,
-            # Set by the launcher: leaving kiosk mode leads back to it
-            "return_to_launcher": False,
-        },
+    # Every class can declare settings, and override the defaults of settings that it inherits.
+    # See demos/common/settings.py.
+    SETTINGS = {
+        "generic": Group(
+            "Window",
+            kiosk_mode=Switch(False, "Kiosk mode", "Fill the screen, for public displays"),
+        ),
     }
+    DEFAULTS = {}
+
+    # The "receiver" settings have a panel of their own, which applies them to the array
+    RECEIVER_PANEL = True
+
+    # Sections of a configuration file that describe the array instead of the demo
+    LAYOUT_SECTIONS = ("boards", "clock_groups", "apertures", "installation_residual", "array", "combined-array", "reference_controller")
 
     startupErrorChanged = PyQt6.QtCore.pyqtSignal()
     progressChanged = PyQt6.QtCore.pyqtSignal()
     initComplete = PyQt6.QtCore.pyqtSignal()
     appConfigChanged = PyQt6.QtCore.pyqtSignal(dict)  # Emitted when app config changes, with the changed keys
 
-    DEFAULT_CONFIG = {}  # Override in subclasses to provide app-specific defaults
-
-    def _default_config_template(self) -> dict:
-        config = copy.deepcopy(self.BASE_DEFAULT_CONFIG)
-        self._extend_default_config(config)
-        # The 'app' section is reserved for application-specific settings
-        deep_update(config, copy.deepcopy({"app": getattr(self, "DEFAULT_CONFIG", {})}))
-        return config
-
-    def _extend_default_config(self, config: dict):
-        """
-        Hook for modality subclasses and mixins to contribute their default configuration.
-
-        Override cooperatively: call super()._extend_default_config(config) first, then
-        deep_update(config, ...) with a deep copy of the contributed defaults.
-        """
-        pass
-
-    @staticmethod
-    def _format_config_value(value):
-        if value is None:
-            return "null"
-        if isinstance(value, bool):
-            return "true" if value else "false"
-        if isinstance(value, str):
-            return repr(value)
-        return repr(value)
-
-    def _format_config_options(self, config: dict, prefix: str = "", indent: int = 2):
-        lines = []
-        for key, value in config.items():
-            path = f"{prefix}.{key}" if prefix else key
-            spacing = " " * indent
-            if isinstance(value, dict) and value:
-                lines.append(f"{spacing}{key}:")
-                lines.extend(self._format_config_options(value, path, indent + 2))
-            else:
-                default_text = self._format_config_value(value)
-                lines.append(f"{spacing}{path}: default: {default_text}")
-        return lines
-
-    def _argparse_epilog(self) -> str:
-        return "Configuration options for -o/--option (as CLI arguments) or -c/--config (as YAML file):\n" + "\n".join(self._format_config_options(self._default_config_template()))
+    settingGroupsChanged = PyQt6.QtCore.pyqtSignal()
 
     def __init__(
         self,
         argv: list[str],
         argparse_parent: argparse.ArgumentParser = None,
     ):
+        self.schema = Schema.of(type(self))
+        if "--describe-settings" in argv:
+            print(json.dumps(self.schema.describe()))
+            sys.exit()
         limit_math_threads()
         # On Windows the threaded Qt Quick loop can stall popup transitions
         # and chart redraws even while acquisition continues. Keep the GPU
@@ -150,7 +116,7 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         parser = argparse.ArgumentParser(
             parents=[argparse_parent] if argparse_parent else [],
             formatter_class=argparse.RawDescriptionHelpFormatter,
-            epilog=self._argparse_epilog(),
+            epilog="Settings for -o/--option (on the command line) or -c/--config (in a YAML file):\n" + self.schema.help(),
         )
         self._add_config_arguments(parser)
         parser.add_argument(
@@ -159,63 +125,106 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
             action="append",
             default=[],
             metavar="KEY=VALUE",
-            help="Override a configuration option, e.g. -o generic.kiosk_mode=True, multiple -o options are allowed (overrides config file and defaults)",
+            help="Change a setting, e.g. -o generic.kiosk_mode=true. Can be repeated, and takes precedence over the configuration file",
         )
+        parser.add_argument("--describe-settings", action="store_true", help="Print all settings as JSON and exit")
+        parser.add_argument("--from-launcher", action="store_true", help=argparse.SUPPRESS)  # leaving kiosk mode leads back to it
 
         # Let mixins add their arguments
         self._add_argparse_arguments(parser)
 
         self.args = parser.parse_args(argv[1:])
 
-        # Load initial configuration if provided
-        self.config_path = None
-        self.initial_config = self._default_config_template()
-        self.explicit_initial_config = {}
-        if self.args.config is not None:
-            with open(self.args.config, encoding="utf-8-sig") as config_file:
-                cfg_from_file = yaml.safe_load(config_file)
-
-                if not isinstance(cfg_from_file, dict):
-                    raise ValueError("Config file must contain a YAML object at the root")
-
-                deep_update(self.initial_config, cfg_from_file)
-                deep_update(self.explicit_initial_config, cfg_from_file)
-
-        # Apply command-line option overrides (-o key=value)
-        for opt in self.args.option:
-            if "=" not in opt:
-                raise ValueError(f"Invalid option format '{opt}', expected KEY=VALUE")
-            key, value = opt.split("=", 1)
-            # Parse the value as YAML to support int, float, bool, etc. YAML reads a MAC address made of digits as a base-60 number.
-            value = value if re.fullmatch(r"(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}", value) else yaml.safe_load(value)
-            if key == "pool.hosts" and isinstance(value, str):
-                value = [host.strip() for host in value.split(",")]
-            parts = key.split(".")
-            nested = {}
-            current = nested
-            for part in parts[:-1]:
-                current[part] = {}
-                current = current[part]
-            current[parts[-1]] = value
-            self.logger.info(f"Overriding config option '{key}' with value: {value}")
-            deep_update(self.initial_config, nested)
-            deep_update(self.explicit_initial_config, nested)
+        # The settings with their values, next to the layout of the array
+        self.initial_config = {"pool": {"hosts": []}, **self.schema.defaults()}
+        # Only what the user chose, as {full name: value}
+        self.chosen_settings = {}
+        try:
+            if self.args.config is not None:
+                with open(self.args.config, encoding="utf-8-sig") as config_file:
+                    config = yaml.safe_load(config_file)
+                if not isinstance(config, dict):
+                    raise SettingsError(f"{self.args.config} must contain a YAML object at the root")
+                self._load(config)
+            for option in self.args.option:
+                self._load(self._parse_option(option))
+            # A gain only has an effect in manual mode, so choosing one also chooses the mode
+            if {"receiver.rx_gain", "receiver.fft_gain"} & self.chosen_settings.keys() and "receiver.gain_mode" in self.schema.settings.keys() - self.chosen_settings.keys():
+                self._load({"receiver": {"gain_mode": "manual"}})
+        except SettingsError as error:
+            parser.error(str(error))
 
         if getattr(self.args, "clock_group", None) and (self.initial_config.get("boards") or getattr(self.args, "single_array", None)):
             parser.error("Choose either --clock-group or an array layout (-c or -s)")
 
         # Let mixins process their arguments and update config
-        self._process_args()
+        try:
+            deep_update(self.initial_config, self.schema.adapt(self.initial_config, self.chosen_settings))
+            self._process_args()
+        except SettingsError as error:
+            parser.error(str(error))
 
         # Configuration managers
         self._init_config_managers()
 
-        self.genericconfig = ConfigManager(self.get_initial_config("generic"), parent=self)
-        self.genericconfig.updateAppState.connect(self._on_generic_config_updated)
+    def _load(self, config):
+        """Take over a configuration from the user, which can also contain the layout of the array."""
+        config = copy.deepcopy(config)
+        layout = {name: config.pop(name) for name in self.LAYOUT_SECTIONS if name in config}
+        if isinstance(config.get("pool"), dict) and "hosts" in config["pool"]:
+            layout["pool"] = {"hosts": config["pool"].pop("hosts")}
+            if not config["pool"]:
+                del config["pool"]
+        chosen = self.schema.check(config)
+        self.chosen_settings.update(chosen)
+        deep_update(self.initial_config, layout)
+        deep_update(self.initial_config, nested(chosen))
 
-        # App configuration manager (uses DEFAULT_CONFIG from subclass)
-        self.appconfig = ConfigManager(self.get_initial_config("app"), parent=self)
-        self.appconfig.updateAppState.connect(self._on_update_app_state)
+    def _parse_option(self, option):
+        name, separator, value = option.partition("=")
+        if not separator:
+            raise SettingsError(f"Expected KEY=VALUE instead of {option!r}")
+        # Values are written as in a YAML file, except that YAML reads a MAC address made of digits as a base-60 number
+        if not re.fullmatch(MAC_ADDRESS, value):
+            try:
+                parsed = yaml.safe_load(value)
+            except yaml.YAMLError:
+                parsed = value
+            if parsed is None or not isinstance(self.schema.settings.get(name), Text) or isinstance(parsed, (str, list)):
+                value = parsed
+        if name == "pool.hosts" and isinstance(value, str):
+            value = [host.strip() for host in value.split(",")]
+        return nested({name: value})
+
+    def chosen_receiver_settings(self):
+        """Receiver settings to apply at the start. The array decides about all others."""
+        return {name: value for name, value in self.initial_config["receiver"].items() if value is not None}
+
+    def change_setting(self, name, **details):
+        """Adapt the description of a setting to what the connected array can do, for example the ``range`` of a number."""
+        setting = self.schema.settings[name]
+        if any(getattr(setting, detail) != value for detail, value in details.items()):
+            vars(setting).update(details)
+            self.settingGroupsChanged.emit()
+
+    @PyQt6.QtCore.pyqtProperty("QVariantList", notify=settingGroupsChanged)
+    def settingGroups(self):
+        return self.schema.describe(running=True)
+
+    @PyQt6.QtCore.pyqtSlot()
+    def copySettings(self):
+        """Put the settings that differ from the defaults on the clipboard, as a configuration file for -c."""
+        self.clipboard().setText(self.settings_as_yaml())
+
+    def settings_as_yaml(self):
+        """What the user chose at the start or in the panels. Everything else stays up to the demo and the array."""
+        current = flatten(self.appconfig.get())
+        chosen = {*self.chosen_settings, *self.appconfig.chosen}
+        if self.RECEIVER_PANEL:
+            current.update(flatten(self.receiverconfig.get(), "receiver."))
+            chosen.update("receiver." + name for name in self.receiverconfig.chosen)
+        settings = {name: current[name] for name, setting in self.schema.settings.items() if name in chosen & current.keys() and (setting.stored or current[name] != setting.default)}
+        return yaml.safe_dump(nested(settings), sort_keys=False)
 
     def _on_update_app_state(self, newcfg):
         """
@@ -273,10 +282,16 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
 
     def _init_config_managers(self):
         """
-        Hook for mixins to initialize their config managers.
+        Create the managers that connect the settings to their panels.
         Override in mixins and call super()._init_config_managers().
         """
-        pass
+        sections = {name: self.initial_config[name] for name in self.schema.root.members}
+        self.genericconfig = ConfigManager(sections.pop("generic"), parent=self)
+        self.genericconfig.updateAppState.connect(self._on_generic_config_updated)
+        if self.RECEIVER_PANEL:
+            self.receiverconfig = ConfigManager(sections.pop("receiver", {}), parent=self)
+        self.appconfig = ConfigManager(sections, parent=self)
+        self.appconfig.updateAppState.connect(self._on_update_app_state)
 
     def get_initial_config(self, *path, default=None):
         """
@@ -297,16 +312,6 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
 
         return cfg
 
-    def get_explicit_initial_config(self, *path, default=None):
-        cfg = self.explicit_initial_config
-        for key in path if isinstance(path, tuple) else (path,):
-            if key in cfg:
-                cfg = cfg[key]
-            else:
-                return default
-
-        return cfg
-
     def initialize_qml(self, qml_file, context_props: dict | None = None):
         context = self.engine.rootContext()
 
@@ -319,8 +324,8 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         # Provide backend and optional additional context properties
         context.setContextProperty("backend", self)
         context.setContextProperty("appconfig", self.appconfig)
-        if getattr(self, "pooldrawer", None) is not None:
-            context.setContextProperty("poolconfig", self.pooldrawer.configManager())
+        if self.RECEIVER_PANEL:
+            context.setContextProperty("receiverconfig", self.receiverconfig)
 
         for key, value in (context_props or {}).items():
             if key not in ("backend", "appconfig"):
@@ -549,7 +554,7 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
 
     @PyQt6.QtCore.pyqtProperty(bool, constant=True)
     def returnToLauncher(self):
-        return bool(self.genericconfig.get("return_to_launcher"))
+        return self.args.from_launcher
 
     @PyQt6.QtCore.pyqtSlot()
     def shutdownComputer(self):

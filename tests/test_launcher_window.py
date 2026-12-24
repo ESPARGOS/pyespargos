@@ -423,6 +423,140 @@ def test_a_real_demo_starts_and_its_error_is_shown(make_window, controllers, mon
     assert dialog.property("message") and "\x1b" not in dialog.property("log")
 
 
+class SettingsWindow:
+    """A window with the settings of one demo, and the starts that it leads to."""
+
+    def __init__(self, ui, monkeypatch, tmp_path, demo="wifi/camera"):
+        script = tmp_path / "main.py"
+        script.write_text(SLEEPING_DEMO)
+        self.ui, self.demo, self.started = ui, demo, []
+        monkeypatch.setattr(Demo, "command", lambda _, layout, options, **__: self.started.append(options) or (sys.executable, [str(script)]))
+        ui.wait_for(lambda: ui.launcher.online)
+
+    def open(self):
+        self.ui.scroll_to("demo:" + self.demo)
+        self.ui.click("settings:" + self.demo)
+        self.ui.wait_for(lambda: self.ui.shown("settingsView") and self.ui.shown("Most important"))
+        self.ui.pump(0.3)
+
+    def row(self, name):
+        view, row = self.ui.item("settingsView").property("contentItem"), next(item for item in self.ui.items() if item.objectName() == name)
+        y = row.mapToItem(view, QtCore.QPointF(0, 0)).y() + view.property("contentY")
+        view.setProperty("contentY", max(0, min(y - 40, view.property("contentHeight") - view.height())))
+        self.ui.pump(0.1)
+        return row
+
+    def control(self, name):
+        return next(item for item in self.ui.items(self.row(name)) if item.objectName() == "control")
+
+    def pick(self, name, text):
+        self.ui.click(self.control(name))
+        self.ui.click(next(item for item in self.ui.items() if item.property("highlighted") is not None and str(item.property("text")).split(" (")[0] == text))
+
+    def stop(self):
+        self.ui.launcher.stop()
+        self.ui.wait_for(lambda: not self.ui.launcher.running)
+        self.ui.pump(0.3)
+
+
+def test_settings_dialog(make_window, controllers, monkeypatch, tmp_path):
+    ui = make_window(LauncherFile([Setup.single(controllers("array").host)]))
+    settings = SettingsWindow(ui, monkeypatch, tmp_path)
+    settings.open()
+    assert not ui.launcher.running  # the card behind the button did not notice the click
+    assert settings.control("receiver.channel").property("displayText") == "As set on the array"
+    assert not ui.item("resetSettings").property("enabled")
+    settings.pick("receiver.channel", "6")
+    settings.pick("beamformer.method", "MUSIC")
+    ui.click(settings.control("generic.kiosk_mode"), x=0.1)
+    chosen = {"receiver.channel": 6, "beamformer.method": "MUSIC", "generic.kiosk_mode": True}
+    assert ui.launcher.settingsOf("wifi/camera").chosen == chosen
+
+    # They are still there after closing the dialog, also for a click on the card
+    ui.click("Close")
+    assert ui.item("demo:wifi/camera").property("customized")
+    ui.click("demo:wifi/camera")
+    assert settings.started == [chosen]
+    settings.stop()
+    settings.open()
+    assert settings.control("receiver.channel").property("displayText").startswith("6 (")
+    ui.click("startWithSettings")
+    assert settings.started == [chosen, chosen]
+    settings.stop()
+
+    settings.open()
+    ui.click("resetSettings")
+    assert settings.control("receiver.channel").property("displayText") == "As set on the array"
+    assert settings.control("beamformer.method").property("displayText") == "Bartlett"
+    ui.click("startWithSettings")
+    assert settings.started[-1] == {}
+    settings.stop()
+
+
+def test_settings_of_one_demo_do_not_show_up_in_another(make_window, controllers, monkeypatch, tmp_path):
+    ui = make_window(LauncherFile([Setup.single(controllers("array").host)]))
+    camera = SettingsWindow(ui, monkeypatch, tmp_path)
+    camera.open()
+    camera.pick("receiver.channel", "6")
+    ui.click("Close")
+    channel = SettingsWindow(ui, monkeypatch, tmp_path, "wifi/azimuth-delay")
+    channel.open()
+    assert channel.control("receiver.channel").property("displayText") == "As set on the array"
+    channel.pick("receiver.channel", "3")
+    ui.click("Close")
+    camera.open()
+    assert camera.control("receiver.channel").property("displayText").startswith("6 (")
+    assert ui.launcher.settingsOf("wifi/camera").chosen == {"receiver.channel": 6}
+    assert ui.launcher.settingsOf("wifi/azimuth-delay").chosen == {"receiver.channel": 3}
+
+
+def test_settings_in_kiosk_mode_are_for_one_start(make_window, controllers, monkeypatch, tmp_path):
+    controller = controllers("array")
+    ui = make_window(LauncherFile([Setup.single(controller.host)], options={"wifi/camera": {"receiver.channel": 11}}), kiosk=True)
+    settings = SettingsWindow(ui, monkeypatch, tmp_path)
+    settings.open()
+    assert not ui.shown("Copy YAML") and not ui.shown("generic.kiosk_mode")
+    assert settings.control("receiver.channel").property("displayText").startswith("11 (")
+    settings.pick("receiver.channel", "6")
+    ui.click("startWithSettings")
+    settings.stop()
+    # Also when the array is in use, where the start waits for an answer
+    controller.stream = {"transport": "websocket", "address": "10.1.2.3", "port": 1}
+    ui.launcher.poll()
+    ui.wait_for(lambda: ui.launcher.usedBy)
+    settings.open()
+    settings.pick("receiver.channel", "3")
+    ui.click("startWithSettings")
+    ui.click("Start anyway")
+    settings.stop()
+    ui.wait_for(lambda: ui.launcher.usedBy)
+    settings.open()
+    settings.pick("receiver.channel", "4")
+    ui.click("Close")
+    ui.click("demo:wifi/camera")
+    ui.click("Start anyway")
+    assert [options["receiver.channel"] for options in settings.started] == [6, 3, 11]
+
+
+@pytest.mark.parametrize("size", [(1280, 820), (560, 560), (600, 960)])
+def test_settings_fit_into_the_window(make_window, controllers, monkeypatch, tmp_path, size):
+    ui = make_window(LauncherFile([Setup.single(controllers("array").host)]), size=size)
+    settings = SettingsWindow(ui, monkeypatch, tmp_path)
+    settings.open()
+    view = ui.item("settingsView")
+    left = view.mapToScene(QtCore.QPointF(0, 0)).x()
+    showAll = settings.row("showAllSettings")
+    ui.click(showAll, x=0.1)
+    controls = [item for item in ui.items(view) if item.objectName() in ("control", "none") and item.width() > 0]
+    assert len(controls) > 25
+    for control in controls:
+        x = control.mapToScene(QtCore.QPointF(0, 0)).x()
+        assert left <= x and x + control.width() <= left + view.width() + 1, control.parentItem()
+    footer = [ui.item(name) for name in ("resetSettings", "copyDemo", "Close", "startWithSettings")]
+    for first, second in zip(footer, footer[1:]):
+        assert first.mapToScene(QtCore.QPointF(first.width(), 0)).x() <= second.mapToScene(QtCore.QPointF(0, 0)).x()
+
+
 def test_tapping_the_board_lets_it_blink(make_window, controllers):
     controller = controllers("array")
     ui = make_window(LauncherFile([Setup.single(controller.host)]))

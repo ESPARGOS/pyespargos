@@ -3,12 +3,19 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-// Firmware values stay independent of button order and supported routes.
+// Input of the receivers, by its name in pool.configure()
 RowLayout {
     id: root
-    property int value: 2
-    property var modes: [0, 2, 3, 1]
-    signal activated(int value)
+    property string value: "antenna_r"
+    property var feeds: ["isolated", "antenna_r", "antenna_l", "reference"]
+    readonly property var appearance: ({
+        isolated: {name: "Isolated", text: "Iso", icon: ""},
+        antenna_r: {name: "Antennas, first polarization", text: "", icon: "img/polarization.svg"},
+        antenna_l: {name: "Antennas, second polarization", text: "", icon: "img/polarization-second.svg"},
+        random: {name: "Antennas, random polarization", text: "", icon: "img/shuffle.svg"},
+        reference: {name: "Reference network", text: "Ref", icon: ""}
+    })
+    signal activated(string feed)
     spacing: 0
 
     function isUserActive() {
@@ -19,12 +26,13 @@ RowLayout {
 
     Repeater {
         id: buttons
-        model: root.modes
+        model: Object.keys(root.appearance).filter(feed => root.feeds.includes(feed))
         delegate: Button {
             id: button
-            required property int modelData
+            required property string modelData
             required property int index
-            objectName: "rfSwitch" + modelData
+            readonly property var look: root.appearance[modelData]
+            objectName: "rfSwitch_" + modelData
             Layout.preferredWidth: 48
             Layout.minimumWidth: 44
             Layout.preferredHeight: 48
@@ -39,18 +47,14 @@ RowLayout {
             checkable: true
             autoExclusive: true
             checked: root.value === modelData
-            readonly property string description: modelData === 0 ? "Isolated"
-                : modelData === 1 ? "Reference network"
-                : modelData === 2 ? "Antennas, first polarization"
-                : modelData === 3 ? "Antennas, second polarization" : "Random polarization"
-            Accessible.name: description
+            Accessible.name: look.name
             ToolTip.visible: hovered
-            ToolTip.text: description
+            ToolTip.text: look.name
             onClicked: {
                 root.value = modelData
                 root.activated(modelData)
             }
-            text: modelData === 0 ? "Iso" : modelData === 1 ? "Ref" : ""
+            text: look.text
             // Material normally draws checked button text in the accent color.
             Binding {
                 target: button.contentItem
@@ -58,8 +62,7 @@ RowLayout {
                 value: "white"
                 when: button.enabled && button.checked && button.text.length > 0
             }
-            icon.source: modelData < 2 ? "" : modelData === 4 ? "img/shuffle.svg"
-                : modelData === 3 ? "img/polarization-second.svg" : "img/polarization.svg"
+            icon.source: look.icon
             icon.color: "white"
             icon.width: 24
             icon.height: 24

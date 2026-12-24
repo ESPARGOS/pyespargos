@@ -40,10 +40,10 @@ def test_receiver_edits_coalesce_off_gui_and_replace_trigger_mode():
 
     controller = IQController(iq_pool(calibrations=iq_calibration(), configure=lambda **config: apply(config)))
     try:
-        controller.queue_config_json('{"rx_gain":35}')
+        controller.queue_config({"rx_gain": 35})
         assert entered.wait(1)  # GUI call already returned while RPC is blocked
-        controller.queue_config_json('{"rx_gain":36,"trigger":{"mode":"signal","threshold":64}}')
-        controller.queue_config_json('{"rx_gain":37,"trigger":{"mode":"interval","interval_chunks":1024,"burst_chunks":1}}')
+        controller.queue_config({"rx_gain": 36, "trigger": {"mode": "signal", "threshold": 64}})
+        controller.queue_config({"rx_gain": 37, "trigger": {"mode": "interval", "interval_chunks": 1024, "burst_chunks": 1}})
         release.set()
         assert finished.wait(1)
     finally:
@@ -51,7 +51,7 @@ def test_receiver_edits_coalesce_off_gui_and_replace_trigger_mode():
         controller.close()
     assert patches == [{"rx_gain": 35}, {"rx_gain": 37, "trigger": {"mode": "interval", "interval_chunks": 1024, "burst_chunks": 1}}]
     assert all(t != threading.get_ident() for t in threads)
-    controller.queue_config_json('{"rx_gain":40}')
+    controller.queue_config({"rx_gain": 40})
     assert len(patches) == 2
 
 
@@ -61,8 +61,8 @@ def test_closed_controller_does_not_start_hardware_edits():
     receiver = SimpleNamespace(measurements=SimpleNamespace(subscribe=lambda cb: None))
     controller = IQController(SimpleNamespace(iq_rx=receiver, configure=lambda **cfg: calls.append(cfg)))
     controller.close()
-    controller.apply_config_json('{"rx_gain":40}')
-    controller.queue_config_json('{"rx_gain":40}')
+    controller._apply_config({"rx_gain": 40})
+    controller.queue_config({"rx_gain": 40})
     assert calls == []
 
 
@@ -95,7 +95,6 @@ def test_shutdown_waits_for_calibration_before_pool_can_close():
 
 
 def test_slow_receiver_snapshot_does_not_block_qt():
-    import json
     import time
 
     app = QCoreApplication.instance() or QCoreApplication([])
@@ -110,7 +109,7 @@ def test_slow_receiver_snapshot_does_not_block_qt():
 
     controller = IQController(iq_pool(configuration=configuration))
     received = []
-    controller.configSnapshot.connect(lambda value: received.append(json.loads(value)))
+    controller.configChanged.connect(received.append)
     try:
         controller.request_config()
         assert entered.wait(1)
@@ -121,7 +120,7 @@ def test_slow_receiver_snapshot_does_not_block_qt():
         while not received and time.monotonic() < until:
             app.processEvents()
             time.sleep(0.001)
-        assert received == [snapshot]
+        assert received == [{**snapshot, "mode": "iq_rx"}]
     finally:
         release.set()
         controller.close()
@@ -157,11 +156,11 @@ def test_calibration_waits_for_preceding_receiver_edits():
 
     controller = IQController(iq_pool(configure=lambda **config: apply(config), configuration=lambda per_sensor: {}, calibrate=calibrate))
     try:
-        controller.queue_config_json('{"rx_gain": 28}')
+        controller.queue_config({"rx_gain": 28})
         assert entered.wait(1)
-        controller.queue_config_json('{"frequency_hz": 2457000000}')
+        controller.queue_config({"frequency_hz": 2457000000})
         controller.sync_async()
-        controller.queue_config_json('{"rx_gain": 99}')  # Controls are locked during calibration.
+        controller.queue_config({"rx_gain": 99})  # Controls are locked during calibration.
         release.set()
         assert calibrated.wait(1)
         assert calls == [{"rx_gain": 28}, {"frequency_hz": 2457000000}, "calibrate"]

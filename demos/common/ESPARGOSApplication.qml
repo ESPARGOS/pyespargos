@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtQuick.Shapes
+import "." as Common
 
 ApplicationWindow {
 	id: root
@@ -114,23 +115,19 @@ ApplicationWindow {
 	}
 
 	/** Demo-specific configuration drawer **/
-	property Component appDrawerComponent: null
+	property Component appDrawerComponent: Component { Common.AppDrawer {} }
 	property var appDrawer: null
 
-	onAppDrawerComponentChanged: {
-		// defer creation to avoid header height being 0 at this point
-		Qt.callLater( () => {
-			appDrawer = appDrawerComponent.createObject(root.contentItem)
-			appDrawer.headerHeight = Qt.binding(() => header.height)
-		})
+	Component.onCompleted: {
+		if (appDrawerComponent === null)
+			return
+		appDrawer = appDrawerComponent.createObject(root.contentItem)
+		appDrawer.headerHeight = Qt.binding(() => header.height)
 	}
 
 	/** Optional application-provided receiver configuration drawer. **/
 	property Component receiverDrawerComponent: null
-	readonly property int rfSwitchMode: receiverDrawerLoader.item
-		&& receiverDrawerLoader.item.rfSwitchMode !== undefined
-		? receiverDrawerLoader.item.rfSwitchMode
-		: -1
+	readonly property string receiverFeed: receiverDrawerLoader.item?.feed ?? ""
 
 	Rectangle {
 		id: rfSwitchWarning
@@ -145,12 +142,12 @@ ApplicationWindow {
 		opacity: 0.9
 		radius: 6
 		z: 10
-		visible: root.rfSwitchMode === 0 || root.rfSwitchMode === 1
+		visible: root.receiverFeed === "isolated" || root.receiverFeed === "reference"
 
 		Text {
 			id: rfSwitchWarningText
 			anchors.centerIn: parent
-			text: root.rfSwitchMode === 0
+			text: root.receiverFeed === "isolated"
 				? "Warning: RF switch is isolated"
 				: "Warning: RF switch uses reference input"
 			color: "white"

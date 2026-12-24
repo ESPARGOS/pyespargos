@@ -8,18 +8,10 @@ from demos.iq.camera.main import EspargosIQCamera, CHUNK_SAMPLES
 from demos.iq.common.iq_waterfall import WaterfallImageProvider, power_db_row
 from demos.iq.camera.processing import channelize
 from demos.iq.camera.worker import CaptureProcessor
+from demo_settings import config_manager
 
 
 def test_capture_rows_are_preserved_before_gui_refresh_and_during_warmup():
-    class Config:
-        def get(self, *keys):
-            value = EspargosIQCamera.DEFAULT_CONFIG
-            for key in keys:
-                value = value[key]
-            if keys == ("visualization",):
-                return {**value, "waterfall": True}
-            return value
-
     processor = CaptureProcessor()
     executor = SimpleNamespace(submit=lambda _fn, *args: SimpleNamespace(result=lambda: processor.process(*args)))
     window = (np.hanning(256) / np.hanning(256).sum()).astype(np.float32)
@@ -34,7 +26,7 @@ def test_capture_rows_are_preserved_before_gui_refresh_and_during_warmup():
         _steering_key=None,
         _noise_key=None,
         _lock=threading.Lock(),
-        appconfig=Config(),
+        appconfig=config_manager(EspargosIQCamera),
         _window=window,
         waterfall=WaterfallImageProvider(256, 180),
     )
@@ -71,7 +63,7 @@ def test_capture_finishing_after_clear_cannot_repopulate_display():
         n_rows=2,
         n_cols=4,
         _window=np.ones(CHUNK_SAMPLES),
-        appconfig=SimpleNamespace(get=lambda *_: {"reject_dc": True}),
+        appconfig=config_manager(EspargosIQCamera),
     )
     source = SimpleNamespace(config_generation=np.zeros((1, 8)), center_freq_hz=2472e6, sample_rate_hz=80e6, iq=np.ones((1, 2, 4, CHUNK_SAMPLES)))
     app._prepare_capture = lambda *args: EspargosIQCamera._prepare_capture(app, *args)

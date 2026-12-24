@@ -8,7 +8,7 @@ across all sensors):
 
   - power waterfall: FFT rows on a fixed -90..0 dBFS scale (viridis)
   - relative-phase waterfall vs sensor 0 (twilight), with the fine per-sensor
-    time/phase calibration applied when the Apply-calibration toggle is on
+    time/phase calibration applied unless it is switched off
   - time-domain I/Q trace (all sensors show the same instant)
   - I/Q constellation (the same synchronized sample window per sensor)
   - amplitude spectrum over absolute RF frequency
@@ -17,7 +17,7 @@ Capture control (frequency, sample rate, analog filter bandwidth, RF switch,
 gain, triggers), array time sync and phase calibration come from the reusable
 espargos interfaces: IQReceiver assembles the chunk streams into
 synchronized clusters and manages the IQ lifecycle, IQController adapts it to
-the drawer UI (IQSettings.qml).
+the receiver drawer.
 
 With several comma-separated hosts (a coherent multi-board setup, e.g. the
 Aperture Kit) a tab bar selects which board's sensors are displayed — every
@@ -45,10 +45,11 @@ import matplotlib.colors
 import PyQt6.QtCore
 import PyQt6.QtCharts
 
-import espargos
 
 from espargos import CHUNK_SAMPLES, DECIM_TO_FS, IQAccumCluster, IQStreamCluster, SENSOR_COUNT
+from demos.common.settings import ESSENTIAL, Choice, Group, Switch
 from demos.iq.common.application import IQCaptureApplication
+from demos.iq.common.settings import receiver_settings
 from demos.iq.common.iq_waterfall import WaterfallImageProvider, power_db_row
 
 DISPLAY_SETTLE_SECONDS = 0.2
@@ -96,14 +97,22 @@ def interval_row(index, schedule, width):
 class EspargosSignalAnalyzer(IQCaptureApplication):
     waterfallFrameReady = PyQt6.QtCore.pyqtSignal()
     displayModeChanged = PyQt6.QtCore.pyqtSignal()
-    fftLimitChanged = PyQt6.QtCore.pyqtSignal()
     traceSampleCountChanged = PyQt6.QtCore.pyqtSignal()
 
-    DEFAULT_CONFIG = {
-        "display_mode": "power",  # "power", "phase", "time", "constellation", "spectrum"
-        "fft_size": 0,  # Auto, 1024, 512 or 256 samples
-        "complete_only": False,  # render only sets where ALL sensors delivered the chunk
-        "apply_calibration": True,  # apply the fine per-sensor calibration to the phase display
+    SETTINGS = {
+        "receiver": receiver_settings(stored=True, frequency_hz=2_437_000_000, bandwidth_hz=40_000_000, gain_mode="manual", rx_gain=60, interval_chunks=16384, burst_chunks=4),
+        "display": Group(
+            "Display",
+            mode=Choice(
+                "power",
+                "Show",
+                options={"power": "Power waterfall", "phase": "Relative phase", "time": "Samples over time", "constellation": "I/Q constellation", "spectrum": "Amplitude spectrum"},
+                level=ESSENTIAL,
+            ),
+            fft_size=Choice(0, "FFT size", "Automatic uses the largest one that fits into a recording", options={0: "Automatic", 1024: "1024", 512: "512", 256: "256"}),
+            calibrated=Switch(True, "Use the calibration", "Correct the phases with the last calibration", when={"display.mode": ["phase"]}),
+            complete_only=Switch(False, "Only complete recordings", "Leave out recordings that one of the sensors did not deliver. Otherwise the sensor stays grey"),
+        ),
     }
 
     def __init__(self, argv):
@@ -121,10 +130,10 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
         self._display_epoch = None
         self._stream_epochs = deque(maxlen=8)
         self._display_epoch_time = -1.0
-        self.display_mode = self.get_initial_config("app", "display_mode")
-        self._fft_choice = int(self.get_initial_config("app", "fft_size"))
+        self.display_mode = self.appconfig.get("display", "mode")
+        self._fft_choice = self.appconfig.get("display", "fft_size")
         self.fft_size = self._fft_choice or 1024
-        self.complete_only = bool(self.get_initial_config("app", "complete_only"))
+        self.complete_only = self.appconfig.get("display", "complete_only")
         self.display_chunk_samples = CHUNK_SAMPLES
         self.display_width = CHUNK_SAMPLES
         self._win = np.hanning(self.fft_size).astype(np.float32)
@@ -155,15 +164,13 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
     # ---- configuration ----
 
     def _on_app_config_changed(self, newcfg):
-        if "display_mode" in newcfg:
-            self._set_display_mode(str(newcfg["display_mode"]))
-        if "fft_size" in newcfg:
-            self._fft_choice = int(newcfg["fft_size"])
-        if "complete_only" in newcfg:
-            self.complete_only = bool(newcfg["complete_only"])
-        if "apply_calibration" in newcfg:
-            if self.iqcontrol is not None:
-                self.iqcontrol.set_apply_calibration(bool(newcfg["apply_calibration"]))
+        display = newcfg.get("display", {})
+        if "mode" in display:
+            self._set_display_mode(display["mode"])
+        self._fft_choice = display.get("fft_size", self._fft_choice)
+        self.complete_only = display.get("complete_only", self.complete_only)
+        if "calibrated" in display and self.iqcontrol is not None:
+            self.iqcontrol.set_apply_calibration(display["calibrated"])
 
     def _set_display_mode(self, mode):
         if mode != self.display_mode:
@@ -175,7 +182,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
             self.waterfallFrameReady.emit()
             self.displayModeChanged.emit()
 
-    @PyQt6.QtCore.pyqtProperty(int, notify=fftLimitChanged)
+    @property
     def maximumFftSize(self):
         return maximum_fft_size(self._display_config.get("trigger", {}))
 
@@ -621,7 +628,9 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
     def _update_display_config(self, config):
         self._display_config = {**self._display_config, **config}
         if "trigger" in config:
-            self.fftLimitChanged.emit()
+            # The panel only offers what fits into a recording
+            sizes = {size: str(size) for size in (1024, 512, 256) if size <= self.maximumFftSize}
+            self.change_setting("display.fft_size", options={0: "Automatic", **sizes})
 
     def _start_iq_gui(self):
         """After the framework pool is up: expose the pool's QML adapter,
@@ -630,7 +639,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
         self.logger.info(f"IQ capture starting ({len(self.receiver.boards)} board(s): {hosts})")
         self.iqcontrol = self.create_iq_controller()
         self.iqcontrol.configChanged.connect(self._update_display_config)
-        self.iqcontrol.set_apply_calibration(bool(self.appconfig.get("apply_calibration")))
+        self.iqcontrol.set_apply_calibration(self.appconfig.get("display", "calibrated"))
         self.engine.rootContext().setContextProperty("iqcontrol", self.iqcontrol)
         # Observe each cluster from its first arrival; the display has its own
         # bounded settling window, independent of calibration/library consumers.

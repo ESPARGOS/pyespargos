@@ -16,60 +16,6 @@ Common.ESPARGOSApplication {
 	color: "#11191e"
 	title: "MUSIC Azimuth of Arrival Spectrum"
 
-	appDrawerComponent: Component {
-		Common.AppDrawer {
-			id: appDrawer
-			title: "Settings"
-			endpoint: appconfig
-
-			Label { text: "Signal components"; color: "#ffffff" }
-			SpinBox {
-				id: sourceCount
-				objectName: "sourceCount"
-				property string configKey: "sources"
-				property string configProp: "value"
-				Component.onCompleted: appDrawer.configManager.register(this)
-				onValueChanged: appDrawer.configManager.onControlChanged(this)
-				Layout.fillWidth: true
-				from: 1
-				to: backend.maximumSources
-				value: 1
-			}
-			Label {
-				Layout.columnSpan: 2
-				Layout.maximumWidth: 290
-				wrapMode: Text.WordWrap
-				text: "Number of independent signal components assumed by MUSIC."
-				color: "#9fb3c8"
-			}
-
-			WiFi.CSIAppSettings {
-				id: genericAppSettings
-				insertBefore: genericAppSettingsAnchor
-			}
-
-			Item {
-				id: genericAppSettingsAnchor
-				Layout.columnSpan: 2
-				width: 0
-				height: 0
-				visible: false
-			}
-
-			WiFi.CSIBacklogSettings {
-				configManager: appDrawer.configManager
-			}
-
-			// Spacer
-			Rectangle {
-				id: endSpacer
-				Layout.columnSpan: 2
-				width: 1; height: 30
-				color: "transparent"
-			}
-		}
-	}
-
 	ColumnLayout {
 		height: parent.height
 		width: parent.width

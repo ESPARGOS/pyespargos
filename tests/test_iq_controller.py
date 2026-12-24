@@ -61,12 +61,12 @@ class ReferenceControllerTests(unittest.TestCase):
         controller._begin_reference()
         controller._end_reference(True)
         self.assertFalse(controller.syncNeeded)
-        controller.apply_config_json('{"rx_gain": 40}')
+        controller._apply_config({"rx_gain": 40})
         self.assertFalse(controller.syncNeeded)
-        controller.apply_config_json('{"sample_rate_hz": 20000000}')
+        controller._apply_config({"sample_rate_hz": 20000000})
         self.assertTrue(controller.syncNeeded)
         controller._end_reference(True)
-        controller.apply_config_json('{"frequency_hz": 2438000000}')
+        controller._apply_config({"frequency_hz": 2438000000})
         self.assertTrue(controller.syncNeeded)
         controller.set_apply_calibration(True)
         self.assertTrue(controller.apply_calibration)
@@ -99,7 +99,8 @@ class ReferenceControllerTests(unittest.TestCase):
 
         self_test = self
         receiver = object()
-        self.assertIs(IQCaptureApplication._create_receiver(IQCaptureApplication, Owner()), receiver)
+        demo = SimpleNamespace(request_mode=IQCaptureApplication.request_mode, _apply_receiver_settings=lambda owner: self.assertEqual(calls, [{"mode": "iq_rx"}]))
+        self.assertIs(IQCaptureApplication._create_receiver(demo, Owner()), receiver)
 
     def test_manual_noise_uses_canonical_reference_api(self):
         from demos.iq.common.application import IQController

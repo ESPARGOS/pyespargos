@@ -24,8 +24,10 @@ except ImportError as error:
     sys.exit(f"The launcher and the demos need the additional packages of pyespargos[demos]. {error}")
 import yaml
 
+from demos.common.camera.video import device_name, format_name
 from demos.launcher.catalog import GROUPS, load_demos
-from demos.launcher.setups import LauncherFile, Setup, as_launcher_yaml, assemble_kit, kit_presets
+from demos.launcher.demo_settings import DemoSettings
+from demos.launcher.setups import LauncherFile, Setup, as_demo_yaml, as_launcher_yaml, assemble_kit, kit_presets
 from espargos import discovery
 from espargos.board import Board
 from espargos.hardware.uart import is_uart_host, parse_uart_host
@@ -60,6 +62,8 @@ def count_arrays(count):
 class Launcher(QtCore.QObject):
     changed = QtCore.pyqtSignal()
     scanChanged = QtCore.pyqtSignal()
+    settingsChanged = QtCore.pyqtSignal()
+    camerasChanged = QtCore.pyqtSignal()
     failed = QtCore.pyqtSignal(str, str, str)  # title, message, log
     _boardFound = QtCore.pyqtSignal(object)
     _searchProgress = QtCore.pyqtSignal(int, int)
@@ -71,10 +75,14 @@ class Launcher(QtCore.QObject):
         self._setups = list(content.setups)
         self._scanned = set()  # addresses of the setups that are there because a scan found them
         self._kiosk = kiosk or content.kiosk
-        self._options = content.options
         self._demos = load_demos()
         if unknown := content.options.keys() - {demo.id for demo in self._demos}:
             raise ValueError(f"Options for unknown demos: {', '.join(sorted(unknown))}")
+        self._settings = {demo.id: DemoSettings(demo, content.options.get(demo.id, {}), self) for demo in self._demos}
+        for settings in self._settings.values():
+            settings.changed.connect(self.settingsChanged)
+        self._media = QtMultimedia.QMediaDevices(self)
+        self._media.videoInputsChanged.connect(self.camerasChanged)
         self._presets = kit_presets()
         self._current = 0 if self._setups else -1
         self._boards = {}  # host -> DiscoveredBoard, or None if it did not answer
@@ -280,7 +288,44 @@ class Launcher(QtCore.QObject):
     @QtCore.pyqtSlot()
     def copySetup(self):
         if self.setup:
-            QtGui.QGuiApplication.clipboard().setText(as_launcher_yaml(self.setup))
+            options = {demo.id: self._settings[demo.id].options for demo in self._demos}
+            QtGui.QGuiApplication.clipboard().setText(as_launcher_yaml(self.setup, options))
+
+    # Settings of the demos
+
+    @QtCore.pyqtProperty(list, notify=settingsChanged)
+    def customized(self):
+        """Demos that start with other settings than usual."""
+        return [demo_id for demo_id, settings in self._settings.items() if settings.changes]
+
+    @QtCore.pyqtSlot(str, result=QtCore.QObject)
+    def settingsOf(self, demo_id):
+        settings = self._settings[demo_id]
+        settings.load()
+        return settings
+
+    @QtCore.pyqtSlot()
+    def forgetVisitor(self):
+        """In kiosk mode, everybody starts with the settings from the launcher file."""
+        if self._kiosk:
+            for settings in self._settings.values():
+                if settings.changes:
+                    settings.reset()
+
+    @QtCore.pyqtSlot(str)
+    def copyDemo(self, demo_id):
+        settings = self._settings[demo_id]
+        QtGui.QGuiApplication.clipboard().setText(as_demo_yaml(settings.demo, self.setup, settings.options))
+
+    @QtCore.pyqtProperty(list, notify=camerasChanged)
+    def cameras(self):
+        return [{"value": device_name(device), "text": device.description()} for device in QtMultimedia.QMediaDevices.videoInputs()]
+
+    @QtCore.pyqtSlot(str, result=list)
+    def cameraFormats(self, name):
+        devices = QtMultimedia.QMediaDevices.videoInputs()
+        device = next((device for device in devices if name and name in device_name(device)), QtMultimedia.QMediaDevices.defaultVideoInput())
+        return [{"value": text, "text": text} for text in dict.fromkeys(format_name(entry) for entry in device.videoFormats())]
 
     # Boards. All network access happens on worker threads.
 
@@ -474,8 +519,13 @@ class Launcher(QtCore.QObject):
         layout = Path(self._files.name) / "setup.yml"
         layout.write_text(yaml.safe_dump(self.setup.layout, sort_keys=False), encoding="utf-8")
         # A demo inherits the kiosk mode, and its exit button leads back here
-        inherited = {"generic.kiosk_mode": True, "generic.return_to_launcher": True} if self._kiosk else {}
-        program, arguments = demo.command(layout, {**inherited, **self._options.get(demo.id, {})}, camera_available=not demo.camera or bool(QtMultimedia.QMediaDevices.videoInputs()))
+        inherited = {"generic.kiosk_mode": True} if self._kiosk else {}
+        program, arguments = demo.command(
+            layout,
+            {**inherited, **self._settings[demo.id].options},
+            camera_available=not demo.camera or bool(QtMultimedia.QMediaDevices.videoInputs()),
+            from_launcher=self._kiosk,
+        )
         self._output, self._stopped = b"", False
         self._process = process = QtCore.QProcess(self)
         process.setProcessChannelMode(QtCore.QProcess.ProcessChannelMode.MergedChannels)
@@ -520,6 +570,8 @@ class Launcher(QtCore.QObject):
         QtCore.QTimer.singleShot(1000, self.poll)
         if not self._stopped and (code != 0 or status != QtCore.QProcess.ExitStatus.NormalExit):
             lines = [line for line in ANSI_COLORS.sub("", self._output.decode("utf-8", "replace")).splitlines() if line.strip()]
+            if code == 2 and lines and (refused := re.fullmatch(r"\S+: error: (.*)", lines[-1])):
+                return self.failed.emit(f"{demo.name} cannot start with these settings", refused[1], "")
             self.failed.emit(f"{demo.name} stopped unexpectedly", lines[-1] if lines else process.errorString(), "\n".join(lines[-30:-1]))
 
     @QtCore.pyqtSlot()
@@ -554,6 +606,8 @@ class Launcher(QtCore.QObject):
                 process.waitForFinished(1000)
             self._end_helpers()
             self._process = None
+        for settings in self._settings.values():
+            settings.close()
         self._workers.shutdown(wait=True, cancel_futures=True)
         self._files.cleanup()
 

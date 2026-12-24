@@ -1,0 +1,197 @@
+"""The settings of every demo, and the panels that are drawn from them."""
+
+import functools
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PyQt6")
+
+ROOT = Path(__file__).resolve().parents[1]
+DEMOS = sorted(path.parent.relative_to(ROOT / "demos").as_posix() for path in ROOT.glob("demos/*/*/main.py") if path.parts[-3] in ("ble", "iq", "wifi", "wifi_iq"))
+
+
+def run(demo, *arguments):
+    return subprocess.run([sys.executable, str(ROOT / "demos" / demo / "main.py"), *arguments], capture_output=True, text=True, timeout=60)
+
+
+@functools.cache
+def descriptions():
+    with ThreadPoolExecutor(4) as workers:
+        results = dict(zip(DEMOS, workers.map(lambda demo: run(demo, "--describe-settings"), DEMOS)))
+    for demo, result in results.items():
+        assert result.returncode == 0, (demo, result.stderr)
+    return {demo: json.loads(result.stdout) for demo, result in results.items()}
+
+
+@pytest.mark.parametrize("demo", DEMOS)
+def test_every_setting_is_described_for_users(demo):
+    groups = descriptions()[demo]
+    settings = {setting["key"]: setting for group in groups for setting in group["settings"]}
+    assert any(setting["level"] == "essential" for setting in settings.values()), "The launcher shows these first"
+    assert len(settings) == sum(len(group["settings"]) for group in groups)
+    for group in groups:
+        assert group["title"], group["key"]
+    for key, setting in settings.items():
+        assert re.fullmatch(r"[a-z0-9_]+(\.[a-z0-9_]+)+", key)
+        label, help = setting["label"], setting["help"]
+        assert label and not label[0].islower() and len(label) <= 32 and not label.endswith("."), (key, label)
+        assert not help.endswith("."), (key, help)
+        assert setting["level"] in ("essential", "normal", "expert")
+        for condition in setting["when"]:
+            other = settings[condition["key"]]
+            assert condition["values"]
+            if other["kind"] == "choice":
+                assert set(condition["values"]) <= {option["value"] for option in other["options"]} | {None}, key
+        for other in (setting["limited_by"], setting["above"], setting.get("below", "")):
+            assert not other or other in settings
+        if setting["kind"] == "choice":
+            assert all(option["text"] for option in setting["options"])
+        if setting["kind"] == "number" and not setting["scale"] == 1:
+            assert setting["unit"]
+
+
+def test_the_command_line_names_mistakes():
+    result = run("wifi/phases-over-time", "192.168.1.2", "-o", "receiver.chanel=6")
+    assert result.returncode == 2 and "Did you mean receiver.channel?" in result.stderr
+    result = run("iq/pulse-radar", "-s", "192.168.1.2", "-o", "receiver.sample_rate_hz=10000000", "-o", "transmitter.pulse_period_chunks=4")
+    assert result.returncode == 2 and "The closest value is 2" in result.stderr
+    result = run("iq/pulse-radar", "-s", "192.168.1.2", "-o", "processing.range_maximum=10")
+    assert result.returncode == 2 and "processing.range_maximum" in result.stderr
+
+
+@pytest.fixture(scope="module")
+def panel():
+    """Draws a group of settings with a configuration manager. Returns the window, the manager and all messages of Qt."""
+    from PyQt6 import QtCore, QtQml, QtWidgets
+    from demos.common.config_manager import ConfigManager
+    from demos.common.settings import nested
+
+    os.environ["QT_QUICK_CONTROLS_STYLE"] = "Material"
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    messages, engines = [], []
+    previous = QtCore.qInstallMessageHandler(lambda kind, context, message: messages.append(message))
+    qml = """
+import QtQuick
+import QtQuick.Controls
+import "%s" as Common
+ApplicationWindow {
+    width: 700; height: 900; visible: true
+    Common.ConfigManager { id: manager; endpoint: settingsConfig; Component.onCompleted: fetchAndApply() }
+    ScrollView {
+        id: view
+        anchors.fill: parent
+        contentWidth: availableWidth
+        Common.SettingsPanel {
+            width: view.availableWidth
+            groups: described
+            configManager: manager
+            essentialsFirst: beforeStart
+            inlineHelp: beforeStart
+            offerStored: beforeStart
+            showAll: true
+        }
+    }
+}
+""" % (ROOT / "demos/common").as_uri()
+
+    def draw(groups, before_start=False):
+        messages.clear()
+        settings = [setting for group in groups for setting in group["settings"]]
+        config = ConfigManager(nested({setting["key"]: None if before_start and setting["stored"] else setting["default"] for setting in settings}))
+        config.updateAppState.connect(lambda _: config.updateAppStateHandled.emit())
+        engine = QtQml.QQmlApplicationEngine()
+        engines.append((engine, config))
+        for name, value in dict(settingsConfig=config, described=groups, beforeStart=before_start).items():
+            engine.rootContext().setContextProperty(name, value)
+        engine.loadData(qml.encode())
+        assert engine.rootObjects(), messages
+        drain()
+        return engine.rootObjects()[0], config, messages
+
+    def drain():
+        # Changes travel between both sides of the configuration manager with timers
+        deadline = time.monotonic() + 0.05
+        while time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.002)
+
+    draw.drain = drain
+    yield draw
+    for engine, _ in engines:
+        for window in engine.rootObjects():
+            window.close()
+        engine.deleteLater()
+    app.processEvents()
+    QtCore.qInstallMessageHandler(previous)
+
+
+@pytest.mark.parametrize("before_start", [False, True])
+@pytest.mark.parametrize("demo", DEMOS)
+def test_every_setting_has_a_control(panel, demo, before_start):
+    from demo_settings import setting_row
+
+    groups = descriptions()[demo]
+    window, config, messages = panel(groups, before_start)
+    for group in groups:
+        for setting in group["settings"]:
+            row = setting_row(window, setting["key"])
+            assert row is not None, setting["key"]
+            if not setting["when"] and row.property("chosen"):
+                assert row.isVisible(), setting["key"]
+    # Drawing the panel is no choice of the user
+    assert not config.chosen
+    assert not messages, messages
+    window.close()
+
+
+def choose(panel, window, name, value):
+    from PyQt6 import QtCore
+    from demo_settings import setting_row
+
+    QtCore.QMetaObject.invokeMethod(setting_row(window, name), "choose", QtCore.Q_ARG("QVariant", value))
+    panel.drain()
+
+
+def test_choices_reach_the_program_and_limit_each_other(panel):
+    from demo_settings import setting_row
+
+    window, config, _ = panel(descriptions()["iq/pulse-radar"], before_start=True)
+    choose(panel, window, "transmitter.pulse_period_chunks", 4)
+    choose(panel, window, "receiver.sample_rate_hz", 10000000)
+    assert config.get("transmitter", "pulse_period_chunks") == 2
+    assert config.chosen == {"receiver.sample_rate_hz", "transmitter.pulse_period_chunks"}
+    choose(panel, window, "display.floor_db", 50)
+    assert config.get("display", "floor_db") == 18  # stays below the brightest color
+    assert not setting_row(window, "scan.limit").isVisible()
+    choose(panel, window, "scan.step", 10)
+    assert setting_row(window, "scan.limit").isVisible()
+    window.close()
+
+    window, config, _ = panel(descriptions()["iq/transmit-beamforming"], before_start=True)
+    choose(panel, window, "beams.beam_1.amplitude", 0.8)
+    assert config.get("beams", "beam_1", "amplitude") == 0.4
+    choose(panel, window, "transmitter.high_power", True)
+    choose(panel, window, "beams.beam_1.amplitude", 0.8)
+    assert config.get("beams", "beam_1", "amplitude") == 0.8
+    choose(panel, window, "transmitter.high_power", False)
+    assert config.get("beams", "beam_1", "amplitude") == 0.4
+    window.close()
+
+
+def test_stored_settings_can_go_back_to_the_array(panel):
+    window, config, _ = panel(descriptions()["wifi/phases-over-time"], before_start=True)
+    assert config.get("receiver", "channel") is None
+    choose(panel, window, "receiver.channel", 11)
+    assert config.get("receiver", "channel") == 11
+    choose(panel, window, "receiver.channel", None)
+    assert config.get("receiver", "channel") is None
+    window.close()

@@ -19,6 +19,11 @@ class CameraOverlayModel(QtCore.QObject):
     polarizationSpeedChanged = QtCore.pyqtSignal()
     markersChanged = QtCore.pyqtSignal()
 
+    # Number of directions (horizontal, vertical), unless it is a setting
+    resolution = None
+    # Point to directions outside of the view
+    edge_markers = False
+
     def __init__(self, appconfig, parent=None, update_signal=None):
         super().__init__(parent)
         self.appconfig = appconfig
@@ -59,8 +64,7 @@ class CameraOverlayModel(QtCore.QObject):
     def publish_markers(self, directions, labels=None):
         """Mark emitter directions, given as normalized beamspace coordinates ``(u, v)``, in the view."""
         camera = self.appconfig.get("camera")
-        visualization = self.appconfig.get("visualization")
-        azimuth, elevation = np.radians(visualization["azimuth_correction"]), np.radians(visualization["elevation_correction"])
+        azimuth, elevation = np.radians(camera["azimuth_correction"]), np.radians(camera["elevation_correction"])
         markers = []
         for index, (u, v) in enumerate(directions):
             # The view is from behind the array, so its right side appears on the left
@@ -68,7 +72,7 @@ class CameraOverlayModel(QtCore.QObject):
             label = f"{np.degrees(np.arctan2(u, z)):+.0f}° / {-np.degrees(np.arcsin(np.clip(v, -1.0, 1.0))):+.0f}°"
             if labels is not None:
                 label = labels[index] + " · " + label
-            if visualization["space"] == "camera":
+            if self.visualizationSpace == "camera":
                 # Inverse of the overlay shader: undo the alignment rotations, then project
                 x, z = np.cos(azimuth) * x - np.sin(azimuth) * z, np.sin(azimuth) * x + np.cos(azimuth) * z
                 y, z = np.cos(elevation) * y - np.sin(elevation) * z, np.sin(elevation) * y + np.cos(elevation) * z
@@ -81,7 +85,7 @@ class CameraOverlayModel(QtCore.QObject):
                 x = 1.0 - x
             if 0.0 <= x <= 1.0 and 0.0 <= y <= 1.0:
                 markers.append({"x": round(float(x), 3), "y": round(float(y), 3), "label": label, "offscreen": False, "rotation": 0.0})
-            elif visualization.get("edge_markers", False):
+            elif self.edge_markers:
                 markers.append({"x": round(float(np.clip(x, 0.035, 0.965)), 3), "y": round(float(np.clip(y, 0.035, 0.965)), 3), "label": "Outside view · " + label, "offscreen": True, "rotation": float(np.degrees(np.arctan2(y - 0.5, x - 0.5)))})
         if markers != self._markers:
             self._markers = markers
@@ -90,15 +94,17 @@ class CameraOverlayModel(QtCore.QObject):
     def _shared_update(self, changes):
         groups = {
             "beamformer": {
-                "type": self.polarizationVisibleChanged,
-                "polarization_mode": self.polarizationVisibleChanged,
-                "grid_spacing": self.gridSpacingChanged,
-                "polarization_speed": self.polarizationSpeedChanged,
+                "method": self.polarizationVisibleChanged,
                 "resolution_azimuth": self.resolutionAzimuthChanged,
                 "resolution_elevation": self.resolutionElevationChanged,
             },
-            "visualization": {
+            "display": {
                 "space": self.visualizationSpaceChanged,
+                "polarization": self.polarizationVisibleChanged,
+                "ellipse_spacing": self.gridSpacingChanged,
+                "ellipse_speed": self.polarizationSpeedChanged,
+            },
+            "camera": {
                 "azimuth_correction": self.azimuthCorrectionChanged,
                 "elevation_correction": self.elevationCorrectionChanged,
             },
@@ -110,23 +116,23 @@ class CameraOverlayModel(QtCore.QObject):
 
     @QtCore.pyqtProperty(int, notify=resolutionAzimuthChanged)
     def resolutionAzimuth(self):
-        return int(self.appconfig.get("beamformer", "resolution_azimuth"))
+        return self.resolution[0] if self.resolution else self.appconfig.get("beamformer", "resolution_azimuth")
 
     @QtCore.pyqtProperty(int, notify=resolutionElevationChanged)
     def resolutionElevation(self):
-        return int(self.appconfig.get("beamformer", "resolution_elevation"))
+        return self.resolution[1] if self.resolution else self.appconfig.get("beamformer", "resolution_elevation")
 
     @QtCore.pyqtProperty(str, notify=visualizationSpaceChanged)
     def visualizationSpace(self):
-        return str(self.appconfig.get("visualization", "space"))
+        return str(self.appconfig.get("display", "space"))
 
     @QtCore.pyqtProperty(float, notify=azimuthCorrectionChanged)
     def azimuth_correction(self):
-        return float(self.appconfig.get("visualization", "azimuth_correction"))
+        return float(self.appconfig.get("camera", "azimuth_correction"))
 
     @QtCore.pyqtProperty(float, notify=elevationCorrectionChanged)
     def elevation_correction(self):
-        return float(self.appconfig.get("visualization", "elevation_correction"))
+        return float(self.appconfig.get("camera", "elevation_correction"))
 
     def set_polarization_available(self, available):
         if self._polarization_available != available:
@@ -140,16 +146,15 @@ class CameraOverlayModel(QtCore.QObject):
 
     @QtCore.pyqtProperty(bool, notify=polarizationVisibleChanged)
     def polarizationVisible(self):
-        config = self.appconfig.get("beamformer")
-        return self._polarization_available and config.get("type") in self.polarization_methods and config.get("polarization_mode") == "show"
+        return bool(self._polarization_available and self.appconfig.get("beamformer", "method") in self.polarization_methods and self.appconfig.get("display", "polarization"))
 
     @QtCore.pyqtProperty(float, notify=gridSpacingChanged)
     def gridSpacing(self):
-        return float(self.appconfig.get("beamformer").get("grid_spacing", 24))
+        return float(self.appconfig.get("display", "ellipse_spacing") or 24)
 
     @QtCore.pyqtProperty(float, notify=polarizationSpeedChanged)
     def polarizationSpeed(self):
-        return float(self.appconfig.get("beamformer").get("polarization_speed", 0))
+        return float(self.appconfig.get("display", "ellipse_speed") or 0)
 
     @QtCore.pyqtProperty(list, notify=markersChanged)
     def markers(self):

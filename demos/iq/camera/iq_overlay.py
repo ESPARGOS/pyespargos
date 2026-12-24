@@ -14,6 +14,11 @@ class IQCameraOverlay(CameraOverlayModel):
     frequencySpanChanged = PyQt6.QtCore.pyqtSignal()
     captureStatusChanged = PyQt6.QtCore.pyqtSignal()
 
+    resolution = (128, 64)
+    edge_markers = True
+    # Directions with less power, compared to the strongest one, stay dark
+    dynamic_range_db = 12.0
+
     def __init__(self, appconfig, parent=None, update_signal=None):
         super().__init__(appconfig, parent, update_signal)
         self._waterfall_generation = 0
@@ -38,8 +43,7 @@ class IQCameraOverlay(CameraOverlayModel):
     def publish_spatial_spectrum(self, power, reference, opacity=1.0):
         """Show ``power`` on a dB scale whose top is ``reference``."""
         db = 10.0 * np.log10(np.maximum(np.asarray(power, dtype=np.float64) / max(reference, 1e-30), 1e-15))
-        dynamic_range = max(1.0, float(self.appconfig.get("visualization", "dynamic_range_db")))
-        intensity = np.clip((db + dynamic_range) / dynamic_range, 0.0, 1.0) ** 2
+        intensity = np.clip(db / self.dynamic_range_db + 1, 0.0, 1.0) ** 2
         image = np.zeros(4 * power.size, dtype=np.uint8)
         image[1::4] = np.asarray(np.swapaxes(intensity, 0, 1).ravel() * (255.0 * opacity), dtype=np.uint8)
         image[3::4] = 255
@@ -63,7 +67,7 @@ class IQCameraOverlay(CameraOverlayModel):
 
     @PyQt6.QtCore.pyqtSlot(dict)
     def _on_update_app_state(self, changes):
-        if "waterfall" in changes.get("visualization", {}):
+        if "waterfall" in changes.get("display", {}):
             self.waterfallVisibleChanged.emit()
 
     @PyQt6.QtCore.pyqtProperty(str, notify=frequencySpanChanged)
@@ -80,7 +84,7 @@ class IQCameraOverlay(CameraOverlayModel):
 
     @PyQt6.QtCore.pyqtProperty(bool, notify=waterfallVisibleChanged)
     def waterfallVisible(self):
-        return bool(self.appconfig.get("visualization", "waterfall"))
+        return self.appconfig.get("display", "waterfall")
 
     @PyQt6.QtCore.pyqtProperty(str, notify=spectrumStatusChanged)
     def spectrumStatus(self):

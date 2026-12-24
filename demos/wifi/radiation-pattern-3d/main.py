@@ -7,6 +7,8 @@ sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 
 from demos.wifi.common.application import ESPARGOSWiFiApplication, CSIBacklogMixin, SingleCSIFormatMixin
 from demos.common.application import CombinedArrayMixin
+from demos.common.settings import ESSENTIAL, Choice, Group, Number, Switch
+from demos.common.shared_settings import max_delay
 
 import matplotlib.colors
 import numpy as np
@@ -106,11 +108,16 @@ class EspargosDemoRadiationPattern3D(MatchedBeamformingMixin, CSIBacklogMixin, C
     # Each packet is stored once, when all sensors have reported or its collection time has ended.
     backlog_delivery = "final"
 
-    DEFAULT_CONFIG = {
-        "color_mode": "power",
-        "pattern_scale": 100.0,
-        "element_pattern": True,
-        "max_delay": 0.2,
+    SETTINGS = {
+        "display": Group(
+            "Display",
+            colors=Choice("power", "Colors", options={"power": "Power", "delay": "Relative delay"}, level=ESSENTIAL),
+            max_delay=max_delay({"display.colors": ["delay"]}),
+            pattern_scale=Number(100, "Size of the pattern", range=(10, 300), step=5, unit="%"),
+            element_pattern=Switch(True, "Element pattern", "Include the directivity of the patch antennas. Otherwise the pattern is the same behind the array"),
+            show_array=Switch(True, "Show the array"),
+            show_axes=Switch(False, "Show the axes"),
+        ),
     }
 
     def __init__(self, argv):
@@ -187,7 +194,7 @@ class EspargosDemoRadiationPattern3D(MatchedBeamformingMixin, CSIBacklogMixin, C
             return
         # The pattern only changes with the backlog or the settings. Computing and uploading it on
         # every timer tick would keep a processor core busy for nothing.
-        state = (self.backlog.version, self.csiconfig.get("preamble_format"))
+        state = (self.backlog.version, self._preamble_format())
         if state == getattr(self, "_drawn", None):
             return
         self._drawn = state
@@ -204,8 +211,8 @@ class EspargosDemoRadiationPattern3D(MatchedBeamformingMixin, CSIBacklogMixin, C
             empty = np.zeros_like(self.element_pattern)
             self.geometry.updatePattern(empty, self._power_colors(empty), False)
             return
-        use_elem = self.appconfig.get("element_pattern")
-        scale = self.appconfig.get("pattern_scale")
+        use_elem = self.appconfig.get("display", "element_pattern")
+        scale = self.appconfig.get("display", "pattern_scale")
         bp = np.sqrt(self._on_sphere(beams.power))
         if use_elem:
             bp *= self.element_pattern
@@ -213,13 +220,15 @@ class EspargosDemoRadiationPattern3D(MatchedBeamformingMixin, CSIBacklogMixin, C
         mx = np.max(bp)
         bp_n = bp / mx if mx > 0 else bp
 
-        if self.appconfig.get("color_mode") == "delay":
+        if self.appconfig.get("display", "colors") == "delay":
             # Sum adjacent-tone correlations from each feed or H/V component.
             # Separate feeds can have independent phases.
             fields = beams.fields
-            wdp = self._on_sphere(np.einsum("fuvk,fuvk->uv", fields[..., 1:], fields[..., :-1].conj()))
+            slopes = self._on_sphere(np.einsum("fuvk,fuvk->uv", fields[..., 1:], fields[..., :-1].conj()))
+            # A delay of one sample rotates adjacent subcarriers by -2π / subcarrier count
+            delays = -np.angle(slopes * np.sum(slopes).conj()) * fields.shape[-1] / (2 * np.pi)
             hsv = np.zeros((*bp.shape, 3))
-            hsv[..., 0] = (np.clip((np.angle(wdp) - np.angle(np.sum(wdp))) / self.appconfig.get("max_delay"), 0, 1) + 1 / 3) % 1
+            hsv[..., 0] = (np.clip(delays / self.appconfig.get("display", "max_delay"), 0, 1) + 1 / 3) % 1
             hsv[..., 1], hsv[..., 2] = 0.8, bp_n
             colors = matplotlib.colors.hsv_to_rgb(hsv)
         else:
@@ -234,6 +243,14 @@ class EspargosDemoRadiationPattern3D(MatchedBeamformingMixin, CSIBacklogMixin, C
         colors[lo, 0], colors[lo, 1] = v[lo] * 2, 1.0
         colors[~lo, 0], colors[~lo, 1] = 1.0, 1 - (v[~lo] - 0.5) * 2
         return colors
+
+    @PyQt6.QtCore.pyqtProperty(bool, notify=configChanged)
+    def showArray(self):
+        return self.appconfig.get("display", "show_array")
+
+    @PyQt6.QtCore.pyqtProperty(bool, notify=configChanged)
+    def showAxes(self):
+        return self.appconfig.get("display", "show_axes")
 
     @PyQt6.QtCore.pyqtProperty(list, constant=True)
     def boardPlacements(self):

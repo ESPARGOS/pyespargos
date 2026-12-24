@@ -8,11 +8,12 @@ import time
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from demo_settings import config_manager
+
 try:
     from PyQt6 import QtWidgets
     from demos.ble.common.advertisers import Advertisers
     from demos.ble.camera.main import BLECamera, BLEOverlay
-    from demos.common.config_manager import ConfigManager
 except ImportError:
     QtWidgets = None
 
@@ -66,8 +67,9 @@ class CameraModels(unittest.TestCase):
     def test_auto_exposure_and_age_opacity_are_separate(self):
         import numpy as np
 
-        config = ConfigManager({"beamformer": {"resolution_azimuth": 16, "resolution_elevation": 8}, "visualization": {}, "camera": {}})
+        config = config_manager(BLECamera)
         overlay = BLEOverlay(config)
+        overlay.resolution = (16, 8)
         power = np.full((16, 8), 0.8)
         overlay.publish_spatial_spectrum(power)
         image, _ = overlay._images.requestImage("spatial", None)
@@ -94,6 +96,7 @@ class CameraModels(unittest.TestCase):
             advertisers=SimpleNamespace(selected={"public:a"}, refresh=Mock()),
             _last_list_update=now,
             appconfig=SimpleNamespace(get=lambda *args: 1.0),
+            MAX_AGE=BLECamera.MAX_AGE,
             overlay=overlay,
             _spectra={("public:a", 0): (now, np.full((16, 8), 2.0), [], False)},
             _polarizations={},
@@ -146,7 +149,7 @@ class CameraModels(unittest.TestCase):
         import numpy as np
 
         now = time.monotonic()
-        config = SimpleNamespace(get=lambda section, key: 0.25 if section == "beamformer" else 1.0)
+        config = SimpleNamespace(get=lambda section, key: 0.25 if section == "packets" else "MUSIC")
         overlay = SimpleNamespace(set_polarization_available=Mock(), resolutionAzimuth=16, resolutionElevation=8, polarizationVisible=True, publish_markers=Mock(), publish_spatial_intensity=Mock(), publish_polarization=Mock())
         state = SimpleNamespace(
             controller=SimpleNamespace(busy=False),
@@ -154,6 +157,7 @@ class CameraModels(unittest.TestCase):
             _measurement_after=now - 1,
             _last_list_update=now,
             appconfig=config,
+            MAX_AGE=BLECamera.MAX_AGE,
             overlay=overlay,
             _spectra={},
             _polarizations={},
@@ -190,6 +194,7 @@ class CameraModels(unittest.TestCase):
         state = SimpleNamespace(
             _last_list_update=now,
             appconfig=SimpleNamespace(get=lambda *args: 60),
+            MAX_AGE=60,
             advertisers=SimpleNamespace(selected={"source"}),
             overlay=overlay,
             controller=SimpleNamespace(busy=False),
@@ -225,19 +230,19 @@ def test_instantaneous_csi_rejects_reference_only_and_expires_curves():
     quality = np.zeros(h.shape)
     quality[0, 0, 0] = 1
     response = BLEChannelResponse(np.array([-1e5, 0, 1e5]), h, quality, np.ones(h.shape[:-1]))
-    app = SimpleNamespace(controller=SimpleNamespace(receiver=Mock()), appconfig=ConfigManager(demo.DEFAULT_CONFIG), _valid_bins=demo._valid_bins, boardCount=2, _plot_references={}, _after=0, _received_at=time.monotonic())
+    app = SimpleNamespace(controller=SimpleNamespace(receiver=Mock()), appconfig=config_manager(demo), _valid_bins=demo._valid_bins, boardCount=2, _plot_references={}, _after=0, _received_at=time.monotonic())
     app.packet_iq = lambda cluster: demo.packet_iq(app, cluster)
     app.controller.receiver.apply_calibration.return_value.channel_response.return_value = response
     cluster = SimpleNamespace(rf_switch_state=np.full((1, 2, 4), 2))
     assert demo.process_cluster(app, cluster, 0) is None
-    app.appconfig.set({"min_antennas": 3})
+    app.appconfig.set({"packets": {"min_antennas": 3}})
     quality[0, 1, 1] = 1
     quality[0, 0, 2, 0] = 1
     assert demo.process_cluster(app, cluster, 0) is None
     quality[0, 0, 2, 1] = 1
     assert demo.process_cluster(app, cluster, 0) is not None
     quality[0, 0, 2] = 0
-    app.appconfig.set({"min_antennas": 2})
+    app.appconfig.set({"packets": {"min_antennas": 2}})
     from collections import deque
 
     app._history = deque()
@@ -267,7 +272,7 @@ def test_instantaneous_csi_rejects_reference_only_and_expires_curves():
     assert power[13].at(0).y() == pytest.approx(0)
     assert power[5].at(0).y() == pytest.approx(10 * np.log10(5))
     app._history.pop()
-    app.appconfig.set({"backlog": {"size": 1}})
+    app.appconfig.set({"packets": {"backlog_size": 1}})
     demo.updateCurves(app, power, phase, axis)
     assert phase[5].at(0).y() == pytest.approx(np.pi / 2)
     app._history[0] = (now - 2, app._history[0][1])
@@ -287,7 +292,7 @@ def test_ble_chart_reference_survives_alignment_changes_and_temporary_loss():
     module = import_module("demos.ble.instantaneous-csi.main")
     demo = module.BLEChannelApplication
     receiver = Mock()
-    app = SimpleNamespace(controller=SimpleNamespace(receiver=receiver), appconfig=ConfigManager(demo.DEFAULT_CONFIG), _valid_bins=demo._valid_bins, boardCount=1, _plot_references={}, _after=0)
+    app = SimpleNamespace(controller=SimpleNamespace(receiver=receiver), appconfig=config_manager(demo), _valid_bins=demo._valid_bins, boardCount=1, _plot_references={}, _after=0)
     app.packet_iq = lambda cluster: demo.packet_iq(app, cluster)
     field = np.array([1, 2j, -0.5, 0.3j, 0.2, -0.1, 0.8j, 0.5])[:, None] * np.ones((8, 3))
 

@@ -7,7 +7,6 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 import numpy as np
-from PyQt6 import QtCore
 from espargos.wifi.iq import gain_normalized_csi
 from demos.wifi.camera.backend import CSICamera, run_camera
 from demos.wifi_iq.common.application import ESPARGOSWiFiIQApplication
@@ -25,8 +24,7 @@ class WiFiIQCamera(CSICamera, ESPARGOSWiFiIQApplication):
 
     def _polarization_channels(self):
         settings = self.controls.settings
-        secondary = settings.get("secondary_channel", 0)
-        return settings["channel"], 2 if secondary == -1 else secondary
+        return settings["channel"], settings.get("secondary_channel", 0)
 
     def normalize_channel(self, csi, levels):
         return gain_normalized_csi(csi, levels[0])
@@ -38,14 +36,6 @@ class WiFiIQCamera(CSICamera, ESPARGOSWiFiIQApplication):
             power /= np.maximum(count, 1)
         power[count == 0] = np.nan
         return 10 * np.log10(np.maximum(power, 1e-20))
-
-    @QtCore.pyqtSlot(str)
-    def setMacFilter(self, mac):
-        self.controls.setMacFilter(mac)
-
-    @QtCore.pyqtSlot()
-    def clearMacFilter(self):
-        self.controls.setMacFilter("")
 
 
 if __name__ == "__main__":

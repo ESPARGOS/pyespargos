@@ -23,108 +23,13 @@ Common.ESPARGOSApplication {
 
 	appDrawerComponent: Component {
 		Common.AppDrawer {
-			id: appDrawer
-			title: "Radar CSI Settings"
-			endpoint: appconfig
-
-			Label { Layout.columnSpan: 2; text: "Radar Schedule"; color: "#9fb3c8" }
-
-			Label { text: "Period [ms]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			RowLayout {
-				spacing: 10
-				Slider {
-					id: periodSlider
-					property string configKey: "period_ms"
-					property string configProp: "value"
-					property var encode: function(v) { return Math.round(v * 10) / 10 }
-					property var decode: function(v) { return Math.max(7, Math.min(100, Number(v === undefined || v === null || v === "" ? 12 : v))) }
-					Component.onCompleted: appDrawer.configManager.register(this)
-					onValueChanged: appDrawer.configManager.onControlChanged(this)
-					from: 7
-					to: 100
-					value: 16
-					stepSize: 1
-					implicitWidth: 145
-					function isUserActive() { return pressed }
-				}
-				Common.SliderReadout { slider: periodSlider; title: "Period"; unit: "ms"; widthSample: "200.0" }
-			}
-
-			Label { text: "Start [ms]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			RowLayout {
-				spacing: 10
-				Slider {
-					id: startSlider
-					property string configKey: "start_ms"
-					property string configProp: "value"
-					property var encode: function(v) { return Math.round(v * 10) / 10 }
-					property var decode: function(v) { return Math.max(0, Math.min(200, Number(v === undefined || v === null || v === "" ? 10 : v))) }
-					Component.onCompleted: appDrawer.configManager.register(this)
-					onValueChanged: appDrawer.configManager.onControlChanged(this)
-					from: 0
-					to: 200
-					value: 10
-					stepSize: 0.1
-					implicitWidth: 145
-					function isUserActive() { return pressed }
-				}
-				Common.SliderReadout { slider: startSlider; title: "Start"; unit: "ms"; text: startSlider.value.toFixed(1); widthSample: "200.0" }
-			}
-
-			Label { text: "Slot [ms]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			RowLayout {
-				spacing: 10
-				Slider {
-					id: slotSlider
-					property string configKey: "slot_ms"
-					property string configProp: "value"
-					property var encode: function(v) { return Math.round(v * 10) / 10 }
-					property var decode: function(v) { return Math.max(0.1, Math.min(100, Number(v === undefined || v === null || v === "" ? 10 : v))) }
-					Component.onCompleted: appDrawer.configManager.register(this)
-					onValueChanged: appDrawer.configManager.onControlChanged(this)
-					from: 0.1
-					to: 100
-					value: 10
-					stepSize: 0.1
-					implicitWidth: 145
-					function isUserActive() { return pressed }
-				}
-				Common.SliderReadout { slider: slotSlider; title: "Slot"; unit: "ms"; text: slotSlider.value.toFixed(1); widthSample: "200.0" }
-			}
-
-			Label { text: "TX Offset Adjust [ns]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			RowLayout {
-				spacing: 10
-				Slider {
-					id: txOffsetSlider
-					property string configKey: "tx_timestamp_offset_ns"
-					property string configProp: "value"
-					property var encode: function(v) { return Math.round(v) }
-					property var decode: function(v) { return Math.max(-5000, Math.min(5000, parseInt(v === undefined || v === null || v === "" ? 0 : v))) }
-					Component.onCompleted: appDrawer.configManager.register(this)
-					onValueChanged: appDrawer.configManager.onControlChanged(this)
-					from: -20
-					to: 20
-					value: 0
-					stepSize: 0.1
-					implicitWidth: 145
-					function isUserActive() { return pressed }
-				}
-				Common.SliderReadout { slider: txOffsetSlider; title: "TX offset adjust"; unit: "ns"; decimals: 0; widthSample: "200.0" }
-			}
-
-			Label { text: "Enable Radar"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			settings.live: false
 			Switch {
-				id: enableRadarSwitch
+				Layout.columnSpan: 2
+				text: "Transmit"
 				checked: true
-				onToggled: {
-					if (checked)
-						backend.applyRadarSchedule()
-					else
-						backend.disableRadarSchedule()
-				}
+				onToggled: checked ? backend.applyRadarSchedule() : backend.disableRadarSchedule()
 			}
-
 		}
 	}
 

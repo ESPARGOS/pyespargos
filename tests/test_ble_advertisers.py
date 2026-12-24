@@ -22,27 +22,27 @@ class Application:
     _observe = ESPARGOSBluetoothApplication._observe
     _select_most_active = ESPARGOSBluetoothApplication._select_most_active
 
-    def __init__(self, advertiser):
+    def __init__(self, *advertisers):
         self.app = QApplication.instance() or QApplication([])
         self._closing = False
-        self._initial_advertiser = advertiser
-        self.advertisers = Advertisers()
+        self._selects_most_active = not advertisers
+        self.advertisers = Advertisers(selected=advertisers, several=False)
 
     def hear(self, *addresses):
         for index, address in enumerate(addresses):
             self._observe(dict(identity="public:" + address, address=address, addressType="public", name="", clock=0, time=index * 100000))
 
 
-@pytest.mark.parametrize("advertiser, expected", [("", {"public:" + BUSY}), (RARE, {"public:" + RARE}), (None, set())])
-def test_the_most_active_advertiser_is_selected_unless_told_otherwise(advertiser, expected):
-    application = Application(advertiser)
+@pytest.mark.parametrize("chosen, expected", [([], {"public:" + BUSY}), ([RARE], {"public:" + RARE})])
+def test_the_most_active_advertiser_is_selected_unless_told_otherwise(chosen, expected):
+    application = Application(*chosen)
     application.hear(RARE, BUSY, BUSY, BUSY)
     QTest.qWait(80)
     assert application.advertisers.selected == expected
 
 
 def test_a_choice_by_hand_stays():
-    application = Application("")
+    application = Application()
     application.hear(RARE, BUSY, BUSY)
     application.advertisers.selectOnly("public:" + RARE)
     QTest.qWait(80)

@@ -10,38 +10,9 @@ Common.ESPARGOSApplication {
     title: "ESPARGOS BLE Camera"
     minimumWidth: 800
     minimumHeight: 500
-    receiverDrawerComponent: Component {
-        BLE.BLERxDrawer {
-            receiverConfig: bleController.receiverConfig
-            busy: bleController.busy || backend.initializing
-            calibrating: bleController.calibrating
-            needsCalibration: bleController.needsCalibration
-            calibrationSupported: bleController.calibrationSupported
-            statusMessage: bleController.status
-            onConfigurationRequested: settings => bleController.configureReceiver(settings)
-            onCalibrationRequested: bleController.calibrate()
-        }
-    }
+    receiverDrawerComponent: Component { BLE.BLERxDrawer {} }
 
-    appDrawerComponent: Component {
-        Common.AppDrawer {
-            id: drawer
-            title: "App Settings"
-            endpoint: appconfig
-            implicitWidth: 360
-            objectName: "bleAppDrawer"
-            Common.BacklogWindowSettings {
-                configManager: drawer.configManager
-                sizeKey: "beamformer.backlog_size"
-                ageKey: "beamformer.backlog_age"
-                minimumPackets: 2
-            }
-            Common.BeamformingSettings {
-                configManager: drawer.configManager
-            }
-            Camera.CameraSettings { configManager: drawer.configManager }
-        }
-    }
+    appDrawerComponent: Component { Camera.CameraDrawer { objectName: "bleAppDrawer" } }
 
     Camera.CameraOverlay {
         anchors.fill: parent

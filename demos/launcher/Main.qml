@@ -118,7 +118,9 @@ ApplicationWindow {
                                 obstacle: window.launcher.obstacles[modelData.id]
                                 arrayOnline: window.launcher.online
                                 onActiveFocusChanged: if (activeFocus) list.reveal(this)
+                                customized: window.launcher.customized.includes(modelData.id)
                                 onLaunched: window.start(modelData)
+                                onConfigured: settingsDialog.show(modelData)
                                 onExplained: { hintDialog.demo = modelData; hintDialog.open() }
                             }
                         }
@@ -190,6 +192,15 @@ ApplicationWindow {
         }
     }
 
+    SettingsDialog {
+        id: settingsDialog
+        objectName: "settingsDialog"
+        launcher: window.launcher
+        onStartRequested: demo => window.start(demo)
+        // The start can still be waiting for an answer
+        onClosed: if (!busyDialog.visible) launcher.forgetVisitor()
+    }
+
     FindDialog { id: findDialog; objectName: "findDialog"; launcher: window.launcher }
 
     LauncherDialog {
@@ -230,6 +241,7 @@ ApplicationWindow {
         property var demo: ({})
         property string usedBy
         title: "The array is in use"
+        onClosed: window.launcher.forgetVisitor()
         width: Math.min(parent.width - 60, 520)
         contentItem: Text {
             text: "At the moment, " + busyDialog.usedBy + " receives its data. Starting " + (busyDialog.demo.name ?? "") + " would interrupt that."
@@ -243,7 +255,7 @@ ApplicationWindow {
                 anchors { right: parent.right; rightMargin: 24; top: parent.top }
                 spacing: 8
                 LauncherButton { text: "Cancel"; flat: true; onClicked: busyDialog.close() }
-                LauncherButton { text: "Start anyway"; highlighted: true; onClicked: { busyDialog.close(); window.launcher.launch(busyDialog.demo.id) } }
+                LauncherButton { text: "Start anyway"; highlighted: true; onClicked: { window.launcher.launch(busyDialog.demo.id); busyDialog.close() } }
             }
         }
     }

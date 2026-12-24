@@ -304,7 +304,7 @@ Common.ESPARGOSApplication {
 
                     Label {
                         text: "For this demo, choose RF switch state \"Random\""
-                        opacity: window.rfSwitchMode === 4 ? 0 : 1
+                        opacity: window.receiverFeed === "random" ? 0 : 1
                         color: textColor
                         horizontalAlignment: Text.AlignHCenter
                         Layout.alignment: Qt.AlignHCenter
@@ -363,66 +363,6 @@ Common.ESPARGOSApplication {
                 }
 
                 target: backend
-            }
-
-        }
-
-    }
-
-    appDrawerComponent: Component {
-        Common.AppDrawer {
-            id: appDrawer
-
-            title: "Settings"
-            endpoint: appconfig
-
-            Label {
-                text: "Show Mean"
-                color: "#ffffff"
-                horizontalAlignment: Text.AlignRight
-                Layout.alignment: Qt.AlignRight
-                Layout.fillWidth: true
-            }
-
-            Switch {
-                id: showMeanSwitch
-
-                property string configKey: "show_mean"
-                property string configProp: "checked"
-
-                Component.onCompleted: appDrawer.configManager.register(this)
-                onCheckedChanged: appDrawer.configManager.onControlChanged(this)
-                implicitWidth: 80
-                checked: false
-            }
-
-            WiFi.CSIAppSettings {
-                id: genericAppSettings
-
-                insertBefore: genericAppSettingsAnchor
-            }
-
-            Item {
-                id: genericAppSettingsAnchor
-
-                Layout.columnSpan: 2
-                width: 0
-                height: 0
-                visible: false
-            }
-
-            WiFi.CSIBacklogSettings {
-                configManager: appDrawer.configManager
-            }
-
-            // Spacer
-            Rectangle {
-                id: endSpacer
-
-                Layout.columnSpan: 2
-                width: 1
-                height: 30
-                color: "transparent"
             }
 
         }

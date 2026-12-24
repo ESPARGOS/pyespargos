@@ -12,6 +12,10 @@ from espargos.beamforming import BeamformingHistory, SpatialMeasurement, Measure
 from demos.iq.camera.processing import SPATIAL_BANDWIDTH_HZ, NoiseFloor, covariance_bands, locate, flash_image, spatial_noise_power, detection_grid
 from demos.iq.common.iq_waterfall import power_db_row
 
+RESOLUTION = (128, 64)  # directions to calculate
+MIN_PURITY = 0.3  # part of the received power that has to come from the estimated directions
+SOURCE_DYNAMIC_RANGE_DB = 12.0  # between the strongest and the weakest direction in a frequency band
+
 
 def _squared_snapshot_power(spectra, power, bands, covariances):
     """Sum squared snapshot powers, accounting for correlation across FFT bins."""
@@ -67,17 +71,15 @@ def _subbands(tiles, covariances):
         start = end
 
 
-def render_bands(tiles, covariances, segments, shape, frequencies, min_bins, beamformer, visualization, squared_powers, cells=None):
+def render_bands(tiles, covariances, segments, shape, frequencies, beamformer, display, squared_powers, cells=None):
     """Estimate directions per band after integrating the entire capture backlog."""
     if not tiles:
         return None, None
-    method = beamformer["type"]
-    multiple = method in ("MUSIC", "Root-MUSIC") and beamformer.get("resolve_multiple_arrivals", True)
-    mode = visualization["display_mode"]
-    render_roots = method == "Root-MUSIC" and mode == "flashes"
-    resolution = beamformer["resolution_azimuth"], beamformer["resolution_elevation"]
-    min_purity = beamformer["min_purity"]
-    options = dict(cells=cells, min_purity=min_purity, dynamic_range_db=beamformer.get("source_dynamic_range_db", 12.0), marker_width_deg=visualization["flash_width_deg"] if render_roots else None)
+    method = beamformer["method"]
+    multiple = method in ("MUSIC", "Root-MUSIC") and beamformer["resolve_multiple_arrivals"]
+    style = display["style"]
+    render_roots = method == "Root-MUSIC" and style == "flashes"
+    options = dict(cells=cells, min_purity=MIN_PURITY, dynamic_range_db=SOURCE_DYNAMIC_RANGE_DB, marker_width_deg=display["marker_width"] if render_roots else None)
 
     def summed(matrices, start, end):
         return matrices[start] if end == start + 1 else matrices[start:end].sum(axis=0)
@@ -86,8 +88,7 @@ def render_bands(tiles, covariances, segments, shape, frequencies, min_bins, bea
     matrices = np.stack([summed(covariances, start, end) for start, end, _ in windows])
     totals = matrices.trace(axis1=-2, axis2=-1).real
     possible = totals > 0
-    if min_purity > 0:
-        possible &= plane_wave_power_bound(matrices, *shape, cells=cells) >= min_purity * totals
+    possible &= plane_wave_power_bound(matrices, *shape, cells=cells) >= MIN_PURITY * totals
     groups = []
     for (start, end, share), covariance, total, direct in zip(windows, matrices, totals, possible):
         first, stop = tiles[start][0], tiles[end - 1][1]
@@ -97,8 +98,8 @@ def render_bands(tiles, covariances, segments, shape, frequencies, min_bins, bea
         frequency = (frequencies[first] + frequencies[stop - 1]) / 2
         spectrum, purity = None, 0.0
         if direct:
-            spectrum, purity = locate(covariance, shape, resolution, frequency, method, snapshots=snapshots, source_count=None if multiple else 1, **options)
-        if purity <= 0 or purity < min_purity:
+            spectrum, purity = locate(covariance, shape, RESOLUTION, frequency, method, snapshots=snapshots, source_count=None if multiple else 1, **options)
+        if purity < MIN_PURITY:
             # A few much louder samples carry less independent evidence.
             # Neighboring frequency bins of the Hann window also share noise.
             fourth = summed(squared_powers, start, end)
@@ -108,8 +109,8 @@ def render_bands(tiles, covariances, segments, shape, frequencies, min_bins, bea
             if resolved is None:
                 continue
             signal, rank = resolved
-            spectrum, purity = locate(signal, shape, resolution, frequency, method, snapshots=snapshots, source_count=rank if multiple else 1, **options)
-            if purity <= 0 or purity < min_purity:
+            spectrum, purity = locate(signal, shape, RESOLUTION, frequency, method, snapshots=snapshots, source_count=rank if multiple else 1, **options)
+            if purity < MIN_PURITY:
                 continue
         if not np.any(spectrum):
             continue
@@ -124,8 +125,6 @@ def render_bands(tiles, covariances, segments, shape, frequencies, min_bins, bea
 
     image = strongest = None
     for group in groups:
-        if group[-1][1] - group[0][0] < min_bins:
-            continue
         for _, _, contribution, stats in group:
             if image is None:
                 image = contribution.astype(np.float32)
@@ -133,8 +132,8 @@ def render_bands(tiles, covariances, segments, shape, frequencies, min_bins, bea
                 image += contribution
             if strongest is None or stats[0] > strongest[0]:
                 strongest = stats
-    if image is not None and mode in ("azimuth", "flashes") and not render_roots:
-        image = flash_image(image, visualization["flash_width_deg"], azimuth_only=mode == "azimuth", array_rows=shape[0])
+    if image is not None and style != "spectrum" and not render_roots:
+        image = flash_image(image, display["marker_width"], azimuth_only=style == "azimuth", array_rows=shape[0])
     return image, strongest
 
 
@@ -146,14 +145,14 @@ class CaptureProcessor:
         self.axes = None
         self.backlog_key = None
 
-    def process(self, spectra, shape, center, sample_rate, noise_key, beamformer, visualization, now, backlog_key=None, event_id=None, event_count=1, cells=None, part_id=None, render=True):
+    def process(self, spectra, shape, center, sample_rate, noise_key, beamformer, display, now, backlog_key=None, event_id=None, event_count=1, cells=None, part_id=None, render=True):
         started = time.perf_counter()
         bins = spectra.shape[-1]
         frequencies = center + np.fft.fftshift(np.fft.fftfreq(bins, d=1 / sample_rate))
         # Only the automatic hardware signal trigger needs a noise-floor estimate.
         signal_trigger = noise_key[0] == "signal"
         power = np.mean(np.abs(spectra) ** 2, axis=0)
-        rows = power_db_row(10 * np.log10(np.maximum(power, 1e-12)), CHUNK_SAMPLES) if visualization["waterfall"] else None
+        rows = power_db_row(10 * np.log10(np.maximum(power, 1e-12)), CHUNK_SAMPLES) if display["waterfall"] else None
         bins_per_band = max(1, round(SPATIAL_BANDWIDTH_HZ * bins / (2 * sample_rate)))
         if noise_key != self.noise_key:
             self.noise = NoiseFloor(spectra.shape[0]) if signal_trigger else None
@@ -167,7 +166,7 @@ class CaptureProcessor:
         if beamformer["reject_dc"]:
             allowed[bins // 2 - 2 : bins // 2 + 3] = False
         if beamformer["band_limit"]:
-            allowed &= (frequencies >= beamformer["band_low_mhz"] * 1e6) & (frequencies <= beamformer["band_high_mhz"] * 1e6)
+            allowed &= (frequencies >= beamformer["band_low_hz"]) & (frequencies <= beamformer["band_high_hz"])
         bands, covariances = covariance_bands(spectra, allowed, bins_per_band)
         squared_powers = _squared_snapshot_power(spectra, power, bands, covariances)
         segments = spectra.shape[1]
@@ -192,8 +191,7 @@ class CaptureProcessor:
             covariances = estimate.covariance_sums
             segments = int(estimate.sample_counts[0, 0, 0]) // widths[0]
             squared_powers = estimate.squared_power_sum
-        min_bins = beamformer["min_bandwidth_mhz"] * 1e6 * bins / sample_rate
-        image, strongest = render_bands(bands, covariances, segments, shape, frequencies, min_bins, beamformer, visualization, squared_powers, cells)
+        image, strongest = render_bands(bands, covariances, segments, shape, frequencies, beamformer, display, squared_powers, cells)
         return self._result(rows, image, strongest, frequencies, started)
 
     def _result(self, rows, image, strongest, frequencies, started):

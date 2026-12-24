@@ -5,11 +5,9 @@ import PyQt6.QtCore
 import espargos.wifi.processing
 
 import numpy as np
-import copy
 
-from demos.common.config_manager import ConfigManager, deep_update
-from demos.wifi.common.csi_backlog_settings import CSIBacklogSettings
-from demos.wifi.common.wifi_transceiver_drawer import WiFiTransceiverDrawer
+from demos.common.settings import EXPERT, Choice, Group, Number, Switch
+from demos.wifi.common.wifi_transceiver_drawer import RECEIVER_SETTINGS, WiFiTransceiverDrawer
 from demos.common.application import ESPARGOSApplication
 from espargos.wifi.native import control as wifi_control
 
@@ -17,20 +15,11 @@ from espargos.wifi.native import control as wifi_control
 class CSIApplication(ESPARGOSApplication):
     """Shared configuration and format selection for applications that consume CSI."""
 
-    CSI_DEFAULT_CONFIG = {
-        # CSI-specific application settings, handled by CSIAppSettings
-        "preamble_format": "auto",
-    }
-
     preambleFormatChanged = PyQt6.QtCore.pyqtSignal()
-
-    def _extend_default_config(self, config):
-        super()._extend_default_config(config)
-        deep_update(config, copy.deepcopy({"csi": self.CSI_DEFAULT_CONFIG}))
 
     def _read_channel_fields(self, additional_keys, allow_incomplete):
         key = self._resolve_backlog_preamble_format(allow_incomplete=allow_incomplete)
-        if key == "ht40" and self.pooldrawer.configManager().get("secondary_channel") == 0:
+        if key == "ht40" and self.receiverconfig.get("secondary_channel") == 0:
             self.backlog.clear()
             return None
         return key, list(self.backlog.get_multiple([key, *additional_keys]))
@@ -43,25 +32,12 @@ class CSIApplication(ESPARGOSApplication):
         """Check if this class uses the SingleCSIFormatMixin."""
         return isinstance(self, SingleCSIFormatMixin)
 
-    def _init_config_managers(self):
-        super()._init_config_managers()
-        self.csiconfig = ConfigManager(self.get_initial_config("csi"), parent=self)
-        self.csiconfig.updateAppState.connect(self._on_csi_config_updated)
-
-    def _on_csi_config_updated(self, newcfg):
-        """
-        Handler for CSI configuration changes.
-        Override in subclasses to handle specific config changes, then call super()._on_csi_config_updated(newcfg).
-        """
-        if "preamble_format" in newcfg:
+    def _on_update_app_state(self, newcfg):
+        if "format" in newcfg.get("packets", {}):
             if self._uses_single_csi_format():
                 self._ensure_backlog_fields_for_preamble_format()
             self.preambleFormatChanged.emit()
-        self.csiconfig.updateAppStateHandled.emit()
-
-    def _setup_qml_context(self, context):
-        super()._setup_qml_context(context)
-        context.setContextProperty("csiconfig", self.csiconfig)
+        super()._on_update_app_state(newcfg)
 
 
 class ESPARGOSWiFiApplication(CSIApplication):
@@ -72,9 +48,7 @@ class ESPARGOSWiFiApplication(CSIApplication):
     # Formats are ordered by priority: the first format wins if sample counts tie.
     CSI_FORMATS = ("ht40", "ht20", "he20", "lltf")
 
-    def _extend_default_config(self, config):
-        super()._extend_default_config(config)
-        deep_update(config, copy.deepcopy({"pool": WiFiTransceiverDrawer.DEFAULT_CONFIG}))
+    SETTINGS = {"receiver": RECEIVER_SETTINGS}
 
     def _create_receiver(self, owner: espargos.Pool) -> espargos.WiFiTransceiver:
         # A previous IQ demo may have left sensors outside WiFi mode.
@@ -88,13 +62,11 @@ class ESPARGOSWiFiApplication(CSIApplication):
                 if channels["override_active"] and len(set(zip(channels["channel-primary"], channels["channel-secondary"]))) > 1:
                     wifi_control.set_channel_overrides(board, {"override_active": False})
         pool = owner.wifi
-        pool.gain_phase_compensation = bool(self.get_initial_config("pool", "gain_phase_compensation", default=True))
+        pool.gain_phase_compensation = self.get_initial_config("receiver", "gain_phase_compensation")
         return pool
 
     def _create_pool_drawer(self):
-        explicit = self.get_explicit_initial_config("pool", default={})
-        pool_cfg = {key: value for key, value in explicit.items() if key in WiFiTransceiverDrawer.DEFAULT_CONFIG}
-        pooldrawer = WiFiTransceiverDrawer(self.pool, pool_cfg or None, parent=self)
+        pooldrawer = WiFiTransceiverDrawer(self.pool, self.receiverconfig, self.chosen_receiver_settings(), self.schema.receiver_settings, parent=self)
         pooldrawer.calibrationStarted.connect(self._on_pool_calibration_started)
         pooldrawer.calibrationFinished.connect(self._on_pool_calibration_finished)
         return pooldrawer
@@ -109,7 +81,7 @@ class ESPARGOSWiFiApplication(CSIApplication):
         except espargos.CalibrationError as exc:
             error_message = str(exc)
             self.logger.error(error_message)
-            self.pooldrawer.configManager().emitShowError("Initialization failed", error_message)
+            self.receiverconfig.emitShowError("Initialization failed", error_message)
             return False
 
         return complete
@@ -147,47 +119,116 @@ class CSIBacklogMixin:
 
     backlog_delivery = "updates"
 
-    def _extend_default_config(self, config):
-        super()._extend_default_config(config)
-        config["backlog"] = {
-            "size": 20,
-            "fields": {name: name in ("lltf", "dsss") for name in self.CSI_FORMATS},
-            "filters": {"exclude_11b": "dsss" not in self.CSI_FORMATS},
-        }
+    # Values to store with every packet, besides the channel estimates
+    additional_backlog_fields = ()
 
-    def _init_config_managers(self):
-        super()._init_config_managers()
-        self.backlog_settings = CSIBacklogSettings(self.get_initial_config("backlog"), parent=self)
+    SETTINGS = {
+        "packets": Group(
+            "Packets",
+            "Which packets the demo uses, and how many it combines",
+            backlog_size=Number(20, "Packets to combine", "More packets reduce noise, but react more slowly", range=(1, 128), step=1),
+            exclude_11b=Switch(True, "Ignore 802.11b packets", "These slow packets have no training field for channel estimation", level=EXPERT),
+        ),
+    }
 
-    def _setup_qml_context(self, context):
-        super()._setup_qml_context(context)
-        context.setContextProperty("backlogconfig", self.backlog_settings.configManager())
+    def _on_update_app_state(self, newcfg):
+        packets = newcfg.get("packets", {})
+        if hasattr(self, "backlog"):
+            if "backlog_size" in packets:
+                self.backlog.size = packets["backlog_size"]
+            if "exclude_11b" in packets:
+                self._exclude_11b(packets["exclude_11b"])
+        super()._on_update_app_state(newcfg)
+
+    def _exclude_11b(self, exclude):
+        if exclude:
+            self.backlog.add_filter(espargos.exclude_11b)
+        else:
+            self.backlog.remove_filter(espargos.exclude_11b)
+
+    def _stored_csi_formats(self):
+        """Channel estimates that the backlog keeps of every packet."""
+        return {"lltf", "dsss"}.intersection(self.CSI_FORMATS)
 
     def _finalize_pool_init(self, backlog_cb_predicate, calibrate):
         super()._finalize_pool_init(backlog_cb_predicate, calibrate)
-        config = self.get_initial_config("backlog")
-        available = espargos.CSIBacklog.fields_for(self.receiver)
-        defaults = espargos.CSIBacklog.default_fields_for(self.receiver)
+        fields = {*espargos.CSIBacklog.default_fields_for(self.receiver), *self.additional_backlog_fields}.difference(self.CSI_FORMATS) | self._stored_csi_formats()
         self.backlog = espargos.CSIBacklog(
             self.receiver.measurements,
             delivery=self.backlog_delivery,
-            fields={field for field in available if config["fields"].get(field, field in defaults)},
-            size=config["size"],
+            fields=fields.intersection(espargos.CSIBacklog.fields_for(self.receiver)),
+            size=self.appconfig.get("packets", "backlog_size"),
             accept_when=backlog_cb_predicate,
             apply_calibration=calibrate,
         )
-        self.backlog_settings.set_backlog(self.backlog)
+        if self.appconfig.get("packets", "exclude_11b"):
+            self._exclude_11b(True)
         self.pool.start_processing()
+
+
+class MinAntennasMixin:
+    """Use only the packets that enough antennas have received."""
+
+    minAntennasChanged = PyQt6.QtCore.pyqtSignal()
+
+    SETTINGS = {
+        "packets": Group(
+            "Packets",
+            "Which packets the demo uses",
+            min_antennas=Number(None, "Antennas required", "Ignore packets that fewer antennas have received", range=(1, 64), step=1, none="All antennas"),
+        ),
+    }
+
+    @PyQt6.QtCore.pyqtProperty(int, constant=True)
+    def sensorCount(self):
+        return int(np.prod(self.receiver.shape))
+
+    @PyQt6.QtCore.pyqtProperty(int, notify=minAntennasChanged)
+    def minAntennas(self):
+        chosen = self.appconfig.get("packets", "min_antennas")
+        return self.sensorCount if chosen is None else min(chosen, self.sensorCount)
+
+    def _received_by_enough(self, cluster):
+        return bool(np.sum(cluster.completion) >= self.minAntennas)
+
+    def _on_update_app_state(self, newcfg):
+        if "min_antennas" in newcfg.get("packets", {}):
+            self.minAntennasChanged.emit()
+        super()._on_update_app_state(newcfg)
+
+    def _finalize_pool_init(self, backlog_cb_predicate, calibrate):
+        self.change_setting("packets.min_antennas", range=(1, self.sensorCount))
+        super()._finalize_pool_init(backlog_cb_predicate, calibrate)
 
 
 class SingleCSIFormatMixin:
     """Read the configured CSI format or select one from the available measurements."""
 
+    SETTINGS = {
+        "packets": Group(
+            "Packets",
+            "Which packets the demo uses",
+            format=Choice(
+                "auto",
+                "Training field",
+                "The part of the packet that the channel is measured on. Automatic uses what most packets have",
+                options={"auto": "Automatic", "lltf": "L-LTF (all OFDM packets)", "ht20": "HT20 (802.11n)", "ht40": "HT40 (802.11n, 40 MHz)", "he20": "HE20 (802.11ax)"},
+            ),
+        ),
+    }
+
+    def _preamble_format(self):
+        return self.appconfig.get("packets", "format") or "auto"
+
+    def _stored_csi_formats(self):
+        selected = self._preamble_format()
+        return set(self.CSI_FORMATS) if selected == "auto" else {selected}
+
     def _ensure_backlog_fields_for_preamble_format(self):
         if not self._uses_backlog() or not hasattr(self, "backlog"):
             return
 
-        preamble_format = self.csiconfig.get("preamble_format")
+        preamble_format = self._preamble_format()
         fields = set(self.backlog.fields)
         if preamble_format == "auto":
             fields.update(self.CSI_FORMATS)
@@ -198,11 +239,11 @@ class SingleCSIFormatMixin:
             self.backlog.fields = fields
 
     def _configured_preamble_format(self, default: str = "lltf") -> str:
-        preamble_format = self.csiconfig.get("preamble_format")
+        preamble_format = self._preamble_format()
         return default if preamble_format == "auto" else preamble_format
 
     def _resolve_backlog_preamble_format(self, allow_incomplete: bool = False, default: str = "lltf") -> str:
-        preamble_format = self.csiconfig.get("preamble_format")
+        preamble_format = self._preamble_format()
         if preamble_format != "auto":
             return preamble_format
         if not hasattr(self, "backlog"):
@@ -297,14 +338,3 @@ class SingleCSIFormatMixin:
         if additional_keys:
             return tuple(results)
         return csi_backlog
-
-    def _process_args(self):
-        super()._process_args()
-        selected = self.initial_config["csi"]["preamble_format"]
-        if len(self.CSI_FORMATS) == 1:
-            selected = self.CSI_FORMATS[0]
-        if selected != "auto" and selected not in self.CSI_FORMATS:
-            raise ValueError(f"Unsupported CSI format {selected!r}")
-        self.initial_config["csi"]["preamble_format"] = selected
-        if self._uses_backlog():
-            self.initial_config["backlog"]["fields"].update({name: selected == "auto" or name == selected for name in self.CSI_FORMATS})

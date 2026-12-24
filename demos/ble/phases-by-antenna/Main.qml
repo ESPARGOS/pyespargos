@@ -10,33 +10,7 @@ Common.ESPARGOSApplication {
     minimumWidth: 800
     minimumHeight: 500
     color: "#11191e"
-    receiverDrawerComponent: Component {
-        BLE.BLERxDrawer {
-            receiverConfig: bleController.receiverConfig
-            busy: bleController.busy || backend.initializing
-            calibrating: bleController.calibrating
-            needsCalibration: bleController.needsCalibration
-            calibrationSupported: bleController.calibrationSupported
-            statusMessage: bleController.status
-            onConfigurationRequested: settings => bleController.configureReceiver(settings)
-            onCalibrationRequested: bleController.calibrate()
-        }
-    }
-    appDrawerComponent: Component {
-        Common.AppDrawer {
-            id: settings
-            title: "Settings"
-            endpoint: appconfig
-            Common.BacklogWindowSettings { configManager: settings.configManager }
-            Label { text: "Calibration" }
-            Switch {
-                property string configKey: "calibrated"
-                property string configProp: "checked"
-                Component.onCompleted: settings.configManager.register(this)
-                onCheckedChanged: settings.configManager.onControlChanged(this)
-            }
-        }
-    }
+    receiverDrawerComponent: Component { BLE.BLERxDrawer {} }
     Common.PhaseArrays {
         id: antennaArray
         anchors.fill: parent

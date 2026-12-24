@@ -9,9 +9,9 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PyQt6")
 from PyQt6.QtWidgets import QApplication
-from demos.wifi.common.csi_backlog_settings import CSIBacklogSettings
 from demos.wifi_iq.common.receiver import WiFiIQControls
-from espargos import CSIBacklog, Sensor, WiFiIQReceiver, WiFiTransceiver
+from demo_settings import config_manager
+from espargos import Sensor, WiFiIQReceiver, WiFiTransceiver
 
 
 def sensor_settings(**settings):
@@ -26,7 +26,7 @@ def test_failed_calibration_keeps_actual_settings_and_allows_retry():
     pool.calibrate.side_effect = [TimeoutError("No reference packets"), None]
     controls = WiFiIQControls(pool)
     try:
-        controls.start().result(timeout=2)
+        controls.start({}).result(timeout=2)
         pool.configure.assert_not_called()
         pool.configuration.assert_called_with(per_sensor=True)
         app.processEvents()
@@ -114,22 +114,24 @@ def test_mac_filter_uses_backlog_without_touching_radio():
 
 
 @pytest.mark.parametrize("receiver_type", [WiFiIQReceiver, WiFiTransceiver])
-def test_backlog_drawer_applies_only_fields_provided_by_receiver(receiver_type):
-    app = QApplication.instance() or QApplication([])
+def test_backlog_stores_only_fields_provided_by_receiver(receiver_type):
+    from demos.wifi.common.application import CSIBacklogMixin, ESPARGOSWiFiApplication, SingleCSIFormatMixin
+
+    class Demo(SingleCSIFormatMixin, CSIBacklogMixin, ESPARGOSWiFiApplication):
+        pass
+
     receiver = receiver_type(SimpleNamespace(boards=[]))
-    backlog = CSIBacklog(receiver.measurements, delivery="first", accept_when=lambda c: c.expected_sensors_present, fields={"lltf", "mac"})
-    formats = dict.fromkeys(("he20", "ht20", "ht40"), True)
-    settings = CSIBacklogSettings({"size": 20, "fields": formats, "filters": {}})
+    demo = Demo.__new__(Demo)
+    demo.receiver, demo.pool = receiver, Mock()
+    demo.appconfig = config_manager(Demo, packets={"backlog_size": 12})
     try:
-        settings.set_backlog(backlog)
-        settings.cfgman.updateAppState.emit({"fields": formats, "size": 12})
-        app.processEvents()
-        expected = set(formats) if receiver_type is WiFiTransceiver else set()
-        assert backlog.fields == {"lltf", "mac"} | expected
-        assert backlog.size == 12
-        assert settings.cfgman.get("fields") == {f: f in expected for f in formats}
+        demo._finalize_pool_init(lambda cluster: cluster.expected_sensors_present, True)
+        measured = {"he20", "ht20", "ht40"} if receiver_type is WiFiTransceiver else set()
+        assert demo.backlog.fields & set(Demo.CSI_FORMATS) == {"lltf"} | measured
+        assert demo.backlog.size == 12
+        demo.pool.start_processing.assert_called_once()
     finally:
-        backlog.close()
+        demo.backlog.close()
         receiver._close()
 
 
@@ -143,7 +145,6 @@ def test_camera_expires_last_packet_and_clears_power_display_only_once():
         backlog=SimpleNamespace(version=1),
         _has_image=True,
         _last_read=None,
-        csiconfig=Mock(),
         _polarization_channels=lambda: (5, 0),
         overlay=Mock(),
         power_unit="dBFS",
@@ -175,13 +176,12 @@ def test_camera_renders_known_wifi_iq_polarization_with_missing_feed(offset, one
     from espargos.wifi.processing import get_frequencies_lltf
     from espargos.polarization import antenna_response
     from demos.wifi_iq.camera.main import WiFiIQCamera
-    from demos.common.config_manager import ConfigManager
 
     pool = Pool.from_config({"boards": {"a": {"host": "test"}}, "apertures": {"panel": {"boards": {"a": {"top_left": [offset, offset]}}}}})
     rows, cols = pool.indexing_matrix.shape
     qt_app = QApplication.instance() or QApplication([])
-    cfg = ConfigManager(WiFiIQCamera.DEFAULT_CONFIG)
-    cfg.set({"beamformer": {"type": method, "polarization_mode": "show", "resolution_azimuth": 32, "resolution_elevation": 24}})
+    cfg = config_manager(WiFiIQCamera)
+    cfg.set({"beamformer": {"method": method, "resolution_azimuth": 32, "resolution_elevation": 24}, "display": {"polarization": True}})
     frequencies = get_frequencies_lltf(6)
     grid = steering_vectors_2d(rows, cols, 32, 24, frequency_hz=frequencies[26], pixel_centers=True)
     target = (18, 9)
@@ -206,7 +206,6 @@ def test_camera_renders_known_wifi_iq_polarization_with_missing_feed(offset, one
         backlog=SimpleNamespace(version=1),
         _has_image=False,
         _last_read=None,
-        csiconfig=Mock(),
         overlay=Mock(),
         level_fields=("rx_gain",),
         power_unit="dBFS",
@@ -281,15 +280,14 @@ def test_ht40_camera_uses_bonded_center_and_fft_size(secondary, center):
 def test_auto_ht40_uses_both_channels_and_keeps_metadata_aligned():
     import numpy as np
     from demos.wifi_iq.common.application import ESPARGOSWiFiIQApplication
-    from demos.wifi.common.application import SingleCSIFormatMixin
+    from demos.wifi.common.application import CSIBacklogMixin, SingleCSIFormatMixin
 
-    class Demo(SingleCSIFormatMixin, ESPARGOSWiFiIQApplication):
+    class Demo(SingleCSIFormatMixin, CSIBacklogMixin, ESPARGOSWiFiIQApplication):
         pass
 
     demo = Demo.__new__(Demo)
     demo.receiver = SimpleNamespace(shape=(1, 2, 4))
-    demo.csiconfig = Mock()
-    demo.csiconfig.get.return_value = "auto"
+    demo.appconfig = config_manager(Demo)
     demo.backlog = Mock(fields={"spatial_csi", "lltf", "dsss"})
     tones = np.r_[-58:-1, 2:59]
     channel = np.broadcast_to(tones, (1, 2, 4, 1, 114)).astype(np.complex64)

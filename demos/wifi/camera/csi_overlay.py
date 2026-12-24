@@ -42,7 +42,8 @@ class CSIOverlay(CameraOverlayModel):
 
     def publish_spatial_spectrum(self, power, frequency_space=None):
         power = np.asarray(power)
-        if self.appconfig.get("visualization", "overlay") == "Power":
+        display = self.appconfig.get("display")
+        if display["colors"] == "power":
             db_beamspace = 10 * np.log10(power + 1e-6)
             normalized = np.clip((db_beamspace - np.max(db_beamspace) + 15) / 15, 0, 1)
             colors = self._viridis(normalized)
@@ -50,19 +51,18 @@ class CSIOverlay(CameraOverlayModel):
             image = np.asarray(np.swapaxes(np.clip(np.concatenate((colors, alpha), axis=-1), 0, 1), 0, 1).ravel() * 255, dtype=np.uint8)
         else:
             visualized_power = power**3
-            if self.appconfig.get("visualization", "manual_exposure"):
+            if display["exposure"] is not None:
                 value_range = {
                     "MUSIC": 1e1,
                     "Root-MUSIC": 1e1,
                     "MVDR": 1e1,
                     "Bartlett": 1e6,
-                }[self.appconfig.get("beamformer", "type")]
-                exposure = self.appconfig.get("visualization", "exposure")
-                color_value = visualized_power / value_range * (10 ** (exposure / 0.1) + 1e-15)
+                }[self.appconfig.get("beamformer", "method")]
+                color_value = visualized_power / value_range * (10 ** (display["exposure"] / 0.1) + 1e-15)
             else:
                 color_value = visualized_power / (np.max(visualized_power) + 1e-15)
 
-            if self.appconfig.get("beamformer", "colorize_delay") and frequency_space is not None:
+            if display["colors"] == "delay" and frequency_space is not None:
                 if frequency_space.ndim == 3:
                     frequency_space = frequency_space[np.newaxis, ...]
                 weighted_delay_phase = np.sum(
@@ -75,7 +75,7 @@ class CSIOverlay(CameraOverlayModel):
                 hsv = np.zeros((frequency_space.shape[1], frequency_space.shape[2], 3))
                 hsv[:, :, 0] = (
                     np.clip(
-                        relative_delay / self.appconfig.get("beamformer", "max_delay"),
+                        relative_delay / display["max_delay"],
                         0,
                         1,
                     )
@@ -113,7 +113,7 @@ class CSIOverlay(CameraOverlayModel):
 
     @PyQt6.QtCore.pyqtSlot(dict)
     def _on_update_app_state(self, changes):
-        if "mac_list_enabled" in changes.get("receiver", {}):
+        if "senders" in changes.get("display", {}):
             self.macListEnabledChanged.emit()
 
     @PyQt6.QtCore.pyqtProperty(float, constant=False, notify=receiverPowerChanged)
@@ -130,7 +130,7 @@ class CSIOverlay(CameraOverlayModel):
 
     @PyQt6.QtCore.pyqtProperty(bool, constant=False, notify=macListEnabledChanged)
     def macListEnabled(self):
-        return self.appconfig.get("receiver", "mac_list_enabled")
+        return self.appconfig.get("display", "senders")
 
     @PyQt6.QtCore.pyqtProperty(list, constant=False, notify=macListChanged)
     def macList(self):

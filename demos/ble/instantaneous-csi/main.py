@@ -8,14 +8,17 @@ from PyQt6 import QtCore, QtCharts
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from demos.ble.common.application import ESPARGOSBluetoothApplication
+from demos.common.settings import EXPERT, Choice, Group, Switch
 from espargos.layout import Layout
 
 
 class BLEChannelApplication(ESPARGOSBluetoothApplication):
-    DEFAULT_CONFIG = {
-        **ESPARGOSBluetoothApplication.DEFAULT_CONFIG,
-        "correct_timing": True,
-        "nfft": 128,
+    SETTINGS = {
+        "display": Group(
+            "Display",
+            correct_timing=Switch(True, "Align the packets in time", "Remove the phase slope that the unknown start of each recording causes"),
+            nfft=Choice(128, "Frequency points", "More points have a finer grid, but average over fewer parts of the packet", options=[64, 128, 256], level=EXPERT),
+        ),
     }
     QML_FILE = Path(__file__).with_name("Main.qml")
 
@@ -28,19 +31,16 @@ class BLEChannelApplication(ESPARGOSBluetoothApplication):
         if not hosts or any(host.lower().endswith((".yaml", ".yml")) and not host.startswith("uart:") for host in hosts):
             raise SystemExit("BLE instantaneous CSI needs a comma-separated list of board hosts (or pool.hosts in a settings file).")
         self._plot_references = {}
-        minimum = self.get_initial_config("app", "min_antennas")
-        if type(minimum) is not int or not 2 <= minimum <= 8:
-            raise ValueError("app.min_antennas must be an integer from 2 to 8")
 
     @QtCore.pyqtProperty(int, constant=True)
     def boardCount(self):
         return len(self.get_initial_config("pool", "hosts"))
 
     def process_cluster(self, cluster, board):
-        response = self.packet_iq(cluster).channel_response(correct_timing=self.appconfig.get("correct_timing"), nfft=int(self.appconfig.get("nfft")))
+        response = self.packet_iq(cluster).channel_response(correct_timing=self.appconfig.get("display", "correct_timing"), nfft=self.appconfig.get("display", "nfft"))
 
         valid = self._valid_bins(response)[board].reshape(8, -1)
-        if np.count_nonzero(valid.sum(axis=1) >= 2) < self.appconfig.get("min_antennas"):
+        if np.count_nonzero(valid.sum(axis=1) >= 2) < self.appconfig.get("packets", "min_antennas"):
             return None
         channels = np.where(valid, response.response[board].reshape(valid.shape), np.nan)
         return board, cluster.rf_switch_state[board].ravel(), response.offsets_hz, channels
@@ -53,7 +53,7 @@ class BLEChannelApplication(ESPARGOSBluetoothApplication):
         if previous is not None:
             candidates = [previous, *(i for i in candidates if i != previous)]
         for index in candidates:
-            if np.count_nonzero((valid & valid[index]).sum(axis=1) >= 2) >= self.appconfig.get("min_antennas"):
+            if np.count_nonzero((valid & valid[index]).sum(axis=1) >= 2) >= self.appconfig.get("packets", "min_antennas"):
                 self._plot_references[board] = index, received
                 return index
             if index == previous and received - last_seen < 0.25:

@@ -1,6 +1,8 @@
 """Plots shared by the native WiFi and WiFi IQ CSI demos."""
 
-from demos.wifi.common.application import CSIApplication, CSIBacklogMixin, SingleCSIFormatMixin
+from demos.common.settings import ESSENTIAL, EXPERT, Choice, Group, Number, Switch
+from demos.common.shared_settings import FEEDS
+from demos.wifi.common.application import CSIApplication, CSIBacklogMixin, MinAntennasMixin, SingleCSIFormatMixin
 from demos.wifi.common.delays import DelayEstimators, baseband_frequencies
 
 from espargos.hardware.sensor import RFSwitchState
@@ -14,25 +16,34 @@ import PyQt6.QtCore
 _DELAY_ESTIMATORS = DelayEstimators()
 
 
-class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
+class InstantaneousCSI(MinAntennasMixin, CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
     # Re-declare base class signal so it's visible to notify= in pyqtProperty decorators
     preambleFormatChanged = PyQt6.QtCore.pyqtSignal()
 
     displayModeChanged = PyQt6.QtCore.pyqtSignal()
     oversamplingChanged = PyQt6.QtCore.pyqtSignal()
-    requiredAntennasChanged = PyQt6.QtCore.pyqtSignal()
     relativePhaseChanged = PyQt6.QtCore.pyqtSignal()
     delayAxisLimitChanged = PyQt6.QtCore.pyqtSignal()
 
-    DEFAULT_CONFIG = {
-        "display_mode": "frequency",  # "frequency", "timedomain", "constellation", "music", "mvdr"
-        "oversampling": 4,
-        "feed_filter": "all",
-        "required_antennas": None,
-        "relative_phase": True,
-        # Remove the packet timing and reference the phase separately in every clock group.
-        # Otherwise all boards share one timing and phase reference, which shows the drift between the groups.
-        "align_clock_groups": True,
+    SETTINGS = {
+        "display": Group(
+            "Display",
+            mode=Choice(
+                "frequency",
+                "View",
+                options={"frequency": "Subcarriers", "timedomain": "Delays", "music": "Delays (MUSIC)", "mvdr": "Delays (MVDR)", "constellation": "Constellation"},
+                level=ESSENTIAL,
+            ),
+            oversampling=Number(4, "Interpolation", "Points per sample", range=(1, 16), step=1, when={"display.mode": ["timedomain"]}),
+            feed_filter=Choice("all", "Inputs to show", "Leave out what was received on other inputs", options={"all": "All", **{feed: name for feed, name in FEEDS.items() if feed != "random"}}),
+            relative_phase=Switch(True, "Relative phase", "Show phases relative to the first antenna"),
+            align_clock_groups=Switch(
+                True,
+                "Align clock groups",
+                "Boards without a common clock: use a separate timing and phase reference for each clock group. Turn it off to see how the groups drift against each other",
+                level=EXPERT,
+            ),
+        ),
     }
 
     level_fields = ()
@@ -50,7 +61,7 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         )
 
         # Set up ESPARGOS pool and backlog
-        self.initialize_pool(calibrate=not self.args.no_calib, backlog_cb_predicate=self._cluster_predicate)
+        self.initialize_pool(calibrate=not self.args.no_calib, backlog_cb_predicate=self._received_by_enough)
 
         # Value range handling
         self.stable_power_minimum = None
@@ -62,47 +73,25 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         )
 
     def _on_update_app_state(self, newcfg):
-        # Handle display mode changes
-        if "display_mode" in newcfg:
+        display = newcfg.get("display", {})
+        if "mode" in display or "oversampling" in display:
             self.stable_power_minimum = None
             self.stable_power_maximum = None
-            self.displayModeChanged.emit()
-
-        # Handle oversampling changes
-        if "oversampling" in newcfg:
-            self.stable_power_minimum = None
-            self.stable_power_maximum = None
-            self.oversamplingChanged.emit()
-
-        if "required_antennas" in newcfg:
-            self.requiredAntennasChanged.emit()
-
-        if "relative_phase" in newcfg:
-            self.relativePhaseChanged.emit()
-
-        if "align_clock_groups" in newcfg:
-            self.delayAxisLimitChanged.emit()
+        signals = {
+            "mode": self.displayModeChanged,
+            "oversampling": self.oversamplingChanged,
+            "relative_phase": self.relativePhaseChanged,
+            "align_clock_groups": self.delayAxisLimitChanged,
+        }
+        for name in signals.keys() & display.keys():
+            signals[name].emit()
 
         super()._on_update_app_state(newcfg)
-
-    def _finalize_pool_init(self, backlog_cb_predicate, calibrate):
-        if self.appconfig.get("required_antennas") is None:
-            self.appconfig.set({"required_antennas": int(np.prod(self.receiver.shape))})
-        super()._finalize_pool_init(backlog_cb_predicate, calibrate)
-
-    @PyQt6.QtCore.pyqtProperty(int, constant=True)
-    def sensorCount(self):
-        return int(np.prod(self.receiver.shape))
-
-    @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=requiredAntennasChanged)
-    def requiredAntennas(self):
-        configured = self.appconfig.get("required_antennas")
-        return int(self.sensorCount if configured is None else configured)
 
     @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=delayAxisLimitChanged)
     def delayAxisLimit(self):
         """Half width of the delay axis in taps. Unaligned clock groups can be anywhere in the unambiguous range."""
-        if len(self.pool.clock_groups) > 1 and not self.appconfig.get("align_clock_groups"):
+        if len(self.pool.clock_groups) > 1 and not self.appconfig.get("display", "align_clock_groups"):
             return self.subcarrierCount // 2
         return 7
 
@@ -117,28 +106,23 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
                 references[members] = observed[0]
         return references
 
-    def _cluster_predicate(self, cluster):
-        completion = cluster.completion
-        return bool(np.sum(completion) >= self.requiredAntennas)
-
     @PyQt6.QtCore.pyqtProperty(str, constant=False, notify=displayModeChanged)
     def displayMode(self):
-        return self.appconfig.get("display_mode")
+        return self.appconfig.get("display", "mode")
 
     @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=oversamplingChanged)
     def oversampling(self):
-        return self.appconfig.get("oversampling")
+        return self.appconfig.get("display", "oversampling")
 
     @PyQt6.QtCore.pyqtProperty(bool, constant=False, notify=relativePhaseChanged)
     def relativePhase(self):
-        return bool(self.appconfig.get("relative_phase"))
+        return bool(self.appconfig.get("display", "relative_phase"))
 
-    # Mapping from config string to RFSwitchState
     FEED_FILTER_MAP = {
-        "R": RFSwitchState.SENSOR_RFSWITCH_ANTENNA_R,
-        "L": RFSwitchState.SENSOR_RFSWITCH_ANTENNA_L,
-        "ref": RFSwitchState.SENSOR_RFSWITCH_REFERENCE,
-        "iso": RFSwitchState.SENSOR_RFSWITCH_ISOLATION,
+        "antenna_r": RFSwitchState.SENSOR_RFSWITCH_ANTENNA_R,
+        "antenna_l": RFSwitchState.SENSOR_RFSWITCH_ANTENNA_L,
+        "reference": RFSwitchState.SENSOR_RFSWITCH_REFERENCE,
+        "isolated": RFSwitchState.SENSOR_RFSWITCH_ISOLATION,
     }
 
     @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=preambleFormatChanged)
@@ -154,7 +138,7 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
     # list parameters contain PyQt6.QtCharts.QLineSeries / QScatterSeries
     @PyQt6.QtCore.pyqtSlot(list, list, PyQt6.QtCharts.QValueAxis, PyQt6.QtCharts.QValueAxis)
     def updateCSI(self, powerSeries, phaseSeries, subcarrierAxis, axis):
-        align = bool(self.appconfig.get("align_clock_groups"))
+        align = bool(self.appconfig.get("display", "align_clock_groups"))
         if (result := self.get_backlog_csi("rf_switch_state", *self.level_fields, allow_incomplete=True, remove_global_sto=False, interpolate_gaps=False, return_format=True)) is None:
             for series in (*powerSeries, *phaseSeries):
                 if series.count():
@@ -171,11 +155,11 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         for level in levels:
             valid_samples &= np.isfinite(level)
 
-        display_mode = self.appconfig.get("display_mode")
-        relative_phase = self.appconfig.get("relative_phase")
+        display_mode = self.appconfig.get("display", "mode")
+        relative_phase = self.appconfig.get("display", "relative_phase")
 
         # Apply feed filter if not "all"
-        feed_filter = self.appconfig.get("feed_filter")
+        feed_filter = self.appconfig.get("display", "feed_filter")
         if feed_filter != "all" and feed_filter in self.FEED_FILTER_MAP:
             target_state = self.FEED_FILTER_MAP[feed_filter]
             valid_samples &= rfswitch_state == target_state
@@ -270,7 +254,7 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         group_delays = group_delays.reshape(-1)
         csi_flat = np.reshape(csi_interp, (-1, csi_interp.shape[-1]))
 
-        oversampling = self.appconfig.get("oversampling")
+        oversampling = self.appconfig.get("display", "oversampling")
 
         if display_mode in ["mvdr", "music"]:
             # The delay axis uses the same taps as the time-domain view: one tap is the inverse of the bandwidth.
@@ -365,12 +349,12 @@ class InstantaneousCSI(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
 
     @PyQt6.QtCore.pyqtProperty(bool, constant=False, notify=displayModeChanged)
     def timeDomain(self):
-        return self.appconfig.get("display_mode") == "timedomain"
+        return self.appconfig.get("display", "mode") == "timedomain"
 
     @PyQt6.QtCore.pyqtProperty(bool, constant=False, notify=displayModeChanged)
     def superResolution(self):
-        return self.appconfig.get("display_mode") in ["mvdr", "music"]
+        return self.appconfig.get("display", "mode") in ["mvdr", "music"]
 
     @PyQt6.QtCore.pyqtProperty(bool, constant=False, notify=displayModeChanged)
     def constellation(self):
-        return self.appconfig.get("display_mode") == "constellation"
+        return self.appconfig.get("display", "mode") == "constellation"

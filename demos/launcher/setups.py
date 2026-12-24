@@ -5,6 +5,7 @@ from pathlib import Path
 
 import yaml
 
+from demos.common.settings import flatten, nested
 from espargos.layout import Layout
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
@@ -73,7 +74,7 @@ class LauncherFile:
 
     setups: list[Setup] = field(default_factory=list)
     kiosk: bool = False
-    options: dict = field(default_factory=dict)  # demo directory -> {option: value}
+    options: dict = field(default_factory=dict)  # demo directory -> {full name of the setting: value}
 
     @classmethod
     def load(cls, path):
@@ -88,7 +89,7 @@ class LauncherFile:
         options = data.get("options") or {}
         if not isinstance(options, dict) or any(not isinstance(value, dict) for value in options.values()):
             raise ValueError(f"{path}: options must map a demo to its settings")
-        return cls(setups, bool(data.get("kiosk", False)), options)
+        return cls(setups, bool(data.get("kiosk", False)), {demo: flatten(settings) for demo, settings in options.items()})
 
     @staticmethod
     def _setup(entry, directory):
@@ -124,5 +125,16 @@ def assemble_kit(name, preset, hosts):
     return Setup(name, layout)
 
 
-def as_launcher_yaml(setup):
-    return yaml.safe_dump({"setups": [{"name": setup.name, "layout": setup.layout}]}, sort_keys=False, allow_unicode=True, default_flow_style=None)
+def _dump(data):
+    return yaml.safe_dump(data, sort_keys=False, allow_unicode=True, default_flow_style=None)
+
+
+def as_launcher_yaml(setup, options):
+    """A launcher file with one setup and the settings of the demos, given by full name."""
+    options = {demo: nested(settings) for demo, settings in options.items() if settings}
+    return _dump({"setups": [{"name": setup.name, "layout": setup.layout}], **({"options": options} if options else {})})
+
+
+def as_demo_yaml(demo, setup, options):
+    """A configuration file that starts a demo without the launcher."""
+    return f"# {demo.name}. Start with: python demos/{demo.id}/main.py -c THIS_FILE.yml\n" + _dump({**(setup.layout if setup else {}), **nested(options)})

@@ -8,6 +8,7 @@ sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 
 from demos.wifi.common.application import ESPARGOSWiFiApplication, CSIBacklogMixin, SingleCSIFormatMixin
 from demos.common.application import CombinedArrayMixin
+from demos.common.settings import ESSENTIAL, Group, Number
 from processing import music_spectrum_db, steering_vectors
 
 import numpy as np
@@ -19,8 +20,12 @@ import PyQt6.QtCore
 
 
 class EspargosDemoMusicSpectrum(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
-
-    DEFAULT_CONFIG = {"sources": 1}
+    SETTINGS = {
+        "beamformer": Group(
+            "Beamformer",
+            sources=Number(1, "Signal components", "Number of independent signals that MUSIC assumes. It must be less than the number of antenna columns", range=(1, 15), step=1, level=ESSENTIAL),
+        ),
+    }
 
     def __init__(self, argv):
         # Parse command line arguments
@@ -48,8 +53,9 @@ class EspargosDemoMusicSpectrum(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
 
     def _prepare_pool_init(self, additional_calibrate_args):
         result = super()._prepare_pool_init(additional_calibrate_args)
-        if not 1 <= int(self.appconfig.get("sources")) <= self.maximumSources:
-            raise ValueError("Source count must be at least one and smaller than the number of occupied columns in the widest row")
+        if self.appconfig.get("beamformer", "sources") > self.maximumSources:
+            raise ValueError(f"beamformer.sources must be at most {self.maximumSources}, one less than the number of antenna columns")
+        self.change_setting("beamformer.sources", range=(1, self.maximumSources))
         return result
 
     @PyQt6.QtCore.pyqtSlot(PyQt6.QtCharts.QLineSeries, PyQt6.QtCharts.QValueAxis)
@@ -61,15 +67,12 @@ class EspargosDemoMusicSpectrum(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
         csi = espargos.wifi.processing.scale_csi_by_reported_gain(csi, rx_gain, fft_gain)
         csi = self.pool.geometry.to_grid(csi)
 
-        config = self.pooldrawer.configManager()
-        primary = int(config.get("channel"))
-        secondary = int(config.get("secondary_channel"))
-        secondary = -1 if secondary == 2 else secondary
+        primary, secondary = self.receiverconfig.get("channel"), self.receiverconfig.get("secondary_channel")
         frequency = espargos.wifi.processing.get_center_frequency(primary, primary + 4 * secondary if preamble == "ht40" else None)
         if frequency != self._steering_frequency:
             self.steering_vectors = steering_vectors(self.n_cols, self.scanning_angles, frequency)
             self._steering_frequency = frequency
-        spectrum = music_spectrum_db(csi, self.steering_vectors, int(self.appconfig.get("sources")), occupied=self.pool.geometry.occupancy_mask)
+        spectrum = music_spectrum_db(csi, self.steering_vectors, self.appconfig.get("beamformer", "sources"), occupied=self.pool.geometry.occupancy_mask)
         if spectrum is None:
             series.clear()
             return
@@ -83,7 +86,7 @@ class EspargosDemoMusicSpectrum(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
         axis.setMin(axis.min() + (1 - np.exp(-elapsed / 3.0)) * (target - axis.min()))
         axis.setMax(2.0)  # The spectrum's peak is normalized to 0 dB.
 
-    @PyQt6.QtCore.pyqtProperty(int, constant=True)
+    @property
     def maximumSources(self):
         return int(self.pool.geometry.occupancy_mask.sum(axis=1).max()) - 1
 

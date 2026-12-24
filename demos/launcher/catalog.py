@@ -30,7 +30,7 @@ class Demo:
     camera: bool = False
     usb: bool = False  # sensors can compress WiFi channel estimates, but not raw I/Q samples
     max_boards: int | None = None
-    options: dict = field(default_factory=dict)  # settings to start with, as with the -o option of the demo
+    options: dict = field(default_factory=dict)  # settings to start with, by full name
 
     @property
     def directory(self):
@@ -80,11 +80,21 @@ class Demo:
             return "Check the USB cable. The launcher connects by itself as soon as the array answers."
         return "Check the power and the network cable. The launcher connects by itself as soon as the array answers."
 
-    def command(self, layout_file, options, *, camera_available=True):
+    def describe_command(self):
+        """Prints all settings of the demo as JSON."""
+        return sys.executable, [str(self.directory / "main.py"), "--describe-settings"]
+
+    def command(self, layout_file, options, *, camera_available=True, from_launcher=False):
+        """
+        :param options: Settings by full name
+        :param from_launcher: Let the exit button of the kiosk mode lead back to the launcher
+        """
         arguments = [str(self.directory / "main.py"), "-c", str(layout_file)]
+        if from_launcher:
+            arguments.append("--from-launcher")
         if self.camera and not camera_available:
             arguments.append("--no-camera")
-        for key, value in {**self.options, **options}.items():
+        for key, value in options.items():
             arguments += ["-o", f"{key}={json.dumps(value)}"]  # JSON is valid YAML
         return sys.executable, arguments
 

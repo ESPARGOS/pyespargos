@@ -13,11 +13,12 @@ from PyQt6 import QtCore
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from demos.common.application import CombinedArrayMixin
 from demos.ble.common.application import ESPARGOSBluetoothApplication, board_views
+from demos.common.camera import settings as shared
 from demos.common.camera.view import CameraView
+from demos.common.settings import Group
 from demos.common.camera.video import CameraUnavailableError
 from demos.common.camera.paths import render_estimate
 from demos.common.camera.overlay import CameraOverlayModel
-from demos.ble.common.controller import BLEController
 from demos.ble.common.beamforming import AdvertiserBeamformer, combine_board_spectra, processing_config, measurement_opacity, spectrum_intensity
 from espargos.ble.packet import channel_frequency
 from espargos.ble.receiver import BLECalibrationError
@@ -26,6 +27,8 @@ from espargos.polarization import polarization_ellipse
 
 class BLEOverlay(CameraOverlayModel):
     polarization_methods = ("Bartlett", "MVDR", "MUSIC", "Root-MUSIC")
+    resolution = (128, 96)
+    edge_markers = True
 
     def publish_spatial_spectrum(self, power):
         self.publish_spatial_intensity(spectrum_intensity(power))
@@ -45,32 +48,17 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
     spectrumArrived = QtCore.pyqtSignal(object, object, float)
     stateChanged = QtCore.pyqtSignal()
     beamformingError = QtCore.pyqtSignal(int, str)
-    DEFAULT_CONFIG = {
-        "camera": CameraView.DEFAULT_CONFIG,
-        "receiver": dict(BLEController.DEFAULT_CONFIG, advertisers=[]),
-        "beamformer": {
-            "type": "Bartlett",
-            "backlog_size": 8,
-            "backlog_age": 0.5,
-            "resolution_azimuth": 128,
-            "resolution_elevation": 96,
-            "polarization_mode": "incorporate",
-            "resolve_multiple_arrivals": True,
-            "polarization_speed": 2.0,
-            "normalize_polarization": False,
-            "grid_spacing": 24,
-            "colorize_delay": False,
-        },
-        "visualization": {
-            "space": "camera",
-            "overlay": "Abs",
-            "manual_exposure": False,
-            "azimuth_correction": 0.0,
-            "elevation_correction": 0.0,
-            "max_age": 1.0,
-            "edge_markers": True,
-        },
+    SEVERAL_ADVERTISERS = True
+    # How long a direction stays visible after the last packet
+    MAX_AGE = 1.0
+
+    SETTINGS = {
+        "beamformer": shared.beamformer("Bartlett"),
+        "camera": shared.CAMERA,
+        "display": Group("Display", space=shared.SPACE, **shared.POLARIZATION),
     }
+    DEFAULTS = {"display": {"ellipse_speed": 2.0, "ellipse_spacing": 24}}
+    REMOVED_SETTINGS = ("packets.calibrated",)  # Directions need calibrated phases
 
     def _add_argparse_arguments(self, parser):
         super()._add_argparse_arguments(parser)
@@ -78,14 +66,12 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
 
     def _process_args(self):
         super()._process_args()
-        settings = self.initial_config["app"]
         if len(self.get_initial_config("boards", default={})) > 1:
             # Gain changes within a packet can leave too few same-feed pairs
             # to locate it. Use a common fixed gain on a combined aperture.
-            explicit = self.get_explicit_initial_config("app", "receiver", default={})
-            for key, value in (("gain_mode", "manual"), ("gain", 45)):
-                if key not in explicit:
-                    settings["receiver"][key] = value
+            for name, value in (("gain_mode", "manual"), ("rx_gain", 45)):
+                if f"receiver.{name}" not in self.chosen_settings:
+                    self.initial_config["receiver"][name] = value
 
     def __init__(self, argv):
         CameraView.configure_rendering()
@@ -133,8 +119,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
         self._processing_config_changed()
 
     def _processing_config_changed(self):
-        config = self.appconfig.get("receiver")
-        signature = (processing_config(self.appconfig.get("beamformer")), config["channel"], self.overlay.resolutionAzimuth, self.overlay.resolutionElevation)
+        signature = (processing_config(self.appconfig), self.receiverconfig.get("channel"), self.overlay.resolutionAzimuth, self.overlay.resolutionElevation)
         if signature == self._processing_signature:
             return
         self._processing_signature = signature
@@ -163,15 +148,15 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
         identity = packet.address_type + ":" + (packet.advertiser or "")
         if self.controller.busy or cluster.is_calibration or identity not in self._selected or not self.controller.calibrationSupported:
             return
-        if not packet.is_advertisement or np.count_nonzero(np.isfinite(cluster.rx_gain)) < 2:
+        if not packet.is_advertisement or np.count_nonzero(np.isfinite(cluster.rx_gain)) < self.appconfig.get("packets", "min_antennas"):
             return
-        self._worker.submit((identity, cluster.boards), (cluster, time.monotonic() - cluster.age), keep=int(self.appconfig.get("beamformer", "backlog_size")))
+        self._worker.submit((identity, cluster.boards), (cluster, time.monotonic() - cluster.age), keep=self.appconfig.get("packets", "backlog_size"))
 
     def _process(self, item):
         cluster, received = item
         packet = cluster.packet
         identity = packet.address_type + ":" + (packet.advertiser or "")
-        config = processing_config(self.appconfig.get("beamformer"))
+        config = processing_config(self.appconfig)
         if self.controller.busy or identity not in self._selected or received < self._measurement_after or time.monotonic() - received >= config.history_age:
             return
         for b, view in board_views(cluster):
@@ -233,7 +218,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
             # A late antenna can revise an older packet in this spectrum.
             # Its timestamp must not age out newer packets in the same window.
             received = max(received, self._spectra[identity][0])
-        if time.monotonic() - received >= float(self.appconfig.get("visualization", "max_age")):
+        if time.monotonic() - received >= self.MAX_AGE:
             return
         power, directions, jones, dual_feed = result
         if power.shape != (self.overlay.resolutionAzimuth, self.overlay.resolutionElevation):
@@ -254,7 +239,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
     @QtCore.pyqtSlot()
     def updateSpatialSpectrum(self):
         now = time.monotonic()
-        maximum_age = float(self.appconfig.get("visualization", "max_age"))
+        maximum_age = self.MAX_AGE
         selected = self.advertisers.selected
         shape = (self.overlay.resolutionAzimuth, self.overlay.resolutionElevation)
         self._spectra = {key: value for key, value in self._spectra.items() if key[0] in selected and now - value[0] < maximum_age and value[1].shape == shape}
@@ -266,7 +251,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
             for (source, board), record in self._spectra.items():
                 by_source.setdefault(source, []).append(record[:3])
             for source, records in by_source.items():
-                intensity, paths = combine_board_spectra(records, now, maximum_age, bartlett=self.appconfig.get("beamformer", "type") == "Bartlett")
+                intensity, paths = combine_board_spectra(records, now, maximum_age, bartlett=self.appconfig.get("beamformer", "method") == "Bartlett")
                 image += intensity
                 directions.extend(paths)
                 labels.extend([source.split(":", 1)[-1]] * len(paths))
@@ -275,7 +260,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
         if self.overlay.polarizationVisible:
             sources = []
             if not self.controller.busy:
-                backlog_age = float(self.appconfig.get("beamformer", "backlog_age"))
+                backlog_age = self.appconfig.get("packets", "max_age")
                 for key, (timestamp, jones) in self._polarizations.items():
                     if now - timestamp < backlog_age:
                         received, power, _, _ = self._spectra[key]
@@ -283,7 +268,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
             if not sources:
                 dominant = np.zeros((*shape, 2), complex)
                 power = np.zeros(shape)
-            elif len(sources) == 1 and self.appconfig.get("beamformer", "type") == "Bartlett":
+            elif len(sources) == 1 and self.appconfig.get("beamformer", "method") == "Bartlett":
                 # One field already gives the ellipse. Its weighted squared
                 # length is the trace of the coherency matrix.
                 dominant, weight = sources[0]
@@ -298,7 +283,7 @@ class BLECamera(CombinedArrayMixin, ESPARGOSBluetoothApplication):
                 dominant = polarization_ellipse(coherency, self._polarization_field)
                 power = np.trace(coherency, axis1=-2, axis2=-1).real
             self._polarization_field = dominant
-            if not self.appconfig.get("beamformer", "normalize_polarization"):
+            if not self.appconfig.get("display", "equal_ellipses"):
                 dominant = dominant * np.sqrt(power / max(float(power.max()), 1e-30))[..., None]
             self.overlay.publish_polarization(dominant[..., 1], dominant[..., 0])
         self.overlay.publish_spatial_intensity(image)

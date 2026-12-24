@@ -14,6 +14,7 @@ import time
 
 import numpy as np
 import pytest
+import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PyQt6")
@@ -137,7 +138,7 @@ def test_every_demo_takes_the_command_line_of_the_launcher(tmp_path):
 
     def run(demo):
         file = tmp_path / "single.yml" if demo.max_boards == 1 else layout
-        program, arguments = demo.command(file, {"generic.kiosk_mode": True, "generic.return_to_launcher": True}, camera_available=False)
+        program, arguments = demo.command(file, {**demo.options, "generic.kiosk_mode": True}, camera_available=False, from_launcher=True)
         process = subprocess.Popen([program, *arguments], env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         stayed_open = threading.Event()  # transmit-beamforming shows the error only in its window
         end = process.kill if sys.platform == "win32" else lambda: os.killpg(process.pid, signal.SIGKILL)  # with its helpers
@@ -190,7 +191,7 @@ def test_kits():
 def test_kits_round_trip_through_a_launcher_file(tmp_path, name, layout):
     kit = assemble_kit(name, layout, dict(zip(layout["boards"], HOSTS)))
     path = tmp_path / "launcher.yml"
-    path.write_text(as_launcher_yaml(kit), encoding="utf-8")
+    path.write_text(as_launcher_yaml(kit, {}), encoding="utf-8")
     assert LauncherFile.load(path).setups == [kit]
     with pytest.raises(ValueError):
         assemble_kit(name, layout, {})
@@ -472,7 +473,7 @@ def test_usb(make_launcher, monkeypatch, tmp_path):
 def test_run_and_stop_a_demo(make_launcher, monkeypatch, tmp_path):
     script = tmp_path / "main.py"
     script.write_text("import sys, time\nprint(*sys.argv[1:], flush=True)\nopen(sys.argv[2]).read()\ntime.sleep(60 if 'app.wait=true' in sys.argv else 0)\nsys.exit('it broke')\n")
-    monkeypatch.setattr(Demo, "command", lambda self, layout, options, **_: (sys.executable, [str(script), "-c", str(layout), *(f"{k}={json.dumps(v)}" for k, v in options.items())]))
+    monkeypatch.setattr(Demo, "command", lambda self, layout, options, **_: (sys.executable, [str(script), "-c", str(layout), *(f"{k}={json.dumps(v)}" for k, v in options.items()), f"from_launcher={_['from_launcher']}"]))
     launcher, online = make_launcher(LauncherFile([Setup.single(HOSTS[0])], options={"wifi/camera": {"app.wait": True}}), kiosk=True)
     failures = []
     launcher.failed.connect(lambda *message: failures.append(message))
@@ -488,7 +489,7 @@ def test_run_and_stop_a_demo(make_launcher, monkeypatch, tmp_path):
 
     launcher.launch("wifi/camera")
     assert launcher.running["name"] == "WiFi Camera"
-    wait_for(lambda: b"generic.kiosk_mode=true generic.return_to_launcher=true app.wait=true" in launcher._output)
+    wait_for(lambda: b"generic.kiosk_mode=true app.wait=true from_launcher=True" in launcher._output)
     launcher.stop()
     wait_for(lambda: not launcher.running)
     assert not failures  # stopping is not a failure
@@ -529,7 +530,7 @@ def test_helpers_of_a_demo_do_not_stay_behind(make_launcher, monkeypatch, tmp_pa
 def test_demos_inherit_only_a_kiosk_mode_that_is_on(make_launcher, monkeypatch, tmp_path):
     (tmp_path / "main.py").write_text("")
     options = []
-    monkeypatch.setattr(Demo, "command", lambda self, layout, given, **_: options.append(given) or (sys.executable, [str(tmp_path / "main.py")]))
+    monkeypatch.setattr(Demo, "command", lambda self, layout, given, from_launcher, **_: options.append((given, from_launcher)) or (sys.executable, [str(tmp_path / "main.py")]))
     (tmp_path / "launcher.yml").write_text(f"kiosk: true\nsetups: [{{name: a, host: {HOSTS[0]}}}]\noptions: {{ble/camera: {{generic.kiosk_mode: false}}}}")
     for content in (LauncherFile([Setup.single(HOSTS[0])]), LauncherFile.load(tmp_path / "launcher.yml")):
         launcher, online = make_launcher(content)
@@ -538,7 +539,100 @@ def test_demos_inherit_only_a_kiosk_mode_that_is_on(make_launcher, monkeypatch, 
         for demo in ("wifi/camera", "ble/camera"):
             launcher.launch(demo)
             wait_for(lambda: not launcher.running)
-    assert options == [{}, {}, {"generic.kiosk_mode": True, "generic.return_to_launcher": True}, {"generic.kiosk_mode": False, "generic.return_to_launcher": True}]
+    assert options == [({}, False), ({}, False), ({"generic.kiosk_mode": True}, True), ({"generic.kiosk_mode": False}, True)]
+
+
+def test_settings_before_the_start(make_launcher, monkeypatch, tmp_path):
+    (tmp_path / "main.py").write_text("")
+    started = []
+    monkeypatch.setattr(Demo, "command", lambda self, layout, given, **_: started.append(given) or (sys.executable, [str(tmp_path / "main.py")]))
+    launcher, online = make_launcher(LauncherFile([Setup.single(HOSTS[0])], options={"wifi/camera": {"receiver.channel": 11, "camera.fov_azimuth": 60}}))
+    online[HOSTS[0]] = board(HOSTS[0])
+    wait_for(lambda: launcher.online or launcher.poll())
+
+    def start():
+        launcher.launch("wifi/camera")
+        wait_for(lambda: not launcher.running)
+        return started[-1]
+
+    settings = launcher.settingsOf("wifi/camera")
+    wait_for(lambda: settings.groups)
+    shown = json.loads(settings.getConfigFromUI())
+    assert shown["receiver"]["channel"] == 11 and shown["camera"]["fov_azimuth"] == 60
+    assert shown["receiver"]["rx_gain"] is None  # the array decides
+    assert start() == {"receiver.channel": 11, "camera.fov_azimuth": 60}
+
+    settings.setConfigFromUI(json.dumps({"receiver": {"channel": None}, "beamformer": {"method": "MUSIC"}}))
+    assert launcher.customized == ["wifi/camera"]
+    assert start() == start() == {"receiver.channel": None, "camera.fov_azimuth": 60, "beamformer.method": "MUSIC"}
+    # Going back by hand is the same as a reset
+    settings.setConfigFromUI(json.dumps({"receiver": {"channel": 11}, "beamformer": {"method": "Bartlett"}}))
+    assert launcher.customized == []
+    settings.setConfigFromUI(json.dumps({"receiver": {"channel": 3}}))
+    launcher.forgetVisitor()  # only means something in kiosk mode
+    assert start()["receiver.channel"] == 3
+    settings.reset()
+    assert start() == {"receiver.channel": 11, "camera.fov_azimuth": 60}
+
+
+def test_visitors_of_a_kiosk_do_not_keep_settings(make_launcher):
+    launcher, _ = make_launcher(LauncherFile([Setup.single(HOSTS[0])], options={"wifi/camera": {"receiver.channel": 11}}), kiosk=True)
+    settings = launcher.settingsOf("wifi/camera")
+    settings.setConfigFromUI(json.dumps({"receiver": {"channel": 3}}))
+    assert settings.options["receiver.channel"] == 3
+    launcher.forgetVisitor()
+    assert settings.options == {"receiver.channel": 11}
+
+
+def test_a_demo_that_cannot_describe_itself(make_launcher, monkeypatch):
+    monkeypatch.setattr(Demo, "describe_command", lambda self: (sys.executable, ["-c", "raise SystemExit('no numpy')"]))
+    launcher, _ = make_launcher(LauncherFile())
+    settings = launcher.settingsOf("wifi/camera")
+    wait_for(lambda: settings.error)
+    assert settings.error == "no numpy" and not settings.groups
+
+
+def test_wrong_settings_are_explained(make_launcher, monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    launcher, online = make_launcher(LauncherFile([Setup.single(HOSTS[0])], options={"wifi/azimuth-delay": {"receiver.chanel": 11}}))
+    online[HOSTS[0]] = board(HOSTS[0])
+    wait_for(lambda: launcher.online or launcher.poll())
+    failures = []
+    launcher.failed.connect(lambda *message: failures.append(message))
+    launcher.launch("wifi/azimuth-delay")
+    wait_for(lambda: failures)
+    title, message, log = failures[0]
+    assert title == "Azimuth and Delay cannot start with these settings"
+    assert "receiver.chanel" in message and "receiver.channel" in message and not log
+
+
+def test_export(make_launcher, tmp_path):
+    """The copied files bring back the setup and the settings."""
+    launcher, _ = make_launcher(LauncherFile([Setup.single(HOSTS[0], "Büro")], options={"wifi/camera": {"camera.fov_azimuth": 60}}))
+    launcher.settingsOf("wifi/camera").setConfigFromUI(json.dumps({"receiver": {"channel": 3}}))
+    launcher.settingsOf("iq/pulse-radar").setConfigFromUI(json.dumps({"receiver": {"sample_rate_hz": 10000000}}))
+
+    launcher.copySetup()
+    file = tmp_path / "launcher.yml"
+    file.write_text(QApplication.clipboard().text(), encoding="utf-8")
+    content = LauncherFile.load(file)
+    assert content.setups == [Setup.single(HOSTS[0], "Büro")]
+    assert content.options == {"wifi/camera": {"camera.fov_azimuth": 60, "receiver.channel": 3}, "iq/pulse-radar": {"receiver.sample_rate_hz": 10000000}}
+
+    launcher.copyDemo("wifi/camera")
+    text = QApplication.clipboard().text()
+    assert text.startswith("# WiFi Camera")
+    assert yaml.safe_load(text) == {**Setup.single(HOSTS[0]).layout, "camera": {"fov_azimuth": 60}, "receiver": {"channel": 3}}
+
+
+@pytest.mark.parametrize("demo", load_demos(), ids=lambda demo: demo.id)
+def test_settings_in_manifests(demo):
+    """They have to be settings of the demo, with valid values."""
+    if demo.options:
+        main = str(demo.directory / "main.py")
+        arguments = [argument for name, value in demo.options.items() for argument in ("-o", f"{name}={json.dumps(value)}")]
+        result = subprocess.run([sys.executable, main, "-c", "missing.yml", *arguments], env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, capture_output=True, text=True)
+        assert "missing.yml" in result.stderr.splitlines()[-1]
 
 
 def test_options_must_name_a_demo_in_the_launcher(app):

@@ -7,8 +7,9 @@ import numpy as np
 from PyQt6 import QtCore
 
 from demos.common.application import ESPARGOSApplication
+from demos.common.settings import ESSENTIAL, EXPERT, MAC_ADDRESS, Group, Number, Switch, Text, flatten
 from demos.common.latest_worker import LatestWorker
-from demos.ble.common.controller import BLEController
+from demos.ble.common.controller import RECEIVER_SETTINGS, BLEController
 from demos.ble.common.advertisers import Advertisers, advertiser_record
 from espargos import BufferPolicy
 from espargos.ble.receiver import BLECalibrationError
@@ -32,12 +33,29 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
     # Many devices advertise rarely. The first one heard may not come back for a while.
     LISTEN_BEFORE_SELECTION_MS = 1500
 
-    DEFAULT_CONFIG = {
-        "receiver": BLEController.DEFAULT_CONFIG,
-        "advertiser": "",
-        "min_antennas": 2,
-        "backlog": {"size": 8, "max_age": 0.5},
-        "calibrated": True,
+    # Whether the demo can show several advertisers at once
+    SEVERAL_ADVERTISERS = False
+
+    SETTINGS = {
+        "receiver": RECEIVER_SETTINGS,
+        "packets": Group(
+            "Packets",
+            "Which devices the demo listens to, and how many of their packets it combines",
+            advertisers=Text(
+                [],
+                "Devices",
+                "Bluetooth addresses, separated by commas. Leave it empty to start with the most active device",
+                pattern=MAC_ADDRESS,
+                example="12:34:56:78:9a:bc",
+                several=True,
+                level=ESSENTIAL,
+                at_start=True,
+            ),
+            backlog_size=Number(8, "Packets to combine", "More packets reduce noise, but react more slowly", range=(1, 64), step=1),
+            max_age=Number(0.5, "Longest age", "Ignore packets that are older", range=(0.05, 1), step=0.025, unit="ms", scale=1e-3),
+            min_antennas=Number(2, "Antennas required", "Ignore packets that fewer antennas of a board have received", range=(2, 8), step=1),
+            calibrated=Switch(True, "Use the calibration", "Turn it off to see the phases as they were measured", level=EXPERT),
+        ),
     }
     packetArrived = QtCore.pyqtSignal(dict)
     responseArrived = QtCore.pyqtSignal(object, float)
@@ -46,18 +64,16 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
     def __init__(self, argv, argparse_parent=None):
         super().__init__(argv, argparse_parent=argparse_parent)
         self._closing = False
-        self._initial_advertiser = self.appconfig.get("advertiser")
-        if self._initial_advertiser is not None:
-            self._initial_advertiser = self._initial_advertiser.lower()
-        config = self.appconfig.get("receiver")
-        selected = config.pop("advertisers", ())
-        self.advertisers = Advertisers(self, (address.lower() for address in selected))
+        chosen = [address.lower() for address in self.appconfig.get("packets", "advertisers")]
+        self._selects_most_active = not chosen
+        self.advertisers = Advertisers(self, chosen, several=self.SEVERAL_ADVERTISERS)
         self.advertisers.selectionChanged.connect(self._selection_changed)
         self.packetArrived.connect(self._observe)
-        self.controller = BLEController(config, board_index=None, buffering=BufferPolicy(capacity=256, max_age=0.5, batch_size=64), logger=self.logger, parent=self)
+        self.controller = BLEController(self.receiverconfig.get(), board_index=None, buffering=BufferPolicy(capacity=256, max_age=0.5, batch_size=64), logger=self.logger, parent=self)
         self.controller.connected.connect(self._connected)
         self.controller.operationStarted.connect(self._clear)
         self.controller.configChanged.connect(self._receiver_config_changed)
+        self.receiverconfig.updateAppState.connect(self._on_receiver_panel_edit)
         self.controller.stateChanged.connect(self.progressChanged)
         self.controller.stateChanged.connect(self._report_startup_failure)
         self.receiver = None
@@ -80,7 +96,11 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
         return {}
 
     def _receiver_config_changed(self, config):
-        self.appconfig.set({"receiver": config})
+        self.receiverconfig.set(config)
+
+    def _on_receiver_panel_edit(self, changes):
+        self.controller.configureReceiver(changes)
+        self.receiverconfig.updateAppStateHandled.emit()
 
     def _connected(self):
         self.receiver = self.controller.receiver
@@ -97,14 +117,9 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
 
     def _observe(self, record):
         self.advertisers.observe(record)
-        if self._initial_advertiser is None:
-            return
-        if self._initial_advertiser == "":
-            self._initial_advertiser = None
+        if self._selects_most_active:
+            self._selects_most_active = False
             QtCore.QTimer.singleShot(self.LISTEN_BEFORE_SELECTION_MS, self._select_most_active)
-        elif self._initial_advertiser in (record["address"], record["identity"]):
-            self._initial_advertiser = None
-            self.advertisers.selectOnly(record["identity"])
 
     def _select_most_active(self):
         if not self._closing and not self.advertisers.selected:
@@ -115,7 +130,7 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
         self._clear()
 
     def _settings_changed(self, changes):
-        if changes.keys() - {"backlog"}:
+        if set(flatten(changes)) - {"packets.backlog_size", "packets.max_age"}:
             self._clear()
         else:
             self._trim_history()
@@ -128,13 +143,13 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
     def _measure(self, cluster):
         packet = cluster.packet
         identity = packet.address_type + ":" + (packet.advertiser or "")
-        if self.controller.busy or cluster.is_calibration or not packet.is_advertisement or self._selected not in (identity, packet.advertiser) or np.count_nonzero(np.isfinite(cluster.rx_gain)) < self.appconfig.get("min_antennas"):
+        if self.controller.busy or cluster.is_calibration or not packet.is_advertisement or self._selected not in (identity, packet.advertiser) or np.count_nonzero(np.isfinite(cluster.rx_gain)) < self.appconfig.get("packets", "min_antennas"):
             return
         self._worker.submit((identity, cluster.boards), (cluster, time.monotonic() - cluster.age))
 
     def _process(self, item):
         cluster, received = item
-        if received < self._after or time.monotonic() - received >= self.appconfig.get("backlog", "max_age"):
+        if received < self._after or time.monotonic() - received >= self.appconfig.get("packets", "max_age"):
             return
         for board, view in board_views(cluster):
             try:
@@ -151,21 +166,21 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
 
     def packet_iq(self, cluster):
         receiver = self.controller.receiver
-        return receiver.apply_calibration(cluster) if self.appconfig.get("calibrated") else receiver.packet_iq(cluster)
+        return receiver.apply_calibration(cluster) if self.appconfig.get("packets", "calibrated") else receiver.packet_iq(cluster)
 
     def process_cluster(self, cluster, board):
         """Compute the display result of one board's view of a packet on the worker thread."""
         raise NotImplementedError
 
     def _received(self, response, received):
-        if received >= max(self._after, self._received_at) and time.monotonic() - received < self.appconfig.get("backlog", "max_age"):
+        if received >= max(self._after, self._received_at) and time.monotonic() - received < self.appconfig.get("packets", "max_age"):
             self._history.append((received, response))
             self._trim_history()
             self._received_at = received
 
     def _trim_history(self):
-        cutoff = time.monotonic() - self.appconfig.get("backlog", "max_age")
-        size = max(1, int(self.appconfig.get("backlog", "size")))
+        cutoff = time.monotonic() - self.appconfig.get("packets", "max_age")
+        size = self.appconfig.get("packets", "backlog_size")
         while self._history and (len(self._history) > size or self._history[0][0] <= cutoff):
             self._history.popleft()
 

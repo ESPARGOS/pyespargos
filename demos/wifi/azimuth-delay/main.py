@@ -7,6 +7,7 @@ sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 
 from demos.wifi.common.application import ESPARGOSWiFiApplication, CSIBacklogMixin, SingleCSIFormatMixin
 from demos.common.application import CombinedArrayMixin
+from demos.common.settings import Group, Number
 
 from matplotlib import colormaps
 import numpy as np
@@ -19,9 +20,13 @@ DELAY_OVERSAMPLING = 10
 
 
 class AzimuthDelayApp(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
-    DEFAULT_CONFIG = {
-        "delay_min": -3,
-        "delay_max": 5,
+    SETTINGS = {
+        "display": Group(
+            "Display",
+            "Delays are relative to the strongest path",
+            delay_min=Number(-3, "Shortest delay", range=(-10, 19), step=1, unit="samples", below="display.delay_max"),
+            delay_max=Number(5, "Longest delay", range=(-9, 20), step=1, unit="samples"),
+        ),
     }
 
     dataChanged = PyQt6.QtCore.pyqtSignal(list)
@@ -36,7 +41,7 @@ class AzimuthDelayApp(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin,
         self.initialize_pool()
         self.initComplete.connect(self.onInitComplete)
 
-        self._delay_size = (self.appconfig.get("delay_max") - self.appconfig.get("delay_min")) * DELAY_OVERSAMPLING + 1
+        self._delay_size = (self.appconfig.get("display", "delay_max") - self.appconfig.get("display", "delay_min")) * DELAY_OVERSAMPLING + 1
         self._angle_size = self.n_cols * BEAMSPACE_OVERSAMPLING + 1
 
         self.data = []
@@ -45,14 +50,14 @@ class AzimuthDelayApp(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin,
         self.updateDelaySize()
 
     def _on_update_app_state(self, newconfig):
-        if "delay_min" in newconfig or "delay_max" in newconfig:
+        if "display" in newconfig:
             self.updateDelaySize()
             self.configChanged.emit()
         super()._on_update_app_state(newconfig)
 
     def updateDelaySize(self):
-        delay_min = self.appconfig.get("delay_min")
-        delay_max = self.appconfig.get("delay_max")
+        delay_min = self.appconfig.get("display", "delay_min")
+        delay_max = self.appconfig.get("display", "delay_max")
         self._delay_size = (delay_max - delay_min) * DELAY_OVERSAMPLING + 1
 
     def exec(self):
@@ -84,8 +89,8 @@ class AzimuthDelayApp(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin,
         # Remove STO from CSI
         espargos.wifi.processing.remove_mean_sto(csi)
 
-        delay_min = self.appconfig.get("delay_min")
-        delay_max = self.appconfig.get("delay_max")
+        delay_min = self.appconfig.get("display", "delay_min")
+        delay_max = self.appconfig.get("display", "delay_max")
 
         subcarriers = csi.shape[-1]
 
@@ -133,11 +138,11 @@ class AzimuthDelayApp(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin,
 
     @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=configChanged)
     def delayMin(self):
-        return self.appconfig.get("delay_min")
+        return self.appconfig.get("display", "delay_min")
 
     @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=configChanged)
     def delayMax(self):
-        return self.appconfig.get("delay_max")
+        return self.appconfig.get("display", "delay_max")
 
 
 if __name__ == "__main__":

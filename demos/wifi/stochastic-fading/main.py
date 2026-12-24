@@ -13,6 +13,7 @@ sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 import espargos
 from demos.wifi.common.application import CSIBacklogMixin, ESPARGOSWiFiApplication, SingleCSIFormatMixin
 from demos.common.application import CombinedArrayMixin
+from demos.common.settings import ESSENTIAL, Choice, Group, Number
 
 
 class EspargosDemoStochasticFading(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
@@ -31,12 +32,16 @@ class EspargosDemoStochasticFading(CSIBacklogMixin, CombinedArrayMixin, SingleCS
     fitParameterChanged = PyQt6.QtCore.pyqtSignal()
     sampleProgressChanged = PyQt6.QtCore.pyqtSignal()
 
-    DEFAULT_CONFIG = {
-        "bin_count": 50,
-        "max_samples": 300000,
-        "fit_model": "rayleigh",
+    SETTINGS = {
+        "display": Group(
+            "Histogram",
+            fit_model=Choice("rayleigh", "Fitted distribution", options={"none": "None", "rayleigh": "Rayleigh", "rice": "Rice"}, level=ESSENTIAL),
+            bin_count=Number(50, "Bars", range=(5, 200), step=5),
+            max_samples=Number(300000, "Samples to keep", "The oldest samples are removed first", range=(100, 300000), step=100),
+        ),
     }
 
+    additional_backlog_fields = ("rx_gain", "fft_gain")
     backlog_delivery = "final"
 
     def __init__(self, argv):
@@ -60,8 +65,6 @@ class EspargosDemoStochasticFading(CSIBacklogMixin, CombinedArrayMixin, SingleCS
 
     def _process_args(self):
         super()._process_args()
-        self.initial_config["backlog"]["fields"]["rx_gain"] = True
-        self.initial_config["backlog"]["fields"]["fft_gain"] = True
         self._use_combined_array = bool(self.args.single_array) or bool(self.get_initial_config("boards"))
 
     def _prepare_pool_init(self, additional_calibrate_args):
@@ -70,36 +73,37 @@ class EspargosDemoStochasticFading(CSIBacklogMixin, CombinedArrayMixin, SingleCS
         return ESPARGOSWiFiApplication._prepare_pool_init(self, additional_calibrate_args)
 
     def _on_update_app_state(self, newcfg):
+        display = newcfg.get("display", {})
         signal_map = {
             "bin_count": self.binCountChanged,
             "max_samples": self.maxSamplesChanged,
             "fit_model": self.fitModelChanged,
         }
-        if "max_samples" in newcfg:
+        if "max_samples" in display:
             self._trim_samples()
             self._emit_sample_state_changed()
             self._update_fit_parameters()
 
         for key, signal in signal_map.items():
-            if key in newcfg:
+            if key in display:
                 signal.emit()
 
-        if "fit_model" in newcfg:
+        if "fit_model" in display:
             self._update_fit_parameters()
 
         super()._on_update_app_state(newcfg)
 
     @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=binCountChanged)
     def binCount(self):
-        return int(self.appconfig.get("bin_count"))
+        return int(self.appconfig.get("display", "bin_count"))
 
     @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=maxSamplesChanged)
     def maxSamples(self):
-        return int(self.appconfig.get("max_samples"))
+        return int(self.appconfig.get("display", "max_samples"))
 
     @PyQt6.QtCore.pyqtProperty(str, constant=False, notify=fitModelChanged)
     def fitModel(self):
-        return str(self.appconfig.get("fit_model"))
+        return str(self.appconfig.get("display", "fit_model"))
 
     @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=sampleCountChanged)
     def sampleCount(self):

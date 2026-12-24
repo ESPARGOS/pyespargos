@@ -7,14 +7,28 @@ import numpy as np
 from espargos import BufferPolicy
 from espargos.wifi.processing import get_csi_sto_correction_frequencies
 from demos.wifi.common.application import CSIApplication
-from .receiver import WiFiIQControls
+from demos.common.settings import Choice, Group
+from .receiver import RECEIVER_SETTINGS, WiFiIQControls
 
 
 class ESPARGOSWiFiIQApplication(CSIApplication):
     """Configure a WiFi IQ receiver and expose its controls to the RX drawer."""
 
     CSI_FORMATS = ("lltf", "dsss")
-    CSI_DEFAULT_CONFIG = {**CSIApplication.CSI_DEFAULT_CONFIG, "space_time_stream": "auto"}
+
+    SETTINGS = {
+        "receiver": RECEIVER_SETTINGS,
+        "packets": Group(
+            spatial_stream=Choice(
+                "auto",
+                "Spatial stream",
+                "Transmitters with several antennas can send several streams, each with its own channel",
+                options={"auto": "Automatic", 0: "Common preamble", **{stream: f"Stream {stream}" for stream in range(1, 9)}},
+            ),
+        ),
+    }
+    DEFAULTS = {"packets": {"exclude_11b": False}}  # The channel is also estimated from the waveform of 802.11b packets
+    REMOVED_SETTINGS = ("packets.format",)
 
     CONTROLLER_MODE = SENSOR_MODE = "wifi_iq"
 
@@ -27,7 +41,7 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
         return csi / (512 * fft_size)
 
     def _select_channel(self):
-        stream = self.csiconfig.get("space_time_stream")
+        stream = self.appconfig.get("packets", "spatial_stream")
         fields = self.backlog.fields
         previous = getattr(self, "_stream_filter", None)
         if previous is not None:
@@ -51,15 +65,8 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
             self.backlog.fields = fields
         self.backlog.clear()
 
-    def _on_csi_config_updated(self, settings):
-        if "space_time_stream" in settings and hasattr(self, "backlog"):
-            self._select_channel()
-            if hasattr(self, "_clear_measurements"):
-                self._clear_measurements()
-        super()._on_csi_config_updated(settings)
-
     def _read_channel_fields(self, additional_keys, allow_incomplete):
-        stream = self.csiconfig.get("space_time_stream")
+        stream = self.appconfig.get("packets", "spatial_stream")
         if not stream or (stream == "auto" and "spatial_csi" not in self.backlog.fields):
             return super()._read_channel_fields(additional_keys, allow_incomplete)
         keys = [key for key in additional_keys if key != "rx_gain"]
@@ -100,30 +107,12 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
             fields["rx_gain"] = np.stack([m.rx_gain for _, m in selected])
         return phy.lower(), [channels, *(fields[key] for key in additional_keys)]
 
-    def _extend_default_config(self, config):
-        super()._extend_default_config(config)
-        config["wifi_iq"] = {"channel": None, "secondary_channel": None, "rx_gain": None, "gain_mode": None, "boot_sync": None, "estimator": "headers"}
-
-    def _process_args(self):
-        super()._process_args()
-        stream = self.initial_config["csi"]["space_time_stream"]
-        if stream != "auto" and (type(stream) is not int or not 0 <= stream <= 8):
-            raise ValueError("csi.space_time_stream must be auto, 0 (common preamble) or 1 through 8")
-        self.initial_config["backlog"]["fields"]["spatial_csi"] = stream != "auto" and bool(stream)
-        settings = self.initial_config["wifi_iq"]
-        from espargos.wifi.iq.estimator import MODES
-
-        if settings["estimator"] not in MODES:
-            raise ValueError(f"wifi_iq.estimator must be one of {MODES}")
-        if settings["boot_sync"] is not None and type(settings["boot_sync"]) is not bool:
-            raise ValueError("wifi_iq.boot_sync must be a boolean")
-        if settings["gain_mode"] not in (None, "auto", "manual"):
-            raise ValueError("wifi_iq.gain_mode must be auto or manual")
-        for key, choices in (("channel", range(1, 15)), ("secondary_channel", range(-1, 2)), ("rx_gain", range(77))):
-            if settings[key] is None:
-                continue
-            if type(settings[key]) is not int or settings[key] not in choices:
-                raise ValueError(f"wifi_iq.{key} must be an integer from {choices.start} to {choices.stop - 1}")
+    def _on_update_app_state(self, newcfg):
+        if "spatial_stream" in newcfg.get("packets", {}) and hasattr(self, "backlog"):
+            self._select_channel()
+            if hasattr(self, "_clear_measurements"):
+                self._clear_measurements()
+        super()._on_update_app_state(newcfg)
 
     def _create_receiver(self, owner):
         # Check before reconfiguring hardware or starting the packet processing thread.
@@ -134,12 +123,13 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
         self.request_mode(owner)
         receiver = owner.wifi_iq
         receiver.configure_buffering(BufferPolicy(capacity=256, max_age=0.4, batch_size=32))
-        self.controls = WiFiIQControls(owner, self)
+        self.controls = WiFiIQControls(owner, self.receiverconfig, self)
         self.controls.changed.connect(self.progressChanged)
         if self._uses_backlog():
 
             def attach():
                 self.controls.attach_backlog(self.backlog)
+                self.controls.setMacFilter(self.receiverconfig.get("mac_filter"))
                 self.controls.settingsChanged.connect(self._select_channel)
                 self._select_channel()
 
@@ -154,8 +144,7 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
         return self.controls.status if self.controls.busy else ""
 
     def _calibrate_pool(self, calibrate, additional_calibrate_args):
-        settings = self.get_initial_config("wifi_iq")
-        self.controls.start(**settings, calibrate=calibrate).result()
+        self.controls.start(self.chosen_receiver_settings(), calibrate=calibrate).result()
         # A failed measurement leaves the calibrated backlog empty until a retry succeeds.
         return True
 

@@ -17,7 +17,7 @@ import PyQt6.QtCore
 
 from demos.wifi.common.application import ESPARGOSWiFiApplication, SingleCSIFormatMixin
 from demos.common.application import CombinedArrayMixin
-from demos.common.config_manager import ConfigManager
+from demos.common.settings import ESSENTIAL, Group, Number, Switch
 
 
 def installation_residual(csi, frequency_hz, subcarriers, names, hosts, revisions, previous=None):
@@ -47,10 +47,14 @@ def installation_residual(csi, frequency_hz, subcarriers, names, hosts, revision
 
 
 class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
-    DEFAULT_CONFIG = {
-        "color_by_sensor_index": False,
-        "update_rate": 0.01,
-        "boardwise": False,
+    SETTINGS = {
+        "calibration": Group(
+            "Calibration",
+            "Phases of the antennas for a transmitter in front of the array",
+            update_rate=Number(0.01, "Weight of a new packet", "Smaller values average over more packets", range=(0.001, 0.1), step=0.001, level=ESSENTIAL),
+            boardwise=Switch(False, "One line per board", "Combine the antennas of a board"),
+            color_by_sensor_index=Switch(False, "Color by sensor", "The same color for the same sensor of all boards, instead of one color per board"),
+        ),
     }
 
     sensorCountChanged = PyQt6.QtCore.pyqtSignal()
@@ -72,13 +76,6 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
             argparse_parent=parser,
         )
 
-        # App-specific configuration
-        self.appconfig = ConfigManager(self.DEFAULT_CONFIG, parent=self)
-        self.appconfig.updateAppState.connect(self.onConfigUpdate)
-
-        # Apply optional YAML config to app config manager
-        self.appconfig.set(self.get_initial_config("app", default={}))
-
         # Calibration setup
         self.calibration_values = None
         self._frequency_hz = None
@@ -93,12 +90,11 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
         self.initialize_pool(calibrate=True)
         self.initComplete.connect(self.onInitComplete)
 
-        # Register callback for preamble format changes
-        self.csiconfig.updateAppState.connect(self.onGeneralConfigUpdate)
+        self.preambleFormatChanged.connect(self._reset_format)
 
         # Initialize QML UI
         qml_file = pathlib.Path(__file__).resolve().parent / "Main.qml"
-        self.initialize_qml(qml_file, context_props={"appconfig": self.appconfig})
+        self.initialize_qml(qml_file)
 
     def onInitComplete(self):
         # Set up CSI callback
@@ -109,10 +105,10 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
         self.poll_timer.timeout.connect(self.poll_csi)
         self.poll_timer.start(10)
 
-        self.onGeneralConfigUpdate(self.csiconfig.get())
+        self._reset_format()
 
         # Calculate sensor counts
-        boardwise = self.appconfig.get("boardwise")
+        boardwise = self.appconfig.get("calibration", "boardwise")
         self._sensor_count = self.receiver.shape[0] if boardwise else int(np.prod(self.receiver.shape))
         self._sensor_count_per_board = 1 if boardwise else int(np.prod(self.receiver.shape[1:]))
         self.sensorCountChanged.emit()
@@ -120,7 +116,8 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
     def exec(self):
         return super().exec()
 
-    def onConfigUpdate(self, newcfg):
+    def _on_update_app_state(self, newcfg):
+        newcfg, changes = newcfg.get("calibration", {}), newcfg
         if "boardwise" in newcfg:
             # Recalculate sensor counts
             self._sensor_count = self.receiver.shape[0] if newcfg["boardwise"] else int(np.prod(self.receiver.shape))
@@ -130,12 +127,11 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
         if "color_by_sensor_index" in newcfg:
             self.colorBySensorIndexChanged.emit()
 
-        self.appconfig.updateAppStateHandled.emit()
+        super()._on_update_app_state(changes)
 
-    def onGeneralConfigUpdate(self, newcfg):
-        # Reset stored calibration values on preamble format change
-        if "preamble_format" in newcfg:
-            self.calibration_values = None
+    def _reset_format(self):
+        """Start again with the selected training field."""
+        self.calibration_values = None
 
         # Calculate subcarrier range based on preamble format
         preamble_format = self._configured_preamble_format()
@@ -164,7 +160,7 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
         interpolate[preamble_format](csi)
 
         # Update calibration values with exponential decay filter
-        update_rate = self.appconfig.get("update_rate")
+        update_rate = self.appconfig.get("calibration", "update_rate")
         if self.calibration_values is None:
             self.calibration_values = csi
         else:
@@ -180,7 +176,7 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
     def updateCalibrationResult(self, phaseSeries):
         if self.calibration_values is not None:
             csi = self.calibration_values
-            boardwise = self.appconfig.get("boardwise")
+            boardwise = self.appconfig.get("calibration", "boardwise")
             if boardwise:
                 csi = np.sum(csi, axis=(1, 2))
             csi_flat = np.reshape(csi, (-1, csi.shape[-1]))
@@ -218,7 +214,7 @@ class EspargosDemoCombinedArrayCalibration(CombinedArrayMixin, SingleCSIFormatMi
 
     @PyQt6.QtCore.pyqtProperty(bool, constant=False, notify=colorBySensorIndexChanged)
     def colorBySensorIndex(self):
-        return self.appconfig.get("color_by_sensor_index")
+        return self.appconfig.get("calibration", "color_by_sensor_index")
 
 
 if __name__ == "__main__":

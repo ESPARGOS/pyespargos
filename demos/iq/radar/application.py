@@ -20,37 +20,38 @@ import numpy as np
 from PyQt6 import QtCore, QtGui, QtQuick, QtQml
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
+from demos.common import shared_settings as shared
+from demos.common.settings import ESSENTIAL, EXPERT, Choice, Group, Number, SettingsError, Switch, flatten, nested
 from demos.iq.common.application import ESPARGOSIQApplication
 import espargos
 from espargos.calibration import CalibrationState
 from espargos.steering import Bartlett, Beamspace
-from .processing import C, RATE, SAMPLES, PULSE_SAMPLES, MAX_PULSE_SAMPLES, INTERVAL, DOPPLER_WINDOWS, SAMPLE_RATES, Sampling, render_maps
+from .processing import C, RATE, SAMPLES, PULSE_SAMPLES, INTERVAL, DOPPLER_WINDOWS, SAMPLE_RATES, Sampling, render_maps
 from espargos.iq import control as iq_control
 
-FEEDS = ("antenna_l", "antenna_r")
 
-
-def _rx_bandwidth(settings):
-    width = settings.get("rx_bandwidth", 0)
-    if width != -1:
-        return width
+def rx_bandwidth(settings):
+    """In MHz, 0 for the widest one."""
+    width = settings.get("receiver.bandwidth_hz", 0)
+    if width is not None:
+        return width / 1e6
     # A wider filter lets noise fold into the sampled band.
-    return {20: 20, 10: 13}.get(settings["sample_rate"], 40)
+    return {20e6: 20, 10e6: 13}.get(settings["receiver.sample_rate_hz"], 40)
 
 
-def _blank_samples(settings):
-    count = settings.get("blank_samples", 0)
-    if count != -1:
-        return int(count)
-    rate, width = settings["sample_rate"], _rx_bandwidth(settings)
+def blank_samples(settings):
+    count = settings.get("receiver.blank_samples", 0)
+    if count is not None:
+        return count
+    rate, width = settings["receiver.sample_rate_hz"] / 1e6, rx_bandwidth(settings)
     recovery = 6
     if 0 < width < 40:
         # A narrow analog filter rings after the pulse.
         recovery = max(10, math.ceil(10 * rate / width))
-    if settings.get("rx_blanking"):
+    if settings.get("receiver.blanking"):
         # Allow 200 ns for RF reconnection.
         recovery = max(recovery, math.ceil(0.20 * rate))
-    return int(settings["pulse_samples"]) + recovery
+    return settings["transmitter.pulse_samples"] + recovery
 
 
 class RadarImages(QtQuick.QQuickImageProvider):
@@ -108,44 +109,65 @@ class RadarApplication(ESPARGOSIQApplication):
     frameChanged = QtCore.pyqtSignal()
     workerState = QtCore.pyqtSignal(str, bool, bool)
     workerError = QtCore.pyqtSignal(str)
+    displayChanged = QtCore.pyqtSignal()
 
     def _add_config_arguments(self, parser):
         source = parser.add_mutually_exclusive_group(required=True)
         source.add_argument("-s", "--single-array", help="IP or hostname of one ESPARGOS array")
         source.add_argument("-c", "--config", help="Combined-array YAML configuration")
 
-    DEFAULT_CONFIG = {
-        "tx_calibration": "auto",
-        "frequency": 2385.0,  # MHz
-        "amplitude": 0.4,
-        "integration_time": DOPPLER_WINDOWS * INTERVAL * SAMPLES / RATE,
-        "sample_rate": 80.0,  # MSa/s
-        "range_maximum": 0.0,  # metres; 0 selects the sample-rate default
-        "rx_gain": 25,
-        "automatic_gain": True,
-        "tx_feed": 1,
-        "rx_feed": 1,
-        "floor_db": 12.0,
-        "ceiling_db": 24.0,
-        "linear_scale": True,
-        "automatic_maximum": True,
-        "full_velocity_range": False,
+    SETTINGS = {
+        "transmitter": Group(
+            "Transmitter",
+            frequency_hz=Number(2_385_000_000, "Frequency", range=(2_300_000_000, 2_600_000_000), step=1000, unit="MHz", scale=1e6, level=ESSENTIAL),
+            amplitude=Number(0.4, "Amplitude", "Compared to full scale", range=(0.01, 1), step=0.01),
+            feed=shared.feed(label="RF output", feeds=("antenna_r", "antenna_l")),
+        ),
+        "receiver": Group(
+            "Receiver",
+            sample_rate_hz=Choice(80_000_000, "Sample rate", "A higher rate separates distances better, a lower one reaches further", options={round(rate): f"{rate / 1e6:g} MSa/s" for rate in SAMPLE_RATES}, level=ESSENTIAL),
+            feed=shared.feed(feeds=("antenna_r", "antenna_l")),
+            gain_mode=Choice("auto", "Gain", "Automatic gain is set once, just below the level at which the signals clip", options={"auto": "Automatic", "manual": "Manual"}),
+            rx_gain=Number(25, "Receiver gain", "Also the first value that the automatic gain tries", range=(0, 76), step=1, unit="dB", when={"receiver.gain_mode": ["manual"]}),
+        ),
+        "processing": Group(
+            "Processing",
+            integration_time=Number(DOPPLER_WINDOWS * INTERVAL * SAMPLES / RATE, "Integration time", "More time reveals weaker echoes and separates velocities better, but fast targets smear", range=(0.1, 2), step=0.05, unit="s", level=ESSENTIAL),
+            range_maximum=Number(None, "Longest distance", none="Automatic", range=(1, 100_000), unit="m", level=ESSENTIAL),
+        ),
+        "display": Group(
+            "Display",
+            linear_scale=Switch(True, "Linear colors", "Otherwise the colors follow the power in dB"),
+            floor_db=Number(12.0, "Darkest color", "Power above the noise", range=(0, 70), step=1, unit="dB", below="display.ceiling_db"),
+            ceiling_db=Number(24.0, "Brightest color", "Power above the noise", range=(0, 70), step=1, unit="dB"),
+            automatic_maximum=Switch(True, "Adapt to strong echoes", "Raise the brightest color as far as the strongest echo needs it"),
+            full_velocity_range=Switch(False, "All velocities", "Otherwise the plot shows velocities up to 2 m/s"),
+        ),
+        "calibration": Group(
+            "Calibration",
+            method=Choice(
+                "auto",
+                "Transmitters",
+                "How the array measures the phases of its transmitters. The monitor in the controller needs a reference connection in both directions. Otherwise the sensors measure each other",
+                options={"auto": "Automatic", "monitor": "Controller monitor", "reciprocity": "Between the sensors"},
+                level=EXPERT,
+            ),
+        ),
     }
-    supported_rates = SAMPLE_RATES
-    RECALIBRATION_SETTINGS = ("frequency", "sample_rate", "tx_calibration")
-    PROCESSING_SETTINGS = ("integration_time", "range_maximum", "blank_samples")
-    RADAR_SETTINGS = (
-        "tx_calibration",
-        "frequency",
-        "amplitude",
-        "integration_time",
-        "sample_rate",
-        "range_maximum",
-        "rx_gain",
-        "automatic_gain",
-        "tx_feed",
-        "rx_feed",
-    )
+    RECEIVER_PANEL = False  # The worker applies the settings of the receiver together with the others
+    RECALIBRATION_SETTINGS = ("transmitter.frequency_hz", "receiver.sample_rate_hz", "calibration.method")
+    PROCESSING_SETTINGS = ("processing.integration_time", "processing.range_maximum", "receiver.blank_samples")
+    # What changes the level at the receivers
+    GAIN_SETTINGS = {
+        "receiver.gain_mode",
+        "receiver.feed",
+        "receiver.blank_samples",
+        "transmitter.amplitude",
+        "transmitter.gain_a",
+        "transmitter.gain_b",
+        "transmitter.feed",
+        "transmitter.pulse_samples",
+    }
     # The receivers see the transmitters' direct signal far above every echo. The noise floor is lowest
     # when that signal fills the converter's range. It rises by a few dB with 6 dB less gain or with clear clipping.
     GAIN_TARGET_DBFS = -0.8
@@ -160,80 +182,53 @@ class RadarApplication(ESPARGOSIQApplication):
 
     @classmethod
     def validate_config(cls, config):
-        unknown = config.keys() - cls.DEFAULT_CONFIG.keys()
-        if unknown:
-            raise ValueError(f"Unknown radar app settings: {', '.join(sorted(unknown))}")
-        for key in ("frequency", "amplitude", "integration_time", "sample_rate", "range_maximum", "tx_gain_a", "tx_gain_b", "pulse_samples", "blank_samples", "rx_gain", "tx_feed", "rx_feed", "floor_db", "ceiling_db"):
-            if key not in config:
-                continue
-            value = config[key]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-                raise ValueError(f"app.{key} must be a finite number")
-        if config["frequency"] <= 0:
-            raise ValueError("app.frequency must be positive (MHz)")
-        if not 0 < config["amplitude"] <= 1:
-            raise ValueError("app.amplitude must be >0 and ≤1")
-        limit = 4 if cls.processor_type.pulse else 2
-        if not 0.1 <= config["integration_time"] <= limit:
-            raise ValueError(f"app.integration_time must be between 0.1 and {limit} seconds")
-        rate = config["sample_rate"] * 1e6
-        if rate not in cls.supported_rates:
-            raise ValueError(f"app.sample_rate must be one of {[r / 1e6 for r in cls.supported_rates]} MSa/s")
-        if config["range_maximum"] < 0:
-            raise ValueError("app.range_maximum must be nonnegative (metres; 0 = automatic)")
-        for key, minimum, maximum in (("tx_gain_a", 0, 7), ("tx_gain_b", 0, 7), ("pulse_samples", 1, MAX_PULSE_SAMPLES), ("blank_samples", -1, SAMPLES - PULSE_SAMPLES - 1)):
-            if key not in config:
-                continue
-            if config[key] != int(config[key]) or not minimum <= config[key] <= maximum:
-                raise ValueError(f"app.{key} must be an integer from {minimum} to {maximum}")
-        if cls.processor_type.pulse and _blank_samples(config) * C / (2 * rate) >= cls.processor_type.sampling_for(config).display_range(config["range_maximum"]):
-            raise ValueError("Increase maximum range or shorten receive blanking")
-        if config["rx_gain"] != int(config["rx_gain"]) or not 0 <= config["rx_gain"] <= 76:
-            raise ValueError("app.rx_gain must be an integer from 0 to 76")
-        if any(config[key] not in (0, 1) for key in ("tx_feed", "rx_feed")):
-            raise ValueError("Antenna feeds must be 0 (left) or 1 (right)")
-        if config["tx_calibration"] not in ("auto", "monitor", "reciprocity"):
-            raise ValueError("app.tx_calibration must be auto, monitor, or reciprocity")
-        if not 0 <= config["floor_db"] < config["ceiling_db"] <= 70:
-            raise ValueError("Color limits must satisfy 0 ≤ floor_db < ceiling_db ≤ 70")
-        for key in ("linear_scale", "automatic_maximum", "full_velocity_range", "automatic_gain"):
-            if not isinstance(config[key], bool):
-                raise ValueError(f"app.{key} must be a boolean")
+        """Check settings that depend on each other."""
+
+    def _process_args(self):
+        super()._process_args()
+        try:
+            self.validate_config(flatten({name: self.initial_config[name] for name in self.schema.root.members}))
+        except ValueError as error:
+            raise SettingsError(str(error)) from None
+
+    @property
+    def radar_settings(self):
+        """Settings that the worker has to apply."""
+        return [name for name in self.schema.settings if not name.startswith(("display.", "generic."))]
 
     def _apply_radar_settings(self, config):
-        self._settings = dict(config, tx_feed=int(config["tx_feed"]), rx_feed=int(config["rx_feed"]))
+        self._settings = dict(config)
         self._sampling = self.processor_type.sampling_for(config)
 
     def _on_update_app_state(self, newcfg):
-        config = self.appconfig.get()
+        config = flatten(self.appconfig.get())
         try:
             self.validate_config(config)
-            changed = any(config[key] != self._requested_settings[key] for key in self.RADAR_SETTINGS)
+            changed = any(config[key] != self._requested_settings[key] for key in self.radar_settings)
             if changed:
                 if self._busy:
                     raise ValueError("Wait for the current radar operation to finish before changing radar settings.")
                 self._busy = True
                 self.stateChanged.emit()
                 if self.worker.is_alive():
-                    self.commands.put(("config", dict(config)))
+                    self.commands.put(("config", config))
                 else:
-                    self.worker = threading.Thread(target=self._work, args=(dict(config),), name="radar")
+                    self.worker = threading.Thread(target=self._work, args=(config,), name="radar")
                     self.worker.start()
-            self._requested_settings = dict(config)
+            self._requested_settings = config
         except ValueError as error:
-            self.appconfig.set(self._requested_settings)
+            self.appconfig.set(nested(self._requested_settings))
             self.appconfig.emitShowError("Invalid radar settings", str(error))
         finally:
+            self.displayChanged.emit()
             super()._on_update_app_state(newcfg)
 
     def __init__(self, argv):
         super().__init__(argv)
         if os.environ.get("QT_QUICK_BACKEND") == "software":
             raise RuntimeError("The radar plots require Qt shaders. Unset QT_QUICK_BACKEND=software before starting the demo.")
-        config = self.appconfig.get()
-        self.validate_config(config)
-        self._requested_settings = dict(config)
-        self._apply_radar_settings(config)
+        self._requested_settings = flatten(self.appconfig.get())
+        self._apply_radar_settings(self._requested_settings)
 
         self._setup_status = ""
         self._status = "Connecting…"
@@ -312,27 +307,19 @@ class RadarApplication(ESPARGOSIQApplication):
 
     @property
     def _history(self):
-        return self._sampling.history(self._settings["integration_time"])
+        return self._sampling.history(self._settings["processing.integration_time"])
 
-    @QtCore.pyqtProperty("QStringList", constant=True)
-    def sampleRates(self):
-        return [f"{rate / 1e6:g} MSa/s" for rate in self.supported_rates]
-
-    @QtCore.pyqtProperty("QVariantList", constant=True)
-    def sampleRateValues(self):
-        return [rate / 1e6 for rate in self.supported_rates]
-
-    @QtCore.pyqtProperty(int, notify=stateChanged)
-    def sampleRateIndex(self):
-        return self.supported_rates.index(self._sampling.rate)
+    @QtCore.pyqtProperty("QVariantMap", notify=displayChanged)
+    def display(self):
+        return self.appconfig.get("display")
 
     @QtCore.pyqtProperty(int, notify=stateChanged)
     def sweepStep(self):
-        return int(self._settings.get("sweep_step", 0))
+        return self._settings.get("scan.step", 0)
 
     @QtCore.pyqtProperty(int, notify=stateChanged)
     def sweepLimit(self):
-        return int(self._settings.get("sweep_limit", 60))
+        return self._settings.get("scan.limit", 60)
 
     @QtCore.pyqtProperty(float, notify=stateChanged)
     def windowSeconds(self):
@@ -349,11 +336,11 @@ class RadarApplication(ESPARGOSIQApplication):
 
     @QtCore.pyqtProperty(float, notify=stateChanged)
     def blindRange(self):
-        return _blank_samples(self._settings) * C / (2 * self._sampling.rate)
+        return blank_samples(self._settings) * C / (2 * self._sampling.rate)
 
     @QtCore.pyqtProperty(str, notify=stateChanged)
     def pulseDescription(self):
-        samples = int(self._settings.get("pulse_samples", PULSE_SAMPLES))
+        samples = self._settings.get("transmitter.pulse_samples", PULSE_SAMPLES)
         tx_samples = samples * self._sampling.sample_step
         if tx_samples < 3:
             return f"{tx_samples}-sample TX pulse"
@@ -361,7 +348,7 @@ class RadarApplication(ESPARGOSIQApplication):
 
     @QtCore.pyqtProperty(float, notify=stateChanged)
     def rangeMaximum(self):
-        return self._sampling.display_range(self._settings["range_maximum"])
+        return self._sampling.display_range(self._settings["processing.range_maximum"] or 0)
 
     @QtCore.pyqtProperty(float, notify=stateChanged)
     def unambiguousRange(self):
@@ -369,19 +356,11 @@ class RadarApplication(ESPARGOSIQApplication):
 
     @QtCore.pyqtProperty(float, notify=stateChanged)
     def velocityLimit(self):
-        return C / (4 * self._settings["frequency"] * 1e6 * self._sampling.dt)
+        return C / (4 * self._settings["transmitter.frequency_hz"] * self._sampling.dt)
 
     @QtCore.pyqtProperty(float, notify=stateChanged)
     def velocityMinimum(self):
         return -self.velocityLimit * (1 - 2 / self._sampling.doppler_bins(self._history))
-
-    @QtCore.pyqtProperty(int, notify=stateChanged)
-    def txFeed(self):
-        return self._settings["tx_feed"]
-
-    @QtCore.pyqtProperty(int, notify=stateChanged)
-    def rxFeed(self):
-        return self._settings["rx_feed"]
 
     @QtCore.pyqtSlot(str, float)
     def command(self, name, value):
@@ -410,12 +389,12 @@ class RadarApplication(ESPARGOSIQApplication):
             self._frequency,
             history=self._history,
             sample_rate=self._sampling.rate,
-            range_maximum=self._settings["range_maximum"],
-            blank_samples=_blank_samples(self._settings),
+            range_maximum=self._settings["processing.range_maximum"] or 0,
+            blank_samples=blank_samples(self._settings),
             listen_stop=self._sampling.listen_stop,
             short_windows=self._sampling.short_windows,
-            pulse_samples=int(self._settings.get("pulse_samples", PULSE_SAMPLES)),
-            pulse_period_chunks=int(self._settings.get("pulse_period_chunks", 1)),
+            pulse_samples=self._settings.get("transmitter.pulse_samples", PULSE_SAMPLES),
+            pulse_period_chunks=self._settings.get("transmitter.pulse_period_chunks", 1),
         )
 
     def _prepare_blanking(self):
@@ -425,11 +404,11 @@ class RadarApplication(ESPARGOSIQApplication):
         return any(config[key] != self._settings[key] for key in self.RECALIBRATION_SETTINGS)
 
     def _open_radar(self):
-        self._frequency = self._settings["frequency"] * 1e6
+        self._frequency = self._settings["transmitter.frequency_hz"]
         self._captures = queue.Queue(maxsize=1024)
         self._peak_dbfs = None
         self._peak_hold = -math.inf
-        self._rx_gain = int(self._settings["rx_gain"])
+        self._rx_gain = self._settings["receiver.rx_gain"]
         self._coverage = 0
         self._capturing = False
         self._callback = None
@@ -472,11 +451,11 @@ class RadarApplication(ESPARGOSIQApplication):
         self._pool.configure(
             mode="iq_rx",
             frequency_hz=self._frequency,
-            rx_gain=self._settings["rx_gain"],
+            rx_gain=self._settings["receiver.rx_gain"],
             capture_path="wifi",
             sample_rate_hz=self._sampling.rate,
-            bandwidth_hz=_rx_bandwidth(self._settings) * 1e6,
-            feed=FEEDS[self._settings["rx_feed"]],
+            bandwidth_hz=rx_bandwidth(self._settings) * 1e6,
+            feed=self._settings["receiver.feed"],
         )
         self._pool.configure(trigger={"mode": "interval"})
         self._receivers = self._pool.select(sensors=self._rx_antennas)
@@ -491,27 +470,27 @@ class RadarApplication(ESPARGOSIQApplication):
             # muted replay powers the PA, so reserve pulse gain for playback.
             rf_gain={"a": 0, "b": 0} if self.pulse else {"a": 2, "b": 0},
             bandwidth_hz=0,
-            feed=FEEDS[self._settings["tx_feed"]],
+            feed=self._settings["transmitter.feed"],
         )
         try:
             with tx.update(samples=self._processor.replay_samples):
                 if self.pulse:
                     tx.signals.add(
                         waveform=self._processor.waveforms[0],
-                        amplitude=self._settings["amplitude"],
+                        amplitude=self._settings["transmitter.amplitude"],
                         sensors=self._tx_antennas,
                         steering=Bartlett(Beamspace.from_angles(0, 0)),
                     )
                 else:
                     for antenna, waveform in zip(self._tx_antennas, self._processor.waveforms):
-                        tx.signals.add(waveform=waveform, amplitude=self._settings["amplitude"], sensors=[antenna])
+                        tx.signals.add(waveform=waveform, amplitude=self._settings["transmitter.amplitude"], sensors=[antenna])
         except espargos.EspargosHTTPStatusError as error:
             if self.pulse and error.status == 400 and "invalid waveform recipe" in (error.body or ""):
                 raise RuntimeError("This controller cannot generate the radar pulse. Update the controller and sensor firmware.") from error
             raise
 
         # Receivers, transmitters and the delay between them. Without arguments the pool chooses the transmitter method.
-        tx_method = self._settings["tx_calibration"]
+        tx_method = self._settings["calibration.method"]
         status(f"Calibrating RX, TX and TX–RX timing through Reference ({tx_method})…")
         if tx_method == "auto":
             self._pool.calibrate()
@@ -527,7 +506,7 @@ class RadarApplication(ESPARGOSIQApplication):
             # the display smooth.
             interval, count = self._sampling.interval_chunks, 16
             trigger = {"mode": "batched_accumulate", "profile_length_chunks": 1, "profile_period_chunks": interval, "profiles_per_batch": count, "batch_period_chunks": interval * count}
-        period = int(self._settings.get("pulse_period_chunks", 1))
+        period = self._settings.get("transmitter.pulse_period_chunks", 1)
         if period > 1:
             trigger.update(vector_period_chunks=period, vector_offset_chunks=0)
         if self.pulse:
@@ -665,7 +644,7 @@ class RadarApplication(ESPARGOSIQApplication):
             pass
 
     def _apply_tx_gain(self, active):
-        gain = {"a": int(self._settings["tx_gain_a"]), "b": int(self._settings["tx_gain_b"])} if active else {"a": 0, "b": 0}
+        gain = {"a": self._settings["transmitter.gain_a"], "b": self._settings["transmitter.gain_b"]} if active else {"a": 0, "b": 0}
         self._transmitters.configure(rf_gain=gain)
 
     def _set_running(self, running):
@@ -683,7 +662,7 @@ class RadarApplication(ESPARGOSIQApplication):
                 self._apply_tx_gain(False)
             self._clear_history()
         self._capturing = running
-        if running and self._settings["automatic_gain"]:
+        if running and self._settings["receiver.gain_mode"] == "auto":
             self._tune_gain()
 
     def _set_gain(self, gain):
@@ -727,7 +706,7 @@ class RadarApplication(ESPARGOSIQApplication):
         self._clear_history()
 
     def _update_live_settings(self, config):
-        changed = {key for key in self.RADAR_SETTINGS if config[key] != self._settings[key]}
+        changed = {key for key in self.radar_settings if config[key] != self._settings[key]}
         running = self._capturing
         self._capturing = False
         self._apply_radar_settings(config)
@@ -735,36 +714,35 @@ class RadarApplication(ESPARGOSIQApplication):
             previous = self._processor
             self._processor = self._make_processor()
             self._processor.range_weights = previous.range_weights.copy()
-        if changed & {"amplitude", "pulse_samples"}:
+        if changed & {"transmitter.amplitude", "transmitter.pulse_samples"}:
             with self._pool.iq_tx.update():
                 for tx_signal in self._pool.iq_tx.signals:
-                    if "pulse_samples" in changed:
+                    if "transmitter.pulse_samples" in changed:
                         tx_signal.waveform = self._processor.waveforms[0]
-                    tx_signal.amplitude = config["amplitude"]
+                    tx_signal.amplitude = config["transmitter.amplitude"]
             if not running:
                 self._transmitters.stop_transmission()
             self._check_transmitters()
-        if running and changed & {"tx_gain_a", "tx_gain_b"}:
+        if running and changed & {"transmitter.gain_a", "transmitter.gain_b"}:
             self._apply_tx_gain(True)
-        if changed & {"rx_gain", "automatic_gain"} and not config["automatic_gain"]:
-            self._set_gain(config["rx_gain"])
-        if "tx_feed" in changed:
-            self._transmitters.configure(feed=FEEDS[self._settings["tx_feed"]])
-        if "rx_feed" in changed:
-            self._receivers.configure(feed=FEEDS[self._settings["rx_feed"]])
-        if "pulse_samples" in changed or changed.difference(self.PROCESSING_SETTINGS):
+        if changed & {"receiver.rx_gain", "receiver.gain_mode"} and config["receiver.gain_mode"] == "manual":
+            self._set_gain(config["receiver.rx_gain"])
+        if "transmitter.feed" in changed:
+            self._transmitters.configure(feed=self._settings["transmitter.feed"])
+        if "receiver.feed" in changed:
+            self._receivers.configure(feed=self._settings["receiver.feed"])
+        if "transmitter.pulse_samples" in changed or changed.difference(self.PROCESSING_SETTINGS):
             self._capture_boundary()
         else:
             self._clear_history()
         self._capturing = running
-        # The level at the receivers follows the transmit amplitude and the feeds.
-        if running and config["automatic_gain"] and changed & {"automatic_gain", "amplitude", "tx_gain_a", "tx_gain_b", "tx_feed", "rx_feed", "pulse_samples", "blank_samples"}:
+        if running and config["receiver.gain_mode"] == "auto" and changed & self.GAIN_SETTINGS:
             self._tune_gain()
 
     def _headroom_text(self):
         if self._peak_dbfs is None:
             return "Est. RX headroom: —"
-        gain = f"RX gain {self._rx_gain}{' (automatic)' if self._settings['automatic_gain'] else ''}"
+        gain = f"RX gain {self._rx_gain}{' (automatic)' if self._settings['receiver.gain_mode'] == 'auto' else ''}"
         if self._sampling.pulse:
             return f"{gain} | Averaged listening peak {self._peak_dbfs:.1f} dBFS"
         return f"{gain} · Est. RX headroom {-self._peak_dbfs:.1f} dB (peak {self._peak_dbfs:.1f} dBFS)"
@@ -808,7 +786,7 @@ class RadarApplication(ESPARGOSIQApplication):
         try:
             # A sweep processes only one beam per turn. Leave the separate
             # plotting process dormant until we need sliding windows.
-            if not self._settings.get("sweep_step"):
+            if not self._settings.get("scan.step"):
                 plot_worker.submit(os.getpid).result()
             self._open_radar()
             p = self._processor

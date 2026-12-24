@@ -3,8 +3,6 @@
 import argparse
 import pathlib
 import sys
-import threading
-import time
 
 import numpy as np
 import PyQt6.QtCore
@@ -14,10 +12,11 @@ sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 import espargos
 import espargos.constants
 from demos.wifi.common.application import ESPARGOSWiFiApplication
-from demos.wifi.common.wifi_transceiver_drawer import RF_SWITCH_FEEDS
+from demos.common.settings import Group, Number
+from demos.wifi.common.transmit_schedule import TransmitScheduleMixin
 
 
-class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
+class EspargosDemoRadarScheduleCheck(TransmitScheduleMixin, ESPARGOSWiFiApplication):
     radarResidualsChanged = PyQt6.QtCore.pyqtSignal()
     latestSourceChanged = PyQt6.QtCore.pyqtSignal()
     packetCountChanged = PyQt6.QtCore.pyqtSignal()
@@ -26,16 +25,13 @@ class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
     scheduleOffsetChanged = PyQt6.QtCore.pyqtSignal()
     txRxTimestampTableChanged = PyQt6.QtCore.pyqtSignal()
 
-    DEFAULT_CONFIG = {
-        "period_us": 80000,
-        "start_us": 10000,
-        "slot_us": 10000,
-        "history_packets": 100,
-        "tx_power": 34,
-        "tx_phymode": 2,
-        "tx_rate": 11,
-        "rfswitch_state": 2,
+    SETTINGS = {
+        "display": Group(
+            "Statistics",
+            history_packets=Number(100, "Packets to average", "Of every sensor", range=(5, 1000), step=5),
+        ),
     }
+    DEFAULTS = {"transmitter": {"power_dbm": 8.5}}
 
     def __init__(self, argv):
         parser = argparse.ArgumentParser(
@@ -186,36 +182,8 @@ class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
             self.statusTextChanged.emit()
             return
 
-        requested_start_s = float(self.appconfig.get("start_us")) / 1e6
-        min_safe_start_s = max(0.0, -float(np.nanmin(calibration.timing_offsets))) + 1e-6
-        effective_start_s = max(requested_start_s, min_safe_start_s)
-        if effective_start_s != requested_start_s:
-            self.appconfig.set({"start_us": int(np.ceil(effective_start_s * 1e6))})
-
-        slot_s = float(self.appconfig.get("slot_us")) / 1e6
-        period_s = float(self.appconfig.get("period_us")) / 1e6
-        # Sensors transmit in consecutive slots, ordered by their position on the board.
-        offsets, macs = {}, {}
-        for board_index, board in enumerate(self.pool.boards):
-            for sensor_index in range(espargos.constants.ANTENNAS_PER_BOARD):
-                row, col = board.revision.sensor_index_to_row_col(sensor_index)
-                sensor = espargos.Sensor(board.host, sensor_index)
-                offsets[sensor] = effective_start_s + (row * espargos.constants.ANTENNAS_PER_ROW + col) * slot_s
-                macs[sensor] = f"72:61:64:61:{board_index:02x}:{sensor_index:02x}"
-
         try:
-            self.pool.configure(
-                tx_schedule={
-                    "period_s": period_s,
-                    "offset_s": offsets,
-                    "mac": macs,
-                    "power": espargos.wifi.frames.WiFiTxPower(int(self.appconfig.get("tx_power"))),
-                    "phy": espargos.wifi.frames.WiFiPhyMode(int(self.appconfig.get("tx_phymode"))),
-                    "rate": espargos.wifi.frames.WiFiPhyRate(int(self.appconfig.get("tx_rate"))),
-                    "feed": RF_SWITCH_FEEDS[espargos.hardware.sensor.RFSwitchState(int(self.appconfig.get("rfswitch_state")))],
-                }
-            )
-            self.pool.start_transmission()
+            offsets, macs, period_s = self._transmit_in_turns()
         except Exception as exc:
             self._status_text = f"Failed to apply radar schedule: {exc}"
             self.statusTextChanged.emit()
@@ -272,7 +240,7 @@ class EspargosDemoRadarScheduleCheck(ESPARGOSWiFiApplication):
 
         residuals_us = raw_residuals_us - self._schedule_offset_us if np.isfinite(self._schedule_offset_us) else raw_residuals_us
         residuals_flat_us = residuals_us.reshape(-1)
-        history_length = int(np.clip(int(self.appconfig.get("history_packets")), 5, 1000))
+        history_length = self.appconfig.get("display", "history_packets")
         for sensor_index, value in enumerate(residuals_flat_us):
             if not np.isfinite(value):
                 continue

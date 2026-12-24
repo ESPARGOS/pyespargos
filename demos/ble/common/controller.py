@@ -10,10 +10,36 @@ import logging
 from PyQt6 import QtCore
 import espargos
 
+from demos.common import shared_settings as shared
+from demos.common.settings import ESSENTIAL, EXPERT, Choice, Group, mac_address
+
+
+def channel_frequency_mhz(channel):
+    if channel in (37, 38, 39):
+        return {37: 2402, 38: 2426, 39: 2480}[channel]
+    return 2404 + 2 * channel + (2 if channel >= 11 else 0)
+
+
+RECEIVER_SETTINGS = Group(
+    "Receiver",
+    "What the array listens to",
+    channel=Choice(
+        37,
+        "Channel",
+        "Devices advertise on the channels 37, 38 and 39",
+        options={channel: f"{channel} ({channel_frequency_mhz(channel)} MHz)" for channel in (37, 38, 39, *range(37))},
+        level=ESSENTIAL,
+    ),
+    phy=Choice("LE1M", "Modulation", options={"LE1M": "LE 1M / Coded", "LE2M": "LE 2M"}),
+    feed=shared.feed(),
+    gain_mode=shared.gain_mode(),
+    rx_gain=shared.rx_gain(40),
+    decimation=Choice(0, "Sample rate", options={0: "Automatic", 8: "4 MSa/s", 4: "8 MSa/s", 2: "16 MSa/s"}, level=EXPERT),
+    reference_address=mac_address(None, "Reference transmitter", "Address of the transmitter that is connected to the reference input", none="The array itself", level=EXPERT),
+)
+
 
 class BLEController(QtCore.QObject):
-    FEEDS = ("isolated", "reference", "antenna_r", "antenna_l", "random")  # indexed by the "polarization" setting
-    DEFAULT_CONFIG = dict(channel=37, gain=40, polarization=2, phy="LE1M", gain_mode="auto", decimation=0, reference_address=None)
     stateChanged = QtCore.pyqtSignal()
     configChanged = QtCore.pyqtSignal(dict)
     connected = QtCore.pyqtSignal()
@@ -22,7 +48,8 @@ class BLEController(QtCore.QObject):
 
     def __init__(self, config=None, *, board_index=0, buffering=None, logger=None, parent=None):
         super().__init__(parent)
-        self._config = dict(self.DEFAULT_CONFIG, **(config or {}))
+        self._config = {**{name: setting.default for name, setting in RECEIVER_SETTINGS.members.items()}, **(config or {})}
+        self._pending = {}  # changes that wait for the current operation
         self.board_index = board_index
         self.buffering = buffering
         self.logger = logger or logging.getLogger("demo.BLEController")
@@ -39,12 +66,9 @@ class BLEController(QtCore.QObject):
         self._calibration_timer.timeout.connect(self._refresh_calibration)
         self._calibration_timer.start()
 
-    @classmethod
-    def receiver_settings(cls, config):
-        """The BLE settings of ``selection.configure()`` for a controller configuration."""
-        settings = {key: config[key] for key in ("channel", "phy", "gain_mode", "expert_gain_words", "decimation") if key in config}
-        settings.update(rx_gain=round(config["gain"]), feed=cls.FEEDS[config["polarization"]])
-        return settings
+    def _configure(self, config):
+        """Only the address of the reference transmitter is not a setting of the boards."""
+        self._selection().configure(**{name: value for name, value in config.items() if name != "reference_address"})
 
     def _board_indices(self):
         return range(len(self.pool.boards)) if self.board_index is None else (self.board_index,)
@@ -88,19 +112,23 @@ class BLEController(QtCore.QObject):
             return
         if config is not None:
             self._config = dict(config)
-            self.configChanged.emit(dict(config))
+        # After an error, this takes back what the panel shows
+        self.configChanged.emit({**self._config, **self._pending})
         connected = self.receiver is not None and not self._ready
         self._ready = self.receiver is not None
         self._busy = self._calibrating = False
         self._last_calibrated = self._ready and self._calibrated()
-        if self._config["polarization"] in (0, 1):
-            status = "RF input is isolated" if self._config["polarization"] == 0 else "RF input uses the reference network"
+        if self._config["feed"] in ("isolated", "reference"):
+            status = "RF input is isolated" if self._config["feed"] == "isolated" else "RF input uses the reference network"
         else:
             status = "Receiving" if not self.needsCalibration else "Reference calibration is needed"
         self._status = error or status
         self.stateChanged.emit()
         if connected:
             self.connected.emit()
+        if self._ready and self._pending:
+            pending, self._pending = self._pending, {}
+            self.configureReceiver(pending)
 
     def start(self, pool_factory, *, calibrate=True):
         """Open a pool supplied by a factory on the control worker, then configure.
@@ -123,7 +151,7 @@ class BLEController(QtCore.QObject):
             if self.buffering is not None:
                 self._saved_buffer_policy = self.receiver.buffer_policy
                 self.receiver.configure_buffering(self.buffering)
-            self._selection().configure(**self.receiver_settings(self._config))
+            self._configure(self._config)
             if not self.pool.processing:
                 self.pool.start_processing()
                 self._started_processing = True
@@ -143,26 +171,20 @@ class BLEController(QtCore.QObject):
                 self._status = "Receiving" if calibrated else "Reference calibration is needed"
             self.stateChanged.emit()
 
-    @QtCore.pyqtSlot("QVariantMap")
+    @QtCore.pyqtSlot(dict)
     def configureReceiver(self, settings):
-        if not self._ready or self._busy or self._closed:
+        """Change some of the RECEIVER_SETTINGS, as soon as no other operation is running."""
+        if self._closed:
             return
-        config = dict(self._config, **settings)
-        if (
-            config["channel"] not in range(40)
-            or not 0 <= config["gain"] <= 76
-            or config["polarization"] not in range(5)
-            or config["phy"] not in ("LE1M", "LE2M")
-            or config["gain_mode"] not in ("manual", "auto")
-            or config["decimation"] not in (0, 2, 4, 8)
-        ):
+        if not self._ready or self._busy:
+            self._pending.update(settings)
             return
-
+        config = {**self._config, **settings}
         if config["phy"] == "LE2M" and config["decimation"] == 8:
             config["decimation"] = 0
 
         def apply():
-            self._selection().configure(**self.receiver_settings(config))
+            self._configure(config)
             return config
 
         self._submit(apply, "Applying receiver settings")

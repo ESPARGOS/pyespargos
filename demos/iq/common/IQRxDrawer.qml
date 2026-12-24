@@ -5,101 +5,53 @@ import QtQuick.Layouts
 import "../../common" as Common
 
 /**
- * RX-side drawer for IQ-sampling demos — the counterpart of PoolDrawer for
- * demos that work with raw synchronized IQ samples instead of CSI. Contains
- * the reusable IQ capture settings (tuning frequency, sample rate, analog
- * filter bandwidth, RF switch, gain, triggers, array sync and phase
- * calibration).
- *
- * Usage (in a Common.ESPARGOSApplication):
+ * Receiver drawer for demos that record IQ samples: calibration, the receiver
+ * settings and, if wanted, manual control of the reference signal.
  *
  *     receiverDrawerComponent: Component {
  *         IQ.IQRxDrawer { controller: iqcontrol }
  *     }
  */
-Drawer {
+Common.ReceiverDrawer {
 	id: root
 
-	property int headerHeight: 0
-    property var thresholdControl: null
-    property var triggerDefaults: ({})
-    property bool allowSignal: true
-    property bool compact: false
-    property bool allowStreaming: false
 	// IQController backend (context property provided by the application)
 	property var controller: null
+	property bool referenceControls: true
 
-	Material.theme: Material.Dark
-	Material.primary: "#227b3d"
-	Material.accent: "#227b3d"
-	Material.roundedScale: Material.notRounded
-
-	implicitHeight: parent ? parent.height - headerHeight : 0
-	y: headerHeight
 	implicitWidth: 420
-	edge: Qt.LeftEdge
-	dragMargin: 50
-	modal: false
+	// Each change takes a moment to reach the array
+	settings.live: false
+	settings.enabled: Boolean(controller) && !controller.referenceBusy
 
-    onOpened: iqSettings.loadFromController()
+	onOpened: configManager.action("reload_config")
 
-	background: Rectangle {
-		radius: 0
-		color: "#222a2f"
+	Button {
+		objectName: "syncCalibrationButton"
+		Layout.columnSpan: 2
+		Layout.fillWidth: true
+		text: "Sync + Calibration"
+		enabled: root.settings.enabled
+		Material.background: !root.controller || root.controller.syncNeeded ? "#c53d3d" : "#227b3d"
+		Material.foreground: "#ffffff"
+		onClicked: root.controller.sync_async()
+		ToolTip.visible: hovered
+		ToolTip.text: "Synchronize and calibrate all sensors with broadband noise from the reference, then restore the receiver settings."
 	}
 
-	ScrollView {
-		id: scrollView
-		anchors.fill: parent
-		clip: true
-		// pin content to the viewport width so nothing can scroll sideways
-		contentWidth: availableWidth
-		ScrollBar.vertical.visible: true
-		ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-		anchors.leftMargin: 20
-		anchors.rightMargin: 20
+	Label {
+		Layout.columnSpan: 2
+		Layout.fillWidth: true
+		text: root.controller?.calibrationError ?? ""
+		visible: text.length > 0 && !root.controller?.referenceBusy
+		wrapMode: Text.Wrap
+		color: "#ffb4ab"
+	}
 
-		ColumnLayout {
-			width: scrollView.availableWidth
-
-			Label {
-				Layout.fillWidth: true
-				text: "IQ Capture Settings"
-				font.pixelSize: 18
-				color: "#ffffff"
-				horizontalAlignment: Text.AlignHCenter
-				topPadding: 20
-				bottomPadding: 8
-			}
-
-			IQSettings {
-				id: iqSettings
-                compact: root.compact
-                thresholdControl: root.thresholdControl
-                triggerDefaults: root.triggerDefaults
-                allowSignal: root.allowSignal
-                allowStreaming: root.allowStreaming
-				controller: root.controller
-				onControllerChanged: loadFromController()
-				Layout.fillWidth: true
-			}
-
-			Rectangle {
-                visible: !root.compact
-				Layout.fillWidth: true
-				Layout.topMargin: 12
-				Layout.bottomMargin: 4
-				height: 1
-				color: "#3a454c"
-			}
-
-			Loader {
-                active: !root.compact
-                visible: active
-                sourceComponent: Component { ReftxToneSettings { controller: root.controller } }
-				Layout.fillWidth: true
-				Layout.bottomMargin: 16
-			}
-		}
+	footer: Loader {
+		active: root.referenceControls
+		visible: active
+		Layout.fillWidth: true
+		sourceComponent: Component { ReftxToneSettings { controller: root.controller } }
 	}
 }

@@ -10,14 +10,20 @@ import PyQt6.QtCore
 
 import espargos
 from demos.common.application import CombinedArrayMixin
+from demos.common.camera import settings as shared
 from demos.common.camera.paths import render_estimate
 from demos.common.camera.video import CameraUnavailableError
 from demos.common.camera.view import CameraView
-from demos.wifi.common.application import CSIBacklogMixin, SingleCSIFormatMixin
+from demos.common.settings import Choice, Group, Number, Switch
+from demos.common.shared_settings import max_delay
+from demos.wifi.common.application import CSIBacklogMixin, MinAntennasMixin, SingleCSIFormatMixin
 from demos.wifi.common.beamforming import MatchedBeamformingMixin, direction_grid
 from demos.wifi.common.polarization import csi_frequencies
 
 from .csi_overlay import CSIOverlay
+
+BEAMFORMER = shared.beamformer("Bartlett")
+BEAMFORMER.members.update(shared.resolution(64, 32))
 
 
 def _ellipse_components(fields, power, equal_sizes):
@@ -38,34 +44,24 @@ def _ellipse_components(fields, power, equal_sizes):
     return components[1], components[0]
 
 
-class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin):
+class CSICamera(MatchedBeamformingMixin, MinAntennasMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin):
     """Display CSI supplied by the receiver selected by the application."""
 
-    DEFAULT_CONFIG = {
-        "receiver": {"mac_list_enabled": False, "min_antennas": 2},
-        "camera": CameraView.DEFAULT_CONFIG,
-        "beamformer": {
-            "type": "Bartlett",
-            "resolve_multiple_arrivals": True,
-            "colorize_delay": False,
-            "polarization_mode": "incorporate",
-            "grid_spacing": 64,
-            "polarization_speed": 4.0,
-            "normalize_polarization": False,
-            "max_delay": 0.2,
-            "max_age": 0.0,
-            "resolution_azimuth": 64,
-            "resolution_elevation": 32,
-        },
-        "visualization": {
-            "space": "camera",
-            "overlay": "Default",
-            "manual_exposure": False,
-            "exposure": 0.5,
-            "azimuth_correction": 0.0,
-            "elevation_correction": 0.0,
-        },
+    SETTINGS = {
+        "packets": Group(max_age=shared.max_age(0)),
+        "beamformer": BEAMFORMER,
+        "camera": shared.CAMERA,
+        "display": Group(
+            "Display",
+            space=shared.SPACE,
+            colors=Choice("brightness", "Colors", "The relative delay is only known with the Bartlett method", options={"brightness": "Brightness", "delay": "Relative delay", "power": "Power scale"}),
+            max_delay=max_delay({"display.colors": ["delay"], "beamformer.method": ["Bartlett"]}),
+            exposure=Number(None, "Exposure", "Automatic exposure always shows the strongest direction at full brightness", range=(0, 1), step=0.01, none="Automatic", when={"display.colors": ["brightness", "delay"]}),
+            senders=Switch(False, "List the senders", "Show the MAC addresses in the received packets"),
+            **shared.POLARIZATION,
+        ),
     }
+    DEFAULTS = {"packets": {"min_antennas": 2}}
 
     def _add_argparse_arguments(self, parser):
         super()._add_argparse_arguments(parser)
@@ -77,18 +73,18 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
         self._has_image = False
         CameraView.configure_rendering()
         super().__init__(argv)
-        if self.appconfig.get("beamformer", "type") == "FFT":
-            self.appconfig.set({"beamformer": {"type": "Bartlett"}})
         if self.args.no_camera:
             self.appconfig.set({"camera": {"enable": False}})
 
         # Check video input before opening hardware connections or starting workers.
         self.camera_view = CameraView(self.appconfig, parent=self, update_signal=self.appConfigChanged)
         video_camera = self.camera_view.initialize()
-        self.initialize_pool(backlog_cb_predicate=self._cb_predicate)
+        self.initialize_pool(backlog_cb_predicate=self._received_by_enough)
         root_music_available = espargos.DirectionEstimator.root_music_shape(self.pool.geometry.occupancy_mask) is not None
-        if not root_music_available and self.appconfig.get("beamformer", "type") == "Root-MUSIC":
-            self.appconfig.set({"beamformer": {"type": "MUSIC"}})
+        if not root_music_available:
+            self.change_setting("beamformer.method", options={method: method for method in ("Bartlett", "MVDR", "MUSIC")})
+            if self.appconfig.get("beamformer", "method") == "Root-MUSIC":
+                self.appconfig.set({"beamformer": {"method": "MUSIC"}})
         self.overlay = CSIOverlay(self.appconfig, parent=self, update_signal=self.appConfigChanged)
         self.overlay.attach_to_engine(self.engine)
         self.initialize_qml(
@@ -97,7 +93,6 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
                 "CameraView": self.camera_view,
                 "overlayModel": self.overlay,
                 "WebCam": video_camera,
-                "rootMusicAvailable": root_music_available,
             },
         )
 
@@ -135,7 +130,7 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
         # timestamp stays the same. Between revisions, an age cutoff is the
         # only reason for the displayed window to change on a timer tick.
         now = time.time()
-        window = (self.backlog.version, self.csiconfig.get("preamble_format"))
+        window = (self.backlog.version, self.appconfig.get("packets"))
         if self._last_read == window and now < self._window_expires:
             return
         self._last_read = window
@@ -145,7 +140,7 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
             self._clear_measurements()
             return
         csi_format, csi, timestamps, macs, receiver_state, *levels = result
-        max_age = self.appconfig.get("beamformer", "max_age")
+        max_age = self.appconfig.get("packets", "max_age")
         if max_age > 0:
             recent = timestamps > now - max_age
             if not np.any(recent):
@@ -158,10 +153,10 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
         active_receivers = np.isfinite(rssi).sum() / len(rssi)
         self.overlay.publish_receiver_statistics(mean_power, self.power_unit, active_receivers)
 
-        if self.appconfig.get("receiver", "mac_list_enabled"):
+        if self.appconfig.get("display", "senders"):
             self.overlay.publish_mac_addresses("{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}".format(*mac) for mac in macs)
 
-        beamformer_type = self.appconfig.get("beamformer", "type")
+        beamformer_type = self.appconfig.get("beamformer", "method")
         use_covariance = beamformer_type in ("MUSIC", "MVDR", "Root-MUSIC")
         if not use_covariance:
             espargos.wifi.processing.remove_mean_sto(csi)
@@ -199,7 +194,7 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
                 if self.overlay.polarizationVisible:
                     if field is None:
                         field = np.zeros((*shape, 2), complex)
-                    if not self.appconfig.get("beamformer", "normalize_polarization"):
+                    if not self.appconfig.get("display", "equal_ellipses"):
                         field = field * np.sqrt(self.beamspace_power)[..., None]
                     self.overlay.publish_polarization(field[..., 1], field[..., 0])
 
@@ -214,18 +209,23 @@ class CSICamera(MatchedBeamformingMixin, CSIBacklogMixin, CombinedArrayMixin, Si
                         blank = np.zeros(self.beamspace_power.shape, complex)
                         self.overlay.publish_polarization(blank, blank)
                     else:
-                        self.overlay.publish_polarization(*_ellipse_components(beam_frequency_space, self.beamspace_power, self.appconfig.get("beamformer", "normalize_polarization")))
+                        self.overlay.publish_polarization(*_ellipse_components(beam_frequency_space, self.beamspace_power, self.appconfig.get("display", "equal_ellipses")))
 
         self.overlay.publish_spatial_spectrum(self.beamspace_power, beam_frequency_space)
         self._has_image = True
-
-    def _cb_predicate(self, cluster):
-        return cluster.completion.sum() >= self.appconfig.get("receiver", "min_antennas")
 
     @PyQt6.QtCore.pyqtSlot(dict)
     def _on_update_app_state(self, newcfg):
         self._last_read = None
         super()._on_update_app_state(newcfg)
+
+    @PyQt6.QtCore.pyqtSlot(str)
+    def setMacFilter(self, mac):
+        self.receiverconfig.choose({"mac_filter": mac})
+
+    @PyQt6.QtCore.pyqtSlot()
+    def clearMacFilter(self):
+        self.setMacFilter("")
 
     def onAboutToQuit(self):
         if hasattr(self, "camera_view"):

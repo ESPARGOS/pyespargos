@@ -113,8 +113,9 @@ class AdvertiserBeamformer:
         return self._scan.estimate(measurement, return_polarization=return_polarization) if measurement is not None else DirectionEstimate()
 
 
-def processing_config(config):
-    return BeamformingConfig(method=config["type"], history_size=int(config["backlog_size"]), history_age=float(config["backlog_age"]), resolve_multiple_arrivals=bool(config.get("resolve_multiple_arrivals", True)))
+def processing_config(appconfig):
+    beamformer, packets = appconfig.get("beamformer"), appconfig.get("packets")
+    return BeamformingConfig(beamformer["method"], packets["backlog_size"], packets["max_age"], beamformer["resolve_multiple_arrivals"])
 
 
 def measurement_opacity(age, max_age):

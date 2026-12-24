@@ -8,7 +8,8 @@ import threading
 sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 
 from demos.wifi.common.application import ESPARGOSWiFiApplication
-from demos.wifi.common.wifi_transceiver_drawer import RF_SWITCH_FEEDS
+from demos.common.settings import Group, Number
+from demos.wifi.common.transmit_schedule import TransmitScheduleMixin
 
 import espargos
 import espargos.constants
@@ -18,20 +19,17 @@ import PyQt6.QtCharts
 import PyQt6.QtCore
 
 
-class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
+class EspargosDemoRadarCSI(TransmitScheduleMixin, ESPARGOSWiFiApplication):
     sensorCountChanged = PyQt6.QtCore.pyqtSignal()
 
-    DEFAULT_CONFIG = {
-        "period_ms": 16.0,
-        "start_ms": 10.0,
-        "slot_ms": 10.0,
-        "tx_power": 66,
-        "tx_phymode": 2,
-        "tx_rate": 11,
-        "rfswitch_state": 2,
-        # Manual adjustment added to the measured TX–RX delay.
-        "tx_timestamp_offset_ns": 0,
+    SETTINGS = {
+        "display": Group(
+            "Display",
+            tx_offset_ns=Number(0, "Transmit time correction", "Added to the measured delay between transmitter and receiver", range=(-20, 20), step=0.1, unit="ns"),
+        ),
     }
+    DEFAULTS = {"transmitter": {"period_s": 0.016}}
+    REMOVED_SETTINGS = ("receiver.force_lltf",)  # The radar needs the same format for all packets
 
     def __init__(self, argv):
         parser = argparse.ArgumentParser(
@@ -40,9 +38,6 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
         )
         parser.add_argument("--no-calib", default=False, help="Do not calibrate", action="store_true")
         super().__init__(argv, argparse_parent=parser)
-
-        self.initial_config["pool"]["acquire_lltf_force"] = True
-        self.explicit_initial_config.setdefault("pool", {})["acquire_lltf_force"] = True
 
         self.stable_power_minimum = None
         self.stable_power_maximum = None
@@ -69,6 +64,14 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
             calibrate=not self.args.no_calib,
         )
         self.initialize_qml(pathlib.Path(__file__).resolve().parent / "Main.qml")
+
+    def chosen_receiver_settings(self):
+        return {**super().chosen_receiver_settings(), "force_lltf": True}
+
+    def _on_update_app_state(self, newcfg):
+        if "transmitter" in newcfg and self.ready and self._radar_enabled and not self.pooldrawer.calibration_running:
+            self._transmit_in_turns()
+        super()._on_update_app_state(newcfg)
 
     def _finalize_pool_init(self, backlog_cb_predicate, calibrate):
         super()._finalize_pool_init(backlog_cb_predicate, calibrate)
@@ -142,32 +145,7 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
             return  # applied once the calibration has finished
 
         self._measure_tx_rx_delay()
-        calibration = self.receiver.calibration
-        requested_start_s = self._get_schedule_ms("start") / 1e3
-        min_safe_start_s = max(0.0, -float(np.nanmin(calibration.timing_offsets))) + 1e-6
-        effective_start_s = max(requested_start_s, min_safe_start_s)
-        slot_s = self._get_schedule_ms("slot") / 1e3
-        # Every board transmits in the same slots, ordered by sensor position.
-        offsets, macs = {}, {}
-        for board_index, board in enumerate(self.pool.boards):
-            for sensor_index in range(espargos.constants.ANTENNAS_PER_BOARD):
-                row, col = board.revision.sensor_index_to_row_col(sensor_index)
-                sensor = espargos.Sensor(board.host, sensor_index)
-                offsets[sensor] = effective_start_s + (row * espargos.constants.ANTENNAS_PER_ROW + col) * slot_s
-                macs[sensor] = f"72:61:64:61:{board_index:02x}:{sensor_index:02x}"
-
-        self.pool.configure(
-            tx_schedule={
-                "period_s": self._get_schedule_ms("period") / 1e3,
-                "offset_s": offsets,
-                "mac": macs,
-                "power": espargos.wifi.frames.WiFiTxPower(int(self.appconfig.get("tx_power"))),
-                "phy": espargos.wifi.frames.WiFiPhyMode(int(self.appconfig.get("tx_phymode"))),
-                "rate": espargos.wifi.frames.WiFiPhyRate(int(self.appconfig.get("tx_rate"))),
-                "feed": RF_SWITCH_FEEDS[espargos.hardware.sensor.RFSwitchState(int(self.appconfig.get("rfswitch_state")))],
-            }
-        )
-        self.pool.start_transmission()
+        self._transmit_in_turns()
 
     @PyQt6.QtCore.pyqtSlot()
     def disableRadarSchedule(self):
@@ -200,17 +178,6 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
         self._link_index_by_rx_tx = np.full((self.sensor_count, self.sensor_count), -1, dtype=np.int32)
         for link_index, (rx_index, tx_index) in enumerate(zip(self._link_rx_indices, self._link_tx_indices)):
             self._link_index_by_rx_tx[rx_index, tx_index] = link_index
-
-    def _get_schedule_ms(self, name: str) -> float:
-        value_ms = self.appconfig.get(f"{name}_ms")
-        if value_ms is not None:
-            return float(value_ms)
-
-        legacy_value_us = self.appconfig.get(f"{name}_us")
-        if legacy_value_us is not None:
-            return float(legacy_value_us) / 1000.0
-
-        return float(self.DEFAULT_CONFIG[f"{name}_ms"])
 
     def _interpolate_axis_range(self, previous, new):
         if previous is None or not np.isfinite(previous):
@@ -253,7 +220,7 @@ class EspargosDemoRadarCSI(ESPARGOSWiFiApplication):
             np.asarray([tx_index], dtype=np.int32),
             subcarrier_frequencies,
             offsets,
-            tx_timestamp_offset_s=float(self._tx_offsets_s[tx_index]) + float(self.appconfig.get("tx_timestamp_offset_ns")) * 1e-9,
+            tx_timestamp_offset_s=float(self._tx_offsets_s[tx_index]) + self.appconfig.get("display", "tx_offset_ns") * 1e-9,
         )[0].reshape(self.sensor_count, -1)
 
         finite_links = completion & np.all(np.isfinite(corrected), axis=1)

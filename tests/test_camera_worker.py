@@ -8,6 +8,7 @@ from demos.iq.camera.processing import channelize
 from demos.iq.camera.worker import CaptureProcessor, process_capture
 from demos.iq.camera.main import EspargosIQCamera
 from demos.iq.camera.processing import peak_directions
+from demo_settings import settings
 
 
 def test_spawned_processor_matches_local_processor():
@@ -16,8 +17,8 @@ def test_spawned_processor_matches_local_processor():
     wave = np.exp(1j * np.pi * (c.ravel() * 0.25 - r.ravel() * 0.15))
     tone = 20 * np.exp(2j * np.pi * 32 * np.arange(8 * 256) / 256)
     samples = (rng.normal(size=(8, 8 * 256)) + 1j * rng.normal(size=(8, 8 * 256)) + wave[:, None] * tone).astype(np.complex64).reshape(8, 8, 256)
-    config = EspargosIQCamera.DEFAULT_CONFIG
-    args = (channelize(samples, (np.hanning(256) / np.hanning(256).sum()).astype(np.float32)), (2, 4), 299792458 / (2 * 0.06), 80e6, ("signal",), config["beamformer"], {**config["visualization"], "waterfall": True}, 1.0)
+    config = settings(EspargosIQCamera)
+    args = (channelize(samples, (np.hanning(256) / np.hanning(256).sum()).astype(np.float32)), (2, 4), 299792458 / (2 * 0.06), 80e6, ("signal",), config["beamformer"], config["display"], 1.0)
     expected = CaptureProcessor().process(*args)
     with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn")) as pool:
         actual = pool.submit(process_capture, *args).result(timeout=20)
@@ -34,14 +35,14 @@ def test_burst_and_trigger_backlogs_include_quiet_rows_and_evict_whole_events():
     from unittest.mock import patch
 
     worker = CaptureProcessor()
-    config = EspargosIQCamera.DEFAULT_CONFIG
+    config = settings(EspargosIQCamera)
     beamformer = {**config["beamformer"], "reject_dc": False}
     window = np.ones(16) / 16
 
     def process(key, event, amplitudes, count=2, part=None):
         samples = np.broadcast_to(np.asarray(amplitudes)[None, :, None], (8, len(amplitudes), 16))
         with patch("demos.iq.camera.worker.render_bands", return_value=(None, None)) as render:
-            worker.process(channelize(samples, window, beamformer["reject_dc"]), (2, 4), 2.45e9, 16e6, ("rx",), beamformer, config["visualization"], 1.0, key, event, count, part_id=part)
+            worker.process(channelize(samples, window, beamformer["reject_dc"]), (2, 4), 2.45e9, 16e6, ("rx",), beamformer, config["display"], 1.0, key, event, count, part_id=part)
         bands, matrices, segments = render.call_args.args[:3]
         matrix = next(m for (first, stop), m in zip(bands, matrices) if first <= 8 < stop)
         np.testing.assert_allclose(matrix, matrix[0, 0])
@@ -69,7 +70,7 @@ def test_burst_and_trigger_backlogs_include_quiet_rows_and_evict_whole_events():
 def test_wideband_signal_keeps_directions_that_differ_across_frequency():
     from espargos.constants import ANTENNA_SEPARATION, SPEED_OF_LIGHT
 
-    config = EspargosIQCamera.DEFAULT_CONFIG
+    config = settings(EspargosIQCamera)
     # Four equal-power, orthogonal spatial channels. Combining them before
     # direction finding caps the strongest mode at 25%, below the 30% cutoff.
     directions = [(-0.5, 0), (0.5, 0), (0, -0.5), (0, 0.5)]
@@ -81,10 +82,9 @@ def test_wideband_signal_keeps_directions_that_differ_across_frequency():
         spectra[:, 64 + 16 * i : 80 + 16 * i] = 10 * steering[:, None]
     samples = np.fft.ifft(np.fft.ifftshift(spectra, axes=-1), axis=-1)[:, None, :]
     processor = CaptureProcessor()
-    # The emission meets this bandwidth requirement only as a whole.
-    beamformer = {**config["beamformer"], "min_bandwidth_mhz": 10, "reject_dc": False}
+    beamformer = {**config["beamformer"], "reject_dc": False}
     for event in range(2):
-        result = processor.process(channelize(samples, np.ones(256), beamformer["reject_dc"]), (2, 4), center, 48e6, ("fixed",), beamformer, config["visualization"], event, event_id=event, event_count=2)
+        result = processor.process(channelize(samples, np.ones(256), beamformer["reject_dc"]), (2, 4), center, 48e6, ("fixed",), beamformer, config["display"], event, event_id=event, event_count=2)
     image = result["image"]
     assert image is not None
     for u, v in directions:
@@ -124,7 +124,7 @@ def test_stream_resolves_weak_plane_wave_above_unequal_receiver_noise():
     steering = np.exp(1j * np.pi * (cols.ravel() * direction[0] + rows.ravel() * direction[1]))
     center = SPEED_OF_LIGHT / (2 * ANTENNA_SEPARATION)
     bins = 128
-    config = EspargosIQCamera.DEFAULT_CONFIG
+    config = settings(EspargosIQCamera)
     window = np.hanning(bins).astype(np.float32)
     window /= window.sum()
 
@@ -134,11 +134,11 @@ def test_stream_resolves_weak_plane_wave_above_unequal_receiver_noise():
     independent = noise((8, 384, bins)) * np.linspace(0.7, 1.3, 8)[:, None, None]
     shared = 0.23 * steering[:, None, None] * noise((384, bins))
     for method in ("Root-MUSIC", "Bartlett"):
-        beamformer = dict(config["beamformer"], type=method)
+        beamformer = dict(config["beamformer"], method=method)
         processor = CaptureProcessor()
 
         def image(iq):
-            return processor.process(channelize(iq, window, beamformer["reject_dc"]), (2, 4), center, 100000, ("stream",), beamformer, config["visualization"], 0)["image"]
+            return processor.process(channelize(iq, window, beamformer["reject_dc"]), (2, 4), center, 100000, ("stream",), beamformer, config["display"], 0)["image"]
 
         assert image(independent) is None
         overlay = image(independent + shared)
@@ -179,12 +179,12 @@ def test_wideband_plane_wave_below_receiver_noise():
     independent = noise((8, 160, bins)) * np.linspace(0.65, 1.35, 8)[:, None, None]
     signal = 10 ** (-16 / 20) * noise((160, bins)) * (abs(frequencies - center) < 9e6)
     window = np.hanning(bins)
-    config = EspargosIQCamera.DEFAULT_CONFIG
+    config = settings(EspargosIQCamera)
     processor = CaptureProcessor()
 
     def estimate(spectra):
         iq = np.fft.ifft(spectra, axis=-1).astype(np.complex64)
-        return processor.process(channelize(iq, window / window.sum(), config["beamformer"]["reject_dc"]), (2, 4), center, rate, ("interval",), config["beamformer"], config["visualization"], 0)["image"]
+        return processor.process(channelize(iq, window / window.sum(), config["beamformer"]["reject_dc"]), (2, 4), center, rate, ("interval",), config["beamformer"], config["display"], 0)["image"]
 
     # A broadband impulse provides one random antenna field per row, even
     # though every frequency bin sees it. It has no persistent bearing.

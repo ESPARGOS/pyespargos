@@ -5,7 +5,9 @@ import sys
 
 sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 
-from demos.wifi.common.application import ESPARGOSWiFiApplication, CSIBacklogMixin, SingleCSIFormatMixin
+from demos.wifi.common.application import ESPARGOSWiFiApplication, CSIBacklogMixin, MinAntennasMixin, SingleCSIFormatMixin
+from demos.common.settings import Choice, Group, Number, Switch
+from demos.common.shared_settings import time_span
 
 import numpy as np
 import espargos
@@ -15,15 +17,22 @@ import time
 import PyQt6.QtCore
 
 
-class EspargosDemoPhasesOverTime(CSIBacklogMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
+class EspargosDemoPhasesOverTime(MinAntennasMixin, CSIBacklogMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
     updatePhases = PyQt6.QtCore.pyqtSignal(float, list)
     maxAgeChanged = PyQt6.QtCore.pyqtSignal()
     shiftPeakChanged = PyQt6.QtCore.pyqtSignal()
     referenceChanged = PyQt6.QtCore.pyqtSignal()
-    requiredAntennasChanged = PyQt6.QtCore.pyqtSignal()
     colorModeChanged = PyQt6.QtCore.pyqtSignal()
 
-    DEFAULT_CONFIG = {"max_age": 10.0, "shift_peak": False, "reference": 0, "required_antennas": None, "color_mode": "antenna"}
+    SETTINGS = {
+        "display": Group(
+            "Display",
+            time_span=time_span(),
+            reference=Number(0, "Reference antenna", "Show the phases relative to this antenna", range=(0, 63), step=1),
+            shift_peak=Switch(False, "Align the first path", "Remove the delay of the first arrival before averaging over the subcarriers"),
+            color_mode=Choice("antenna", "Line colors", options={"antenna": "By antenna", "board": "By board"}),
+        ),
+    }
 
     def __init__(self, argv):
         # Parse command line arguments
@@ -38,7 +47,7 @@ class EspargosDemoPhasesOverTime(CSIBacklogMixin, SingleCSIFormatMixin, ESPARGOS
         )
 
         # Set up ESPARGOS pool and backlog
-        self.initialize_pool(calibrate=not self.args.no_calib, backlog_cb_predicate=self._cluster_predicate)
+        self.initialize_pool(calibrate=not self.args.no_calib, backlog_cb_predicate=self._received_by_enough)
 
         self.startTimestamp = time.time()
 
@@ -46,65 +55,42 @@ class EspargosDemoPhasesOverTime(CSIBacklogMixin, SingleCSIFormatMixin, ESPARGOS
             pathlib.Path(__file__).resolve().parent / "Main.qml",
         )
 
+        self.change_setting("display.reference", range=(0, self.sensorCount - 1))
+
     def _on_update_app_state(self, newcfg):
-        if "max_age" in newcfg:
-            self.maxAgeChanged.emit()
-
-        if "shift_peak" in newcfg:
-            self.shiftPeakChanged.emit()
-
-        if "reference" in newcfg:
-            self.referenceChanged.emit()
-
-        if "required_antennas" in newcfg:
-            self.requiredAntennasChanged.emit()
-
-        if "color_mode" in newcfg:
-            self.colorModeChanged.emit()
-
+        signals = {
+            "time_span": self.maxAgeChanged,
+            "shift_peak": self.shiftPeakChanged,
+            "reference": self.referenceChanged,
+            "color_mode": self.colorModeChanged,
+        }
+        for name in signals.keys() & newcfg.get("display", {}).keys():
+            signals[name].emit()
         super()._on_update_app_state(newcfg)
-
-    def _finalize_pool_init(self, backlog_cb_predicate, calibrate):
-        if self.appconfig.get("required_antennas") is None:
-            self.appconfig.set({"required_antennas": int(np.prod(self.receiver.shape))})
-        super()._finalize_pool_init(backlog_cb_predicate, calibrate)
 
     @PyQt6.QtCore.pyqtProperty(float, constant=False, notify=maxAgeChanged)
     def maxCSIAge(self):
-        return self.appconfig.get("max_age")
+        return self.appconfig.get("display", "time_span")
 
     @PyQt6.QtCore.pyqtProperty(bool, constant=False, notify=shiftPeakChanged)
     def shiftPeak(self):
-        return self.appconfig.get("shift_peak")
+        return self.appconfig.get("display", "shift_peak")
 
     @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=referenceChanged)
     def reference(self):
-        return self.appconfig.get("reference")
-
-    @PyQt6.QtCore.pyqtProperty(int, constant=True)
-    def sensorCount(self):
-        return np.prod(self.receiver.shape)
+        return self.appconfig.get("display", "reference")
 
     @PyQt6.QtCore.pyqtProperty(int, constant=True)
     def sensorCountPerBoard(self):
         return int(np.prod(self.receiver.shape[1:]))
 
-    @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=requiredAntennasChanged)
-    def requiredAntennas(self):
-        configured = self.appconfig.get("required_antennas")
-        return int(self.sensorCount if configured is None else configured)
-
     @PyQt6.QtCore.pyqtProperty(str, constant=False, notify=colorModeChanged)
     def colorMode(self):
-        return str(self.appconfig.get("color_mode"))
-
-    def _cluster_predicate(self, cluster):
-        completion = cluster.completion
-        return bool(np.sum(completion) >= self.requiredAntennas)
+        return str(self.appconfig.get("display", "color_mode"))
 
     @PyQt6.QtCore.pyqtSlot()
     def update(self):
-        allow_partial = self.requiredAntennas < int(self.sensorCount)
+        allow_partial = self.minAntennas < int(self.sensorCount)
         result = self.get_backlog_csi("host_timestamp", allow_incomplete=allow_partial)
         if result is None:
             return
@@ -116,13 +102,13 @@ class EspargosDemoPhasesOverTime(CSIBacklogMixin, SingleCSIFormatMixin, ESPARGOS
             return
 
         csi_for_average = np.nan_to_num(csi_backlog, nan=0.0)
-        csi_shifted = espargos.wifi.processing.shift_to_firstpeak_sync(csi_for_average) if self.appconfig.get("shift_peak") else csi_for_average
+        csi_shifted = espargos.wifi.processing.shift_to_firstpeak_sync(csi_for_average) if self.appconfig.get("display", "shift_peak") else csi_for_average
         csi_interp = espargos.wifi.processing.coherent_average_csi(csi_shifted)
         csi_flat = np.reshape(csi_interp, (-1, csi_interp.shape[-1]))
 
         # TODO: Deal with non-synchronized multi-board setup
         csi_by_antenna = espargos.wifi.processing.coherent_average_csi(np.transpose(csi_flat))
-        reference_idx = self.appconfig.get("reference")
+        reference_idx = self.appconfig.get("display", "reference")
         reference_idx = min(reference_idx, len(csi_by_antenna) - 1)  # Clamp to valid range
         if not valid_antennas[reference_idx]:
             reference_idx = int(np.flatnonzero(valid_antennas)[0])

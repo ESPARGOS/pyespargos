@@ -31,9 +31,12 @@ import PyQt6.QtCore
 import espargos
 from demos.common.camera.view import CameraView
 from demos.common.application import CombinedArrayMixin
+from demos.common.camera import settings as shared
+from demos.common.settings import EXPERT, Choice, Group, Number, Switch
 from espargos import CHUNK_SAMPLES
 from espargos.iq.rx.packet import IQ_SYNC_INFO_GRID_SYNCED
-from demos.iq.common.application import IQCaptureApplication, configure_capture
+from demos.iq.common.application import IQCaptureApplication
+from demos.iq.common.settings import TRIGGER_MODES, frequency, receiver_settings
 from demos.iq.camera.processing import DirectionHistory, channelize, peak_directions
 from demos.iq.camera.worker import process_capture, process_captures, initialize_processor
 from demos.iq.common.iq_waterfall import WaterfallImageProvider
@@ -106,54 +109,33 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
     """IQ camera for a rectangular ESPARGOS combined array."""
 
     triggerModeChanged = PyQt6.QtCore.pyqtSignal()
-    autoThresholdChanged = PyQt6.QtCore.pyqtSignal()
 
-    DEFAULT_CONFIG = {
-        "camera": CameraView.DEFAULT_CONFIG,
-        "capture": {
-            "frequency_hz": 2472000000,
-            "capture_path": "wifi",
-            "sample_rate_hz": 80000000,
-            "adc_source_sel": 15,
-            "bandwidth_hz": 20000000,
-            "gain_mode": "manual",
-            "rx_gain": 35,
-            "feed": "antenna_r",
-            "trigger": {"mode": "auto", "threshold": 64, "antennas": list(range(8)), "holdoff_ms": 1, "capture_chunks": 56, "quiet_threshold": 0},
-        },
-        "receiver": {
-            "auto_threshold": True,
-        },
-        "beamformer": {
-            "type": "Root-MUSIC",
-            "resolve_multiple_arrivals": True,
-            "interval_bursts": 16,
-            "stream_frames": 16,
-            "accumulation_windows": 1,
-            "signal_triggers": 1,
-            "source_dynamic_range_db": 12.0,
-            "min_purity": 0.3,
-            "min_bandwidth_mhz": 0.0,
-            "reject_dc": True,
-            "band_limit": False,
-            "band_low_mhz": 2400.0,
-            "band_high_mhz": 2500.0,
-            "persistence_s": 0.20,
-            "resolution_azimuth": 128,
-            "resolution_elevation": 64,
-        },
-        "visualization": {
-            "space": "camera",
-            "waterfall": True,
-            "markers": True,
-            "edge_markers": True,
-            "dynamic_range_db": 12.0,
-            "display_mode": "flashes",
-            "flash_width_deg": 4.0,
-            "azimuth_correction": 0.0,
-            "elevation_correction": 0.0,
-        },
+    SETTINGS = {
+        "receiver": receiver_settings(automatic=True, frequency_hz=2_472_000_000, bandwidth_hz=20_000_000, gain_mode="manual", rx_gain=35, interval_chunks=4096, burst_chunks=1),
+        "beamformer": shared.beamformer("Root-MUSIC"),
+        "camera": shared.CAMERA,
+        "display": Group(
+            "Display",
+            space=shared.SPACE,
+            markers=Switch(True, "Direction labels"),
+            waterfall=Switch(True, "Waterfall", "Show the spectrum of the recordings over time"),
+            style=Choice("flashes", "Draw directions as", options={"flashes": "Spots", "azimuth": "Vertical stripes", "spectrum": "Spatial spectrum"}),
+            marker_width=Number(4.0, "Size of the drawing", range=(1, 20), step=0.5, unit="°", when={"display.style": ["flashes", "azimuth"]}, level=EXPERT),
+            persistence=Number(0.2, "Fade-out time", "How long a direction stays visible after the signal ended", range=(0.05, 5), step=0.05, unit="ms", scale=1e-3),
+        ),
     }
+    SETTINGS["beamformer"].add(
+        Group(
+            interval_bursts=Number(16, "Recordings to combine", "More recordings average more, but follow changes more slowly", range=(1, 100), step=1, when={"receiver.trigger.mode": ["auto", "interval"]}),
+            signal_triggers=Number(1, "Signals to combine", "More signals average more, but follow changes more slowly", range=(1, 16), step=1, when={"receiver.trigger.mode": ["auto", "signal"]}),
+            accumulation_windows=Number(1, "Averages to combine", range=(1, 100), step=1, when={"receiver.trigger.mode": ["accumulate", "batched_accumulate"]}),
+            stream_frames=Number(16, "Blocks to combine", "Each block is 32 ms long", range=(1, 512), step=1, when={"receiver.trigger.mode": ["downsample"]}),
+            band_limit=Switch(False, "Limit the frequencies", "Only show the directions of signals in a part of the received band"),
+            band_low_hz=frequency(2_400_000_000, label="Lowest frequency", below="beamformer.band_high_hz", when={"beamformer.band_limit": [True]}),
+            band_high_hz=frequency(2_500_000_000, label="Highest frequency", when={"beamformer.band_limit": [True]}),
+            reject_dc=Switch(True, "Ignore the center frequency", "The receiver itself creates a signal there. Turn this off to see a carrier at exactly this frequency", level=EXPERT),
+        )
+    )
 
     def _add_argparse_arguments(self, parser):
         super()._add_argparse_arguments(parser)
@@ -213,37 +195,18 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             self._span_mhz = (0.0, 0.0)
         self._strongest = None  # (weight, power, low MHz, high MHz, purity) within the current GUI tick
 
-    @PyQt6.QtCore.pyqtProperty("QVariantMap", constant=True)
-    def triggerDefaults(self):
-        timing = {"vector_period_chunks": 0, "vector_offset_chunks": 0}
-        return {
-            "interval": {"interval_chunks": 4096, "burst_chunks": 1, "offset_chunks": 0},
-            "accumulate": {"interval_chunks": 4096, "vector_chunks": 4, "offset_chunks": 0, **timing},
-            "batched_accumulate": {"profile_length_chunks": 1, "profile_period_chunks": 24, "profiles_per_batch": 256, "batch_period_chunks": 0, **timing},
-            "downsample": {"sample_rate_hz": 16000},
-            "signal": self.DEFAULT_CONFIG["capture"]["trigger"],
-        }
-
     def _create_receiver(self, owner):
-        capture = dict(self.appconfig.get("capture"))
-        trigger = capture["trigger"]
-        # ConfigManager merges dictionaries, so changing just the mode on the
-        # command line otherwise leaves the default Signal-only fields behind.
-        defaults = self.triggerDefaults
-        mode = trigger["mode"]
+        single = len(owner.boards) == 1
+        mode = self.initial_config["receiver"]["trigger"]["mode"]
         if mode == "auto":
-            mode = "signal" if len(owner.boards) == 1 else "interval"
-        if mode not in defaults:
-            raise ValueError(f"Unknown capture trigger mode: {mode}")
-        capture["trigger"] = {"mode": mode, **{key: trigger.get(key, value) for key, value in defaults[mode].items() if key != "mode"}}
-        if mode == "downsample":
-            # Digital downsampling reads the Bluetooth path through its 1.2 MHz filter. Its output rate is the sample rate.
-            capture.update(capture_path="bluetooth", sample_rate_hz=capture["trigger"]["sample_rate_hz"], bandwidth_hz=1200000)
-        if len(owner.boards) > 1 and capture["trigger"]["mode"] == "signal":
-            raise ValueError("Signal trigger requires one board; choose capture.trigger.mode=interval or accumulate for a combined array")
+            mode = "signal" if single else "interval"
+        if mode == "signal" and not single:
+            raise ValueError("Every board detects signals by itself. Choose another trigger for a combined array, for example receiver.trigger.mode=interval")
+        self.change_setting("receiver.trigger.mode", options={name: text for name, text in TRIGGER_MODES.items() if single or name != "signal"})
+        self.receiverconfig.set({"trigger": {"mode": mode}})
         try:
-            receiver = super()._create_receiver(owner)
-            configure_capture(owner, **capture)
+            self.request_mode(owner)
+            capture = self._apply_receiver_settings(owner, **{"trigger.mode": mode})
         except Exception as error:
             # initialize_pool closes the connection when receiver setup fails.
             # Release the sensors while the controller is still reachable.
@@ -255,7 +218,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         self._capture_trigger = capture["trigger"]
         self._initial_capture = capture
         self._display_feed = capture["feed"]
-        return receiver
+        return owner.iq_rx
 
     # ---- capture events (pool processing thread) ----
 
@@ -422,34 +385,34 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         elif isinstance(source, espargos.IQAccumCluster):
             kind = "accumulate"
         noise_key = (kind, sample_rate, center, tuple(generations[:, 0]), self.receiver.reference_id(source))
-        visualization = dict(self.appconfig.get("visualization"))
+        display = self.appconfig.get("display")
         if preview:
-            visualization["waterfall"] = False  # The full event supplies every waterfall row once.
+            display["waterfall"] = False  # The full event supplies every waterfall row once.
         event_id = None
         event_count = 1
         if isinstance(source, espargos.IQCluster) and not preview and self.captureTriggerMode == "interval":
             trigger = self._capture_trigger
-            event_count = int(beamformer["interval_bursts"])
+            event_count = beamformer["interval_bursts"]
             period = max(1, trigger["interval_chunks"])
             # The firmware schedules bursts on a wrapping 24-bit chunk grid.
             # Subtract the position within the burst from the SDK's unwrapped index.
             raw = int(source.source_chunk_index.flat[0]) & 0xFFFFFF
             event_id = source.chunk_index - (raw - trigger.get("offset_chunks", 0)) % period
         elif isinstance(source, espargos.IQSignalCluster):
-            event_count = int(beamformer["signal_triggers"])
+            event_count = beamformer["signal_triggers"]
             event_id = received_at  # Complete captures are delivered in acquisition order.
         elif isinstance(source, espargos.IQStreamCluster):
-            event_count = int(beamformer["stream_frames"])
+            event_count = beamformer["stream_frames"]
             event_id = source.first_sample
         elif isinstance(source, espargos.IQAccumCluster):
-            event_count = int(beamformer["accumulation_windows"])
+            event_count = beamformer["accumulation_windows"]
             event_id = received_at
         part_id = source.chunk_index if isinstance(source, espargos.IQCluster) else None
-        args = (spectra, self._aperture_shape, center, sample_rate, noise_key, dict(beamformer), visualization, now, backlog_since, event_id, event_count, self._occupied_cells, part_id, render)
-        return args, (received_at, render, bins, sample_rate, beamformer)
+        args = (spectra, self._aperture_shape, center, sample_rate, noise_key, beamformer, display, now, backlog_since, event_id, event_count, self._occupied_cells, part_id, render)
+        return args, (received_at, render, bins, sample_rate, display["persistence"])
 
     def _apply_result(self, result, context):
-        received_at, render, bins, sample_rate, beamformer = context
+        received_at, render, bins, sample_rate, persistence = context
         if render:
             self.dsp_ms = result["dsp_ms"]
         with self._lock:
@@ -462,7 +425,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             self._waterfall_row_us = bins / sample_rate * 1e6
             self._span_mhz = result["span"]
             if result["image"] is not None:
-                self._history.add(result["image"], received_at, max(beamformer["persistence_s"], 1e-3))
+                self._history.add(result["image"], received_at, persistence)
             strongest = result["strongest"]
             if strongest is not None and (self._strongest is None or strongest[0] > self._strongest[0]):
                 self._strongest = strongest
@@ -481,7 +444,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         now = time.perf_counter()
         with self._lock:
             image = self._history.power
-            opacity = self._history.opacity(now, max(self.appconfig.get("beamformer", "persistence_s"), 1e-3))
+            opacity = self._history.opacity(now, self.appconfig.get("display", "persistence"))
             render_key = (self._history.received, round(255 * opacity))
             waterfall_dirty, strongest = self._waterfall_dirty, self._strongest
             span, row_us = self._span_mhz, self._waterfall_row_us
@@ -503,8 +466,8 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             self._render_key = render_key
             peak = float(image.max())
             self.overlay.publish_spatial_spectrum(image, peak, opacity)
-            visible = peak * 10.0 ** (-self.appconfig.get("visualization", "dynamic_range_db") / 10.0)
-            markers = opacity > 0.1 and self.appconfig.get("visualization", "markers") and self.appconfig.get("visualization", "display_mode") != "azimuth"
+            visible = peak * 10.0 ** (-self.overlay.dynamic_range_db / 10.0)
+            markers = opacity > 0.1 and self.appconfig.get("display", "markers") and self.appconfig.get("display", "style") != "azimuth"
             self.overlay.publish_markers(peak_directions(image, visible, array_rows=self._aperture_shape[0]) if markers else [])
         if waterfall_dirty:
             self.overlay.publish_waterfall(*span, row_us)
@@ -533,7 +496,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
 
     def _view_changed(self, config):
         self._render_key = None
-        if "beamformer" in config or "display_mode" in config.get("visualization", {}):
+        if "beamformer" in config or "style" in config.get("display", {}):
             self._clear_display(clear_backlog=False)
 
     # ---- capture management (worker thread) ----
@@ -610,15 +573,9 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
                 self._status = str(error)
                 self.logger.warning("Capture management: %s", error)
 
-    @PyQt6.QtCore.pyqtProperty(bool, notify=autoThresholdChanged)
+    @property
     def autoThreshold(self):
-        return self.appconfig.get("receiver", "auto_threshold")
-
-    @PyQt6.QtCore.pyqtSlot(bool)
-    def setAutoThreshold(self, enabled):
-        if enabled != self.autoThreshold:
-            self.appconfig.set({"receiver": {"auto_threshold": enabled}})
-            self.autoThresholdChanged.emit()
+        return self.receiverconfig.get("trigger", "automatic_threshold")
 
     def _adjust_trigger_threshold(self, config):
         trigger = dict(config.get("trigger", {}))
@@ -643,6 +600,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
                 if current != trigger:
                     return
                 self.iqcontrol.apply_capture_patch({"trigger": {**current, "threshold": threshold}})
+                self.receiverconfig.set({"trigger": {"threshold": threshold}})
 
     def _on_calibration_changed(self):
         self._latest_signal_position = None
@@ -700,15 +658,16 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         root_shape = espargos.DirectionEstimator.root_music_shape(occupied)
         self._aperture_shape = root_shape or occupied.shape
         self._occupied_cells = None if root_shape or occupied.all() else tuple(np.flatnonzero(occupied))
-        if root_shape is None and self.appconfig.get("beamformer", "type") == "Root-MUSIC":
-            self.appconfig.set({"beamformer": {"type": "Bartlett"}})
+        if root_shape is None:
+            self.change_setting("beamformer.method", options=["Bartlett", "MVDR", "MUSIC"])
+            if self.appconfig.get("beamformer", "method") == "Root-MUSIC":
+                self.appconfig.set({"beamformer": {"method": "Bartlett"}})
         self.overlay = IQCameraOverlay(self.appconfig, parent=self, update_signal=self.appConfigChanged)
         self.overlay.attach_to_engine(self.engine)
         self.initialize_qml(
             pathlib.Path(__file__).resolve().parent / "Main.qml",
             context_props={
                 "iqcontrol": None,
-                "rootMusicAvailable": root_shape is not None,
                 "CameraView": self.camera_view,
                 "overlayModel": self.overlay,
                 "WebCam": self.video_camera,

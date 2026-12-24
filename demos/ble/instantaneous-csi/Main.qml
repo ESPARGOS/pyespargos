@@ -12,44 +12,7 @@ Common.ESPARGOSApplication {
     minimumHeight: 500
     color: "#11191e"
     property var colors: ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f"]
-    receiverDrawerComponent: Component {
-        BLE.BLERxDrawer {
-            receiverConfig: bleController.receiverConfig
-            busy: bleController.busy || backend.initializing
-            calibrating: bleController.calibrating
-            needsCalibration: bleController.needsCalibration
-            calibrationSupported: bleController.calibrationSupported
-            statusMessage: bleController.status
-            onConfigurationRequested: settings => bleController.configureReceiver(settings)
-            onCalibrationRequested: bleController.calibrate()
-        }
-    }
-    appDrawerComponent: Component {
-        Common.AppDrawer {
-            id: settings
-            title: "Settings"
-            endpoint: appconfig
-            Common.BacklogWindowSettings {
-                configManager: settings.configManager
-                antennaKey: "min_antennas"
-                minimumAntennas: 2
-            }
-            Label { text: "Calibration" }
-            Switch {
-                property string configKey: "calibrated"
-                property string configProp: "checked"
-                Component.onCompleted: settings.configManager.register(this)
-                onCheckedChanged: settings.configManager.onControlChanged(this)
-            }
-            Label { text: "Correct capture timing" }
-            Switch {
-                property string configKey: "correct_timing"
-                property string configProp: "checked"
-                Component.onCompleted: settings.configManager.register(this)
-                onCheckedChanged: settings.configManager.onControlChanged(this)
-            }
-        }
-    }
+    receiverDrawerComponent: Component { BLE.BLERxDrawer {} }
     ColumnLayout {
         anchors.fill: parent
         spacing: 0

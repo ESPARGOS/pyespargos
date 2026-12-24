@@ -12,11 +12,13 @@ sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 
 import espargos
 import espargos.wifi.native.packet
-from demos.wifi.common.application import CSIBacklogMixin, ESPARGOSWiFiApplication, SingleCSIFormatMixin
+from demos.wifi.common.application import CSIBacklogMixin, ESPARGOSWiFiApplication, MinAntennasMixin, SingleCSIFormatMixin
 from demos.common.application import CombinedArrayMixin
+from demos.common.settings import ESSENTIAL, Choice, Group, Number
+from demos.common.shared_settings import time_span
 
 
-class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
+class EspargosDemoPowerOverTime(MinAntennasMixin, CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
     REQUIRES_LAYOUT = False
     REQUIRES_SHARED_CLOCK = False
     updatePowers = PyQt6.QtCore.pyqtSignal(float, list, float, float)
@@ -27,20 +29,23 @@ class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
     subcarrierChanged = PyQt6.QtCore.pyqtSignal()
     scaleChanged = PyQt6.QtCore.pyqtSignal()
     preambleFormatChanged = PyQt6.QtCore.pyqtSignal()
-    requiredAntennasChanged = PyQt6.QtCore.pyqtSignal()
 
-    DEFAULT_CONFIG = {
-        "max_age": 10.0,
-        "mode": "sum",  # "sum", "subcarrier"
-        "sensor_mode": "all",  # "all", "single", "sum"
-        "selected_sensor": 0,
-        "subcarrier": 0,
-        "scale": "log",  # "log", "linear"
-        "required_antennas": None,
+    additional_backlog_fields = ("rx_gain", "fft_gain")
+
+    SETTINGS = {
+        "display": Group(
+            "Display",
+            mode=Choice("sum", "Power of", options={"sum": "All subcarriers", "subcarrier": "One subcarrier"}, level=ESSENTIAL),
+            subcarrier=Number(0, "Subcarrier", range=(-128, 128), step=1, when={"display.mode": ["subcarrier"]}, level=ESSENTIAL),
+            sensor_mode=Choice("all", "Antennas", options={"all": "Every antenna", "single": "One antenna", "sum": "Sum of all antennas"}),
+            selected_sensor=Number(0, "Antenna", range=(0, 63), step=1, when={"display.sensor_mode": ["single"]}),
+            scale=Choice("log", "Scale", options={"log": "Logarithmic (dB)", "linear": "Linear"}),
+            time_span=time_span(),
+        ),
     }
     _Y_AXIS_RESET_KEYS = {"mode", "sensor_mode", "selected_sensor", "subcarrier", "scale"}
     _APP_STATE_SIGNALS = {
-        "max_age": "maxAgeChanged",
+        "time_span": "maxAgeChanged",
         "mode": "modeChanged",
         "sensor_mode": "sensorModeChanged",
         "selected_sensor": "selectedSensorChanged",
@@ -56,19 +61,19 @@ class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
         parser.add_argument("--no-calib", default=False, help="Do not calibrate", action="store_true")
         super().__init__(argv, argparse_parent=parser)
 
-        self.initialize_pool(calibrate=not self.args.no_calib, backlog_cb_predicate=self._cluster_predicate)
+        self.initialize_pool(calibrate=not self.args.no_calib, backlog_cb_predicate=self._received_by_enough)
         self.startTimestamp = time.time()
         self._stable_y_min = None
         self._stable_y_max = None
         self.last_preamble_format = self._configured_preamble_format()
         self.preambleFormatChanged.connect(self._clamp_subcarrier_to_range)
+        self._clamp_subcarrier_to_range()
+        self.change_setting("display.selected_sensor", range=(0, self.sensorCount - 1))
 
         self.initialize_qml(pathlib.Path(__file__).resolve().parent / "Main.qml")
 
     def _process_args(self):
         super()._process_args()
-        self.initial_config["backlog"]["fields"]["rx_gain"] = True
-        self.initial_config["backlog"]["fields"]["fft_gain"] = True
         self._use_combined_array = bool(self.args.single_array) or bool(self.get_initial_config("boards"))
 
     def _prepare_pool_init(self, additional_calibrate_args):
@@ -77,7 +82,7 @@ class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
         return ESPARGOSWiFiApplication._prepare_pool_init(self, additional_calibrate_args)
 
     def _on_update_app_state(self, newcfg):
-        changed_keys = set(newcfg)
+        changed_keys = set(newcfg.get("display", {}))
         if self._Y_AXIS_RESET_KEYS & changed_keys:
             self._stable_y_min = None
             self._stable_y_max = None
@@ -86,31 +91,24 @@ class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
             signal_name = self._APP_STATE_SIGNALS.get(key)
             if signal_name is not None:
                 getattr(self, signal_name).emit()
-        if "required_antennas" in changed_keys:
-            self.requiredAntennasChanged.emit()
 
         super()._on_update_app_state(newcfg)
 
-    def _finalize_pool_init(self, backlog_cb_predicate, calibrate):
-        if self.appconfig.get("required_antennas") is None:
-            self.appconfig.set({"required_antennas": int(np.prod(self.receiver.shape))})
-        super()._finalize_pool_init(backlog_cb_predicate, calibrate)
-
     @PyQt6.QtCore.pyqtProperty(float, constant=False, notify=maxAgeChanged)
     def maxCSIAge(self):
-        return self.appconfig.get("max_age")
+        return self.appconfig.get("display", "time_span")
 
     @PyQt6.QtCore.pyqtProperty(str, constant=False, notify=modeChanged)
     def mode(self):
-        return self.appconfig.get("mode")
+        return self.appconfig.get("display", "mode")
 
     @PyQt6.QtCore.pyqtProperty(str, constant=False, notify=sensorModeChanged)
     def sensorMode(self):
-        return self.appconfig.get("sensor_mode")
+        return self.appconfig.get("display", "sensor_mode")
 
     @PyQt6.QtCore.pyqtProperty(str, constant=False, notify=scaleChanged)
     def scale(self):
-        return self.appconfig.get("scale")
+        return self.appconfig.get("display", "scale")
 
     @PyQt6.QtCore.pyqtProperty(int, constant=True)
     def sensorCount(self):
@@ -118,37 +116,17 @@ class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
             return int(self.pool.geometry.occupancy_mask.sum())
         return int(np.prod(self.receiver.shape))
 
-    @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=requiredAntennasChanged)
-    def requiredAntennas(self):
-        configured = self.appconfig.get("required_antennas")
-        return int(np.prod(self.receiver.shape) if configured is None else configured)
-
-    def _cluster_predicate(self, cluster):
-        completion = cluster.completion
-        return bool(np.sum(completion) >= self.requiredAntennas)
-
     @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=selectedSensorChanged)
     def selectedSensor(self):
-        return int(self.appconfig.get("selected_sensor"))
-
-    @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=preambleFormatChanged)
-    def minSubcarrierIndex(self):
-        return self._subcarrier_bounds[0]
-
-    @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=preambleFormatChanged)
-    def maxSubcarrierIndex(self):
-        return self._subcarrier_bounds[1]
+        return int(self.appconfig.get("display", "selected_sensor"))
 
     @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=subcarrierChanged)
     def subcarrier(self):
-        return int(self.appconfig.get("subcarrier"))
+        return int(self.appconfig.get("display", "subcarrier"))
 
     @property
     def _subcarrier_bounds(self):
-        preamble_format = self.csiconfig.get("preamble_format")
-        if preamble_format == "auto":
-            preamble_format = self.last_preamble_format
-        return self._subcarrier_bounds_for_format(preamble_format)
+        return self._subcarrier_bounds_for_format(self._configured_preamble_format(default=self.last_preamble_format))
 
     @staticmethod
     def _subcarrier_bounds_for_format(preamble_format):
@@ -168,13 +146,10 @@ class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
         return previous * 0.97 + new * 0.03
 
     def _clamp_subcarrier_to_range(self):
+        self.change_setting("display.subcarrier", range=self._subcarrier_bounds)
         clamped = int(np.clip(self.subcarrier, *self._subcarrier_bounds))
         if clamped != self.subcarrier:
-            self.appconfig.set({"subcarrier": clamped})
-
-    @PyQt6.QtCore.pyqtSlot()
-    def clampSubcarrierToRange(self):
-        self._clamp_subcarrier_to_range()
+            self.appconfig.set({"display": {"subcarrier": clamped}})
 
     def _subcarrier_array_index(self, preamble_format):
         selected = int(np.clip(self.subcarrier, *self._subcarrier_bounds_for_format(preamble_format)))
@@ -225,7 +200,7 @@ class EspargosDemoPowerOverTime(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
     @PyQt6.QtCore.pyqtSlot()
     def update(self):
         pool_sensor_count = int(np.prod(self.receiver.shape))
-        allow_partial = self.requiredAntennas < pool_sensor_count
+        allow_partial = self.minAntennas < pool_sensor_count
         result = self.get_backlog_csi("rx_gain", "fft_gain", "host_timestamp", allow_incomplete=allow_partial, return_format=True)
         if result is None:
             return

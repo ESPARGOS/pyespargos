@@ -6,7 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PyQt6.QtCore import QObject, QTimer, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
 
-from waveform import waveform, load_iq, default_beam_settings, synthesized_waveform
+from beam_settings import SAMPLES, default_beam_settings
+from waveform import waveform, load_iq, synthesized_waveform
 from demos.iq.common.application import ESPARGOSIQApplication
 import espargos
 from espargos.algorithms.beamforming import array_pattern, beamspace_axis, focus_vector
@@ -49,8 +50,12 @@ class IQTxController(QObject):
     monitorSamples = pyqtSignal(object)
     _completed = pyqtSignal(object, object, object)
 
-    def __init__(self, owner, parent=None, session_factory=None, all_tx=False, calibration_method="monitor", calibration_path="reference"):
+    def __init__(self, owner, parent=None, session_factory=None, all_tx=False, chosen=None):
+        """
+        :param chosen: Initial values of :attr:`data`. They replace what the array has stored
+        """
         super().__init__(parent)
+        self.chosen = dict(chosen or {})
         self.pool, self.session_factory = owner, session_factory
         self.all_tx = all_tx
         self.session = self.monitor = None
@@ -62,8 +67,8 @@ class IQTxController(QObject):
         self.file_waveforms = {}
         self.starting = False
         self.data = dict(
-            calibration_method=calibration_method,
-            calibration_path="reference" if calibration_method == "monitor" else calibration_path,
+            calibration_method="monitor",
+            calibration_path="reference",
             connected=False,
             authorized=False,
             busy=False,
@@ -95,6 +100,9 @@ class IQTxController(QObject):
             monitor_offset=0,
             monitor_bw=40,
         )
+        self.data.update(self.chosen)
+        if self.data["calibration_method"] == "monitor":
+            self.data["calibration_path"] = "reference"
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.setInterval(45)
@@ -159,6 +167,8 @@ class IQTxController(QObject):
             samples=first["samples"] or 1024,
             modes=[list(modes) for modes in self.session.sensor_modes],
         )
+        self.data.update({key: value for key, value in self.chosen.items() if key in ("unlocked", "frequency", "gain_a", "gain_b", "bandwidth", "output", "samples")})
+        self.chosen = {}  # After a reconnection, the array has them
         self._status(states)
         self._queue("monitor")
         if self.all_tx and all(authorized):
@@ -228,7 +238,7 @@ class IQTxController(QObject):
         if self.closing or self.data["exclusive"]:
             return
         integer = {"count", "samples", "gain_a", "gain_b", "bandwidth", "monitor_gain", "monitor_rate", "monitor_samples", "monitor_interval", "monitor_offset", "monitor_bw"}
-        if key not in integer | {"frequency", "output", "unlocked", "calibration_method", "calibration_path"}:
+        if key not in integer | {"frequency", "output", "unlocked", "calibration_method", "calibration_path", "monitor_enabled"}:
             return
         if key == "calibration_method" and value not in {"monitor", "reciprocity"}:
             return
@@ -241,7 +251,7 @@ class IQTxController(QObject):
         if key in {"gain_a", "gain_b"}:
             maximum = 7 if self.data["unlocked"] else (2 if key == "gain_a" else 0)
             value = min(maximum, max(0, value))
-        if key == "count" and not 1 <= value <= len(self.data["beams"]) or key == "samples" and value not in (256, 512, 1024, 2048, 4096, 8192):
+        if key == "count" and not 1 <= value <= len(self.data["beams"]) or key == "samples" and value not in SAMPLES:
             return
         if isinstance(value, (int, float)) and not np.isfinite(value):
             return
@@ -492,14 +502,6 @@ class IQTxController(QObject):
             self._queue("stop")
         else:
             self._queue("start")
-
-    @pyqtSlot()
-    def toggleMonitor(self):
-        if not self.data["authorized"] or self.closing:
-            return
-        self.data["monitor_enabled"] = not self.data["monitor_enabled"]
-        self._queue("monitor")
-        self.changed.emit()
 
     @pyqtSlot()
     def configureMonitor(self):

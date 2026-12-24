@@ -17,123 +17,18 @@ Common.ESPARGOSApplication {
 
 	appDrawerComponent: Component {
 		Common.AppDrawer {
-			id: appDrawer
-			title: "Radar Test Settings"
-			endpoint: appconfig
-
-			Label { Layout.columnSpan: 2; text: "Radar Schedule"; color: "#9fb3c8" }
-
-			Label { text: "Start [us]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			SpinBox {
-				property string configKey: "start_us"
-				property string configProp: "value"
-				Component.onCompleted: appDrawer.configManager.register(this)
-				onValueChanged: appDrawer.configManager.onControlChanged(this)
-				from: 0
-				to: 1000000
-				value: 0
-				stepSize: 100
-				implicitWidth: 200
-			}
-
-			Label { text: "Slot [us]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			SpinBox {
-				property string configKey: "slot_us"
-				property string configProp: "value"
-				Component.onCompleted: appDrawer.configManager.register(this)
-				onValueChanged: appDrawer.configManager.onControlChanged(this)
-				from: 1
-				to: 1000000
-				value: 10000
-				stepSize: 100
-				implicitWidth: 200
-			}
-
-			Label { text: "Period [us]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			SpinBox {
-				property string configKey: "period_us"
-				property string configProp: "value"
-				Component.onCompleted: appDrawer.configManager.register(this)
-				onValueChanged: appDrawer.configManager.onControlChanged(this)
-				from: 1000
-				to: 1000000
-				value: 80000
-				stepSize: 1000
-				implicitWidth: 200
-			}
-
-			Label { text: "Stats Window"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			SpinBox {
-				property string configKey: "history_packets"
-				property string configProp: "value"
-				Component.onCompleted: appDrawer.configManager.register(this)
-				onValueChanged: appDrawer.configManager.onControlChanged(this)
-				from: 5
-				to: 1000
-				value: 100
-				stepSize: 5
-				implicitWidth: 200
-			}
-
-			Label { text: "TX Power"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			SpinBox {
-				property string configKey: "tx_power"
-				property string configProp: "value"
-				Component.onCompleted: appDrawer.configManager.register(this)
-				onValueChanged: appDrawer.configManager.onControlChanged(this)
-				from: 0
-				to: 255
-				value: 34
-				implicitWidth: 200
-			}
-
-			Label { text: "PHY Mode"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			SpinBox {
-				property string configKey: "tx_phymode"
-				property string configProp: "value"
-				Component.onCompleted: appDrawer.configManager.register(this)
-				onValueChanged: appDrawer.configManager.onControlChanged(this)
-				from: 0
-				to: 16
-				value: 2
-				implicitWidth: 200
-			}
-
-			Label { text: "Rate"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			SpinBox {
-				property string configKey: "tx_rate"
-				property string configProp: "value"
-				Component.onCompleted: appDrawer.configManager.register(this)
-				onValueChanged: appDrawer.configManager.onControlChanged(this)
-				from: 0
-				to: 64
-				value: 11
-				implicitWidth: 200
-			}
-
-			Label { text: "Radar RF Switch"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			SpinBox {
-				property string configKey: "rfswitch_state"
-				property string configProp: "value"
-				Component.onCompleted: appDrawer.configManager.register(this)
-				onValueChanged: appDrawer.configManager.onControlChanged(this)
-				from: 0
-				to: 4
-				value: 2
-				implicitWidth: 200
-			}
-
 			Button {
 				Layout.columnSpan: 2
 				Layout.fillWidth: true
-				text: "Apply Radar Schedule"
+				text: "Transmit with these settings"
+				font.capitalization: Font.MixedCase
 				onClicked: backend.applyRadarSchedule()
 			}
-
 			Button {
 				Layout.columnSpan: 2
 				Layout.fillWidth: true
-				text: "Disable Radar"
+				text: "Stop"
+				font.capitalization: Font.MixedCase
 				onClicked: backend.disableRadarSchedule()
 			}
 		}

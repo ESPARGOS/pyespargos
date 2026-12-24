@@ -3,43 +3,43 @@
 import PyQt6.QtCore
 
 import threading
-import copy
-import re
 
 import espargos.wifi.transceiver
 import espargos
 from espargos.configuration import setting_differences
 
+from demos.common import shared_settings as shared
 from demos.common.config_manager import ConfigManager
+from demos.common.settings import EXPERT, Choice, Group, Number, Switch
 
-# The pool's feed names, indexed by the RF switch values of the demo controls.
-RF_SWITCH_FEEDS = ("isolated", "reference", "antenna_r", "antenna_l", "random")
+RECEIVER_SETTINGS = Group(
+    "Receiver",
+    "What the array listens to. It stores most of these settings itself",
+    channel=shared.wifi_channel(),
+    secondary_channel=shared.secondary_channel(),
+    feed=shared.feed(stored=True),
+    gain_mode=shared.gain_mode(stored=True),
+    rx_gain=shared.rx_gain(stored=True),
+    fft_gain=Number(0, "Digital gain", "In steps of 0.25 dB", range=(-128, 127), step=1, when={"receiver.gain_mode": ["manual"]}, stored=True, level=EXPERT),
+    mac_filter=shared.mac_filter(stored=True),
+    show_reference=Switch(False, "Show reference packets", "Treat packets from the on-board reference channel like packets received over the air", level=EXPERT),
+    force_lltf=Switch(False, "Always use the L-LTF", "Measure the legacy training field (20 MHz) of every packet, which gives all packets the same format", stored=True, level=EXPERT),
+    lltf_8bit=Switch(False, "8-bit L-LTF", "Every subcarrier with 8 bits, instead of a few subcarriers with 12 bits", stored=True, level=EXPERT),
+    compress_csi=Switch(False, "Compress on the sensors", "Send fewer time-domain values instead of all subcarriers. Saves bandwidth, but the channel is no longer the raw estimate", stored=True, level=EXPERT),
+    cfo_correction=Choice(
+        "auto",
+        "Frequency offset",
+        "Automatic estimates the carrier frequency offset of every packet. Use 0 Hz for packets with a shared clock, such as the reference or a radar",
+        options={"auto": "Automatic", "manual": "Fixed"},
+        stored=True,
+        level=EXPERT,
+    ),
+    cfo_hz=Number(0.0, "Fixed offset", range=(-312500, 312500), unit="Hz", when={"receiver.cfo_correction": ["manual"]}, stored=True, level=EXPERT),
+    gain_phase_compensation=Switch(True, "Correct gain phase jumps", "Automatic gain changes the phase by known steps, which can be removed", level=EXPERT),
+)
 
 
 class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
-    DEFAULT_CONFIG = {
-        "channel": 13,
-        "secondary_channel": 2,
-        "calibration": {"duration": 1.0},
-        "show_reference": False,
-        "rf_switch": 2,
-        "acquire_lltf_force": False,
-        "lltf_8bit_mode": False,
-        "compress_csi": False,
-        "cfo_compensation": True,
-        "cfo_value_hz": 0.0,
-        "gain_phase_compensation": True,
-        "gain": {
-            "automatic": True,
-            "rx_gain_value": 32,
-            "fft_gain_value": 0,
-        },
-        "mac_filter": {
-            "enable": False,
-            "mac_address": "ff:ff:ff:ff:ff:ff",
-        },
-    }
-
     # Init complete signal
     initComplete = PyQt6.QtCore.pyqtSignal()
     # The boards could not be read into one configuration. Carries the reason.
@@ -47,36 +47,39 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
     calibrationStarted = PyQt6.QtCore.pyqtSignal()
     calibrationFinished = PyQt6.QtCore.pyqtSignal(bool, str)
 
-    def __init__(self, pool: espargos.Pool, force_config=None, parent=None):
-        # Note that the current pool config is authoritative, the default config is just for UI initialization
-        # However, if force_config is given, it takes precedence
+    def __init__(self, pool: espargos.Pool, cfgman: ConfigManager, chosen: dict, settings: dict, parent=None):
+        """
+        :param cfgman: Connects the receiver settings with the panel
+        :param chosen: Settings that replace what the boards have stored
+        :param settings: Descriptions of all receiver settings by name
+        """
+        # The configuration of the boards is authoritative, except for the chosen settings
         super().__init__(parent=parent)
-        self.cfgman = ConfigManager(self.DEFAULT_CONFIG, parent=self)
+        self.cfgman = cfgman
         self.pool = pool
         self.receiver = pool.wifi
-
-        # Remember force_config for potential resets
-        self.force_config = force_config
+        self.settings = settings
+        self.force_config = dict(chosen)
 
         # Connect to UI changes
         self.cfgman.updateAppState.connect(self._write_config_to_pool)
 
         # Two initialization options:
-        # * If force_config is given, apply those explicit settings to both UI and Pool.
+        # * Apply chosen settings to both UI and Pool.
         #   They replace whatever the boards had, so the boards may disagree on them beforehand.
-        # * Otherwise, read current Pool config from devices and set UI accordingly (devices are authoritative).
+        # * Read all others from the devices and set UI accordingly.
         # Apply later
         def apply_initial_config():
             try:
-                current_config = self._read_config_from_pool(overridden=force_config)
+                current_config = self._read_config_from_pool(overridden=self.force_config)
             except Exception as error:
                 # Boards that disagree raise ValueError. An unreachable board raises a connection error.
                 self.initFailed.emit(str(error))
                 return
             self.cfgman.set(current_config)
-            if force_config:
+            if self.force_config:
                 self.cfgman.forceConfigAppApplied.connect(self.initComplete)
-                self.cfgman.force(copy.deepcopy(force_config))
+                self.cfgman.force(dict(self.force_config))
             else:
                 self.initComplete.emit()
 
@@ -99,9 +102,9 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
     # The UI fields that set each board setting. A setting the caller is about
     # to override with one of them may differ between the boards.
     _CONTROLS = {
-        "cfo_correction_hz": ("cfo_compensation", "cfo_value_hz"),
-        "csi_acquisition": ("acquire_lltf_force", "lltf_8bit_mode", "compress_csi"),
-        "gain": ("gain",),
+        "cfo_correction_hz": ("cfo_correction", "cfo_hz"),
+        "csi_acquisition": ("force_lltf", "lltf_8bit", "compress_csi"),
+        "gain": ("gain_mode", "rx_gain", "fft_gain"),
         "mac_filter": ("mac_filter",),
         "channel": ("channel",),
         "secondary_channel": ("secondary_channel",),
@@ -138,20 +141,20 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
         # The pool reports either automatic correction or the fixed value in use.
         cfo = common("cfo_correction_hz", "CFO correction")
         if cfo is not None:
-            cfg_out["cfo_compensation"] = cfo == "auto"
+            cfg_out["cfo_correction"] = "auto" if cfo == "auto" else "manual"
             if cfo != "auto":
-                cfg_out["cfo_value_hz"] = float(cfo)
+                cfg_out["cfo_hz"] = float(cfo)
 
         # CSI acquire config -> UI fields
         csi_cfg = common("csi_acquisition", "CSI acquisition")
         if isinstance(csi_cfg, dict) and "acquire_csi_force_lltf" in csi_cfg:
-            cfg_out["acquire_lltf_force"] = bool(csi_cfg["acquire_csi_force_lltf"])
+            cfg_out["force_lltf"] = bool(csi_cfg["acquire_csi_force_lltf"])
         if isinstance(csi_cfg, dict) and "compress_csi" in csi_cfg:
             cfg_out["compress_csi"] = bool(csi_cfg["compress_csi"])
         if isinstance(csi_cfg, dict):
             lltf_8bit_mode = csi_cfg.get("lltf_8bit_mode", csi_cfg.get("lltf_bit_mode"))
             if lltf_8bit_mode is not None:
-                cfg_out["lltf_8bit_mode"] = bool(lltf_8bit_mode)
+                cfg_out["lltf_8bit"] = bool(lltf_8bit_mode)
 
         # Gain settings -> UI fields. A board may itself contain inconsistent
         # RX/FFT enable flags even after cross-board reconciliation. Reset that
@@ -171,16 +174,15 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
             )
             gain = None
         if isinstance(gain, dict):
-            gain_cfg = {"automatic": rx_auto}
+            cfg_out["gain_mode"] = "auto" if rx_auto else "manual"
             if "rx_gain_value" in gain:
-                gain_cfg["rx_gain_value"] = int(gain["rx_gain_value"])
+                cfg_out["rx_gain"] = int(gain["rx_gain_value"])
             if "fft_scale_value" in gain:
-                gain_cfg["fft_gain_value"] = int(gain["fft_scale_value"])
-            cfg_out["gain"] = gain_cfg
+                cfg_out["fft_gain"] = int(gain["fft_scale_value"])
 
-        # RF switch config -> UI fields. Sensors may use different inputs.
+        # Sensors may use different inputs.
         feeds = {row["feed"] for row in rows.values()}
-        cfg_out["rf_switch"] = RF_SWITCH_FEEDS.index(feeds.pop()) if len(feeds) == 1 else -1
+        cfg_out["feed"] = feeds.pop() if len(feeds) == 1 else None
 
         # Pool-local reference CSI stream option -> UI fields
         cfg_out["show_reference"] = self.receiver.emit_calibration_csi
@@ -190,21 +192,17 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
         filter_off = not any(row["mac_filter"].get("enable") for row in rows.values())
         mf = common("mac_filter", "MAC filter", unused=("mac_filter.mac",) if filter_off else ())
         if isinstance(mf, dict):
-            cfg_out["mac_filter"] = {
-                "enable": bool(mf.get("enable", False)),
-                "mac_address": str(mf.get("mac", "") or ""),
-            }
+            cfg_out["mac_filter"] = str(mf.get("mac") or "") if mf.get("enable") else ""
 
-        # Channel fields. The drawer counts a secondary channel below the primary as 2.
         channel = common("channel", "WiFi channel")
         if channel is not None:
             cfg_out["channel"] = int(channel)
         secondary = common("secondary_channel", "WiFi secondary channel")
         if secondary is not None:
-            cfg_out["secondary_channel"] = 2 if int(secondary) == -1 else int(secondary)
+            cfg_out["secondary_channel"] = int(secondary)
 
         if conflicts:
-            options = ", ".join(f"pool.{field}" for field in controls)
+            options = ", ".join(f"receiver.{field}" for field in controls)
             raise ValueError(f"The boards are configured differently. {'; '.join(conflicts)}. To make them equal, start the demo with -o <option>=<value> for: {options}")
 
         return cfg_out
@@ -216,85 +214,44 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
             UI-only keys are ignored.
             """
             try:
-                # Validate mac_address format if present
-                mac_filter_delta = delta.get("mac_filter") if isinstance(delta.get("mac_filter"), dict) else {}
-                if mac_filter_delta.get("mac_address"):
-                    if not re.fullmatch(
-                        r"(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}",
-                        str(mac_filter_delta["mac_address"]),
-                    ):
-                        raise ValueError("mac_address must be in format 00:11:22:33:44:55")
-
-                # WiFi channels
-                if "channel" in delta or "secondary_channel" in delta:
-                    channel = {}
-                    if "channel" in delta:
-                        channel["channel"] = int(delta["channel"])
-                    if "secondary_channel" in delta:
-                        secondary = int(delta["secondary_channel"])
-                        channel["secondary_channel"] = -1 if secondary == 2 else secondary
-                    self.pool.configure(**channel)
-
-                # RF switch
-                if "rf_switch" in delta:
-                    rf_switch = int(delta["rf_switch"])
-                    if not 0 <= rf_switch < len(RF_SWITCH_FEEDS):
-                        raise ValueError(f"{rf_switch} is not a valid RF switch state")
-                    self.pool.configure(feed=RF_SWITCH_FEEDS[rf_switch])
+                # Settings that the pool takes as they are
+                direct = {key: delta[key] for key in ("channel", "secondary_channel", "feed") if delta.get(key) is not None}
+                if "mac_filter" in delta:
+                    direct["mac_filter"] = delta["mac_filter"] or False
+                if direct:
+                    self.pool.configure(**direct)
 
                 # Pool-local reference CSI stream option
                 if "show_reference" in delta:
                     self.receiver.emit_calibration_csi = bool(delta["show_reference"])
 
-                if "cfo_compensation" in delta or "cfo_value_hz" in delta:
+                if "cfo_correction" in delta or "cfo_hz" in delta:
                     # The fixed value is only stored on the boards while it is in use, so the UI state supplies the other field.
-                    if bool(delta.get("cfo_compensation", self.cfgman.get("cfo_compensation"))):
+                    if delta.get("cfo_correction", self.cfgman.get("cfo_correction")) == "auto":
                         self.pool.configure(cfo_correction_hz="auto")
                     else:
-                        self.pool.configure(cfo_correction_hz=float(delta.get("cfo_value_hz", self.cfgman.get("cfo_value_hz"))))
+                        self.pool.configure(cfo_correction_hz=float(delta.get("cfo_hz", self.cfgman.get("cfo_hz")) or 0))
 
                 if "gain_phase_compensation" in delta:
                     enabled = bool(delta["gain_phase_compensation"])
                     self.receiver.gain_phase_compensation = enabled
 
                 # CSI acquire config
-                if "acquire_lltf_force" in delta or "compress_csi" in delta or "lltf_8bit_mode" in delta:
-                    cfg = dict()
-                    if "acquire_lltf_force" in delta:
-                        cfg["acquire_csi_force_lltf"] = bool(int(delta["acquire_lltf_force"]))
-                    if "compress_csi" in delta:
-                        cfg["compress_csi"] = bool(int(delta["compress_csi"]))
-                    if "lltf_8bit_mode" in delta:
-                        cfg["lltf_8bit_mode"] = bool(int(delta["lltf_8bit_mode"]))
-                    self.pool.configure(csi_acquisition=cfg)
+                names = {"force_lltf": "acquire_csi_force_lltf", "compress_csi": "compress_csi", "lltf_8bit": "lltf_8bit_mode"}
+                acquisition = {names[key]: delta[key] for key in names.keys() & delta.keys()}
+                if acquisition:
+                    self.pool.configure(csi_acquisition=acquisition)
 
-                # Gains (unified: "automatic" controls both rx_gain and fft_scale)
-                if "gain" in delta:
-                    gain_delta = delta["gain"]
-                    gain_settings = dict()
-
-                    if "automatic" in gain_delta:
-                        manual = not bool(gain_delta["automatic"])
-                        gain_settings["rx_gain_enable"] = manual
-                        gain_settings["fft_scale_enable"] = manual
-                    if "rx_gain_value" in gain_delta:
-                        gain_settings["rx_gain_value"] = int(gain_delta["rx_gain_value"])
-                    if "fft_gain_value" in gain_delta:
-                        gain_settings["fft_scale_value"] = int(gain_delta["fft_gain_value"])
-
-                    self.pool.configure(gain=gain_settings)
-
-                # MAC filter
-                if "mac_filter" in delta:
-                    mac_filter = dict()
-
-                    mf_delta = delta["mac_filter"]
-                    if "enable" in mf_delta:
-                        mac_filter["enable"] = bool(mf_delta["enable"])
-                    if "mac_address" in mf_delta:
-                        mac_filter["mac"] = str(mf_delta["mac_address"])
-
-                    self.pool.configure(mac_filter=mac_filter)
+                # The gain mode controls both the analog and the digital gain
+                gain = {}
+                if "gain_mode" in delta:
+                    gain["rx_gain_enable"] = gain["fft_scale_enable"] = delta["gain_mode"] == "manual"
+                if "rx_gain" in delta:
+                    gain["rx_gain_value"] = round(delta["rx_gain"])
+                if "fft_gain" in delta:
+                    gain["fft_scale_value"] = round(delta["fft_gain"])
+                if gain:
+                    self.pool.configure(gain=gain)
             except Exception as e:
                 err_str = str(e)
                 self.cfgman.emitShowError("Failed to apply configuration", err_str)
@@ -312,10 +269,7 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
         threading.Thread(target=worker, args=(delta,), daemon=True).start()
 
     def _action_reset_config(self):
-        reset_cfg = copy.deepcopy(self.DEFAULT_CONFIG)
-        if self.force_config:
-            reset_cfg.update(self.force_config)
-        self._write_config_to_pool(reset_cfg)
+        self._write_config_to_pool({**{name: setting.default for name, setting in self.settings.items()}, **self.force_config})
 
     def _action_reload_config(self):
         # Boards that disagree or do not answer must not take the application down.
@@ -329,14 +283,13 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
             return  # Avoid multiple concurrent calibrations
 
         self.calibration_running = True
-        duration = self.cfgman.get("calibration", "duration")
         self.calibrationStarted.emit()
 
         def _calibrate_thread():
             success = False
             error_message = ""
             try:
-                self.pool.calibrate(espargos.WiFiReference(duration=duration))
+                self.pool.calibrate(espargos.WiFiReference(duration=1.0))
                 success = True
             except Exception as e:
                 error_message = str(e)

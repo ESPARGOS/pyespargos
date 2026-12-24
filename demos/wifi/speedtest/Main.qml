@@ -17,38 +17,6 @@ Common.ESPARGOSApplication {
 
 	property color textColor: "#DDDDDD"
 
-	appDrawerComponent: Component {
-		Common.AppDrawer {
-			id: appDrawer
-			title: "Settings"
-			endpoint: appconfig
-
-			Label { Layout.columnSpan: 2; text: "Predicate Settings"; color: "#9fb3c8" }
-
-			Label { text: "Min. Antennas"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
-			SpinBox {
-				id: minAntennasSpinBox
-				property string configKey: "min_antennas"
-				property string configProp: "value"
-				property var encode: function(v) { return v }
-				property var decode: function(v) { return Number(v) }
-				Component.onCompleted: appDrawer.configManager.register(this)
-				onValueChanged: appDrawer.configManager.onControlChanged(this)
-				implicitWidth: 160
-				from: 1
-				to: backend.totalAntennas
-				value: 1
-			}
-
-			Item {
-				id: genericAppSettingsAnchor
-				Layout.columnSpan: 2
-				width: 0
-				height: 0
-			}
-		}
-	}
-
 	// Central throughput display
 	Column {
 		anchors.centerIn: parent
@@ -73,7 +41,7 @@ Common.ESPARGOSApplication {
 		}
 
 		Label {
-			text: "Predicate: ≥ " + backend.minAntennas + " of " + backend.totalAntennas + " antennas"
+			text: "Packets that at least " + backend.minAntennas + " of " + backend.sensorCount + " antennas received"
 			font.pixelSize: Math.max(14, window.width / 60)
 			color: "#667788"
 			anchors.horizontalCenter: parent.horizontalCenter

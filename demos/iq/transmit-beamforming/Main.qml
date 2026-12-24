@@ -19,10 +19,9 @@ Common.ESPARGOSApplication {
     receiverDrawerComponent: Component { IQTxDrawer { controller: txcontrol } }
     appDrawerComponent: Component {
         Common.AppDrawer {
-            title: "Display & monitor"
-            endpoint: appconfig
-            contentLayout.width: Math.max(0,width-40)
-            IQTxMonitorSettings { controller: txcontrol; Layout.columnSpan: 2; Layout.fillWidth: true }
+            title: "Monitor Settings"
+            sections: ["monitor"]
+            settings.enabled: txcontrol.state.authorized && !txcontrol.state.exclusive && !txcontrol.state.closing
         }
     }
     calibrationMessage: txcontrol.state.calibrating && !txcontrol.state.closing ? txcontrol.state.message : ""

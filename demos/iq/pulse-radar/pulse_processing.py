@@ -32,16 +32,16 @@ class PulseProcessor(RadarProcessor):
 
     @classmethod
     def sampling_for(cls, config):
-        rate = config["sample_rate"] * 1e6
+        rate = config["receiver.sample_rate_hz"]
         stop = SAMPLES
-        if config["blank_samples"] == -1 and config["pulse_period_chunks"] == 1:
+        if config["receiver.blank_samples"] is None and config["transmitter.pulse_period_chunks"] == 1:
             # The next switch transition falls inside this capture. Its
             # leading edge precedes the measured half-power point by up
             # to 250 ns. A gap between pulses already excludes it.
-            lead = RX_LEAD_NS if config["rx_blanking"] else TX_LEAD_NS if config["tx_blanking"] else 0
+            lead = RX_LEAD_NS if config["receiver.blanking"] else TX_LEAD_NS if config["transmitter.blanking"] else 0
             if lead:
                 stop -= math.ceil((lead + 300) * rate / 1e9)
-        return Sampling(rate, True, stop, config["short_windows"])
+        return Sampling(rate, True, stop, config["processing.short_windows"])
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

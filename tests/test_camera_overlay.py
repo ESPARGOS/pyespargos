@@ -3,15 +3,15 @@ import pytest
 
 pytest.importorskip("PyQt6")
 from PyQt6.QtCore import QCoreApplication
-from demos.common.config_manager import ConfigManager
 from demos.common.camera.overlay import CameraOverlayModel
 from demos.iq.camera.main import EspargosIQCamera
 from demos.iq.camera.iq_overlay import IQCameraOverlay
+from demo_settings import config_manager
 
 
 def test_iq_overlay_notifies_when_markers_move():
     app = QCoreApplication.instance() or QCoreApplication([])
-    cfg = ConfigManager(EspargosIQCamera.DEFAULT_CONFIG)
+    cfg = config_manager(EspargosIQCamera)
     overlay = IQCameraOverlay(cfg)
     markers = []
     overlay.markersChanged.connect(lambda: markers.append(overlay.markers))
@@ -23,7 +23,7 @@ def test_iq_overlay_notifies_when_markers_move():
 
 def test_overlay_refreshes_only_the_published_texture():
     app = QCoreApplication.instance() or QCoreApplication([])
-    overlay = CameraOverlayModel(ConfigManager(EspargosIQCamera.DEFAULT_CONFIG))
+    overlay = CameraOverlayModel(config_manager(EspargosIQCamera))
     spatial, polarization = overlay.spatialImageSource, overlay.polarizationImageSource
     overlay.publish_image("spatial", np.zeros((6, 8, 4), dtype=np.uint8))
     assert overlay.spatialImageSource != spatial
@@ -51,8 +51,8 @@ def test_image_provider_keeps_its_own_rgba_buffer():
 @pytest.mark.parametrize("shift,flip", [((0, 0), False), ((12, -8), False), ((-10, 6), True)])
 def test_marker_projection_matches_shader_ray_with_alignment(shift, flip):
     app = QCoreApplication.instance() or QCoreApplication([])
-    cfg = ConfigManager(EspargosIQCamera.DEFAULT_CONFIG)
-    cfg.set({"camera": {"flip_overlay": flip}, "visualization": {"azimuth_correction": shift[0], "elevation_correction": shift[1]}})
+    cfg = config_manager(EspargosIQCamera)
+    cfg.set({"camera": {"flip_overlay": flip, "azimuth_correction": shift[0], "elevation_correction": shift[1]}})
     overlay = CameraOverlayModel(cfg)
     pixel = np.array([0.35, 0.62])
     projection = pixel.copy()
@@ -71,12 +71,13 @@ def test_marker_projection_matches_shader_ray_with_alignment(shift, flip):
 
 def test_out_of_camera_field_signal_gets_an_explicit_edge_marker():
     app = QCoreApplication.instance() or QCoreApplication([])
-    cfg = ConfigManager(EspargosIQCamera.DEFAULT_CONFIG)
+    cfg = config_manager(EspargosIQCamera)
     overlay = CameraOverlayModel(cfg)
+    overlay.edge_markers = True
     overlay.publish_markers([(0.1, 0.65)])
     marker = overlay.markers[0]
     assert marker["offscreen"]
-    cfg.set({"visualization": {"edge_markers": False}})
+    overlay.edge_markers = False
     overlay.publish_markers([(0.1, 0.65)])
     assert overlay.markers == []
 
@@ -86,8 +87,8 @@ def test_delay_checkbox_survives_switch_to_subspace_beamformer():
     from demos.wifi.camera.csi_overlay import CSIOverlay
 
     app = QCoreApplication.instance() or QCoreApplication([])
-    cfg = ConfigManager(CSICamera.DEFAULT_CONFIG)
-    cfg.set({"beamformer": {"type": "MUSIC", "colorize_delay": True}})
+    cfg = config_manager(CSICamera)
+    cfg.set({"beamformer": {"method": "MUSIC"}, "display": {"colors": "delay"}})
     overlay = CSIOverlay(cfg)
     previous = overlay.spatialImageSource
     overlay.publish_spatial_spectrum(np.ones((8, 6)))

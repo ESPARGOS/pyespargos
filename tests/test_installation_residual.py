@@ -1,8 +1,7 @@
 """The layout's per-sensor installation residual is added to measured receive corrections."""
 
-import importlib.util
+import importlib
 import math
-from pathlib import Path
 from unittest.mock import Mock
 
 import numpy as np
@@ -66,10 +65,8 @@ def test_fit_phase_delay_recovers_a_weighted_linear_phase():
 
 
 def test_demo_residual_flattens_the_observed_response():
-    path = Path(__file__).parents[1] / "demos/wifi/combined-array-calibration/main.py"
-    source = path.read_text().split("class EspargosDemoCombinedArrayCalibration")[0].split("import PyQt6")[0] + path.read_text().split("from demos.common.config_manager import ConfigManager")[1].split("class EspargosDemoCombinedArrayCalibration")[0]
-    module = {}
-    exec(compile(source.replace("sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))", ""), str(path), "exec"), module)
+    pytest.importorskip("PyQt6.QtCharts")
+    installation_residual = importlib.import_module("demos.wifi.combined-array-calibration.main").installation_residual
     from espargos.revisions import EspargosOne
 
     rng = np.random.default_rng(4)
@@ -78,7 +75,7 @@ def test_demo_residual_flattens_the_observed_response():
     delays -= delays.mean()
     observed = np.exp(1j * (phases[..., None] - 2 * np.pi * subcarriers * 312.5e3 * delays[..., None]))
     revision = EspargosOne() if isinstance(EspargosOne, type) else EspargosOne
-    residual = module["installation_residual"](observed, F, subcarriers, ["left"], ["a"], [revision])["left"]
+    residual = installation_residual(observed, F, subcarriers, ["left"], ["a"], [revision])["left"]
     pool = connected_pool([Mock(host="a")])
     pool.installation_residual = {"a": (residual["frequency_hz"], residual["phase_rad"], residual["delay_s"])}
     states = [CalibrationState(Sensor("a", i), "wifi", F, 20e6, 1, 1) for i in range(8)]

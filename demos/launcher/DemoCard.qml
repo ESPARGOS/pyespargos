@@ -10,7 +10,10 @@ Rectangle {
     readonly property bool ready: obstacle.text === ""
     // The array works, but not for this demo
     readonly property bool locked: !ready && arrayOnline
+    // Starts with other settings than usual
+    property bool customized: false
     signal launched()
+    signal configured()
     signal explained()
 
     implicitHeight: Math.max(84, texts.implicitHeight + 22)
@@ -50,10 +53,13 @@ Rectangle {
             spacing: 1
             Text {
                 Layout.fillWidth: true
-                Layout.rightMargin: card.locked ? 18 : 0
+                Layout.rightMargin: card.locked ? 18 : 26
                 text: card.demo.name
                 color: card.ready ? Theme.text : Theme.muted
                 font { pixelSize: 18; bold: true }
+                // Next to the button for the settings, some names are too long for narrow cards
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 15
                 elide: Text.ElideRight
             }
             Text {
@@ -85,4 +91,29 @@ Rectangle {
     }
     // Not a TapHandler, which would also react to clicks on a dialog in front of the card
     MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: card.activate() }
+
+    Item {
+        id: gear
+        objectName: "settings:" + card.demo.id
+        visible: !card.locked
+        anchors { right: parent.right; top: parent.top }
+        width: 44; height: 40
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: "Settings of " + card.demo.name
+        Accessible.onPressAction: card.configured()
+        Keys.onReturnPressed: card.configured()
+        Keys.onSpacePressed: card.configured()
+        Rectangle {
+            anchors { fill: parent; margins: 5 }
+            radius: 8
+            color: gearMouse.containsMouse || gearMouse.pressed ? "#33434d" : "transparent"
+            border { width: gear.activeFocus ? 2 : 0; color: Theme.text }
+        }
+        Gear {
+            anchors.centerIn: parent
+            color: card.customized ? Theme.accent : gearMouse.containsMouse ? Theme.text : "#7c8b93"
+        }
+        MouseArea { id: gearMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: card.configured() }
+    }
 }

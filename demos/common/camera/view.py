@@ -22,16 +22,6 @@ class CameraView(PyQt6.QtCore.QObject):
     fovAzimuthChanged = PyQt6.QtCore.pyqtSignal()
     fovElevationChanged = PyQt6.QtCore.pyqtSignal()
 
-    DEFAULT_CONFIG = {
-        "enable": True,
-        "flip_camera": False,
-        "flip_overlay": False,
-        "format": None,
-        "device": None,
-        "fov_azimuth": 72,
-        "fov_elevation": 41,
-    }
-
     @staticmethod
     def configure_rendering():
         """Call before constructing the application to keep video responsive.

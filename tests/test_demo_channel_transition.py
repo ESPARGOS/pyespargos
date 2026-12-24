@@ -16,8 +16,8 @@ class ChannelTransitionTests(unittest.TestCase):
     def setUp(self):
         self.settings = {"channel": 6, "secondary_channel": 1}
         self.demo = Demo()
-        self.demo.pooldrawer = SimpleNamespace(configManager=lambda: SimpleNamespace(get=self.settings.get))
-        self.demo.csiconfig = SimpleNamespace(get=lambda key: "auto")
+        self.demo.receiverconfig = SimpleNamespace(get=self.settings.get)
+        self.demo.appconfig = SimpleNamespace(get=lambda *names: "auto")
         self.demo.backlog = Mock(has_data=True)
         self.demo.backlog.count_valid_datapoints.side_effect = lambda fmt, **kw: 100 if fmt == "ht40" else 1
         self.demo.backlog.get_multiple.side_effect = lambda keys: [np.ones((1, 1, 1, 1, 53), complex)]
@@ -43,7 +43,7 @@ class ChannelTransitionTests(unittest.TestCase):
 
     def test_explicit_ht40_waits_until_secondary_enabled(self):
         self.settings["secondary_channel"] = 0
-        self.demo.csiconfig = SimpleNamespace(get=lambda key: "ht40")
+        self.demo.appconfig = SimpleNamespace(get=lambda *names: "ht40")
         self.assertIsNone(self.demo.get_backlog_csi())
         self.demo.backlog.get_multiple.assert_not_called()
 

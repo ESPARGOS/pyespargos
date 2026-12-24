@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from demos.wifi.common.instantaneous_csi import InstantaneousCSI
+from demo_settings import config_manager
 
 
 @pytest.mark.parametrize(("fmt", "count", "edge"), [("ht20", 57, 1), ("ht40", 117, 2), ("he20", 245, 2)])
@@ -21,7 +22,7 @@ def test_frequency_plot_fills_dc_after_removing_packet_timing(fmt, count, edge):
 def frequency_plot(fmt, csi, groups, align):
     feeds = np.zeros(csi.shape[:-1])
     demo = SimpleNamespace(
-        appconfig={**InstantaneousCSI.DEFAULT_CONFIG, "align_clock_groups": align, "relative_phase": False},
+        appconfig=config_manager(InstantaneousCSI, display={"align_clock_groups": align, "relative_phase": False}),
         pool=SimpleNamespace(hosts=sum(groups, []), clock_groups=[SimpleNamespace(hosts=group) for group in groups]),
         backlog=SimpleNamespace(has_data=True),
         _read_channel_fields=lambda *_: (fmt, [csi, feeds]),
