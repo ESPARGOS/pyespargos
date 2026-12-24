@@ -849,7 +849,7 @@ class RadarApplication(ESPARGOSIQApplication):
                     maps_db = pending_plot.result()
                     pending_plot = None
                     if plot_valid and maps_db is not None:
-                        visible = slice(None) if self._requested_settings["full_velocity_range"] else p.walking_bins[::-1]
+                        visible = slice(None) if self._requested_settings["display.full_velocity_range"] else p.walking_bins[::-1]
                         self.provider.update(maps_db, visible)
                         plot_times.append(now)
 
@@ -870,7 +870,7 @@ class RadarApplication(ESPARGOSIQApplication):
                         cadence = f"{fps:.0f} plots/s"
                     coverage = f"Input coverage {self._coverage:.1%}"
                     if self.pulse:
-                        coverage += f" ({self._coverage * self._settings['pulse_period_chunks']:.1%} of pulses)"
+                        coverage += f" ({self._coverage * self._settings['transmitter.pulse_period_chunks']:.1%} of pulses)"
                     self.workerState.emit(f"{coverage} · {cadence} · {p.missing} missing windows · {self._headroom_text()}", True, False)
                     last_status = now
         except Exception as error:

@@ -63,6 +63,8 @@ class EspargosDemoPolarization(PolarizationMixin, CSIBacklogMixin, CombinedArray
             argparse_parent=parser,
         )
 
+        self._missing_feed = False
+
         # Set up ESPARGOS pool, backlog and QML UI
         self.initialize_pool()
 
@@ -78,8 +80,11 @@ class EspargosDemoPolarization(PolarizationMixin, CSIBacklogMixin, CombinedArray
 
         separated = espargos.wifi.processing.separate_feeds(csi_backlog, rfswitch_state)
         if separated is None:
-            self.logger.warning("Must have measurements for both R and L feeds to compute polarization (is RF switch in random mode?)")
+            if not self._missing_feed:
+                self.logger.warning("Waiting for packets on both feeds of the antennas. Select the random polarization as RF input to receive them")
+            self._missing_feed = True
             return
+        self._missing_feed = False
         csi_by_feed = self.pool.geometry.to_grid(separated, fill=0)
         occupied = self.pool.geometry.occupancy_mask
 

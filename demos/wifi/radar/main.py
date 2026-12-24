@@ -69,7 +69,8 @@ class EspargosDemoRadarCSI(TransmitScheduleMixin, ESPARGOSWiFiApplication):
         return {**super().chosen_receiver_settings(), "force_lltf": True}
 
     def _on_update_app_state(self, newcfg):
-        if "transmitter" in newcfg and self.ready and self._radar_enabled and not self.pooldrawer.calibration_running:
+        # Without a calibration, the schedule starts after the next one
+        if "transmitter" in newcfg and self.ready and self._radar_enabled and not self.pooldrawer.calibration_running and self.receiver.calibration is not None:
             self._transmit_in_turns()
         super()._on_update_app_state(newcfg)
 

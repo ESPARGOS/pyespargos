@@ -23,6 +23,7 @@ from demos.wifi.common.application import ESPARGOSWiFiApplication
 from demos.wifi.common.wifi_transceiver_drawer import WiFiTransceiverDrawer
 from demos.wifi_iq.common.receiver import WiFiIQControls
 from espargos import Sensor
+from espargos.board import EspargosHTTPStatusError
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -279,6 +280,49 @@ def test_edits_of_the_analyzer_reach_the_array_and_come_back(app, analyzer):
         assert config.chosen == {"trigger.offset_chunks"}
     finally:
         controller.close()
+
+
+def test_a_refused_edit_shows_the_reason_and_goes_back(app, analyzer):
+    array = Array(IQ)
+    config = ConfigManager(analyzer.defaults()["receiver"])
+    config.updateUIState.connect(lambda _: config.updateUIStateHandled.emit())
+    errors = []
+    config.showError.connect(lambda title, message: errors.append(message))
+    controller = IQController(array, config=config, settings=analyzer.receiver_settings)
+    try:
+        controller.request_config()
+        wait_for(app, lambda: config.get("frequency_hz") == 2457000000)
+
+        def refuse(**_):
+            raise EspargosHTTPStatusError(400, "api/v6/iq/rx", "the burst must fit within the interval")
+
+        array.configure = refuse
+        config.setConfigFromUI('{"trigger": {"burst_chunks": 4000}}')
+        wait_for(app, lambda: errors and config.get("trigger", "burst_chunks") == INTERVAL["burst_chunks"])
+        assert errors == ["the burst must fit within the interval"]
+    finally:
+        controller.close()
+
+
+@pytest.mark.parametrize("calibration", [None, object()])
+def test_the_wifi_radar_transmits_only_with_a_calibration(monkeypatch, calibration):
+    radar = load("wifi/radar").EspargosDemoRadarCSI
+    monkeypatch.setattr(ESPARGOSWiFiApplication, "_on_update_app_state", lambda self, newcfg: None)
+    sent = []
+
+    class Radar(radar):
+        ready = _radar_enabled = True
+        pooldrawer = SimpleNamespace(calibration_running=False)
+        receiver = SimpleNamespace(calibration=calibration)
+
+        def __init__(self):
+            pass
+
+        def _transmit_in_turns(self):
+            sent.append(True)
+
+    Radar()._on_update_app_state({"transmitter": {"slot_s": 0.002}})
+    assert bool(sent) == (calibration is not None)
 
 
 def test_transmit_beams():

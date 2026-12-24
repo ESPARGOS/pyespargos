@@ -254,15 +254,13 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
                 if gain:
                     self.pool.configure(gain=gain)
             except Exception as e:
-                err_str = str(e)
-                self.cfgman.emitShowError("Failed to apply configuration", err_str)
+                self.cfgman.emitShowError("Failed to apply configuration", e)
 
             try:
                 # Read back device-backed config to sync UI state
                 self.cfgman.set(self._read_config_from_pool())
             except Exception as e:
-                err_str = str(e)
-                self.cfgman.emitShowError("Failed to read back configuration", err_str)
+                self.cfgman.emitShowError("Failed to read back configuration", e)
 
             # Let configmanager know we're done
             self.cfgman.updateAppStateHandled.emit()
@@ -277,7 +275,7 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
         try:
             self.cfgman.set(self._read_config_from_pool())
         except Exception as error:
-            self.cfgman.emitShowError("Failed to read configuration", str(error))
+            self.cfgman.emitShowError("Failed to read configuration", error)
 
     def _action_calibrate(self):
         if self.calibration_running:

@@ -42,6 +42,11 @@ def deep_update(original: dict, updates: dict) -> dict:
     return original
 
 
+def reason(error):
+    """Text of an exception for users, without the details of the HTTP request."""
+    return str(getattr(error, "body", None) or error)
+
+
 class ConfigManager(PyQt6.QtCore.QObject):
     # Internal: schedule starting the QTimer on the QObject's thread
     _scheduleApplyTimer = PyQt6.QtCore.pyqtSignal()
@@ -144,8 +149,9 @@ class ConfigManager(PyQt6.QtCore.QObject):
             cur = cur[part]
         return True, cur
 
-    def emitShowError(self, title: str, message: str):
-        self.showError.emit(title, message)
+    def emitShowError(self, title: str, error):
+        """Show a message or an exception. If the array refused a request, its reason is enough."""
+        self.showError.emit(title, reason(error))
 
     def set(self, new_config: dict):
         """

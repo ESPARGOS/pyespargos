@@ -198,6 +198,17 @@ def test_stored_settings_can_go_back_to_the_array(panel):
     window.close()
 
 
+def test_the_radars_use_existing_settings():
+    """The radar threads read settings by name, some of them only once data arrives."""
+    known = {setting["key"] for demo in ("iq/mimo-radar", "iq/pulse-radar") for group in descriptions()[demo] for setting in group["settings"]}
+    used = set()
+    for folder in ("radar", "mimo-radar", "pulse-radar"):
+        for source in (ROOT / "demos/iq" / folder).glob("*.py"):
+            used |= set(re.findall(r"""_settings(?:\.get\(|\[)["']([\w.]+)["']""", source.read_text()))
+    assert len(used) > 10
+    assert used <= known, used - known
+
+
 def documented_options():
     """Every ``-o name=value`` in the documentation, with the demo that the text or its directory names."""
     files = [path for pattern in ("README.md", "docs/*.rst", "demos/*/*/README.md") for path in ROOT.glob(pattern) if "custom" not in path.parts]

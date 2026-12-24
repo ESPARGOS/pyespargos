@@ -15,6 +15,7 @@ import time
 import PyQt6.QtCore
 
 from demos.common.application import ESPARGOSApplication
+from demos.common.config_manager import reason
 from demos.common.settings import flatten, nested
 from demos.iq.common.settings import from_pool, to_pool
 
@@ -258,7 +259,7 @@ class IQController(PyQt6.QtCore.QObject):
                 self.request_config()  # The array can have rounded a value
         except Exception as e:
             self.logger.error(f"Receiver configuration failed: {e}")
-            self.configFailed.emit(str(e))
+            self.configFailed.emit(reason(e))
             self.request_config()
 
     @PyQt6.QtCore.pyqtSlot()
@@ -279,7 +280,7 @@ class IQController(PyQt6.QtCore.QObject):
                 self.configChanged.emit(config)
             except Exception as error:
                 self.logger.warning("Could not read receiver settings: %s", error)
-                self.configFailed.emit(str(error))
+                self.configFailed.emit(reason(error))
             finally:
                 with self._config_state_lock:
                     self._reading_config = False
