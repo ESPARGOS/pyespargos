@@ -125,6 +125,7 @@ class ESPARGOSWiFiIQApplication(CSIApplication):
         receiver.configure_buffering(BufferPolicy(capacity=256, max_age=0.4, batch_size=32))
         self.controls = WiFiIQControls(owner, self.receiverconfig, self)
         self.controls.changed.connect(self.progressChanged)
+        self.controls.settingsTakenOver.connect(self.show_note)
         if self._uses_backlog():
 
             def attach():

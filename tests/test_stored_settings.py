@@ -56,7 +56,7 @@ class Array:
 
     def __init__(self, stored, *others):
         self.rows = {Sensor(f"board{board}", index): copy.deepcopy(values) for board, values in enumerate((stored, *({**stored, **other} for other in others))) for index in range(8)}
-        self.writes = []
+        self.writes, self.notes = [], []
         self.wifi = SimpleNamespace(gain_phase_compensation=True, emit_calibration_csi=False)
         self.wifi_iq = SimpleNamespace(estimator="headers")
         self.iq_rx = SimpleNamespace(gain_phase_compensation=True, measurements=SimpleNamespace(subscribe=lambda _: None))
@@ -99,10 +99,11 @@ class WiFiDemo:
         schema = Schema.of(ESPARGOSWiFiApplication)
         self.app, self.array = app, array
         self.shown = ConfigManager(nested({**flatten(start_settings(ESPARGOSWiFiApplication)["receiver"]), **chosen}))
-        self.errors, ready = [], []
+        self.errors, self.notes, ready = [], [], []
         self.drawer = WiFiTransceiverDrawer(array, self.shown, chosen, schema.receiver_settings)
         self.drawer.initComplete.connect(lambda: ready.append(True))
         self.drawer.initFailed.connect(self.errors.append)
+        self.drawer.settingsTakenOver.connect(self.notes.append)
         # The panel confirms updates
         self.shown.updateUIState.connect(lambda _: self.shown.updateUIStateHandled.emit())
         wait_for(app, lambda: ready or self.errors)
@@ -142,29 +143,51 @@ def test_a_chosen_channel_can_exclude_the_stored_secondary_channel(app):
     assert array.writes == [{"channel": 9}]
 
 
-def test_boards_that_disagree_need_a_choice(app):
-    boards = Array(WIFI, {"channel": 7})
+def test_the_first_array_decides_if_the_others_differ(app):
+    acquisition = {**WIFI["csi_acquisition"], "compress_csi": True}
+    boards = Array(WIFI, {"channel": 11, "secondary_channel": -1, "feed": "antenna_r", "csi_acquisition": acquisition, "gain": {**WIFI["gain"], "rx_gain_value": 20}, "mac_filter": {"enable": False, "mac": "12:34:56:78:9a:bc"}})
     demo = WiFiDemo(app, boards, {})
-    assert "channel" in demo.errors[0] and "5 on board0, 7 on board1" in demo.errors[0] and "receiver.channel" in demo.errors[0]
-    assert boards.writes == []
+    assert not demo.errors
+    first, second = boards.rows[Sensor("board0", 0)], boards.rows[Sensor("board1", 0)]
+    # Except for the RF input and the address of a filter that is switched off
+    assert first == WIFI and second == {**WIFI, "feed": "antenna_r", "mac_filter": second["mac_filter"]}
+    assert demo.shown.get("channel") == 5 and demo.shown.get("rx_gain") == 41 and demo.shown.get("feed") is None
+    assert demo.shown.chosen == set()
+    (note,) = demo.notes
+    assert note.splitlines() == [
+        "The arrays had different settings. All of them now use those of board0.",
+        "board1:  Channel: 11 (2.462 GHz) → 5 (2.432 GHz),  Secondary channel: Below (40 MHz) → Above (40 MHz),  Receiver gain: 20 dB → 41 dB,  Compress on the sensors: on → off",
+    ]
+    assert len(WiFiDemo(app, boards, {}).notes) == 0  # now they are equal
 
+
+def test_a_chosen_setting_wins_over_the_first_array(app):
+    boards = Array(WIFI, {"channel": 7, "cfo_correction_hz": 500.0})
     demo = WiFiDemo(app, boards, {"channel": 7})
     assert not demo.errors
-    assert {row["channel"] for row in boards.rows.values()} == {7}
+    assert {(row["channel"], row["secondary_channel"], row["cfo_correction_hz"]) for row in boards.rows.values()} == {(7, 1, "auto")}
+    assert "Channel" not in demo.notes[0] and "board1:  Frequency offset" in demo.notes[0]
 
 
-def test_the_message_names_only_the_options_that_help(app):
-    acquisition = WIFI["csi_acquisition"]
-    boards = Array(WIFI, {"csi_acquisition": {**acquisition, "compress_csi": not acquisition["compress_csi"]}})
-    message = WiFiDemo(app, boards, {}).errors[0]
-    # Named as in the launcher and as on the command line, and only what differs
-    assert message.endswith(': "Compress on the sensors" (receiver.compress_csi)')
-    assert WiFiDemo(app, boards, {"force_lltf": True}).errors, "Another part of the same setting does not settle it"
+def test_settings_without_effect_may_differ_until_they_matter(app):
+    automatic = {"rx_gain_enable": False, "rx_gain_value": 41, "fft_scale_enable": False, "fft_scale_value": 3}
+    boards = Array({**WIFI, "gain": automatic}, {"gain": {**automatic, "rx_gain_value": 20}})
+    demo = WiFiDemo(app, boards, {})
+    assert boards.writes == [] and demo.notes == []
+    demo.shown.setConfigFromUI('{"gain_mode": "manual"}')
+    wait_for(app, lambda: demo.notes)
+    assert {row["gain"]["rx_gain_value"] for row in boards.rows.values()} == {41}
+    assert demo.shown.get("gain_mode") == "manual" and "20 dB → 41 dB" in demo.notes[0]
 
-    demo = WiFiDemo(app, boards, {"compress_csi": True})
-    assert not demo.errors
-    assert demo.shown.get("force_lltf") == acquisition["acquire_csi_force_lltf"]
-    assert {row["csi_acquisition"]["compress_csi"] for row in boards.rows.values()} == {True}
+
+def test_an_unreachable_array_gives_the_reason(app):
+    boards = Array(WIFI)
+
+    def refuse(**_):
+        raise ConnectionError("board0 does not answer")
+
+    boards.configuration = refuse
+    assert WiFiDemo(app, boards, {}).errors == ["board0 does not answer"]
 
 
 WIFI_IQ = {
@@ -201,6 +224,26 @@ def test_wifi_iq_demo(app, chosen, written):
         controls.close()
 
 
+def test_wifi_iq_arrays_follow_the_first_one(app):
+    array = Array(WIFI_IQ, {"channel": 11, "gain_mode": "manual", "rx_gain": 12, "feed": "antenna_l", "boot_trigger_mask": 0xFF, "ofdm_words": 2048, "max_pps": 80}, {"channel": 11})
+    schema = Schema.of(load("wifi_iq/tdoas-over-time").EspargosDemoTDOAOverTime)
+    controls, notes = WiFiIQControls(array, ConfigManager(schema.defaults()["receiver"])), []
+    controls.settingsTakenOver.connect(notes.append)
+    try:
+        controls.start({"max_pps": 100}, calibrate=False).result(timeout=5)
+        wait_for(app, lambda: not controls.busy)
+        # Two arrays on another channel do not outvote the first one. The gain only matters while it is manual
+        assert array.writes == [{"channel": 5, "gain_mode": "auto", "boot_trigger_mask": 0b11, "ofdm_words": 1536, "max_pps": 100}]
+        assert len(notes) == 1 and "board2:  Channel: 11 (2.462 GHz) → 5 (2.432 GHz)" in notes[0].splitlines()
+        assert "Trigger sensors: 0, 1, 2, 3, 4, 5, 6, 7 → 0, 1" in notes[0] and "Packets per second" not in notes[0]
+        controls.apply({"gain_mode": "manual"})
+        wait_for(app, lambda: not controls.busy and len(array.writes) > 1)
+        assert array.writes[1] == {"gain_mode": "manual", "rx_gain": 30} and "12 dB → 30 dB" in notes[1]
+        assert {row["feed"] for row in array.rows.values()} == {"antenna_r", "antenna_l"}
+    finally:
+        controls.close()
+
+
 SIGNAL = {"mode": "signal", "threshold": 90, "antennas": (0, 1), "holdoff_ms": 1, "capture_chunks": 56, "quiet_threshold": 0}
 INTERVAL = {"mode": "interval", "interval_chunks": 2048, "offset_chunks": 7, "burst_chunks": 4}
 IQ = {
@@ -222,7 +265,7 @@ def analyzer():
 
 
 def start_analyzer(schema, array, chosen):
-    demo = SimpleNamespace(schema=schema, initial_config=deep_update(schema.defaults(), nested({f"receiver.{name}": value for name, value in chosen.items()})))
+    demo = SimpleNamespace(schema=schema, show_note=array.notes.append, initial_config=deep_update(schema.defaults(), nested({f"receiver.{name}": value for name, value in chosen.items()})))
     return IQCaptureApplication._apply_receiver_settings(demo, array)
 
 
@@ -230,6 +273,30 @@ def test_signal_analyzer_keeps_the_settings_of_the_array(analyzer):
     array = Array(IQ)
     start_analyzer(analyzer, array, {})
     assert array.writes == []
+
+
+def test_the_other_arrays_of_the_signal_analyzer_follow_the_first_one(analyzer):
+    array = Array(IQ, {"frequency_hz": 2412000000, "feed": "antenna_r", "trigger": {**INTERVAL, "offset_chunks": 0}})
+    start_analyzer(analyzer, array, {"trigger.burst_chunks": 2})
+    assert array.writes == [{"frequency_hz": 2457000000}, {"trigger": {**INTERVAL, "burst_chunks": 2}}]
+    assert array.notes[0].splitlines()[1] == "board1:  Frequency: 2412 MHz → 2457 MHz,  Offset: 0 → 7"
+    assert {row["feed"] for row in array.rows.values()} == {"antenna_l", "antenna_r"}
+
+
+def test_an_array_leaves_downsampling_together_with_its_signal_path(analyzer):
+    downsampling = {"capture_path": "bluetooth", "sample_rate_hz": 32000, "bandwidth_hz": 1200000, "trigger": {"mode": "downsample"}}
+    for first, other in ((IQ, downsampling), ({**IQ, **downsampling}, IQ)):
+        array = Array(first, other)
+        start_analyzer(analyzer, array, {})
+        names = ("capture_path", "sample_rate_hz", "bandwidth_hz")
+        assert {tuple(row[name] for name in names) for row in array.rows.values()} == {tuple(first[name] for name in names)}
+        assert {row["trigger"]["mode"] for row in array.rows.values()} == {first["trigger"]["mode"]} and array.notes
+
+
+def test_a_gain_that_only_other_programs_can_set_stays(analyzer):
+    array = Array({**IQ, "gain_mode": "expert"}, {"gain_mode": "auto", "rx_gain": 3})
+    start_analyzer(analyzer, array, {})
+    assert array.writes == [] and array.notes == []
 
 
 def test_a_part_of_the_trigger_keeps_the_rest(analyzer):

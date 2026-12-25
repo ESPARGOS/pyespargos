@@ -198,6 +198,13 @@ drawer, but does not write it. A value that you choose with ``-o``, in a file, i
 the launcher or in the drawer is written to all boards of the array and stays there after the demo
 ends. ``-o receiver.channel=null`` or **As set on the array** in the launcher returns to the array's value.
 
+Several arrays, or the boards of a kit, can have different settings. The first one
+then decides: the demo writes its settings to all others and shows a note about
+the changes. Settings that you choose still replace those of all arrays. The RF
+input stays as it is on each array, and so do settings without effect, such as a
+fixed gain while the gain is automatic. Outside of the demos, the library never
+changes an array to match another one. ``pool.configuration()`` raises an error instead.
+
 Declare such a setting with ``stored=True``. Its default is only used by
 **Reset to defaults** in the drawer. The WiFi and WiFi IQ demos, the signal analyzer
 and the transmit beams use settings from the array. The Bluetooth demos, the

@@ -68,6 +68,7 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
     appConfigChanged = PyQt6.QtCore.pyqtSignal(dict)  # Emitted when app config changes, with the changed keys
 
     settingGroupsChanged = PyQt6.QtCore.pyqtSignal()
+    noteChanged = PyQt6.QtCore.pyqtSignal()
 
     def __init__(
         self,
@@ -91,6 +92,7 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         # Basic app initialization
         self.ready = False
         self._startup_error = ""
+        self._note = ""
         self.initComplete.connect(self.progressChanged)
         self.engine = PyQt6.QtQml.QQmlApplicationEngine()
         self.logger = logging.getLogger(f"demo.{type(self).__name__}")
@@ -525,6 +527,21 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
     @PyQt6.QtCore.pyqtProperty(str, notify=startupErrorChanged)
     def startupError(self):
         return self._startup_error
+
+    def show_note(self, text):
+        """Tell the user something that needs no answer, from any thread."""
+        self.logger.warning(text)
+        self._note = text
+        self.noteChanged.emit()
+
+    @PyQt6.QtCore.pyqtProperty(str, notify=noteChanged)
+    def note(self):
+        return self._note
+
+    @PyQt6.QtCore.pyqtSlot()
+    def closeNote(self):
+        self._note = ""
+        self.noteChanged.emit()
 
     @PyQt6.QtCore.pyqtProperty(bool, notify=progressChanged)
     def startupPending(self):

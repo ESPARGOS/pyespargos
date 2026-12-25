@@ -159,3 +159,16 @@ def from_pool(config, settings):
         result["gain_mode"] = "manual"  # there also are manual settings of the single amplifiers
     result.update({f"trigger.{name}": list(value) if isinstance(value, tuple) else value for name, value in trigger.items() if f"trigger.{name}" in settings})
     return result
+
+
+def comparable(rows, settings):
+    """The settings of each sensor by name for :func:`take_over`, except for the RF input, which may differ."""
+    host = next(iter(rows)).host
+    result = {}
+    for sensor, row in rows.items():
+        values = {**from_pool(row, settings), "gain_mode": row["gain_mode"]}
+        values.pop("feed", None)
+        # Without the path of a downsampling array, it would keep that path when it takes over another trigger
+        path = {} if sensor.host == host else {name: row[name] for name in PATH if name in row}
+        result[sensor] = {**path, **values}
+    return result

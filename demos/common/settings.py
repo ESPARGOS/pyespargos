@@ -72,6 +72,10 @@ class Setting:
     def _check(self, value):
         raise NotImplementedError
 
+    def text(self, value):
+        """A value in words, as the panels show it."""
+        return str(value) if value not in (None, "") else self.none or "none"
+
     def describe(self):
         details = {f.name: getattr(self, f.name) for f in fields(self)}
         limits = [{"value": value, "allowed": list(allowed)} for value, allowed in self.limits.items()]
@@ -91,6 +95,9 @@ class Switch(Setting):
         if not isinstance(value, bool):
             raise SettingsError(f"must be true or false, not {value!r}")
         return value
+
+    def text(self, value):
+        return "on" if value else "off"
 
     summary = "true or false"
 
@@ -119,6 +126,9 @@ class Choice(Setting):
             if option == value and isinstance(option, bool) == isinstance(value, bool):
                 return option
         raise SettingsError(f"must be {self.summary}, not {value!r}{suggest(value, self.options)}")
+
+    def text(self, value):
+        return str(self.options.get(value, value))
 
     @property
     def summary(self):
@@ -162,6 +172,11 @@ class Number(Setting):
                 raise SettingsError(f"must be a whole number, not {value:g}")
             return int(value)
         return value
+
+    def text(self, value):
+        if value in self.texts:
+            return self.texts[value]
+        return super().text(value) if value is None else f"{value / self.scale:.10g} {self.unit}".strip()
 
     def closest(self, value, other):
         low, high = self.limits.get(other, self.range)
@@ -227,6 +242,9 @@ class Sensors(Setting):
         if not isinstance(value, (list, tuple)) or not value or any(isinstance(sensor, bool) or sensor not in range(8) for sensor in value):
             raise SettingsError(f"must be {self.summary}, not {value!r}")
         return sorted(set(value))
+
+    def text(self, value):
+        return ", ".join(map(str, value))
 
     summary = "a list of sensors from 0 to 7"
 

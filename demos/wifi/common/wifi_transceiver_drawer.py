@@ -6,10 +6,10 @@ import threading
 
 import espargos.wifi.transceiver
 import espargos
-from espargos.configuration import setting_differences
 
 from demos.common import shared_settings as shared
 from demos.common.config_manager import ConfigManager
+from demos.common.first_array import take_over
 from demos.common.settings import EXPERT, Choice, Group, Number, Switch
 
 RECEIVER_SETTINGS = Group(
@@ -42,8 +42,10 @@ RECEIVER_SETTINGS = Group(
 class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
     # Init complete signal
     initComplete = PyQt6.QtCore.pyqtSignal()
-    # The boards could not be read into one configuration. Carries the reason.
+    # The settings of the arrays could not be read. Carries the reason.
     initFailed = PyQt6.QtCore.pyqtSignal(str)
+    # The other arrays have taken over settings of the first one. Carries a text about them.
+    settingsTakenOver = PyQt6.QtCore.pyqtSignal(str)
     calibrationStarted = PyQt6.QtCore.pyqtSignal()
     calibrationFinished = PyQt6.QtCore.pyqtSignal(bool, str)
 
@@ -53,7 +55,7 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
         :param chosen: Settings that replace what the boards have stored
         :param settings: Descriptions of all receiver settings by name
         """
-        # The configuration of the boards is authoritative, except for the chosen settings
+        # The configuration of the first array is authoritative, except for the chosen settings
         super().__init__(parent=parent)
         self.cfgman = cfgman
         self.pool = pool
@@ -64,23 +66,22 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
         # Connect to UI changes
         self.cfgman.updateAppState.connect(self._write_config_to_pool)
 
-        # Two initialization options:
-        # * Apply chosen settings to both UI and Pool.
-        #   They replace whatever the boards had, so the boards may disagree on them beforehand.
-        # * Read all others from the devices and set UI accordingly.
+        self._taken_over = ""  # text about what the next write makes equal
+
+        # Apply the chosen settings to both UI and Pool. Read all others from the
+        # first array, set the UI accordingly and make the other arrays equal to it.
         # Apply later
         def apply_initial_config():
             try:
-                current_config = self._read_config_from_pool(overridden=self.force_config)
+                current_config, taken, self._taken_over = self._read_config_from_pool(self.force_config)
             except Exception as error:
-                # Boards that disagree raise ValueError. An unreachable board raises a connection error.
                 self.initFailed.emit(str(error))
                 return
             self.cfgman.set(current_config)
             self.force_config = shared.complete_channel(self.force_config, current_config)
-            if self.force_config:
+            if taken or self.force_config:
                 self.cfgman.forceConfigAppApplied.connect(self.initComplete)
-                self.cfgman.force(dict(self.force_config))
+                self.cfgman.force({**taken, **self.force_config})
             else:
                 self.initComplete.emit()
 
@@ -100,189 +101,134 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
     def configManager(self):
         return self.cfgman
 
-    # The UI fields that set each board setting. A setting the caller is about
-    # to override with one of them may differ between the boards.
-    _CONTROLS = {
-        "cfo_correction_hz": ("cfo_correction", "cfo_hz"),
-        "csi_acquisition": ("force_lltf", "lltf_8bit", "compress_csi"),
-        "gain": ("gain_mode", "rx_gain", "fft_gain"),
-        "mac_filter": ("mac_filter",),
-        "channel": ("channel",),
-        "secondary_channel": ("secondary_channel",),
-    }
-    # Entries of a setting that have a field of their own
-    _ENTRY_CONTROLS = {
-        "csi_acquisition.acquire_csi_force_lltf": ("force_lltf",),
-        "csi_acquisition.lltf_8bit_mode": ("lltf_8bit",),
-        "csi_acquisition.lltf_bit_mode": ("lltf_8bit",),
-        "csi_acquisition.compress_csi": ("compress_csi",),
-    }
+    @staticmethod
+    def _panel_values(row):
+        """The settings of one sensor, with the names of the panel."""
+        gain, mac_filter, cfo, acquisition = (row[name] for name in ("gain", "mac_filter", "cfo_correction_hz", "csi_acquisition"))
+        automatic = {not gain["rx_gain_enable"], not gain["fft_scale_enable"]}
+        values = {
+            "channel": int(row["channel"]),
+            "secondary_channel": int(row["secondary_channel"]),
+            "gain_mode": "mixed" if len(automatic) > 1 else "auto" if True in automatic else "manual",
+            "cfo_correction": "auto" if cfo == "auto" else "manual",
+            # The address of a filter that is switched off has no effect
+            "mac_filter": str(mac_filter.get("mac") or "") if mac_filter.get("enable") else "",
+        }
+        if cfo != "auto":
+            values["cfo_hz"] = float(cfo)
+        values.update({name: int(gain[key]) for name, key in (("rx_gain", "rx_gain_value"), ("fft_gain", "fft_scale_value")) if key in gain})
+        # Older controllers have another name for the last one, or do not have it
+        names = {"acquire_csi_force_lltf": "force_lltf", "compress_csi": "compress_csi", "lltf_bit_mode": "lltf_8bit", "lltf_8bit_mode": "lltf_8bit"}
+        values.update({name: bool(acquisition[key]) for key, name in names.items() if key in acquisition})
+        return values
 
-    def _read_config_from_pool(self, overridden=None) -> dict:
+    def _read_config_from_pool(self, chosen=()):
         """
-        Read device-backed configuration from Pool and map to UI fields.
-        Returns a partial config dict (does not include purely-UI fields).
+        Read the settings that the panel shows from the arrays. The first array decides if they differ.
 
-        Sensors must agree on a setting for it to have one UI value. Settings
-        that disagree are named in the raised error with their values, except
-        those that ``overridden`` (UI fields about to be applied) replaces.
+        :param chosen: Settings that are about to replace those of all arrays
+        :return: The settings, those of them that the other arrays still have to take over, and a text about these
         """
-        cfg_out: dict = {}
-        cfg_out["gain_phase_compensation"] = self.receiver.gain_phase_compensation
         rows = self.pool.configuration(per_sensor=True)
-        first = next(iter(rows.values()))
-        conflicts, controls = [], []
-
-        def common(key, what, report=True, unused=(), partial=False):
-            """The value all sensors share, or None when they disagree. Entries in ``unused`` may differ. ``partial`` returns the entries they agree on."""
-            differences = {name: where for name, where in setting_differences(rows, [key]).items() if name not in unused}
-            if not differences:
-                return first[key]
-            for name, where in differences.items() if report else ():
-                fields = self._ENTRY_CONTROLS.get(name, self._CONTROLS[key])
-                if any(field in (overridden or {}) for field in fields):
-                    continue
-                controls.extend(field for field in fields if field not in controls)
-                # Entries of a nested setting are named "setting.entry".
-                entry = name[len(key) + 1 :]
-                conflicts.append(f"{what} ({entry}): {where}" if entry else f"{what}: {where}")
-            return {entry: value for entry, value in first[key].items() if f"{key}.{entry}" not in differences} if partial else None
-
-        # The pool reports either automatic correction or the fixed value in use.
-        cfo = common("cfo_correction_hz", "CFO correction")
-        if cfo is not None:
-            cfg_out["cfo_correction"] = "auto" if cfo == "auto" else "manual"
-            if cfo != "auto":
-                cfg_out["cfo_hz"] = float(cfo)
-
-        # CSI acquire config -> UI fields
-        csi_cfg = common("csi_acquisition", "CSI acquisition", partial=True)
-        if isinstance(csi_cfg, dict) and "acquire_csi_force_lltf" in csi_cfg:
-            cfg_out["force_lltf"] = bool(csi_cfg["acquire_csi_force_lltf"])
-        if isinstance(csi_cfg, dict) and "compress_csi" in csi_cfg:
-            cfg_out["compress_csi"] = bool(csi_cfg["compress_csi"])
-        if isinstance(csi_cfg, dict):
-            lltf_8bit_mode = csi_cfg.get("lltf_8bit_mode", csi_cfg.get("lltf_bit_mode"))
-            if lltf_8bit_mode is not None:
-                cfg_out["lltf_8bit"] = bool(lltf_8bit_mode)
-
-        # Gain settings -> UI fields. A board may itself contain inconsistent
-        # RX/FFT enable flags even after cross-board reconciliation. Reset that
-        # state to uniform AGC rather than failing drawer initialization.
-        gain = common("gain", "Gain", report=False)
-        if gain is not None:
-            rx_auto = not bool(gain["rx_gain_enable"])
-            fft_auto = not bool(gain["fft_scale_enable"])
-        if gain is None or rx_auto != fft_auto:
-            self.pool.configure(
-                gain={
-                    "rx_gain_enable": False,
-                    "fft_scale_enable": False,
-                    "rx_gain_value": 32,
-                    "fft_scale_value": 0,
-                }
-            )
-            gain = None
-        if isinstance(gain, dict):
-            cfg_out["gain_mode"] = "auto" if rx_auto else "manual"
-            if "rx_gain_value" in gain:
-                cfg_out["rx_gain"] = int(gain["rx_gain_value"])
-            if "fft_scale_value" in gain:
-                cfg_out["fft_gain"] = int(gain["fft_scale_value"])
-
-        # Sensors may use different inputs.
+        host = next(iter(rows)).host
+        gains = [row["gain"] for sensor, row in rows.items() if sensor.host == host]
+        if any(gain != gains[0] for gain in gains) or bool(gains[0]["rx_gain_enable"]) != bool(gains[0]["fft_scale_enable"]):
+            # The panel can only show one gain, and one mode for both parts of it
+            automatic = {"rx_gain_enable": False, "fft_scale_enable": False, "rx_gain_value": 32, "fft_scale_value": 0}
+            self.pool.configure(gain=automatic)
+            for row in rows.values():
+                row["gain"] = automatic
+        values = {sensor: self._panel_values(row) for sensor, row in rows.items()}
+        taken, text = take_over(values, self.settings, dict(chosen))
+        # Sensors may use different inputs
         feeds = {row["feed"] for row in rows.values()}
-        cfg_out["feed"] = feeds.pop() if len(feeds) == 1 else None
+        config = {
+            **next(iter(values.values())),
+            "feed": feeds.pop() if len(feeds) == 1 else None,
+            "gain_phase_compensation": self.receiver.gain_phase_compensation,
+            "show_reference": self.receiver.emit_calibration_csi,
+        }
+        return config, taken, text
 
-        # Pool-local reference CSI stream option -> UI fields
-        cfg_out["show_reference"] = self.receiver.emit_calibration_csi
+    def _apply(self, delta):
+        """Write settings to all arrays, given with the names of the panel. Those that only concern the panel are ignored."""
+        # Settings that the pool takes as they are
+        direct = {key: delta[key] for key in ("channel", "secondary_channel", "feed") if delta.get(key) is not None}
+        if "mac_filter" in delta:
+            direct["mac_filter"] = delta["mac_filter"] or False
+        if direct:
+            self.pool.configure(**direct)
 
-        # MAC filter -> UI fields
-        # The address of a filter that is switched off everywhere has no effect.
-        filter_off = not any(row["mac_filter"].get("enable") for row in rows.values())
-        mf = common("mac_filter", "MAC filter", unused=("mac_filter.mac",) if filter_off else ())
-        if isinstance(mf, dict):
-            cfg_out["mac_filter"] = str(mf.get("mac") or "") if mf.get("enable") else ""
+        # Pool-local reference CSI stream option
+        if "show_reference" in delta:
+            self.receiver.emit_calibration_csi = bool(delta["show_reference"])
 
-        channel = common("channel", "WiFi channel")
-        if channel is not None:
-            cfg_out["channel"] = int(channel)
-        secondary = common("secondary_channel", "WiFi secondary channel")
-        if secondary is not None:
-            cfg_out["secondary_channel"] = int(secondary)
+        if "cfo_correction" in delta or "cfo_hz" in delta:
+            # The fixed value is only stored on the boards while it is in use, so the UI state supplies the other field.
+            if delta.get("cfo_correction", self.cfgman.get("cfo_correction")) == "auto":
+                self.pool.configure(cfo_correction_hz="auto")
+            else:
+                self.pool.configure(cfo_correction_hz=float(delta.get("cfo_hz", self.cfgman.get("cfo_hz")) or 0))
 
-        if conflicts:
-            names = ", ".join(f'"{RECEIVER_SETTINGS.members[field].label}" (receiver.{field})' for field in controls)
-            raise ValueError(f"The boards are configured differently. {'; '.join(conflicts)}. Choose a value for all boards before the start, in the settings of the launcher or with -o <option>=<value>: {names}")
+        if "gain_phase_compensation" in delta:
+            enabled = bool(delta["gain_phase_compensation"])
+            self.receiver.gain_phase_compensation = enabled
 
-        return cfg_out
+        # CSI acquire config
+        names = {"force_lltf": "acquire_csi_force_lltf", "compress_csi": "compress_csi", "lltf_8bit": "lltf_8bit_mode"}
+        acquisition = {names[key]: delta[key] for key in names.keys() & delta.keys()}
+        if acquisition:
+            self.pool.configure(csi_acquisition=acquisition)
+
+        # The gain mode controls both the analog and the digital gain
+        gain = {}
+        if "gain_mode" in delta:
+            gain["rx_gain_enable"] = gain["fft_scale_enable"] = delta["gain_mode"] == "manual"
+        if "rx_gain" in delta:
+            gain["rx_gain_value"] = round(delta["rx_gain"])
+        if "fft_gain" in delta:
+            gain["fft_scale_value"] = round(delta["fft_gain"])
+        if gain:
+            self.pool.configure(gain=gain)
 
     def _write_config_to_pool(self, delta: dict):
-        def worker(delta: dict):
-            """
-            Apply a *delta* config to the Pool (delta contains only keys to change).
-            UI-only keys are ignored.
-            """
+        """Apply a *delta* config to the Pool (delta contains only keys to change)."""
+
+        def worker():
             try:
-                # Settings that the pool takes as they are
-                direct = {key: delta[key] for key in ("channel", "secondary_channel", "feed") if delta.get(key) is not None}
-                if "mac_filter" in delta:
-                    direct["mac_filter"] = delta["mac_filter"] or False
-                if direct:
-                    self.pool.configure(**direct)
-
-                # Pool-local reference CSI stream option
-                if "show_reference" in delta:
-                    self.receiver.emit_calibration_csi = bool(delta["show_reference"])
-
-                if "cfo_correction" in delta or "cfo_hz" in delta:
-                    # The fixed value is only stored on the boards while it is in use, so the UI state supplies the other field.
-                    if delta.get("cfo_correction", self.cfgman.get("cfo_correction")) == "auto":
-                        self.pool.configure(cfo_correction_hz="auto")
-                    else:
-                        self.pool.configure(cfo_correction_hz=float(delta.get("cfo_hz", self.cfgman.get("cfo_hz")) or 0))
-
-                if "gain_phase_compensation" in delta:
-                    enabled = bool(delta["gain_phase_compensation"])
-                    self.receiver.gain_phase_compensation = enabled
-
-                # CSI acquire config
-                names = {"force_lltf": "acquire_csi_force_lltf", "compress_csi": "compress_csi", "lltf_8bit": "lltf_8bit_mode"}
-                acquisition = {names[key]: delta[key] for key in names.keys() & delta.keys()}
-                if acquisition:
-                    self.pool.configure(csi_acquisition=acquisition)
-
-                # The gain mode controls both the analog and the digital gain
-                gain = {}
-                if "gain_mode" in delta:
-                    gain["rx_gain_enable"] = gain["fft_scale_enable"] = delta["gain_mode"] == "manual"
-                if "rx_gain" in delta:
-                    gain["rx_gain_value"] = round(delta["rx_gain"])
-                if "fft_gain" in delta:
-                    gain["fft_scale_value"] = round(delta["fft_gain"])
-                if gain:
-                    self.pool.configure(gain=gain)
+                self._apply(delta)
+                text, self._taken_over = self._taken_over, ""
+                if text:
+                    self.settingsTakenOver.emit(text)
             except Exception as e:
                 self.cfgman.emitShowError("Failed to apply configuration", e)
 
             try:
                 # Read back device-backed config to sync UI state
-                self.cfgman.set(self._read_config_from_pool())
+                config, taken, text = self._read_config_from_pool()
+                self.cfgman.set(config)
+                if taken:
+                    # An edit can bring settings into effect that still differ
+                    self._apply(taken)
+                    self.settingsTakenOver.emit(text)
             except Exception as e:
                 self.cfgman.emitShowError("Failed to read back configuration", e)
 
             # Let configmanager know we're done
             self.cfgman.updateAppStateHandled.emit()
 
-        threading.Thread(target=worker, args=(delta,), daemon=True).start()
+        threading.Thread(target=worker, daemon=True).start()
 
     def _action_reset_config(self):
         self._write_config_to_pool({**{name: setting.default for name, setting in self.settings.items()}, **self.force_config})
 
     def _action_reload_config(self):
-        # Boards that disagree or do not answer must not take the application down.
+        # Boards that do not answer must not take the application down.
         try:
-            self.cfgman.set(self._read_config_from_pool())
+            config, taken, self._taken_over = self._read_config_from_pool()
+            self.cfgman.set(config)
+            if taken:
+                self._write_config_to_pool(taken)
         except Exception as error:
             self.cfgman.emitShowError("Failed to read configuration", error)
 

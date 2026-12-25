@@ -40,6 +40,7 @@ class ESPARGOSTxApplication(CombinedArrayMixin, ESPARGOSIQApplication):
         self.txcontrol = IQTxController(self.pool, self, all_tx=True, chosen=chosen)
         self.appConfigChanged.connect(self._on_panel_edit)
         self.txcontrol.changed.connect(self._update_panel)
+        self.txcontrol.settingsTakenOver.connect(self.show_note)
         # The editor of the beams has its own controls
         self.appconfig.chosen.update(name for name in self.schema.settings if name.startswith("beams."))
         self.txcontrol.closed.connect(self.quit)

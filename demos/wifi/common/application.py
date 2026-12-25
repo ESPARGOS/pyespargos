@@ -67,6 +67,7 @@ class ESPARGOSWiFiApplication(CSIApplication):
 
     def _create_pool_drawer(self):
         pooldrawer = WiFiTransceiverDrawer(self.pool, self.receiverconfig, self.chosen_receiver_settings(), self.schema.receiver_settings, parent=self)
+        pooldrawer.settingsTakenOver.connect(self.show_note)
         pooldrawer.calibrationStarted.connect(self._on_pool_calibration_started)
         pooldrawer.calibrationFinished.connect(self._on_pool_calibration_finished)
         return pooldrawer

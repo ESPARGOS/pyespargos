@@ -257,7 +257,7 @@ The launcher does not save anything. To start with arrays that you already know,
 
 The gear on each demo opens all its settings, the most important ones first. The launcher keeps your changes until it closes, except in kiosk mode, where they only apply to one start. To keep them for good, use **Copy YAML**. In the main window, it puts a launcher file with the current array and all changed settings on the clipboard. In the settings of a demo, it copies a file that starts this demo without the launcher, with `python demos/wifi/camera/main.py -c FILE`.
 
-**As set on the array** means that the demo uses the value stored on the array, such as the WiFi channel from the web interface. If you choose another value, the demo writes it to the array.
+**As set on the array** means that the demo uses the value stored on the array, such as the WiFi channel from the web interface. If you choose another value, the demo writes it to the array. If you use several arrays at once and they are set up differently, the settings of the first one in the list apply: the demo writes them to the other arrays, where they stay, and shows what it changed.
 
 A demo appears in the launcher if its directory contains a `demo.yml` and an `icon.svg`. Set `transmits: true` for demos that need transmit authorization and `usb: true` for those that work over USB. `separate_places: true` means that the demo also works with arrays that do not form one aperture, and `separate_clocks: true` that they do not need a shared clock. Settings under `options` are passed on like those of `-o`. The launcher gets the descriptions of the settings [from the demo itself](docs/application-framework.rst).
 

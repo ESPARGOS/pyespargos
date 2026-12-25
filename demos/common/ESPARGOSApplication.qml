@@ -234,6 +234,49 @@ ApplicationWindow {
 		}
 	}
 
+	/** Something to know that needs no answer. It disappears by itself. **/
+	Popup {
+		objectName: "note"
+		z: 90
+		parent: Overlay.overlay
+		x: Math.round((parent.width - width) / 2)
+		y: parent.height - height - 24
+		width: Math.min(implicitWidth, parent.width - 48)
+		padding: 16
+		closePolicy: Popup.NoAutoClose
+		visible: backend.note.length > 0 && !backend.startupPending && !root.calibrationMessage.length
+		onOpened: noteTimer.restart()
+		background: Rectangle { color: "#222a2f"; border.color: "#4c9a63"; radius: 6 }
+		contentItem: RowLayout {
+			spacing: 16
+			Label {
+				text: backend.note
+				textFormat: Text.PlainText
+				wrapMode: Text.Wrap
+				font.pixelSize: 16
+				lineHeight: 1.25
+				color: "#ffffff"
+				Layout.fillWidth: true
+				Layout.maximumWidth: root.width - 160
+			}
+			Label {
+				text: "✕"
+				font.pixelSize: 18
+				color: closeNote.containsMouse ? "#ffffff" : "#a9b8bf"
+				Layout.alignment: Qt.AlignTop
+				MouseArea {
+					id: closeNote
+					objectName: "closeNote"
+					anchors { fill: parent; margins: -12 }
+					hoverEnabled: true
+					cursorShape: Qt.PointingHandCursor
+					onClicked: backend.closeNote()
+				}
+			}
+		}
+		Timer { id: noteTimer; interval: 20000; onTriggered: backend.closeNote() }
+	}
+
 	Connections {
 		target: backend
 		function onStartupErrorChanged() { root.showError("Initialization failed", backend.startupError) }

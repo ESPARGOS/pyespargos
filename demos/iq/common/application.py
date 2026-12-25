@@ -16,8 +16,9 @@ import PyQt6.QtCore
 
 from demos.common.application import ESPARGOSApplication
 from demos.common.config_manager import reason
+from demos.common.first_array import take_over
 from demos.common.settings import flatten, nested
-from demos.iq.common.settings import from_pool, to_pool
+from demos.iq.common.settings import comparable, from_pool, to_pool
 
 from espargos import Pool
 from espargos.iq.rx.stream import IQ_RX_STREAM_RATES
@@ -186,6 +187,9 @@ class IQController(PyQt6.QtCore.QObject):
         changes = flatten(changes)
         if changes.get("gain_phase_compensation") is not None:
             self.receiver.gain_phase_compensation = changes["gain_phase_compensation"]
+        if changes.get("gain_mode") == "manual":
+            # Now the gain that the panel shows applies, and an array can have another one
+            changes.setdefault("rx_gain", self.config.get("rx_gain"))
         # The configuration already contains the changes
         config = to_pool(changes, {**flatten(self.config.get()), "trigger.mode": self._trigger_mode}, self.settings)
         self._trigger_mode = changes.get("trigger.mode", self._trigger_mode)
@@ -456,12 +460,18 @@ class IQCaptureApplication(ESPARGOSIQApplication):
         :return: What was written, as ``pool.configure()`` takes it
         """
         settings = self.schema.receiver_settings
-        chosen = {**flatten(self.initial_config["receiver"]), **changes}
-        # A part of a trigger or signal path needs the rest of it from the array
-        current = from_pool(read_capture(pool), settings) if any(value is None for value in chosen.values()) and any(setting.stored and chosen[name] is not None for name, setting in settings.items()) else {}
-        capture = to_pool(chosen, current, settings)
+        chosen = {name: value for name, value in {**flatten(self.initial_config["receiver"]), **changes}.items() if value is not None}
+        current, taken, text = {}, {}, ""
+        if any(setting.stored and name not in chosen for name, setting in settings.items()):
+            # A part of a trigger or signal path needs the rest of it from the array. The first array decides if they differ
+            rows = {sensor: row for sensor, row in pool.configuration(per_sensor=True).items() if row["mode"] == "iq_rx"}
+            current = from_pool(next(iter(rows.values())), settings)
+            taken, text = take_over(comparable(rows, settings), settings, chosen)
+        capture = to_pool({**taken, **chosen}, current, settings)
         if capture:
             configure_capture(pool, **capture)
+        if text:
+            self.show_note(text)
         return capture
 
     def _calibrate_pool(self, calibrate: bool, additional_calibrate_args: dict) -> bool:

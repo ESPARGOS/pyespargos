@@ -6,8 +6,9 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PyQt6.QtCore import QObject, QTimer, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
 
-from beam_settings import SAMPLES, default_beam_settings
+from beam_settings import CONTROLS, SAMPLES, SETTINGS, default_beam_settings
 from waveform import waveform, load_iq, synthesized_waveform
+from demos.common.first_array import take_over
 from demos.iq.common.application import ESPARGOSIQApplication
 import espargos
 from espargos.algorithms.beamforming import array_pattern, beamspace_axis, focus_vector
@@ -48,6 +49,7 @@ class IQTxController(QObject):
     error = pyqtSignal(str)
     closed = pyqtSignal()
     monitorSamples = pyqtSignal(object)
+    settingsTakenOver = pyqtSignal(str)  # The other arrays now have settings of the first one
     _completed = pyqtSignal(object, object, object)
 
     def __init__(self, owner, parent=None, session_factory=None, all_tx=False, chosen=None):
@@ -66,6 +68,7 @@ class IQTxController(QObject):
         self.file_previews = {}
         self.file_waveforms = {}
         self.starting = False
+        self._taken_over = ""  # text about what the next write makes equal
         self.data = dict(
             calibration_method="monitor",
             calibration_path="reference",
@@ -167,6 +170,14 @@ class IQTxController(QObject):
             samples=first["samples"] or 1024,
             modes=[list(modes) for modes in self.session.sensor_modes],
         )
+        # All arrays get these settings below
+        rows = {
+            espargos.Sensor(host, a): dict(frequency_hz=row["frequency_hz"], gain_a=min(row["rf_gain"]["a"], 2), bandwidth_hz=round(row["bandwidth_mhz"] * 1e6), samples=row["samples"] or 1024)
+            for host, state in zip(self.pool.hosts, states)
+            for a, row in enumerate(state["sensors"])
+        }
+        chosen = {name.removeprefix("transmitter."): self.chosen[key] for name, (key, _) in CONTROLS.items() if key in self.chosen}
+        self._taken_over = take_over(rows, SETTINGS["transmitter"].members, chosen)[1]
         self.data.update({key: value for key, value in self.chosen.items() if key in ("unlocked", "frequency", "gain_a", "gain_b", "bandwidth", "output", "samples")})
         self.chosen = {}  # After a reconnection, the array has them
         self._status(states)
@@ -480,6 +491,9 @@ class IQTxController(QObject):
             states, calibration, previews = result
             self.file_previews.update(previews)
             self.starting = False
+            if "rf" in kinds and self._taken_over:
+                self.settingsTakenOver.emit(self._taken_over)
+                self._taken_over = ""
             if states:
                 self._status(states)
             if "calibrate" in kinds:
