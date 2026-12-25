@@ -18,6 +18,7 @@ ColumnLayout {
     property bool essentialsFirst: false
     // Write the explanations below the names instead of showing them as tool tips
     property bool inlineHelp: false
+    // Include the settings for experts. ShowAllSwitch turns this on
     property bool showAll: false
     // Values of settings that another configuration manager holds
     property var known: ({})
@@ -72,14 +73,14 @@ ColumnLayout {
 
             Label {
                 text: group.modelData.title
-                color: "#9fb3c8"
+                color: "#ffffff"
                 font { pixelSize: root.inlineHelp ? 18 : 15; bold: true }
                 Layout.fillWidth: true
             }
             Label {
                 text: group.modelData.help
                 visible: text.length > 0
-                color: "#7d909b"
+                color: "#ffffff"
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
@@ -96,14 +97,5 @@ ColumnLayout {
                 }
             }
         }
-    }
-
-    Switch {
-        objectName: "showAllSettings"
-        text: "Show all settings"
-        visible: root.hasExpertSettings
-        checked: root.showAll
-        onToggled: root.showAll = checked
-        Layout.topMargin: 6
     }
 }

@@ -39,7 +39,6 @@ LauncherDialog {
         ColumnLayout {
             spacing: 2
             Layout.fillWidth: true
-            Layout.rightMargin: 24
             Text { Layout.fillWidth: true; text: dialog.demo.name ?? ""; color: Theme.text; font { pixelSize: 24; bold: true } elide: Text.ElideRight }
             Text {
                 Layout.fillWidth: true
@@ -48,6 +47,11 @@ LauncherDialog {
                 font.pixelSize: 15
                 wrapMode: Text.WordWrap
             }
+        }
+        Common.ShowAllSwitch {
+            panel: settingsPanel
+            text: dialog.width < 600 ? "Show all" : "Show all settings"
+            Layout.rightMargin: 24
         }
     }
 
@@ -59,6 +63,7 @@ LauncherDialog {
             contentWidth: availableWidth
             clip: true
             Common.SettingsPanel {
+                id: settingsPanel
                 width: view.availableWidth - 20
                 groups: dialog.launcher.kiosk ? (dialog.settings?.groups ?? []).filter(group => group.key !== "generic") : dialog.settings?.groups ?? []
                 configManager: manager

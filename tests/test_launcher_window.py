@@ -545,8 +545,8 @@ def test_settings_fit_into_the_window(make_window, controllers, monkeypatch, tmp
     settings.open()
     view = ui.item("settingsView")
     left = view.mapToScene(QtCore.QPointF(0, 0)).x()
-    showAll = settings.row("showAllSettings")
-    ui.click(showAll, x=0.1)
+    ui.click("showAllSettings", x=0.1)
+    ui.pump(0.3)
     controls = [item for item in ui.items(view) if item.objectName() in ("control", "none") and item.width() > 0]
     assert len(controls) > 25
     for control in controls:

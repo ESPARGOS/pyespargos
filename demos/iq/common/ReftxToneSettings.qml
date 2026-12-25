@@ -58,7 +58,7 @@ GridLayout {
 	Label {
 		Layout.columnSpan: 2
 		text: "Reference Signal"
-		color: "#9fb3c8"
+		color: "#ffffff"
 		topPadding: 8
 	}
 

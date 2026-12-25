@@ -1,11 +1,6 @@
 WiFi IQ reception
 =================
 
-.. warning::
-
-   WiFi IQ reception is experimental and under development.
-   The associated demos are unstable, and the API will change without notice.
-
 The WiFi modem can report a channel estimate for a packet it decodes.
 Sometimes the measurement you need is missing from that report. WiFi IQ
 records the received waveform at each sensor at 20 or 40 MSa/s, so you can work
@@ -299,7 +294,7 @@ Demos
 
 The demos share an **RX** drawer. Choose the channel, antenna feed and
 gain there. Select **Automatic** to let each sensor set its gain, or **Manual** to set
-a common **Receiver gain**. **Show all settings** adds the analog filter, the
+a common **Receiver gain**. **Show all** at the top adds the analog filter, the
 capture duration, the packet rate limit and which sensors can trigger a shared capture.
 Edits take effect immediately. **Waveform fields** selects the estimator and defaults to training plus header. After a channel change, **Trigger Calibration** turns red.
 Press it to measure a new reference. The demo calibrates automatically only at startup. The MAC

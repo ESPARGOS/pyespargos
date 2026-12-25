@@ -93,10 +93,11 @@ ApplicationWindow {
                     required property var modelData
                     width: parent.width
                     spacing: 10
-                    Row {
+                    RowLayout {
+                        width: parent.width
                         spacing: 12
-                        Text { id: groupName; text: group.modelData.name; color: Theme.text; font { pixelSize: 22; bold: true } }
-                        Text { anchors.baseline: groupName.baseline; text: group.modelData.subtitle; color: Theme.muted; font.pixelSize: 15 }
+                        Text { Layout.alignment: Qt.AlignBaseline; text: group.modelData.name; color: Theme.text; font { pixelSize: 22; bold: true } }
+                        Text { Layout.fillWidth: true; Layout.alignment: Qt.AlignBaseline; text: group.modelData.subtitle; color: Theme.muted; font.pixelSize: 15; wrapMode: Text.WordWrap }
                     }
                     Grid {
                         id: grid

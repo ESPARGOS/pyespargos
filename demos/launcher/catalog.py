@@ -12,7 +12,7 @@ from espargos.hardware.uart import is_uart_host
 DEMOS = Path(__file__).resolve().parents[1]
 GROUPS = {
     "WiFi": "Listen to the WiFi devices around you",
-    "WiFi I/Q": "Experimental: measure on the raw waveform of WiFi packets",
+    "WiFi I/Q": "Measure on raw packet waveforms, including 802.11b and multiple spatial streams",
     "Bluetooth": "Follow Bluetooth LE devices",
     "I/Q signals": "Work with the raw radio signal",
     "Radar": "Transmit and watch the echoes",

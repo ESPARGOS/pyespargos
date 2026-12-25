@@ -43,13 +43,17 @@ Drawer {
 			width: scrollView.availableWidth
 			spacing: 10
 
-			Label {
-				text: appdrawer.title
-				font.pixelSize: 18
-				color: "#ffffff"
-				horizontalAlignment: Text.AlignHCenter
-				topPadding: 20
-				Layout.fillWidth: true
+			RowLayout {
+				Layout.topMargin: 10
+				Layout.minimumHeight: 48
+				Label {
+					text: appdrawer.title
+					font.pixelSize: 18
+					color: "#ffffff"
+					elide: Text.ElideRight
+					Layout.fillWidth: true
+				}
+				Common.ShowAllSwitch { panel: settingsPanel }
 			}
 
 			GridLayout {
