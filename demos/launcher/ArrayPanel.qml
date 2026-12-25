@@ -148,13 +148,13 @@ Rectangle {
             }
             LauncherButton {
                 id: web
-                visible: panel.hasSetup
                 enabled: panel.launcher.webInterfaces.length > 0
                 text: "Web interface"
                 onClicked: panel.webRequested(web)
             }
             LauncherButton {
-                visible: panel.hasSetup && !panel.launcher.kiosk
+                visible: !panel.launcher.kiosk
+                enabled: panel.hasSetup
                 text: copied.running ? "Copied ✓" : "Copy YAML"
                 flat: true
                 onClicked: { panel.launcher.copySetup(); copied.restart() }

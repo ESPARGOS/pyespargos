@@ -112,7 +112,7 @@ LauncherDialog {
             }
             Text {
                 Layout.fillWidth: true
-                visible: !dialog.kitMode && dialog.usable.length > 1
+                visible: !dialog.kitMode
                 text: "Tick several arrays to use them side by side. If they form one large array, build a kit instead."
                 color: Theme.muted
                 font.pixelSize: 15
@@ -151,7 +151,8 @@ LauncherDialog {
                             TickBox {
                                 id: box
                                 objectName: "find:" + row.modelData.name
-                                visible: !dialog.kitMode && row.usable && dialog.usable.length > 1
+                                visible: !dialog.kitMode
+                                enabled: row.usable
                                 ticked: dialog.launcher.selectedHosts.includes(row.modelData.host)
                                 Accessible.name: "Use " + row.modelData.name + " too"
                                 onClicked: dialog.launcher.toggleBoard(row.modelData.host)
@@ -168,9 +169,9 @@ LauncherDialog {
                                     elide: Text.ElideRight
                                 }
                             }
-                            LauncherButton { visible: !dialog.kitMode && !row.modelData.usb; text: "Web interface"; flat: true; onClicked: dialog.launcher.openWebInterface(row.modelData.host) }
-                            LauncherButton { visible: row.usable; text: "Blink"; flat: true; onClicked: { if (dialog.kitMode) dialog.chosen = row.modelData.host; dialog.launcher.blink(row.modelData.host) } }
-                            LauncherButton { visible: !dialog.kitMode && row.usable; text: row.current ? "Selected" : dialog.ticked > 1 ? "Only this" : "Use"; highlighted: !row.current && dialog.ticked < 2; flat: dialog.ticked > 1; onClicked: { dialog.launcher.useBoard(row.modelData.host); dialog.close() } }
+                            LauncherButton { visible: !dialog.kitMode; enabled: !row.modelData.usb; text: "Web interface"; flat: true; onClicked: dialog.launcher.openWebInterface(row.modelData.host) }
+                            LauncherButton { enabled: row.usable; text: "Blink"; flat: true; onClicked: { if (dialog.kitMode) dialog.chosen = row.modelData.host; dialog.launcher.blink(row.modelData.host) } }
+                            LauncherButton { visible: !dialog.kitMode; enabled: row.usable; text: row.current ? "Selected" : dialog.ticked > 1 ? "Only this" : "Use"; highlighted: !row.current && dialog.ticked < 2; flat: dialog.ticked > 1; onClicked: { dialog.launcher.useBoard(row.modelData.host); dialog.close() } }
                         }
                     }
                 }
@@ -259,7 +260,7 @@ LauncherDialog {
             anchors { right: parent.right; rightMargin: 24; top: parent.top }
             spacing: 8
             LauncherButton { text: dialog.kitMode ? "Back" : dialog.ticked > 1 ? "Use " + dialog.ticked + " arrays" : "Close"; flat: !highlighted; highlighted: !dialog.kitMode && dialog.ticked > 1; onClicked: dialog.kitMode ? dialog.kitMode = false : dialog.close() }
-            LauncherButton { objectName: "buildKit"; visible: !dialog.kitMode && dialog.usable.length > 1; text: "Build a kit"; onClicked: dialog.startKit() }
+            LauncherButton { objectName: "buildKit"; visible: !dialog.kitMode; enabled: dialog.usable.length > 1; text: "Build a kit"; onClicked: dialog.startKit() }
             LauncherButton {
                 objectName: "useKit"
                 visible: dialog.kitMode

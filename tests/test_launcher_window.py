@@ -371,12 +371,14 @@ def test_find_arrays_again(make_window, controllers, network):
     ui = make_window()
     ui.click("Find arrays")
     ui.wait_for(lambda: ui.launcher.setupNames == ["first"] and not ui.launcher.searching)
+    assert ui.shown("Build a kit") and not ui.item("buildKit").property("enabled")  # needs a second array, but does not hide
     ui.click("Close")
     # The list in the window follows without choosing anything in the dialog. The rows stay, so that no click is lost.
     network(first, second)
     first.name = "renamed"
     ui.click("Find arrays")
     ui.wait_for(lambda: ui.launcher.setupNames == ["renamed", "second"] and not ui.launcher.searching)
+    assert ui.item("buildKit").property("enabled")
     row = ui.row("second")
     ui.click("Scan network")
     ui.wait_for(lambda: ui.launcher.setupNames == ["renamed", "second"] and not ui.launcher.searching)
