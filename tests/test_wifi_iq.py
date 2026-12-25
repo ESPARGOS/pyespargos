@@ -232,6 +232,39 @@ def test_one_packet_on_two_boards_is_one_cluster():
     assert _deliver(receiver, 1, 0, 30000 + offset, sequence=32)[2] is not cluster
 
 
+def test_packet_of_independent_arrays_uses_the_reference_of_each():
+    from espargos import ClockGroup
+    from espargos.calibration import CalibrationError, CalibrationGroup, SensorCorrection
+
+    receiver = _two_boards([ClockGroup(["first"]), ClockGroup(["second"])])
+
+    def packet(time_us, sequence):
+        for board, antenna in ((0, 0), (0, 5), (1, 2)):
+            cluster = _deliver(receiver, board, antenna, time_us, sequence=sequence)[2]
+        return cluster
+
+    # Every sensor gets another phase, and each array a reference of its own
+    states = packet(10000, 16).states
+    phases = {sensor: 0.2 * (sensor.index + 1) + (sensor.host == "second") for sensor in states}
+    for host in ("first", "second"):
+        members = [state for sensor, state in states.items() if sensor.host == host]
+        receiver._owner.calibrations.publish(CalibrationGroup(tuple(SensorCorrection(state, phases[state.sensor], 0.0) for state in members), details={"rx_gain": {state.sensor: 30.0 for state in members}}))
+    raw = CSIBacklog(receiver.measurements, fields=["lltf"], apply_calibration=False)
+    backlog = CSIBacklog(receiver.measurements, fields=["lltf"])
+    both = packet(20000, 32)
+    receiver._try_callbacks(both, final=True)
+    with np.errstate(invalid="ignore"):  # no data on the carrier in the middle
+        applied = backlog.get("lltf")[0] / raw.get("lltf")[0]
+    positions = {sensor: both.get_sensor_position(["first", "second"].index(sensor.host), sensor.index) for sensor in phases}
+    # All sensors have the same gain, which leaves one common factor
+    common = [np.nanmean(applied[position]) * np.exp(-1j * phases[sensor]) for sensor, position in positions.items()]
+    np.testing.assert_allclose(common, common[0], atol=1e-4)
+    assert np.isfinite(applied).any(axis=-1).sum() == len(phases) == 3
+    # As one coherent measurement, the packet is still refused
+    with pytest.raises(CalibrationError, match="2 separate phase references"):
+        receiver.apply_calibration(both)
+
+
 def test_known_counter_offset_rejects_a_repeated_sequence_number():
     receiver = _two_boards()
     offset = 36_000_000_000

@@ -419,6 +419,19 @@ class _PhaseCorrection:
         # Factor out the reference gain correction so each packet can use its measured gain.
         self.gain_adjusted_weights = gain_phase_calibration.apply(self.weights.conj(), self.gains).conj()
 
+    @classmethod
+    def joined(cls, corrections):
+        """The sensors of independent references side by side, each corrected with its own reference."""
+        result = copy(corrections[0])
+        result.group = result.reference_id = None
+        for other in corrections[1:]:
+            own = np.isfinite(other.delays)
+            for name in ("gains", "delays"):
+                setattr(result, name, np.where(own, getattr(other, name), getattr(result, name)))
+            for name in ("weights", "gain_adjusted_weights"):
+                setattr(result, name, np.where(own[..., None], getattr(other, name), getattr(result, name)))
+        return result
+
     def for_cluster(self, cluster):
         usable = cluster.completion & np.isfinite(self.gains) & np.isfinite(cluster.rx_gain)
         if not usable.any():
@@ -505,15 +518,24 @@ class WiFiIQReceiver(ClusterAssembler):
         if calibration is None or cluster.frame.rf_switch == 1:
             return None
         groups = calibration.partition(cluster.states.values())
-        if len(groups) != 1:
+        return self._correction(groups[0]).for_cluster(cluster) if len(groups) == 1 else None
+
+    def _calibration_per_reference(self, cluster):
+        """Like :meth:`_calibration_for`, but a packet received by several groups is corrected group by group."""
+        if cluster.calibration is None or cluster.frame.rf_switch == 1:
             return None
-        group = groups[0]
+        corrections = [self._correction(group) for group in cluster.calibration.partition(cluster.states.values())]
+        if not corrections:
+            return None
+        return (corrections[0] if len(corrections) == 1 else _PhaseCorrection.joined(corrections)).for_cluster(cluster)
+
+    def _correction(self, group):
         cached = self._models.get(id(group))
         if cached is None or cached.group is not group:
             if len(self._models) > 64:
                 self._models.clear()
             cached = self._models[id(group)] = _PhaseCorrection(group, self._hosts, self.board_revisions)
-        return cached.for_cluster(cluster)
+        return cached
 
     def reference_id(self, cluster, *, calibration=None) -> str | None:
         """The phase reference of this packet's correction, or None without a matching calibration.
