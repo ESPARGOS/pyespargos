@@ -13,6 +13,7 @@ import traceback
 
 import numpy as np
 import pytest
+import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Material")
@@ -240,6 +241,51 @@ def test_scanning_from_the_dialog(make_window, controllers, monkeypatch):
     assert ui.launcher.setup.hosts == [first.host]
     ui.click("Find arrays")
     assert ui.shown("Selected") and ui.item("where").property("text") == f"{first.host} {second.host}"  # what was typed stays
+
+
+@pytest.mark.parametrize("size", [(560, 560), (560, 900), (1280, 820)])
+def test_several_arrays_side_by_side(make_window, controllers, network, monkeypatch, tmp_path, size):
+    boards = [controllers(f"array-{i}") for i in range(5)]
+    network(*boards)
+    ui = make_window(size=size)
+    ui.click("Find arrays")
+    ui.wait_for(lambda: len(ui.launcher.found) == 5 and not ui.launcher.searching)
+    ui.pump(0.3)
+    ui.click("find:array-0")
+    ui.click("find:array-1")
+    assert ui.launcher.title == "array-0 + array-1" and not ui.shown("Selected")
+    ui.click("Use 2 arrays")
+    ui.wait_for(lambda: ui.launcher.status == "Ready")
+    ui.pump(0.4)
+
+    # The list of arrays stays clear of the rest
+    top, bottom = (item.mapRectToScene(QtCore.QRectF(0, 0, item.width(), item.height())) for item in (ui.item("arrayList"), ui.item("array-0 + array-1")))
+    assert top.bottom() <= bottom.top()
+    assert ui.shown("Each array has its own clock") and ui.shown("Needs a shared clock")
+    ui.click("sharedClock", x=0.1)
+    assert ui.launcher.sharedClock and not ui.shown("Needs a shared clock")
+    assert ui.launcher.setup.layout["clock_groups"] == [{"boards": ["array", "array-2"]}]
+    ui.click("sharedClock", x=0.1)
+
+    # The demo gets both arrays, each with its own clock
+    script = tmp_path / "main.py"
+    script.write_text(SLEEPING_DEMO)
+    layouts = []
+    monkeypatch.setattr(Demo, "command", lambda _, layout, *args, **__: layouts.append(layout.read_text()) or (sys.executable, [str(script)]))
+    ui.scroll_to("demo:wifi/instantaneous-csi")
+    ui.click("demo:wifi/instantaneous-csi", y=0.15)
+    ui.launcher.stop()
+    ui.wait_for(lambda: not ui.launcher.running)
+    ui.pump(0.3)
+    assert [len(yaml.safe_load(layout)[key]) for layout in layouts for key in ("boards", "clock_groups")] == [2, 2]
+
+    # The box adds and removes, the name leaves only this one
+    ui.click("tick:array-0")
+    assert ui.launcher.setup.hosts == [boards[1].host]
+    ui.click("tick:array-0")
+    assert len(ui.launcher.setup.hosts) == 2
+    ui.click("array-0")
+    assert ui.launcher.setup.hosts == [boards[0].host] and not ui.shown("sharedClock")
 
 
 @pytest.mark.parametrize("size", [(560, 900), (1280, 820)])

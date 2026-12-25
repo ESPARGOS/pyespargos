@@ -8,8 +8,10 @@ Rectangle {
     id: panel
     required property var launcher
     property bool wide: false        // on top of the demos instead of beside them
-    readonly property bool hasSetup: launcher.currentSetup >= 0
+    readonly property bool hasSetup: launcher.selected.length > 0
+    readonly property bool several: launcher.selected.length > 1
     readonly property bool ready: launcher.status.startsWith("Ready")
+    implicitHeight: top.height + details.height + 64  // without overlaps
     signal findRequested()
     signal webRequested(Item button)
 
@@ -24,7 +26,7 @@ Rectangle {
         // Behind the texts, so that the waves can fill the panel
         anchors.fill: parent
         offsetX: panel.wide ? details.width / 2 - (panel.launcher.kiosk ? 22 : 0) : 0
-        offsetY: panel.wide ? 0 : (top.height - details.height) / 2
+        offsetY: panel.wide ? (list.visible ? list.height / 2 : 0) : (top.height - details.height) / 2
         active: panel.launcher.running.name === undefined && Qt.application.state !== Qt.ApplicationHidden
         searching: panel.launcher.searching
         tiles: panel.hasSetup ? panel.launcher.tiles : [{board: "", host: "", x: 0, y: 0, columns: 4, rows: 2, rotation: 0, online: false}]
@@ -43,22 +45,33 @@ Rectangle {
     ColumnLayout {
         id: top
         anchors { left: parent.left; right: parent.right; top: parent.top; margins: 24 }
-        width: panel.wide ? details.width : undefined
         spacing: 16
         Image { source: "../common/img/espargos_logo.svg"; sourceSize.height: 80; Layout.preferredHeight: 40; Layout.preferredWidth: 200; fillMode: Image.PreserveAspectFit; horizontalAlignment: Image.AlignLeft; mipmap: true; Layout.leftMargin: -13 }
-        Flow {
+        Flickable {
+            id: list
+            objectName: "arrayList"
             Layout.fillWidth: true
-            Layout.maximumWidth: panel.wide ? details.width : -1
+            Layout.preferredHeight: Math.min(chips.height, panel.wide ? 90 : panel.height * 0.35)
             visible: panel.launcher.setupNames.length > (panel.hasSetup ? 1 : 0)
-            spacing: 6
-            Repeater {
-                model: panel.launcher.setupNames
-                LauncherButton {
-                    required property int index
-                    required property string modelData
-                    text: modelData
-                    flat: index !== panel.launcher.currentSetup
-                    onClicked: panel.launcher.select(index)
+            contentHeight: chips.height
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: contentHeight > height
+            clip: true
+            ScrollBar.vertical: ScrollBar { }
+            Flow {
+                id: chips
+                width: list.width
+                spacing: 6
+                Repeater {
+                    model: panel.launcher.setupNames
+                    ArrayChip {
+                        required property int index
+                        required property string modelData
+                        text: modelData
+                        selected: panel.launcher.selected.includes(index)
+                        onChosen: panel.launcher.select(index)
+                        onToggled: panel.launcher.toggle(index)
+                    }
                 }
             }
         }
@@ -71,9 +84,11 @@ Rectangle {
         spacing: 4
         Text {
             Layout.fillWidth: true
-            text: panel.hasSetup ? panel.launcher.setupNames[panel.launcher.currentSetup] : panel.launcher.searching ? "Hello!" : "Let's find your array"
+            text: panel.hasSetup ? panel.launcher.title : panel.launcher.searching ? "Hello!" : "Let's find your array"
             color: Theme.text
-            font { pixelSize: 34; bold: true }
+            font { pixelSize: panel.several ? 24 : 34; bold: true }
+            wrapMode: panel.several ? Text.Wrap : Text.NoWrap
+            maximumLineCount: 2
             elide: Text.ElideRight
         }
         RowLayout {
@@ -99,6 +114,25 @@ Rectangle {
                 wrapMode: Text.WordWrap
                 maximumLineCount: 4
                 elide: Text.ElideRight
+            }
+        }
+        RowLayout {
+            visible: panel.several
+            spacing: 10
+            Switch {
+                objectName: "sharedClock"
+                text: "Shared clock"
+                font.pixelSize: 16
+                leftPadding: 0
+                checked: panel.launcher.sharedClock
+                onToggled: panel.launcher.sharedClock = checked
+            }
+            Text {
+                Layout.fillWidth: true
+                text: panel.launcher.sharedClock ? "Clock cables connect all of them" : "Each array has its own clock"
+                color: Theme.muted
+                font.pixelSize: 15
+                wrapMode: Text.WordWrap
             }
         }
         ScanProgress { Layout.fillWidth: true; Layout.topMargin: 8; visible: !panel.hasSetup; launcher: panel.launcher }

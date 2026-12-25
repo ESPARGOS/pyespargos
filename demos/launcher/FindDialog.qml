@@ -14,6 +14,7 @@ LauncherDialog {
     property int kitIndex: 0
     readonly property var kit: launcher.kits[kitIndex]
     readonly property int missing: kit.tiles.length - Object.keys(places).length
+    readonly property int ticked: launcher.selectedHosts.length
     readonly property var usable: launcher.found.filter(board => board.problem === "")
 
     width: Math.min(parent.width - 40, 1000)
@@ -109,6 +110,14 @@ LauncherDialog {
                 font.pixelSize: 15
                 wrapMode: Text.WordWrap
             }
+            Text {
+                Layout.fillWidth: true
+                visible: !dialog.kitMode && dialog.usable.length > 1
+                text: "Tick several arrays to use them side by side. If they form one large array, build a kit instead."
+                color: Theme.muted
+                font.pixelSize: 15
+                wrapMode: Text.WordWrap
+            }
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -137,8 +146,16 @@ LauncherDialog {
                         border { width: chosen ? 2 : 1; color: chosen ? Theme.accent : Theme.border }
                         MouseArea { anchors.fill: parent; enabled: dialog.kitMode && row.usable; onClicked: dialog.chosen = row.modelData.host }
                         RowLayout {
-                            anchors { fill: parent; leftMargin: 14; rightMargin: 10 }
+                            anchors { fill: parent; leftMargin: box.visible ? 4 : 14; rightMargin: 10 }
                             spacing: 4
+                            TickBox {
+                                id: box
+                                objectName: "find:" + row.modelData.name
+                                visible: !dialog.kitMode && row.usable && dialog.usable.length > 1
+                                ticked: dialog.launcher.selectedHosts.includes(row.modelData.host)
+                                Accessible.name: "Use " + row.modelData.name + " too"
+                                onClicked: dialog.launcher.toggleBoard(row.modelData.host)
+                            }
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 0
@@ -153,7 +170,7 @@ LauncherDialog {
                             }
                             LauncherButton { visible: !dialog.kitMode && !row.modelData.usb; text: "Web interface"; flat: true; onClicked: dialog.launcher.openWebInterface(row.modelData.host) }
                             LauncherButton { visible: row.usable; text: "Blink"; flat: true; onClicked: { if (dialog.kitMode) dialog.chosen = row.modelData.host; dialog.launcher.blink(row.modelData.host) } }
-                            LauncherButton { visible: !dialog.kitMode && row.usable; text: row.current ? "Selected" : "Use"; highlighted: !row.current; onClicked: { dialog.launcher.useBoard(row.modelData.host); dialog.close() } }
+                            LauncherButton { visible: !dialog.kitMode && row.usable; text: row.current ? "Selected" : dialog.ticked > 1 ? "Only this" : "Use"; highlighted: !row.current && dialog.ticked < 2; flat: dialog.ticked > 1; onClicked: { dialog.launcher.useBoard(row.modelData.host); dialog.close() } }
                         }
                     }
                 }
@@ -241,7 +258,7 @@ LauncherDialog {
         Row {
             anchors { right: parent.right; rightMargin: 24; top: parent.top }
             spacing: 8
-            LauncherButton { text: dialog.kitMode ? "Back" : "Close"; flat: true; onClicked: dialog.kitMode ? dialog.kitMode = false : dialog.close() }
+            LauncherButton { text: dialog.kitMode ? "Back" : dialog.ticked > 1 ? "Use " + dialog.ticked + " arrays" : "Close"; flat: !highlighted; highlighted: !dialog.kitMode && dialog.ticked > 1; onClicked: dialog.kitMode ? dialog.kitMode = false : dialog.close() }
             LauncherButton { objectName: "buildKit"; visible: !dialog.kitMode && dialog.usable.length > 1; text: "Build a kit"; onClicked: dialog.startKit() }
             LauncherButton {
                 objectName: "useKit"

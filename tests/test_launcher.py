@@ -129,15 +129,23 @@ def test_camera_demos_run_without_a_camera():
 
 
 def test_every_demo_takes_the_command_line_of_the_launcher(tmp_path):
-    """They get as far as connecting to the array, which is not there."""
-    layout = tmp_path / "setup.yml"
+    """They get as far as connecting to the array, which is not there. Several arrays they accept or refuse as their manifest says."""
     kit = assemble_kit("kit", dict(kit_presets())["6 × 4 kit"], dict(zip(["ba1", "ba2", "ba3"], ("127.0.0.7:9", "127.0.0.8:9", "127.0.0.9:9"))))
-    single = Setup.single("127.0.0.9:9")
-    layout.write_text(json.dumps(kit.layout))
-    (tmp_path / "single.yml").write_text(json.dumps(single.layout))
+    single = Setup.single("127.0.0.6:9")
+    setups = {"single": single, "kit": kit, "wired": Setup.together([kit, single], shared_clock=True), "apart": Setup.together([kit, single])}
+    for name, setup in setups.items():
+        (tmp_path / f"{name}.yml").write_text(json.dumps(setup.layout))
 
-    def run(demo):
-        file = tmp_path / "single.yml" if demo.max_boards == 1 else layout
+    def check(demo):
+        failures = run(demo, "single" if demo.max_boards == 1 else "kit")
+        name = "apart" if demo.separate_clocks else "wired"
+        output = run(demo, name) if demo.id != "iq/transmit-beamforming" else "This demo needs one"  # shows that only in its window
+        if output and demo.separate_places or "This demo needs one" not in output and not demo.separate_places:
+            failures += f"{name}: {output or 'accepted'}"
+        return failures
+
+    def run(demo, setup):
+        file = tmp_path / f"{setup}.yml"
         program, arguments = demo.command(file, {**demo.options, "generic.kiosk_mode": True}, camera_available=False, from_launcher=True)
         process = subprocess.Popen([program, *arguments], env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         stayed_open = threading.Event()  # transmit-beamforming shows the error only in its window
@@ -161,7 +169,7 @@ def test_every_demo_takes_the_command_line_of_the_launcher(tmp_path):
 
     demos = load_demos()
     with ThreadPoolExecutor(max_workers=6) as workers:
-        assert {demo.id: output for demo, output in zip(demos, workers.map(run, demos)) if output} == {}
+        assert {demo.id: output for demo, output in zip(demos, workers.map(check, demos)) if output} == {}
 
 
 def test_transmitting_demos_need_authorization_on_every_board():
@@ -197,6 +205,35 @@ def test_kits_round_trip_through_a_launcher_file(tmp_path, name, layout):
         assemble_kit(name, layout, {})
     with pytest.raises(ValueError):
         assemble_kit(name, layout, dict.fromkeys(layout["boards"], HOSTS[0]))
+
+
+def test_setups_side_by_side(tmp_path):
+    kit = assemble_kit("Kit", dict(kit_presets())["4 × 4 kit"], dict(zip(["ba1", "ba2"], HOSTS)))
+    first, second = Setup.single(HOSTS[2], "First"), Setup.single(HOSTS[3], "Second")
+    both = Setup.together([first, second])
+    assert (both.name, both.hosts) == ("First + Second", [HOSTS[2], HOSTS[3]])
+    assert both.layout["clock_groups"] == [{"boards": ["array"]}, {"boards": ["array-2"]}] and len(both.layout["apertures"]) == 2
+    assert first.one_aperture and first.one_clock and kit.one_aperture and kit.one_clock and not both.one_aperture and not both.one_clock
+    # Each array has its own clock, whatever its role is. With one clock, the roles have to fit
+    assert both.clock_problem({HOSTS[2]: "internal", HOSTS[3]: "internal"}) == ""
+    wired = Setup.together([kit, first], shared_clock=True)
+    assert wired.one_clock and not wired.one_aperture and wired.layout["clock_groups"] == [{"boards": ["ba1", "ba2", "array"]}]
+    assert "No board" in wired.clock_problem(dict.fromkeys(HOSTS, "internal"))
+    assert wired.clock_problem({HOSTS[0]: "slave", HOSTS[1]: "slave", HOSTS[2]: "master"}) == ""
+
+    # What belongs to a board moves along with its new name
+    residual = {"frequency_hz": 2.4e9, "phase_rad": [0.0] * 8, "delay_s": [0.0] * 8}
+    cabled = Setup("Cabled", {**second.layout, "clock_groups": [{"boards": ["array"], "master": "array", "reference_cables": {"array": {"length_m": 2.0}}}], "installation_residual": {"array": residual}})
+    layout = Setup.together([first, cabled]).layout
+    assert layout["clock_groups"][1] == {"boards": ["array-2"], "master": "array-2", "reference_cables": {"array-2": {"length_m": 2.0}}}
+    assert layout["installation_residual"] == {"array-2": residual}
+    (tmp_path / "launcher.yml").write_text(as_launcher_yaml(both, {}), encoding="utf-8")
+    assert LauncherFile.load(tmp_path / "launcher.yml").setups == [both]
+
+    # Drawn apart from each other
+    for setups in ([first, second], [kit, first], [kit, first, second], [kit, *(Setup.single(f"10.0.1.{i}") for i in range(5))]):
+        cells = [(tile["x"] + column, tile["y"] + row) for tile in Setup.together(setups).tiles() for column in range(tile["columns"]) for row in range(tile["rows"])]
+        assert len(cells) == len(set(cells)) and min(cells)[0] >= 0
 
 
 def test_launcher_files(tmp_path):
@@ -318,6 +355,68 @@ def test_a_single_found_board_is_used_right_away(make_launcher, monkeypatch):
     launcher.search()
     wait_for(lambda: launcher.status == "Ready")
     assert launcher.setupNames == ["board-" + HOSTS[0]]
+
+
+def test_several_arrays_at_once(make_launcher):
+    kit = assemble_kit("Kit", dict(kit_presets())["4 × 4 kit"], dict(zip(["ba1", "ba2"], HOSTS)))
+    launcher, online = make_launcher(LauncherFile([Setup.single(HOSTS[0], "a"), Setup.single(HOSTS[2], "b"), kit, Setup.single(HOSTS[3], "c")]))
+    online.update({host: board(host) for host in HOSTS[2:4]}, **{HOSTS[0]: board(HOSTS[0], "master"), HOSTS[1]: board(HOSTS[1], "slave")})
+    channel, difference, camera = "wifi/instantaneous-csi", "wifi_iq/tdoas-over-time", "wifi/camera"
+    obstacle = lambda demo: launcher.obstacles[demo]["text"]
+    launcher.toggle(0)
+    assert launcher.selected == [0]  # one stays
+    launcher.toggle(3)
+    assert launcher.selected == [0, 3] and launcher.title == "a + c" and len(launcher.tiles) == 2
+    wait_for(lambda: launcher.status == "Ready")
+    assert not launcher.sharedClock and (obstacle(channel), obstacle(difference), obstacle(camera)) == ("", "Needs a shared clock", "Only for one array or kit")
+    assert all(launcher.obstacles[demo]["hint"] for demo in (difference, camera))
+    launcher.sharedClock = True
+    assert (obstacle(channel), obstacle(difference), obstacle(camera)) == ("", "", "Only for one array or kit")
+    assert "slave" in launcher.status
+
+    # A board of the kit is not used twice. The choice of the clock was for the other arrays
+    launcher.toggle(2)
+    assert launcher.selected == [2, 3] and launcher.setup.hosts == [HOSTS[0], HOSTS[1], HOSTS[3]] and not launcher.sharedClock
+    launcher.toggle(2)
+    assert launcher.selected == [3] and launcher.setup.name == "c"
+
+    # The clock roles tell which arrays are wired together
+    online[HOSTS[2]], online[HOSTS[3]] = board(HOSTS[2], "slave"), board(HOSTS[3], "slave")
+    for index in (0, 1):
+        launcher.toggle(index)
+    launcher.poll()
+    wait_for(lambda: launcher.sharedClock and launcher.status == "Ready")
+    assert launcher.setup.one_clock and obstacle(difference) == ""
+    launcher.select(1)
+    assert launcher.selected == [1] and launcher.selectedHosts == [HOSTS[2]]
+
+
+def test_several_arrays_after_a_scan(make_launcher):
+    launcher, online = make_launcher(LauncherFile())
+    scan = lambda: (launcher.search("10.0.0.0/28"), wait_for(lambda: not launcher.searching))
+    online.update({host: board(host) for host in HOSTS[:3]})
+    scan()
+    for host in HOSTS[1:3]:
+        launcher.toggleBoard(host)
+    wait_for(lambda: launcher.status == "Ready")
+    launcher.sharedClock = True
+    online[HOSTS[0]] = discovery.DiscoveredBoard(HOSTS[0], "zebra", "internal", True)  # moves to the end of the list
+    scan()
+    assert launcher.setup.hosts == HOSTS[1:3] and launcher.sharedClock
+    del online[HOSTS[2]]
+    launcher.poll()
+    wait_for(lambda: not launcher.online)
+    scan()
+    assert launcher.setup.hosts == [HOSTS[1]]  # the other one is gone
+
+
+def test_an_array_that_is_listed_twice(make_launcher):
+    launcher, online = make_launcher(LauncherFile([Setup.single(HOSTS[0], "a"), Setup.single(HOSTS[0], "b")]))
+    online[HOSTS[0]] = board(HOSTS[0])
+    launcher.search("10.0.0.0/28")
+    wait_for(lambda: not launcher.searching and launcher.status == "Ready")
+    launcher.toggle(1)
+    assert launcher.selected == [1] and launcher.setup.hosts == [HOSTS[0]]
 
 
 def test_scan_says_what_it_does(make_launcher, monkeypatch):

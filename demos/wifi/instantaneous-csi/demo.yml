@@ -3,3 +3,5 @@ description: Plots amplitude and phase of the WiFi channel for every antenna, ov
 group: WiFi
 order: 60
 usb: true
+separate_places: true
+separate_clocks: true

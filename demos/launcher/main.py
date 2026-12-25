@@ -85,7 +85,9 @@ class Launcher(QtCore.QObject):
         self._media = QtMultimedia.QMediaDevices(self)
         self._media.videoInputsChanged.connect(self.camerasChanged)
         self._presets = kit_presets()
-        self._current = 0 if self._setups else -1
+        self._selected = [0] if self._setups else []  # several setups are used side by side
+        self._shared_clock = None  # what was chosen for several setups, None to go by the clock roles of the boards
+        self._together = None
         self._boards = {}  # host -> DiscoveredBoard, or None if it did not answer
         self._found = {}
         self._searching = False
@@ -121,7 +123,14 @@ class Launcher(QtCore.QObject):
 
     @property
     def setup(self):
-        return self._setups[self._current] if self._current >= 0 else None
+        """What the demos get: the selected setup, or the selected ones together."""
+        chosen = [self._setups[index] for index in self._selected]
+        if len(chosen) < 2:
+            return chosen[0] if chosen else None
+        key = chosen, self.sharedClock
+        if self._together is None or self._together[0] != key:
+            self._together = key, Setup.together(*key)
+        return self._together[1]
 
     @QtCore.pyqtProperty(bool, constant=True)
     def kiosk(self):
@@ -132,9 +141,33 @@ class Launcher(QtCore.QObject):
         names = [setup.name for setup in self._setups]
         return [f"{name} ({setup.hosts[0]})" if names.count(name) > 1 and len(setup.hosts) == 1 else name for name, setup in zip(names, self._setups)]
 
-    @QtCore.pyqtProperty(int, notify=changed)
-    def currentSetup(self):
-        return self._current
+    @QtCore.pyqtProperty(list, notify=changed)
+    def selected(self):
+        return self._selected
+
+    @QtCore.pyqtProperty(list, notify=changed)
+    def selectedHosts(self):
+        """The arrays that are selected by themselves, not as a part of a kit."""
+        return [setup.hosts[0] for setup in (self._setups[index] for index in self._selected) if len(setup.hosts) == 1]
+
+    @QtCore.pyqtProperty(str, notify=changed)
+    def title(self):
+        names = self.setupNames
+        return " + ".join(names[index] for index in self._selected)
+
+    @QtCore.pyqtProperty(bool, notify=changed)
+    def sharedClock(self):
+        """Whether one clock drives all selected setups."""
+        if self._shared_clock is not None:
+            return self._shared_clock
+        boards = [self._boards.get(host) for index in self._selected for host in self._setups[index].hosts]
+        roles = [board.clock_role if board else None for board in boards]
+        return roles.count("master") == 1 and roles.count("slave") == len(roles) - 1
+
+    @sharedClock.setter
+    def sharedClock(self, shared):
+        self._shared_clock = shared
+        self.changed.emit()
 
     @QtCore.pyqtProperty(list, notify=changed)
     def tiles(self):
@@ -151,7 +184,7 @@ class Launcher(QtCore.QObject):
     def status(self):
         if self.setup is None:
             if self._found and not self._searching:
-                return f"Found {count_arrays(len(self._found))}. Choose one, or build a kit from several."
+                return f"Found {count_arrays(len(self._found))}. Choose one or several."
             return self._scan_text or "No array yet"
         hosts = self.setup.hosts
         if any(host not in self._boards for host in hosts):
@@ -236,8 +269,23 @@ class Launcher(QtCore.QObject):
 
     @QtCore.pyqtSlot(int)
     def select(self, index):
-        if 0 <= index < len(self._setups) and index != self._current:
-            self._current = index
+        """Use only this setup."""
+        if 0 <= index < len(self._setups):
+            self._choose([index])
+
+    @QtCore.pyqtSlot(int)
+    def toggle(self, index):
+        """Use this setup together with the others, or no longer."""
+        if index in self._selected:
+            if len(self._selected) > 1:
+                self._choose([other for other in self._selected if other != index])
+        elif 0 <= index < len(self._setups):
+            hosts = set(self._setups[index].hosts)  # a board can also belong to a kit
+            self._choose(sorted([index, *(other for other in self._selected if hosts.isdisjoint(self._setups[other].hosts))]))
+
+    def _choose(self, indices):
+        if indices != self._selected:
+            self._selected, self._shared_clock = indices, None
             self.changed.emit()
             self.poll()
 
@@ -250,8 +298,15 @@ class Launcher(QtCore.QObject):
 
     @QtCore.pyqtSlot(str)
     def useBoard(self, host):
+        self.select(self._index_of(host))
+
+    @QtCore.pyqtSlot(str)
+    def toggleBoard(self, host):
+        self.toggle(self._index_of(host))
+
+    def _index_of(self, host):
         self._list_board(self._found[host])
-        self.select(next(index for index, setup in enumerate(self._setups) if setup.hosts == [host]))
+        return next(index for index, setup in enumerate(self._setups) if setup.hosts == [host])
 
     def _list_board(self, board):
         setup = Setup.single(board.host, board.name + (" (USB)" if is_uart_host(board.host) else ""))
@@ -265,15 +320,18 @@ class Launcher(QtCore.QObject):
 
     def _list_found(self):
         """Show what the last scan found: new arrays, new names, and without the arrays that are gone."""
-        current = self.setup
-        gone = {host for host in self._scanned - self._found.keys() if not (current and current.hosts == [host] and self._boards.get(host))}
+        current = [self._setups[index].hosts for index in self._selected]
+        gone = {host for host in self._scanned - self._found.keys() if not ([host] in current and self._boards.get(host))}
         self._scanned -= gone
         self._setups = [setup for setup in self._setups if len(setup.hosts) > 1 or setup.hosts[0] not in gone]
         in_kits = {host for setup in self._setups if len(setup.hosts) > 1 for host in setup.hosts}
         for board in sorted(self._found.values(), key=lambda board: (board.name, board.host)):
             if board.host not in in_kits:
                 self._list_board(board)
-        self._current = next((index for index, setup in enumerate(self._setups) if current and setup.hosts == current.hosts), -1)
+        listed = [setup.hosts for setup in self._setups]
+        self._selected = sorted(listed.index(hosts) for hosts in current if hosts in listed)
+        if len(self._selected) != len(current):
+            self._shared_clock = None
 
     @QtCore.pyqtSlot(int, "QVariantMap", result=bool)
     def createKit(self, preset, hosts):

@@ -2,3 +2,5 @@ name: Signal Analyzer
 description: Shows time trace, spectrum, waterfall and relative phase of the raw I/Q samples.
 group: I/Q signals
 order: 20
+separate_places: true
+separate_clocks: true

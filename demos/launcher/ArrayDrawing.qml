@@ -17,8 +17,8 @@ Item {
             if (tiles[i].board === name) boards.itemAt(i)?.blink()
     }
 
-    readonly property int columns: Math.max(1, ...tiles.map(t => t.x + t.columns))
-    readonly property int rows: Math.max(1, ...tiles.map(t => t.y + t.rows))
+    readonly property real columns: Math.max(1, ...tiles.map(t => t.x + t.columns))
+    readonly property real rows: Math.max(1, ...tiles.map(t => t.y + t.rows))
     readonly property real unit: Math.min((width - 2 * Math.abs(offsetX)) * 0.9 / columns, height * 0.9 / rows, 90)
     property real phase: 0
     NumberAnimation on phase { from: 0; to: 1; duration: 2600; loops: Animation.Infinite; running: view.visible && view.active }

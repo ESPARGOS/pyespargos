@@ -18,6 +18,11 @@ def _load(path):
     return data
 
 
+def _unused(name, names):
+    """The name, with a number if it is taken."""
+    return next(candidate for candidate in (name, *(f"{name}-{number}" for number in range(2, len(names) + 3))) if candidate not in names)
+
+
 def _only_layout(data):
     return {key: data[key] for key in ("boards", "clock_groups", "apertures", "installation_residual") if key in data}
 
@@ -34,23 +39,72 @@ class Setup:
     def single(cls, host, name=None):
         return cls(name or host, {"boards": {"array": {"host": host}}, "apertures": {"panel": {"boards": {"array": {"top_left": [0, 0]}}}}})
 
+    @classmethod
+    def together(cls, setups, shared_clock=False):
+        """Several setups at once, each in a place of its own. They also keep their own clocks, unless one clock drives all of them."""
+        boards, groups, apertures, residual = {}, [], {}, {}
+        for setup in setups:
+            names = {}
+            for board, entry in setup.layout["boards"].items():
+                names[board] = _unused(board, boards)
+                boards[names[board]] = entry
+            for group in setup.layout.get("clock_groups", [{"boards": list(names)}]):
+                groups.append(dict(group, boards=[names[board] for board in group["boards"]]))
+                if "master" in group:
+                    groups[-1]["master"] = names[group["master"]]
+                if "reference_cables" in group:
+                    groups[-1]["reference_cables"] = {names[board]: cable for board, cable in group["reference_cables"].items()}
+            for name, panel in setup.layout.get("apertures", {}).items():
+                apertures[_unused(name, apertures)] = dict(panel, boards={names[board]: spot for board, spot in panel["boards"].items()})
+            residual.update({names[board]: entry for board, entry in setup.layout.get("installation_residual", {}).items()})
+        if shared_clock:
+            cables = {board: cable for group in groups for board, cable in group.get("reference_cables", {}).items()}
+            groups = [{"boards": list(boards), **({"reference_cables": cables} if cables else {})}]  # the boards know which of them is the master
+        layout = {"boards": boards, "clock_groups": groups, "apertures": apertures, "installation_residual": residual}
+        return cls(" + ".join(setup.name for setup in setups), {key: value for key, value in layout.items() if value})
+
     @property
     def hosts(self):
         return [board["host"] for board in self.layout["boards"].values()]
 
+    @property
+    def one_aperture(self):
+        """Whether the layout tells where all boards are in relation to each other."""
+        panels = list(self.layout.get("apertures", {}).values())
+        return len(self.hosts) == 1 if not panels else len(panels) == 1 and panels[0]["boards"].keys() == self.layout["boards"].keys()
+
+    @property
+    def one_clock(self):
+        return len(self.layout.get("clock_groups", [None])) == 1
+
     def tiles(self):
-        """Position of each board in antenna spacings, seen from the antenna side. Unplaced boards go below."""
-        tiles, bottom = [], 0
-        placed = {name: spot for panel in self.layout.get("apertures", {}).values() for name, spot in panel["boards"].items()}
-        for name, spot in placed.items():
-            row, column = spot["top_left"]
-            columns, rows = (2, 4) if spot.get("rotation_deg", 0) % 180 else (4, 2)
-            tiles.append({"board": name, "host": self.layout["boards"][name]["host"], "x": column, "y": row, "columns": columns, "rows": rows, "rotation": spot.get("rotation_deg", 0)})
-            bottom = max(bottom, row + rows)
-        for name in self.layout["boards"].keys() - placed.keys():
-            tiles.append({"board": name, "host": self.layout["boards"][name]["host"], "x": 0, "y": bottom, "columns": 4, "rows": 2, "rotation": 0})
-            bottom += 2
-        return tiles
+        """Position of each board in antenna spacings, seen from the antenna side.
+
+        Apertures and boards without a place are drawn apart from each other, in one or two columns.
+        """
+        parts = [panel["boards"] for panel in self.layout.get("apertures", {}).values()]
+        placed = {name for part in parts for name in part}
+        parts += [{name: {"top_left": [0, 0]}} for name in self.layout["boards"] if name not in placed]
+        parts = [[self._tile(name, spot) for name, spot in part.items()] for part in parts]
+        sizes = [(max(tile["x"] + tile["columns"] for tile in part), max(tile["y"] + tile["rows"] for tile in part)) for part in parts]
+        per_line = 1 if len(parts) < 4 else 2
+        lines = [range(start, min(start + per_line, len(parts))) for start in range(0, len(parts), per_line)]
+        widths = [sum(sizes[i][0] for i in line) + len(line) - 1 for line in lines]
+        top = 0
+        for line, width in zip(lines, widths):
+            left = (max(widths) - width) // 2
+            for i in line:
+                for tile in parts[i]:
+                    tile.update(x=tile["x"] + left, y=tile["y"] + top)
+                left += sizes[i][0] + 1
+            top += max(sizes[i][1] for i in line) + 1
+        return [tile for part in parts for tile in part]
+
+    def _tile(self, name, spot):
+        row, column = spot["top_left"]
+        rotation = spot.get("rotation_deg", 0)
+        columns, rows = (2, 4) if rotation % 180 else (4, 2)
+        return {"board": name, "host": self.layout["boards"][name]["host"], "x": column, "y": row, "columns": columns, "rows": rows, "rotation": rotation}
 
     def clock_problem(self, roles):
         """Explain why the clock roles read from the boards, by host, do not fit this setup."""

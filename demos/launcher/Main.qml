@@ -60,7 +60,7 @@ ApplicationWindow {
         wide: window.upright
         x: 0; y: 0
         width: wide ? window.width : Math.max(360, Math.min(560, window.width * 0.31))
-        height: wide ? Math.min(330, window.height * 0.42) : window.height
+        height: wide ? Math.max(Math.min(330, window.height * 0.42), implicitHeight) : window.height
         onFindRequested: findDialog.open()
         onWebRequested: button => window.openWebInterface(button)
     }

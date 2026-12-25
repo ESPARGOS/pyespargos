@@ -30,6 +30,8 @@ class Demo:
     camera: bool = False
     usb: bool = False  # sensors can compress WiFi channel estimates, but not raw I/Q samples
     max_boards: int | None = None
+    separate_places: bool = False  # works with arrays that do not form one aperture
+    separate_clocks: bool = False  # works with arrays that do not share a clock
     options: dict = field(default_factory=dict)  # settings to start with, by full name
 
     @property
@@ -49,6 +51,10 @@ class Demo:
             return "USB is too slow"
         if self.max_boards is not None and len(found) > self.max_boards:
             return "Only for a single array"
+        if not self.separate_places and not setup.one_aperture:
+            return "Only for one array or kit"
+        if not self.separate_clocks and not setup.one_clock:
+            return "Needs a shared clock"
         if self.transmits and any(board.transmit_authorized is False for board in found):
             return "Needs transmit authorization"
         return ""
@@ -72,6 +78,13 @@ class Demo:
                 return "This version of pyespargos does not work with the firmware of the array. Open the web interface to update the firmware, or update pyespargos."
             case "Only for a single array":
                 return "This demo does not work with several boards. Choose a single array."
+            case "Only for one array or kit":
+                return "This demo treats all antennas as one large array, so it has to know where each board sits. Choose one array, or build a kit from the boards."
+            case "Needs a shared clock":
+                return (
+                    "This demo compares the arrays with each other, which only works if one clock drives all of them.\n\n"
+                    "If they are connected with clock cables, set one as clock master and the others as clock slave in their web interfaces, and switch on “Shared clock”. Otherwise choose one array."
+                )
             case "Choose an array first":
                 return "Find an array first. The demos then run on it."
             case "":
