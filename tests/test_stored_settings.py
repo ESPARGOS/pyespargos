@@ -157,7 +157,8 @@ def test_the_message_names_only_the_options_that_help(app):
     acquisition = WIFI["csi_acquisition"]
     boards = Array(WIFI, {"csi_acquisition": {**acquisition, "compress_csi": not acquisition["compress_csi"]}})
     message = WiFiDemo(app, boards, {}).errors[0]
-    assert message.endswith(" for: receiver.compress_csi")
+    # Named as in the launcher and as on the command line, and only what differs
+    assert message.endswith(': "Compress on the sensors" (receiver.compress_csi)')
     assert WiFiDemo(app, boards, {"force_lltf": True}).errors, "Another part of the same setting does not settle it"
 
     demo = WiFiDemo(app, boards, {"compress_csi": True})

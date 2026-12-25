@@ -212,8 +212,8 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
             cfg_out["secondary_channel"] = int(secondary)
 
         if conflicts:
-            options = ", ".join(f"receiver.{field}" for field in controls)
-            raise ValueError(f"The boards are configured differently. {'; '.join(conflicts)}. To make them equal, start the demo with -o <option>=<value> for: {options}")
+            names = ", ".join(f'"{RECEIVER_SETTINGS.members[field].label}" (receiver.{field})' for field in controls)
+            raise ValueError(f"The boards are configured differently. {'; '.join(conflicts)}. Choose a value for all boards before the start, in the settings of the launcher or with -o <option>=<value>: {names}")
 
         return cfg_out
 
