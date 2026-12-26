@@ -194,10 +194,22 @@ jobs:
           pattern: launcher-*
           merge-multiple: true
           path: site
-      - name: Lead visitors to the setup guide
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: site
+      # Also for pip install --find-links
+      - name: List the files
+        working-directory: site
         run: |
-          ls -l site
-          echo '<!DOCTYPE html><title>ESPARGOS Launcher</title><meta http-equiv="refresh" content="0; url=https://espargos.net/setup/#launcher"><a href="https://espargos.net/setup/#launcher">Download the ESPARGOS Launcher</a>' > site/index.html
+          {
+            echo '<!DOCTYPE html><meta charset="utf-8"><title>pyespargos</title><h1>pyespargos</h1>'
+            echo '<p><a href="https://espargos.net/setup/#launcher">How to install the ESPARGOS Launcher</a></p><ul>'
+            for file in *; do echo "<li><a href=\"$file\">$file</a></li>"; done
+            echo '</ul>'
+          } > ../index.html
+          mv ../index.html .
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
