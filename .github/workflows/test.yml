@@ -199,22 +199,20 @@ jobs:
           path: bundles
       - *install-app
       - *test-app
-      # Dialogs did not open here after the tests of the demos, which take long
-      - name: Test only the window
+      - name: Test with a real window
         if: always() && env.BUNDLED_PYTHON
         shell: bash
         working-directory: ${{ runner.temp }}
         run: |
           demos=$("$BUNDLED_PYTHON" -c 'import pyespargos_demos; print(list(pyespargos_demos.__path__)[0])')
           export PYTHONPATH="$demos:$PWD/test-tools"
-          for platform in offscreen cocoa; do
-            result=0
-            QT_QPA_PLATFORM=$platform "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider installed-tests/test_launcher_window.py > "$platform.log" 2>&1 || result=$?
-            cat "$platform.log"
-            echo "::notice title=Window tests with $platform::$(tail -n 1 "$platform.log")"
-            if [ $result != 0 ]; then failed=1; fi
-          done
-          [ -z "$failed" ]
+          # "Keyboard navigation" in the system settings: without it, Tab skips buttons in all apps
+          defaults write NSGlobalDomain AppleKeyboardUIMode -int 2
+          result=0
+          QT_QPA_PLATFORM=cocoa "$BUNDLED_PYTHON" -m pytest -q -rs -p no:cacheprovider installed-tests/test_launcher_window.py > window.log 2>&1 || result=$?
+          cat window.log
+          echo "::notice title=Tests with a real window::$(tail -n 8 window.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          exit $result
       - *show-logs
 
   # https://espargos.net/pyespargos/, which the setup guide on espargos.net links to

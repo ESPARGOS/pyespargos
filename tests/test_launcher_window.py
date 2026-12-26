@@ -693,6 +693,8 @@ def test_texts_fit_and_cards_do_not_overlap(make_window, controllers, size):
 def test_keyboard_reaches_every_demo(make_window, controllers):
     controller = controllers("array")
     ui = make_window(LauncherFile([Setup.single(controller.host)]))
+    if QtGui.QGuiApplication.styleHints().tabFocusBehavior() != QtCore.Qt.TabFocusBehavior.TabFocusAllControls:
+        pytest.skip('Tab skips buttons in all apps unless "Keyboard navigation" is on in the settings of macOS')
     ui.wait_for(lambda: ui.launcher.online)
     ui.window.requestActivate()
     ui.pump(0.3)
