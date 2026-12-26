@@ -68,7 +68,6 @@ class EspargosDemoPowerOverTime(MinAntennasMixin, CSIBacklogMixin, CombinedArray
         self.last_preamble_format = self._configured_preamble_format()
         self.preambleFormatChanged.connect(self._clamp_subcarrier_to_range)
         self._clamp_subcarrier_to_range()
-        self.change_setting("display.selected_sensor", range=(0, self.sensorCount - 1))
 
         self.initialize_qml(pathlib.Path(__file__).resolve().parent / "Main.qml")
 
@@ -124,6 +123,14 @@ class EspargosDemoPowerOverTime(MinAntennasMixin, CSIBacklogMixin, CombinedArray
     def subcarrier(self):
         return int(self.appconfig.get("display", "subcarrier"))
 
+    @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=preambleFormatChanged)
+    def minSubcarrierIndex(self):
+        return self._subcarrier_bounds[0]
+
+    @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=preambleFormatChanged)
+    def maxSubcarrierIndex(self):
+        return self._subcarrier_bounds[1]
+
     @property
     def _subcarrier_bounds(self):
         return self._subcarrier_bounds_for_format(self._configured_preamble_format(default=self.last_preamble_format))
@@ -146,10 +153,13 @@ class EspargosDemoPowerOverTime(MinAntennasMixin, CSIBacklogMixin, CombinedArray
         return previous * 0.97 + new * 0.03
 
     def _clamp_subcarrier_to_range(self):
-        self.change_setting("display.subcarrier", range=self._subcarrier_bounds)
         clamped = int(np.clip(self.subcarrier, *self._subcarrier_bounds))
         if clamped != self.subcarrier:
             self.appconfig.set({"display": {"subcarrier": clamped}})
+
+    @PyQt6.QtCore.pyqtSlot()
+    def clampSubcarrierToRange(self):
+        self._clamp_subcarrier_to_range()
 
     def _subcarrier_array_index(self, preamble_format):
         selected = int(np.clip(self.subcarrier, *self._subcarrier_bounds_for_format(preamble_format)))

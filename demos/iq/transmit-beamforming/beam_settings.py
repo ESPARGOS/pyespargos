@@ -134,14 +134,6 @@ def to_control(name, value):
     return int(group.removeprefix("beam_")) - 1, key, _scaled(value, 1 / unit)
 
 
-def from_control(data):
-    """All settings by name, from ``IQTxController.data``."""
-    settings = {name: _scaled(data[key], unit) for name, (key, unit) in CONTROLS.items()}
-    for index, values in enumerate(data["beams"]):
-        settings.update({f"beams.beam_{index + 1}.{name}": _scaled(values[key], unit) for name, (key, unit) in BEAM_CONTROLS.items()})
-    return settings
-
-
 def control_data(config):
     """The part of ``IQTxController.data`` that a configuration determines. The array decides about settings without a value."""
     data = {"beams": [{} for _ in range(MAX_BEAMS)]}

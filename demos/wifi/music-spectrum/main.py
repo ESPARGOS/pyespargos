@@ -55,7 +55,6 @@ class EspargosDemoMusicSpectrum(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
         result = super()._prepare_pool_init(additional_calibrate_args)
         if self.appconfig.get("beamformer", "sources") > self.maximumSources:
             raise ValueError(f"beamformer.sources must be at most {self.maximumSources}, one less than the number of antenna columns")
-        self.change_setting("beamformer.sources", range=(1, self.maximumSources))
         return result
 
     @PyQt6.QtCore.pyqtSlot(PyQt6.QtCharts.QLineSeries, PyQt6.QtCharts.QValueAxis)
@@ -86,7 +85,7 @@ class EspargosDemoMusicSpectrum(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFo
         axis.setMin(axis.min() + (1 - np.exp(-elapsed / 3.0)) * (target - axis.min()))
         axis.setMax(2.0)  # The spectrum's peak is normalized to 0 dB.
 
-    @property
+    @PyQt6.QtCore.pyqtProperty(int, constant=True)
     def maximumSources(self):
         return int(self.pool.geometry.occupancy_mask.sum(axis=1).max()) - 1
 

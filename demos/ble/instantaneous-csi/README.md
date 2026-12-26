@@ -32,15 +32,15 @@ energy or low coherence are excluded. The channel response is relative to the re
 alignment removes packet timing before the calibrated curves are computed.
 Each board keeps one antenna as its 0 dB and 0 rad reference across packets.
 If it disappears, the plot holds the last measurement for up to 250 ms before
-choosing another antenna with overlapping valid bins. In the App drawer, **Packets to combine** and **Longest age** select the averaging
-window (default 8 usable advertisements, 500 ms). Combine 1 packet for a
-single-packet display. **Antennas required** sets how many antennas must each
+choosing another antenna with overlapping valid bins. In **App → Packet backlog**, **Packets** and **Max age** select the averaging
+window (default 8 usable advertisements, 500 ms). Set Packets to 1 for a
+single-packet display. **Min. antennas** sets how many antennas must each
 have at least two usable frequency bins in common with the reference for a
 packet to enter the backlog. The count includes the reference and defaults to
 2 of 8. For example, use `-o packets.min_antennas=6` to require six antennas. Each frequency bin averages linear power and circular
 phase over observations with matching reference antenna and feed routes.
 The CLI equivalents are `-o packets.backlog_size=8 -o packets.max_age=0.5`. The vertical scale leaves headroom so small power fluctuations
-do not repeatedly resize the plot. It clears when the last usable measurement exceeds the longest age.
+do not repeatedly resize the plot. It clears when the last usable measurement exceeds Max age.
 
 The demo uses the same full-packet alignment and shared phase/time calibration
 model as the BLE camera. Closing the demo leaves the receiver settings unchanged.

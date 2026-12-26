@@ -22,12 +22,90 @@ Common.ESPARGOSApplication {
 
 	appDrawerComponent: Component {
 		Common.AppDrawer {
+			id: appDrawer
+			title: "Settings"
+			endpoint: appconfig
+
+			Label { Layout.columnSpan: 2; text: "Histogram Settings"; color: "#9fb3c8" }
+
+			Label { text: "Bins"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			SpinBox {
+				id: binSpinBox
+				property string configKey: "display.bin_count"
+				property string configProp: "value"
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onValueChanged: appDrawer.configManager.onControlChanged(this)
+				implicitWidth: 148
+				from: 5
+				to: 200
+				value: 50
+			}
+
+			Label { text: "Max Samples"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			SpinBox {
+				id: maxSamplesSpinBox
+				property string configKey: "display.max_samples"
+				property string configProp: "value"
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onValueChanged: appDrawer.configManager.onControlChanged(this)
+				implicitWidth: 194
+				from: 100
+				to: 300000
+				stepSize: 100
+				value: 300000
+			}
+
+			Label { text: "Fit Overlay"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			ComboBox {
+				id: fitModelCombo
+				property string configKey: "display.fit_model"
+				property string configProp: "currentValue"
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
+				implicitWidth: 148
+
+				model: [
+					{ value: "none", text: "Off" },
+					{ value: "rayleigh", text: "Rayleigh" },
+					{ value: "rice", text: "Rice" }
+				]
+				textRole: "text"
+				valueRole: "value"
+				currentValue: "rayleigh"
+			}
+
+			Item { Layout.columnSpan: 2; width: 1; height: 6; visible: true }
+
 			Button {
 				Layout.columnSpan: 2
 				Layout.fillWidth: true
-				text: "Reset histogram"
-				font.capitalization: Font.MixedCase
+				text: "Reset Histogram"
 				onClicked: backend.resetHistogram()
+			}
+
+			WiFi.CSIAppSettings {
+				id: genericAppSettings
+				insertBefore: genericAppSettingsAnchor
+				controlWidth: 148
+			}
+
+			Item {
+				id: genericAppSettingsAnchor
+				Layout.columnSpan: 2
+				width: 0
+				height: 0
+				visible: false
+			}
+
+			WiFi.CSIBacklogSettings {
+				configManager: appDrawer.configManager
+			}
+
+			Rectangle {
+				Layout.columnSpan: 2
+				width: 1
+				height: 30
+				color: "transparent"
 			}
 		}
 	}

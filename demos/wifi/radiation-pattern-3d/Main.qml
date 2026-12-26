@@ -19,16 +19,137 @@ Common.ESPARGOSApplication {
 
     appDrawerComponent: Component {
         Common.AppDrawer {
+            id: appDrawer
+            title: "Settings"
+            endpoint: appconfig
+
+            // --- Pattern Settings ---
+            Label { Layout.columnSpan: 2; text: "Pattern Settings"; color: "#9fb3c8" }
+
+            Label { text: "Color Mode"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+            ComboBox {
+                id: colorModeCombo
+                property string configKey: "display.colors"
+                property string configProp: "currentValue"
+                Component.onCompleted: appDrawer.configManager.register(this)
+                onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
+                implicitWidth: 180
+                model: [
+                    { value: "power", text: "Power" },
+                    { value: "delay", text: "Delay" }
+                ]
+                textRole: "text"
+                valueRole: "value"
+                currentValue: "power"
+            }
+
+            Label { text: "Max Delay"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: colorModeCombo.currentValue === "delay" }
+            RowLayout {
+                spacing: 8
+                visible: colorModeCombo.currentValue === "delay"
+                Slider {
+                    id: maxDelaySlider
+                    property string configKey: "display.max_delay"
+                    property string configProp: "value"
+                    property var encode: function(v) { return Math.round(v * 100) / 100 }
+                    property var decode: function(v) { return Math.max(0.01, Math.min(0.8, parseFloat(v || 0.2))) }
+                    Component.onCompleted: appDrawer.configManager.register(this)
+                    onValueChanged: appDrawer.configManager.onControlChanged(this)
+                    from: 0.01; to: 0.8; value: 0.2; stepSize: 0.01
+                    implicitWidth: 120
+                    function isUserActive() { return pressed }
+                    ToolTip.visible: (ApplicationWindow.window ? ApplicationWindow.window.tooltipsEnabled : true) && hovered
+                    ToolTip.text: "In samples. Color hue indicates relative delay up to this maximum. Current value: " + value.toFixed(2)
+                }
+                Common.SliderReadout { slider: maxDelaySlider; title: "Maximum delay"; text: maxDelaySlider.value.toFixed(2); widthSample: "0.00" }
+            }
+
+            Label { text: "Scale"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+            RowLayout {
+                spacing: 8
+                Slider {
+                    id: patternScaleSlider
+                    property string configKey: "display.pattern_scale"
+                    property string configProp: "value"
+                    property var encode: function(v) { return Math.round(v) }
+                    property var decode: function(v) { return Math.max(10, Math.min(300, parseInt(v || 100))) }
+                    Component.onCompleted: appDrawer.configManager.register(this)
+                    onValueChanged: appDrawer.configManager.onControlChanged(this)
+                    from: 10; to: 300; value: 100; stepSize: 5
+                    implicitWidth: 120
+                    function isUserActive() { return pressed }
+                }
+                Common.SliderReadout { slider: patternScaleSlider; title: "Scale"; widthSample: "300" }
+            }
+
+            Label { text: "Element Pattern"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+            Switch {
+                id: elementPatternSwitch
+                property string configKey: "display.element_pattern"
+                property string configProp: "checked"
+                property var encode: function(v) { return v }
+                property var decode: function(v) { return !!v }
+                Component.onCompleted: appDrawer.configManager.register(this)
+                onCheckedChanged: appDrawer.configManager.onControlChanged(this)
+                checked: true
+            }
+
+            // --- View Settings ---
+            Label { Layout.columnSpan: 2; text: "View Settings"; color: "#9fb3c8" }
+
+            Label { text: "Show Array"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+            Switch {
+                id: showArraySwitch
+                property string configKey: "display.show_array"
+                property string configProp: "checked"
+                Component.onCompleted: appDrawer.configManager.register(this)
+                onCheckedChanged: appDrawer.configManager.onControlChanged(this)
+                checked: true
+            }
+
+            Label { text: "Show Axes"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+            Switch {
+                id: showAxesSwitch
+                property string configKey: "display.show_axes"
+                property string configProp: "checked"
+                Component.onCompleted: appDrawer.configManager.register(this)
+                onCheckedChanged: appDrawer.configManager.onControlChanged(this)
+                checked: false
+            }
+
             Button {
                 Layout.columnSpan: 2
-                Layout.fillWidth: true
-                text: "Reset view"
-                font.capitalization: Font.MixedCase
+                Layout.alignment: Qt.AlignCenter
+                text: "Reset Camera"
                 onClicked: {
                     cameraYaw = -20
                     cameraPitch = 25
                     cameraDistance = 300
                 }
+            }
+
+            WiFi.CSIAppSettings {
+                id: genericAppSettings
+                insertBefore: genericAppSettingsAnchor
+                controlWidth: 180
+            }
+
+            Item {
+                id: genericAppSettingsAnchor
+                Layout.columnSpan: 2
+                width: 0; height: 0; visible: false
+            }
+
+            WiFi.CSIBacklogSettings {
+                configManager: appDrawer.configManager
+            }
+
+
+            Rectangle {
+                id: endSpacer
+                Layout.columnSpan: 2
+                width: 1; height: 30
+                color: "transparent"
             }
         }
     }

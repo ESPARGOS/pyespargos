@@ -15,6 +15,39 @@ Common.ESPARGOSApplication {
 	color: "#11191e"
 	title: "Phases by Antenna"
 
+	appDrawerComponent: Component {
+		Common.AppDrawer {
+			id: appDrawer
+			title: "Settings"
+			endpoint: appconfig
+
+			WiFi.CSIAppSettings {
+				id: genericAppSettings
+				insertBefore: genericAppSettingsAnchor
+			}
+
+			Item {
+				id: genericAppSettingsAnchor
+				Layout.columnSpan: 2
+				width: 0
+				height: 0
+				visible: false
+			}
+
+			WiFi.CSIBacklogSettings {
+				configManager: appDrawer.configManager
+			}
+
+			// Spacer
+			Rectangle {
+				id: endSpacer
+				Layout.columnSpan: 2
+				width: 1; height: 30
+				color: "transparent"
+			}
+		}
+	}
+
     Common.PhaseArrays {
         id: antennaArray
         anchors.fill: parent

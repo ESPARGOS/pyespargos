@@ -27,8 +27,8 @@ spatial spectra. Unselected advertisers remain discoverable. Old observations
 fade and disappear after one second. The list is bounded to 128 advertisers,
 with selected rows retained when older unselected rows are replaced.
 
-Open RX for receiver settings and App for the shared camera controls. **View**
-switches between the camera image and beamspace. Both drawers stay closed until opened.
+Open RX for receiver settings and App for the shared camera controls, including
+Camera or Beamspace display. Both drawers stay closed until opened.
 
 The receiver listens on one channel at a time. RX exposes all 40 channels,
 LE 1M and LE 2M, automatic or fixed gain and sample rate.
@@ -72,13 +72,13 @@ their transmitters are not the advertiser named in the request.
 
 App settings offer Bartlett, MVDR, MUSIC and Root-MUSIC. The first three
 produce a spatial spectrum. Root-MUSIC fits directions on a rectangular
-aperture. With **Several directions** enabled, MUSIC and Root-MUSIC estimate the number of arrivals.
+aperture. With Multipath enabled, MUSIC and Root-MUSIC estimate the number of arrivals.
 With it disabled, they assume one. A strong reflection can produce its own
 peak. Each advertiser has a separate backlog of up to eight observations
 over half a second by default. A single fixed-feed packet can already
 provide a bearing.
 For slower advertisers or sparse random-feed coverage, increase
-**Longest age** and **Packets to combine** (`packets.max_age` and `packets.backlog_size`). A longer window
+`packets.max_age` and `packets.backlog_size`. A longer window
 also averages over more of a moving transmitter’s previous positions.
 
 When processing falls behind, the camera keeps up to the configured packet count
@@ -113,8 +113,8 @@ Select any number of advertisers in the overlay. Each keeps an independent
 short backlog, spatial result and MAC-labeled markers. Multiple markers with
 the same MAC are candidate paths from one advertiser, not extra transmitters.
 
-Turn on **Show the polarization** in the App drawer to overlay H/V ellipses.
-Choose the random RF input in the RX drawer to collect both feeds. With a fixed feed
+Turn on **Polarization** in the App drawer to overlay H/V ellipses.
+Choose **Random** in the RX drawer to collect both feeds. With a fixed feed
 on equally oriented antennas, the camera can still show the bearing.
 
 MUSIC and MVDR use the measured feed of each antenna. Even one packet can
@@ -132,5 +132,5 @@ A new bearing can appear while the previous ellipse is still visible.
 The camera holds the ellipse for up to the backlog age after the last
 polarization measurement. Independent advertisers add in power. Where they
 overlap with different polarizations, the displayed degree of polarization
-falls. **Ellipse spacing** sets the distance between ellipses and **Rotation
+falls. **Grid spacing** sets the distance between ellipses and **Phasor
 speed** controls the animation. Set the speed to zero to pause it.

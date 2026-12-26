@@ -55,8 +55,6 @@ class EspargosDemoPhasesOverTime(MinAntennasMixin, CSIBacklogMixin, SingleCSIFor
             pathlib.Path(__file__).resolve().parent / "Main.qml",
         )
 
-        self.change_setting("display.reference", range=(0, self.sensorCount - 1))
-
     def _on_update_app_state(self, newcfg):
         signals = {
             "time_span": self.maxAgeChanged,

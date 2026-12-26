@@ -171,7 +171,7 @@ class BLEController(QtCore.QObject):
                 self._status = "Receiving" if calibrated else "Reference calibration is needed"
             self.stateChanged.emit()
 
-    @QtCore.pyqtSlot(dict)
+    @QtCore.pyqtSlot("QVariantMap")
     def configureReceiver(self, settings):
         """Change some of the RECEIVER_SETTINGS, as soon as no other operation is running."""
         if self._closed:

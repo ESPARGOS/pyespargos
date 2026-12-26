@@ -7,7 +7,7 @@ SUPER_RESOLUTION = ["MUSIC", "Root-MUSIC"]
 CAMERA = Group(
     "Video camera",
     "The image behind the directions, and how the camera is mounted",
-    enable=Switch(True, "Use the video camera", "Turn it off to show only what the array receives", level=ESSENTIAL, at_start=True),
+    enable=Switch(True, "Use the video camera", "Turn it off to show only what the array receives", level=ESSENTIAL),
     device=Text(None, "Camera", none="Default camera", when={"camera.enable": [True]}),
     format=Text(None, "Video format", none="Automatic", when={"camera.enable": [True]}),
     flip_camera=Switch(False, "Mirror the video"),

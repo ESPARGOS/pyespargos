@@ -108,7 +108,6 @@ class RadarApplication(ESPARGOSIQApplication):
     frameChanged = QtCore.pyqtSignal()
     workerState = QtCore.pyqtSignal(str, bool, bool)
     workerError = QtCore.pyqtSignal(str)
-    displayChanged = QtCore.pyqtSignal()
 
     def _add_config_arguments(self, parser):
         source = parser.add_mutually_exclusive_group(required=True)
@@ -118,7 +117,7 @@ class RadarApplication(ESPARGOSIQApplication):
     SETTINGS = {
         "transmitter": Group(
             "Transmitter",
-            frequency_hz=Number(2_385_000_000, "Frequency", range=(2_300_000_000, 2_600_000_000), step=1000, unit="MHz", scale=1e6, level=ESSENTIAL),
+            frequency_hz=Number(2_385_000_000, "Frequency", range=(2_310_000_000, 2_640_000_000), step=1000, unit="MHz", scale=1e6, level=ESSENTIAL),
             amplitude=Number(0.4, "Amplitude", "Compared to full scale", range=(0.01, 1), step=0.01),
             feed=shared.feed(label="RF output", feeds=("antenna_r", "antenna_l")),
         ),
@@ -202,6 +201,8 @@ class RadarApplication(ESPARGOSIQApplication):
     def _on_update_app_state(self, newcfg):
         config = flatten(self.appconfig.get())
         try:
+            self.schema.check(nested(config))
+            self.schema.adapt({**self.schema.defaults(), **nested(config)}, config)
             self.validate_config(config)
             changed = any(config[key] != self._requested_settings[key] for key in self.radar_settings)
             if changed:
@@ -219,7 +220,6 @@ class RadarApplication(ESPARGOSIQApplication):
             self.appconfig.set(nested(self._requested_settings))
             self.appconfig.emitShowError("Invalid radar settings", str(error))
         finally:
-            self.displayChanged.emit()
             super()._on_update_app_state(newcfg)
 
     def __init__(self, argv):
@@ -308,9 +308,13 @@ class RadarApplication(ESPARGOSIQApplication):
     def _history(self):
         return self._sampling.history(self._settings["processing.integration_time"])
 
-    @QtCore.pyqtProperty("QVariantMap", notify=displayChanged)
-    def display(self):
-        return self.appconfig.get("display")
+    @QtCore.pyqtProperty("QStringList", constant=True)
+    def sampleRates(self):
+        return list(self.schema.settings["receiver.sample_rate_hz"].options.values())
+
+    @QtCore.pyqtProperty("QVariantList", constant=True)
+    def sampleRateValues(self):
+        return list(self.schema.settings["receiver.sample_rate_hz"].options)
 
     @QtCore.pyqtProperty(int, notify=stateChanged)
     def sweepStep(self):

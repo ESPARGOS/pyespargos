@@ -123,6 +123,8 @@ class CSIBacklogMixin:
     # Values to store with every packet, besides the channel estimates
     additional_backlog_fields = ()
 
+    storedFormatsChanged = PyQt6.QtCore.pyqtSignal()
+
     SETTINGS = {
         "packets": Group(
             "Packets",
@@ -154,6 +156,18 @@ class CSIBacklogMixin:
             return set(self.CSI_FORMATS) if selected == "auto" else {selected}
         return {"lltf", "dsss"}.intersection(self.CSI_FORMATS)
 
+    @PyQt6.QtCore.pyqtProperty(list, notify=storedFormatsChanged)
+    def storedFormats(self):
+        fields = self.backlog.fields if hasattr(self, "backlog") else self._stored_csi_formats()
+        return [name for name in self.CSI_FORMATS if name in fields]
+
+    @PyQt6.QtCore.pyqtSlot(str, bool)
+    def storeFormat(self, name, enabled):
+        if hasattr(self, "backlog") and name in self.CSI_FORMATS:
+            fields = {*self.backlog.fields, name} if enabled else {*self.backlog.fields} - {name}
+            self.backlog.fields = fields.intersection(self.backlog.available_fields)
+        self.storedFormatsChanged.emit()
+
     def _finalize_pool_init(self, backlog_cb_predicate, calibrate):
         super()._finalize_pool_init(backlog_cb_predicate, calibrate)
         fields = {*espargos.CSIBacklog.default_fields_for(self.receiver), *self.additional_backlog_fields}.difference(self.CSI_FORMATS) | self._stored_csi_formats()
@@ -167,6 +181,7 @@ class CSIBacklogMixin:
         )
         if self.appconfig.get("packets", "exclude_11b"):
             self._exclude_11b(True)
+        self.storedFormatsChanged.emit()
         self.pool.start_processing()
 
 
@@ -199,10 +214,6 @@ class MinAntennasMixin:
         if "min_antennas" in newcfg.get("packets", {}):
             self.minAntennasChanged.emit()
         super()._on_update_app_state(newcfg)
-
-    def _finalize_pool_init(self, backlog_cb_predicate, calibrate):
-        self.change_setting("packets.min_antennas", range=(1, self.sensorCount))
-        super()._finalize_pool_init(backlog_cb_predicate, calibrate)
 
 
 class SingleCSIFormatMixin:
@@ -237,6 +248,7 @@ class SingleCSIFormatMixin:
         fields.intersection_update(self.backlog.available_fields)
         if fields != self.backlog.fields:
             self.backlog.fields = fields
+            self.storedFormatsChanged.emit()
 
     def _configured_preamble_format(self, default: str = "lltf") -> str:
         preamble_format = self._preamble_format()

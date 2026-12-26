@@ -655,11 +655,11 @@ def test_pulse_controls_without_hardware():
     import sys
 
     script = """
+import json
 import sys
 import time
 from PyQt6 import QtCore
 from main import PulseRadar
-from demo_settings import setting_row
 from demos.iq.radar.application import blank_samples, rx_bandwidth
 
 PulseRadar._work = lambda self, config=None: self.stopping.wait()
@@ -669,66 +669,68 @@ def drain():
     for _ in range(25):
         app.processEvents()
         time.sleep(.01)
-def row(name):
-    return setting_row(root, name)
-def choose(name, value):
-    QtCore.QMetaObject.invokeMethod(row(name), "choose", QtCore.Q_ARG("QVariant", value))
+def control(name):
+    return root.findChild(QtCore.QObject, name)
+def changed(name, value):
     drain()
-def change(name, value):
-    choose(name, value)
     command, cfg = app.commands.get_nowait()
     assert command == "config" and cfg[name] == value and app.commands.empty(), (name, cfg[name])
     return cfg
+def click(item):
+    QtCore.QMetaObject.invokeMethod(control(item), "click")
+def pick(item, index):
+    control(item).setProperty("currentIndex", index)
+    QtCore.QMetaObject.invokeMethod(control(item), "activated", QtCore.Q_ARG(int, index))
+def slide(item, value):
+    assert control(item).property("from") <= value
+    control(item).setProperty("value", value)
+    QtCore.QMetaObject.invokeMethod(control(item), "edited")
 try:
     app._state("Receiving", True, False)
     drain()
+    assert app.sampleRateValues == [80000000, 40000000, 20000000, 10000000]
+    assert control("rxBandwidthInput").property("currentText") == "Auto"
     assert rx_bandwidth(app._settings) == 40
     # Automatic discard follows the ringing of the selected filter.
     for rate, width, expected in ((40, None, 32), (80, None, 40), (20, None, 34), (10, None, 34), (40, 20e6, 44), (80, 20e6, 64)):
         assert blank_samples({**app._settings, "receiver.sample_rate_hz": rate * 1e6, "receiver.bandwidth_hz": width}) == expected
-    assert row("transmitter.pulse_period_chunks").property("value") == 2
+    assert control("pulsePeriodInput").property("currentIndex") == 1
     assert abs(app.blindRange - 119.92) < .02
-    assert not row("display.zero_doppler_filter").property("value")
+    assert not control("zeroDopplerFilter").property("checked")
     assert "Stationary echoes included" in root.findChild(QtCore.QObject, "echoReadout").property("text")
-    choose("display.zero_doppler_filter", True)
+    click("zeroDopplerFilter")
+    drain()
     assert app._requested_settings["display.zero_doppler_filter"]
     assert "Moving echoes only" in root.findChild(QtCore.QObject, "echoReadout").property("text")
     assert app.commands.empty()
     for enabled in (False, True):
-        for name in ("transmitter.blanking", "receiver.blanking"):
-            assert row(name).property("value") != enabled
-            cfg = change(name, enabled)
+        for item, name in (("tx_blankingSwitch", "transmitter.blanking"), ("rx_blankingSwitch", "receiver.blanking")):
+            assert control(item).property("checked") != enabled
+            click(item)
+            cfg = changed(name, enabled)
             assert app._needs_calibration(cfg)
             app._apply_radar_settings(cfg)
             assert app._needs_calibration({**cfg, "transmitter.pulse_samples": 12}) == (cfg["transmitter.blanking"] or cfg["receiver.blanking"])
             app._state("Receiving", True, False)
-    cfg = change("receiver.sample_rate_hz", 20000000)
+    pick("sampleRateSelector", 2)
+    cfg = changed("receiver.sample_rate_hz", 20000000)
     assert cfg["receiver.bandwidth_hz"] is None
     app._apply_radar_settings(cfg)
     assert rx_bandwidth(app._settings) == 20
     assert abs(app.blindRange - 254.82) < .02
     app._state("Receiving", True, False)
-    # An interval that no longer fits into the waveform memory follows the sample rate.
-    app._apply_radar_settings(change("transmitter.pulse_period_chunks", 4))
-    app._state("Receiving", True, False)
-    choose("receiver.sample_rate_hz", 10000000)
-    assert row("transmitter.pulse_period_chunks").property("value") == 2
-    while not app.commands.empty():
-        name, cfg = app.commands.get_nowait()
-    assert cfg["receiver.sample_rate_hz"] == 10000000 and cfg["transmitter.pulse_period_chunks"] == 2
-    app._state("Receiving", True, False)
-    app._apply_radar_settings(change("receiver.sample_rate_hz", 20000000))
-    app._state("Receiving", True, False)
-    assert not row("scan.limit").property("visible")
-    app._apply_radar_settings(change("scan.step", 10))
+    pick("sweepSelector", 2)
+    app._apply_radar_settings(changed("scan.step", 10))
     app._state("Sweeping", True, False)
     assert abs(app.sweepSeconds - 2.641) < .01
-    assert row("scan.limit").property("value") == 60
-    app._apply_radar_settings(change("scan.limit", 20))
+    assert control("sectorSelector").property("currentIndex") == 2
+    pick("sectorSelector", 0)
+    app._apply_radar_settings(changed("scan.limit", 20))
     app._state("Sweeping", True, False)
     assert abs(app.sweepSeconds - 1.016) < .01
-    for name, value in [("scan.integration_time", 8 * app.windowSeconds), ("transmitter.pulse_samples", 1), ("receiver.blank_samples", 0)]:
-        app._apply_radar_settings(change(name, value))
+    for item, position, name, value in [("sweepTimeInput", 8, "scan.integration_time", 8 * app.windowSeconds), ("pulseSamplesInput", 1, "transmitter.pulse_samples", 1), ("blank_samplesInput", 0, "receiver.blank_samples", 0)]:
+        slide(item, position)
+        app._apply_radar_settings(changed(name, value))
         app._state("Sweeping", True, False)
         assert app._history == 8 and abs(app.sweepSeconds - .08192) < 1e-6
         if name == "transmitter.pulse_samples":
@@ -747,9 +749,17 @@ try:
         drain()
         info = root.findChild(QtCore.QObject, "echoReadout").property("text")
         assert "300.0 m" in info and "0.50 m/s" in info, info
-    # Fewer than eight windows are refused
-    choose("scan.integration_time", .005)
-    assert app.commands.empty() and row("scan.integration_time").property("value") == 8 * app.windowSeconds
+    # Refused edits do not change anything: fewer than eight windows, and pulses that exceed the waveform memory
+    app._apply_radar_settings({**app._requested_settings, "receiver.sample_rate_hz": 10000000})
+    app._requested_settings = dict(app._settings)
+    app.appconfig.set({"receiver": {"sample_rate_hz": 10000000}})
+    drain()
+    previous = app.appconfig.get()
+    for edit in ({"scan": {"integration_time": .005}}, {"transmitter": {"pulse_period_chunks": 4}}):
+        app.appconfig.setConfigFromUI(json.dumps(edit))
+        drain()
+        assert app.commands.empty() and app.appconfig.get() == previous, edit
+    assert control("pulsePeriodInput").property("currentIndex") == 1
 finally:
     app.onAboutToQuit()
     root.deleteLater()

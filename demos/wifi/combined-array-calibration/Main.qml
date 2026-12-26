@@ -15,6 +15,70 @@ Common.ESPARGOSApplication {
 	// Tab20 color cycle reordered: https://github.com/matplotlib/matplotlib/blob/main/lib/matplotlib/_cm.py#L1293
 	property var colorCycle: ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf", "#aec7e8", "#ffbb78", "#98df8a", "#ff9896", "#c5b0d5", "#c49c94", "#f7b6d2", "#c7c7c7", "#dbdb8d", "#9edae5"]
 
+	appDrawerComponent: Component {
+		Common.AppDrawer {
+			id: appDrawer
+			title: "Settings"
+			endpoint: appconfig
+
+			Label { Layout.columnSpan: 2; text: "Calibration Settings"; color: "#9fb3c8" }
+
+			Label { text: "Update Rate"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			SpinBox {
+				id: updateRateSpinBox
+				property string configKey: "calibration.update_rate"
+				property string configProp: "value"
+				property var encode: function(v) { return v / 1000.0 }
+				property var decode: function(v) { return Math.round(Number(v) * 1000) }
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onValueChanged: appDrawer.configManager.onControlChanged(this)
+				implicitWidth: 160
+				from: 1
+				to: 100
+				stepSize: 1
+				value: 10
+				textFromValue: function(value) { return (value / 1000).toFixed(3); }
+				valueFromText: function(text) { return parseFloat(text) * 1000; }
+			}
+
+			Label { text: "Boardwise"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			Switch {
+				id: boardwiseSwitch
+				property string configKey: "calibration.boardwise"
+				property string configProp: "checked"
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onCheckedChanged: appDrawer.configManager.onControlChanged(this)
+				implicitWidth: 80
+				checked: false
+			}
+
+			Label { text: "Color by Sensor"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			Switch {
+				id: colorBySensorSwitch
+				property string configKey: "calibration.color_by_sensor_index"
+				property string configProp: "checked"
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onCheckedChanged: appDrawer.configManager.onControlChanged(this)
+				implicitWidth: 80
+				checked: false
+			}
+
+			WiFi.CSIAppSettings {
+				id: genericAppSettings
+				insertBefore: genericAppSettingsAnchor
+				controlWidth: 160
+			}
+
+			Item {
+				id: genericAppSettingsAnchor
+				Layout.columnSpan: 2
+				width: 0
+				height: 0
+				visible: false
+			}
+		}
+	}
+
 	ColumnLayout {
 		height: parent.height
 		width: parent.width

@@ -42,6 +42,34 @@ class ControllerTests(unittest.TestCase):
         self.addCleanup(controller.close)
         return board, pool, controller
 
+    def test_panel_changes_the_receiver(self):
+        from pathlib import Path
+        from PyQt6 import QtCore, QtQml, QtQuick  # noqa: F401 (the last one lets PyQt return items)
+
+        board, pool, controller = self.setup_controller()
+        controller.start(lambda: pool, calibrate=False)
+        self.wait_idle(controller)
+        engine = QtQml.QQmlEngine()
+        engine.rootContext().setContextProperty("bleController", controller)
+        folder = Path(__file__).resolve().parents[1] / "demos/ble/common"
+        component = QtQml.QQmlComponent(engine)
+        panel = "BLERxDrawer { receiverConfig: bleController.receiverConfig; onConfigurationRequested: settings => bleController.configureReceiver(settings) }"
+        component.setData(f"import QtQuick\nItem {{ {panel} }}".encode(), QtCore.QUrl.fromLocalFile(str(folder / "Panel.qml")))
+        root = component.create()
+        self.assertIsNotNone(root, [error.toString() for error in component.errors()])
+        drawer = root.findChild(QtCore.QObject, "bleReceiverDrawer")
+        self.assertEqual(drawer.property("feed"), controller.receiverConfig["feed"])
+
+        def search(item):
+            return item if item.objectName() == "rfSwitch_random" else next((found for child in item.childItems() if (found := search(child))), None)
+
+        QtCore.QMetaObject.invokeMethod(search(drawer.property("contentItem")), "clicked")
+        self.wait_idle(controller)
+        self.assertEqual(controller.receiverConfig["feed"], "random")
+        self.assertEqual(drawer.property("feed"), "random")
+        root.deleteLater()
+        self.app.processEvents()
+
     def test_settings_calibration_failure_and_late_actions(self):
         board, pool, controller = self.setup_controller()
         changed = []

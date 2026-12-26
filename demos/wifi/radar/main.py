@@ -73,12 +73,6 @@ class EspargosDemoRadarCSI(TransmitScheduleMixin, ESPARGOSWiFiApplication):
         self._sensors_without_lltf = [sensor for sensor, row in self.pool.configuration(per_sensor=True).items() if not row["csi_acquisition"].get("acquire_csi_force_lltf")]
         return super()._create_pool_drawer()
 
-    def _on_update_app_state(self, newcfg):
-        # Without a calibration, the schedule starts after the next one
-        if "transmitter" in newcfg and self.ready and self._radar_enabled and not self.pooldrawer.calibration_running and self.receiver.calibration is not None:
-            self._transmit_in_turns()
-        super()._on_update_app_state(newcfg)
-
     def _finalize_pool_init(self, backlog_cb_predicate, calibrate):
         super()._finalize_pool_init(backlog_cb_predicate, calibrate)
         self.sensor_count = int(np.prod(self.receiver.shape))

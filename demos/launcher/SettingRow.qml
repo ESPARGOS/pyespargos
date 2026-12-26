@@ -2,20 +2,21 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "../common" as Common
 
 // One setting with its name and a control that fits its kind.
 RowLayout {
     id: row
     required property var setting
     required property var panel
-    readonly property string configKey: setting.key.slice(panel.prefix.length)
+    readonly property string configKey: setting.key
     readonly property string configProp: "value"
     property var value: null
 
-    // Whether "no value" can be chosen, and what it means
-    readonly property bool optional: setting.none !== "" && (!setting.stored || panel.offerStored)
+    // Whether "no value" can be chosen, for example to keep what the array stores
+    readonly property bool optional: setting.none !== ""
     readonly property string reason: panel.unavailable[setting.key] ?? ""
-    readonly property string help: [reason, setting.help].filter(text => text !== "").join(panel.inlineHelp ? "\n" : "\n\n")
+    readonly property string help: [reason, setting.help].filter(text => text !== "").join("\n")
     readonly property bool wide: setting.control === "feed" && !optional || setting.kind === "sensors"
     // Values without a control for "no value" get a check box for it
     readonly property bool checkable: optional && (["number", "sensors"].includes(setting.kind) || setting.kind === "text" && setting.stored)
@@ -57,13 +58,9 @@ RowLayout {
             color: row.enabled ? "#ffffff" : "#80ffffff"
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
-            HoverHandler { id: hover }
-            ToolTip.visible: !row.panel.inlineHelp && row.help !== "" && hover.hovered && (ApplicationWindow.window?.tooltipsEnabled ?? true)
-            ToolTip.delay: 300
-            ToolTip.text: row.help
         }
         Label {
-            visible: row.panel.inlineHelp && text !== ""
+            visible: text !== ""
             text: row.help
             color: "#7d909b"
             font.pixelSize: 13
@@ -75,7 +72,7 @@ RowLayout {
     ColumnLayout {
         spacing: 0
         Layout.fillWidth: false
-        Layout.preferredWidth: row.wide ? implicitWidth : row.panel.inlineHelp ? 260 : 185
+        Layout.preferredWidth: row.wide ? implicitWidth : 260
         CheckBox {
             objectName: "none"
             visible: row.checkable
@@ -151,7 +148,7 @@ RowLayout {
 
     Component {
         id: feedControl
-        RFSwitchControl {
+        Common.RFSwitchControl {
             objectName: "control"
             readonly property bool active: isUserActive()
             feeds: row.setting.options.map(option => option.value)
@@ -201,7 +198,7 @@ RowLayout {
                 return text + (row.setting.unit ? " " + row.setting.unit : "")
             }
             spacing: 0
-            GainSlider {
+            Common.GainSlider {
                 id: slider
                 objectName: "control"
                 visible: number.sliding
@@ -214,10 +211,10 @@ RowLayout {
                 valueText: number.describe(value)
                 valueWidthSample: number.describe(to).length > number.describe(from).length ? number.describe(to) : number.describe(from)
                 Binding on value { value: number.shown; restoreMode: Binding.RestoreNone }
-                onValueChanged: if (row.panel.live && pressed) row.choose(value * number.scale)
+                onValueChanged: if (pressed) row.choose(value * number.scale)
                 onEdited: row.choose(value * number.scale)
             }
-            NumberButton {
+            Common.NumberButton {
                 objectName: "control"
                 visible: !number.sliding
                 Layout.fillWidth: true

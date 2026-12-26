@@ -1,6 +1,11 @@
 WiFi IQ reception
 =================
 
+.. warning::
+
+   WiFi IQ reception is experimental and under development.
+   The associated demos are unstable, and the API will change without notice.
+
 The WiFi modem can report a channel estimate for a packet it decodes.
 Sometimes the measurement you need is missing from that report. WiFi IQ
 records the received waveform at each sensor at 20 or 40 MSa/s, so you can work
@@ -292,10 +297,10 @@ reports that arrive after the raw samples.
 Demos
 -----
 
-The demos share an **RX** drawer. Choose the channel, antenna feed and
-gain there. Select **Automatic** to let each sensor set its gain, or **Manual** to set
-a common **Receiver gain**. **Show all** at the top adds the analog filter, the
-capture duration, the packet rate limit and which sensors can trigger a shared capture.
+The demos share an **RX** drawer. Choose the channel, antenna feed,
+gain mode and analog filter there. Select **Automatic** to let each sensor set its gain, or **Manual** to set
+a common **RX Gain**. Under **Packet capture**, select the
+capture duration, packet rate limit and which sensors can trigger a shared capture.
 Edits take effect immediately. **Waveform fields** selects the estimator and defaults to training plus header. After a channel change, **Trigger Calibration** turns red.
 Press it to measure a new reference. The demo calibrates automatically only at startup. The MAC
 filter selects a transmitter from the received packets and can be changed
@@ -313,7 +318,7 @@ The camera calibrates one array, then overlays the directions of received
 alignment controls as the native CSI camera. Add ``--no-camera`` to view the
 radio overlay alone.
 
-The camera and instantaneous CSI demos default to **Spatial stream → Automatic**.
+The camera and instantaneous CSI demos default to **Spatial stream → Auto**.
 When most packets in the backlog are HT40, the demos use the first stream's
 HT training field across both channels. Otherwise they use the common
 preamble on the primary channel. Choose **Common preamble** to compare
@@ -346,13 +351,13 @@ For a 40 MHz transmitter on channel 5 with the secondary channel above, run::
 The HT40 plot spans subcarrier indices −58 to +58 around the bonded center
 frequency. The three central nulls are interpolated for display. The common
 OFDM preamble spans −26 to +26 around the primary channel instead. By default a packet
-can appear even if only one sensor has usable training. Increase **Antennas required** in the App drawer
+can appear even if only one sensor has usable training. Increase **App → Packet backlog → Min. antennas**
 when you need the same packet on several sensors.
 Use the settings drawer to switch to the impulse response, MUSIC or MVDR delay
-profile. **Constellation of the channel** plots the complex channel coefficients on
+profile. **Channel constellation** plots the complex channel coefficients on
 fixed I and Q axes from -2048 to 2047, so changes in gain remain visible.
 
-**Constellation of the data** shows one received packet at a time. For 802.11b it shows
+**Data symbol constellation** shows one received packet at a time. For 802.11b it shows
 differential preamble symbols and, when captured, payload symbols or CCK chips.
 For OFDM, the colors distinguish preamble, signaling, pilots and payload. The points are
 equalized measurements, so their spread shows up in the plot. Payload points

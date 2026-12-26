@@ -81,10 +81,8 @@ class CSICamera(MatchedBeamformingMixin, MinAntennasMixin, CSIBacklogMixin, Comb
         video_camera = self.camera_view.initialize()
         self.initialize_pool(backlog_cb_predicate=self._received_by_enough)
         root_music_available = espargos.DirectionEstimator.root_music_shape(self.pool.geometry.occupancy_mask) is not None
-        if not root_music_available:
-            self.change_setting("beamformer.method", options={method: method for method in ("Bartlett", "MVDR", "MUSIC")})
-            if self.appconfig.get("beamformer", "method") == "Root-MUSIC":
-                self.appconfig.set({"beamformer": {"method": "MUSIC"}})
+        if not root_music_available and self.appconfig.get("beamformer", "method") == "Root-MUSIC":
+            self.appconfig.set({"beamformer": {"method": "MUSIC"}})
         self.overlay = CSIOverlay(self.appconfig, parent=self, update_signal=self.appConfigChanged)
         self.overlay.attach_to_engine(self.engine)
         self.initialize_qml(
@@ -93,6 +91,7 @@ class CSICamera(MatchedBeamformingMixin, MinAntennasMixin, CSIBacklogMixin, Comb
                 "CameraView": self.camera_view,
                 "overlayModel": self.overlay,
                 "WebCam": video_camera,
+                "rootMusicAvailable": root_music_available,
             },
         )
 
@@ -221,7 +220,7 @@ class CSICamera(MatchedBeamformingMixin, MinAntennasMixin, CSIBacklogMixin, Comb
 
     @PyQt6.QtCore.pyqtSlot(str)
     def setMacFilter(self, mac):
-        self.receiverconfig.choose({"mac_filter": mac})
+        self.receiverconfig.force({"mac_filter": mac})
 
     @PyQt6.QtCore.pyqtSlot()
     def clearMacFilter(self):

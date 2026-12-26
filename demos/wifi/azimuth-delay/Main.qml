@@ -14,6 +14,67 @@ Common.ESPARGOSApplication {
     minimumWidth: 1024
     minimumHeight: 768
 
+    appDrawerComponent: Component {
+        Common.AppDrawer {
+            id: appDrawer
+            title: "Settings"
+            endpoint: appconfig
+
+            Label { Layout.columnSpan: 2; text: "Display Settings"; color: "#9fb3c8" }
+
+            Label { text: "Delay Min"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+            SpinBox {
+                id: delayMinSpinBox
+                property string configKey: "display.delay_min"
+                property string configProp: "value"
+                Component.onCompleted: appDrawer.configManager.register(this)
+                onValueChanged: appDrawer.configManager.onControlChanged(this)
+                implicitWidth: 160
+                from: -10
+                to: 19
+                value: -3
+            }
+
+            Label { text: "Delay Max"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+            SpinBox {
+                id: delayMaxSpinBox
+                property string configKey: "display.delay_max"
+                property string configProp: "value"
+                Component.onCompleted: appDrawer.configManager.register(this)
+                onValueChanged: appDrawer.configManager.onControlChanged(this)
+                implicitWidth: 160
+                from: -9
+                to: 20
+                value: 5
+            }
+
+            WiFi.CSIAppSettings {
+                id: genericAppSettings
+                insertBefore: genericAppSettingsAnchor
+            }
+
+            Item {
+                id: genericAppSettingsAnchor
+                Layout.columnSpan: 2
+                width: 0
+                height: 0
+                visible: false
+            }
+
+            WiFi.CSIBacklogSettings {
+                configManager: appDrawer.configManager
+            }
+
+            // Spacer
+            Rectangle {
+                id: endSpacer
+                Layout.columnSpan: 2
+                width: 1; height: 30
+                color: "transparent"
+            }
+        }
+    }
+
     Rectangle {
         id: plotArea
         height: 0.8 * Math.min(parent.height, parent.width * 0.4)

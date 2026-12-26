@@ -97,6 +97,7 @@ def interval_row(index, schedule, width):
 class EspargosSignalAnalyzer(IQCaptureApplication):
     waterfallFrameReady = PyQt6.QtCore.pyqtSignal()
     displayModeChanged = PyQt6.QtCore.pyqtSignal()
+    fftLimitChanged = PyQt6.QtCore.pyqtSignal()
     traceSampleCountChanged = PyQt6.QtCore.pyqtSignal()
 
     SETTINGS = {
@@ -182,7 +183,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
             self.waterfallFrameReady.emit()
             self.displayModeChanged.emit()
 
-    @property
+    @PyQt6.QtCore.pyqtProperty(int, notify=fftLimitChanged)
     def maximumFftSize(self):
         return maximum_fft_size(self._display_config.get("trigger", {}))
 
@@ -628,9 +629,7 @@ class EspargosSignalAnalyzer(IQCaptureApplication):
     def _update_display_config(self, config):
         self._display_config = {**self._display_config, **config}
         if "trigger" in config:
-            # The panel only offers what fits into a recording
-            sizes = {size: str(size) for size in (1024, 512, 256) if size <= self.maximumFftSize}
-            self.change_setting("display.fft_size", options={0: "Automatic", **sizes})
+            self.fftLimitChanged.emit()
 
     def _start_iq_gui(self):
         """After the framework pool is up: expose the pool's QML adapter,

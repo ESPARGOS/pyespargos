@@ -35,7 +35,7 @@ from demos.common.settings import EXPERT, Choice, Group, Number, Switch
 from espargos import CHUNK_SAMPLES
 from espargos.iq.rx.packet import IQ_SYNC_INFO_GRID_SYNCED
 from demos.iq.common.application import IQCaptureApplication
-from demos.iq.common.settings import TRIGGER_MODES, frequency, receiver_settings
+from demos.iq.common.settings import TRIGGER_FIELDS, frequency, receiver_settings
 from demos.iq.camera.processing import DirectionHistory, channelize, peak_directions
 from demos.iq.camera.worker import process_capture, process_captures, initialize_processor
 from demos.iq.common.iq_waterfall import WaterfallImageProvider
@@ -108,6 +108,7 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
     """IQ camera for a rectangular ESPARGOS combined array."""
 
     triggerModeChanged = PyQt6.QtCore.pyqtSignal()
+    autoThresholdChanged = PyQt6.QtCore.pyqtSignal()
 
     SETTINGS = {
         "receiver": receiver_settings(automatic=True, frequency_hz=2_472_000_000, bandwidth_hz=20_000_000, gain_mode="manual", rx_gain=35, interval_chunks=4096, burst_chunks=1),
@@ -194,6 +195,12 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             self._span_mhz = (0.0, 0.0)
         self._strongest = None  # (weight, power, low MHz, high MHz, purity) within the current GUI tick
 
+    @PyQt6.QtCore.pyqtProperty("QVariantMap", constant=True)
+    def triggerDefaults(self):
+        """What the receiver panel starts with after a change of the trigger."""
+        settings = self.schema.receiver_settings
+        return {mode: {name: settings[f"trigger.{name}"].default for name in names} for mode, names in TRIGGER_FIELDS.items()}
+
     def _create_receiver(self, owner):
         single = len(owner.boards) == 1
         mode = self.initial_config["receiver"]["trigger"]["mode"]
@@ -201,8 +208,6 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
             mode = "signal" if single else "interval"
         if mode == "signal" and not single:
             raise ValueError("Every board detects signals by itself. Choose another trigger for a combined array, for example receiver.trigger.mode=interval")
-        self.change_setting("receiver.trigger.mode", options={name: text for name, text in TRIGGER_MODES.items() if single or name != "signal"})
-        self.receiverconfig.set({"trigger": {"mode": mode}})
         try:
             self.request_mode(owner)
             capture = self._apply_receiver_settings(owner, **{"trigger.mode": mode})
@@ -572,9 +577,15 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
                 self._status = str(error)
                 self.logger.warning("Capture management: %s", error)
 
-    @property
+    @PyQt6.QtCore.pyqtProperty(bool, notify=autoThresholdChanged)
     def autoThreshold(self):
         return self.receiverconfig.get("trigger", "automatic_threshold")
+
+    @PyQt6.QtCore.pyqtSlot(bool)
+    def setAutoThreshold(self, enabled):
+        if enabled != self.autoThreshold:
+            self.receiverconfig.set({"trigger": {"automatic_threshold": enabled}})
+            self.autoThresholdChanged.emit()
 
     def _adjust_trigger_threshold(self, config):
         trigger = dict(config.get("trigger", {}))
@@ -599,7 +610,6 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
                 if current != trigger:
                     return
                 self.iqcontrol.apply_capture_patch({"trigger": {**current, "threshold": threshold}})
-                self.receiverconfig.set({"trigger": {"threshold": threshold}})
 
     def _on_calibration_changed(self):
         self._latest_signal_position = None
@@ -657,16 +667,15 @@ class EspargosIQCamera(CombinedArrayMixin, IQCaptureApplication):
         root_shape = espargos.DirectionEstimator.root_music_shape(occupied)
         self._aperture_shape = root_shape or occupied.shape
         self._occupied_cells = None if root_shape or occupied.all() else tuple(np.flatnonzero(occupied))
-        if root_shape is None:
-            self.change_setting("beamformer.method", options=["Bartlett", "MVDR", "MUSIC"])
-            if self.appconfig.get("beamformer", "method") == "Root-MUSIC":
-                self.appconfig.set({"beamformer": {"method": "Bartlett"}})
+        if root_shape is None and self.appconfig.get("beamformer", "method") == "Root-MUSIC":
+            self.appconfig.set({"beamformer": {"method": "Bartlett"}})
         self.overlay = IQCameraOverlay(self.appconfig, parent=self, update_signal=self.appConfigChanged)
         self.overlay.attach_to_engine(self.engine)
         self.initialize_qml(
             pathlib.Path(__file__).resolve().parent / "Main.qml",
             context_props={
                 "iqcontrol": None,
+                "rootMusicAvailable": root_shape is not None,
                 "CameraView": self.camera_view,
                 "overlayModel": self.overlay,
                 "WebCam": self.video_camera,

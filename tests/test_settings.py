@@ -90,7 +90,7 @@ def test_settings_that_limit_others():
         schema.adapt(config, ())
 
 
-def test_descriptions_are_plain_data_for_the_panels():
+def test_descriptions_are_plain_data_for_the_launcher():
     import json
 
     groups = json.loads(json.dumps(Schema.of(Demo).describe()))

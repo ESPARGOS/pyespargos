@@ -1,4 +1,4 @@
-"""The settings of a demo, described once for the demo, its panels and the launcher.
+"""The settings of a demo, described once for the demo and the launcher.
 
 A demo lists its settings in groups::
 
@@ -11,7 +11,8 @@ A demo lists its settings in groups::
     }
 
 They are then available in a YAML file (``display: {delay_max: 8}``), on the
-command line (``-o display.delay_max=8``) and in the panels.
+command line (``-o display.delay_max=8``) and in the launcher. The controls in
+the demo itself refer to them by the same name.
 """
 
 import copy
@@ -39,7 +40,7 @@ class Setting:
 
     The array stores a ``stored`` setting itself. Its value on the array
     applies unless the user chooses another one, which then replaces it.
-    The default only is what a reset of the panel returns to.
+    The default only is what the launcher suggests first.
 
     Another setting, ``limited_by``, can restrict the values: ``limits`` has
     the remaining options or the new range for each of its values.
@@ -52,10 +53,9 @@ class Setting:
     stored: bool = field(default=False, kw_only=True)
     none: str = field(default="", kw_only=True)  # what no value (null) means, if that is allowed
     when: dict = field(default_factory=dict, kw_only=True)  # only matters while other settings have one of these values
-    control: str = field(default="", kw_only=True)  # special control in the panels
+    control: str = field(default="", kw_only=True)  # special control in the launcher
     limited_by: str = field(default="", kw_only=True)
     limits: dict = field(default_factory=dict, kw_only=True)
-    at_start: bool = field(default=False, kw_only=True)  # only read when the demo starts, so its panels leave it out
 
     kind = ""
 
@@ -73,7 +73,7 @@ class Setting:
         raise NotImplementedError
 
     def text(self, value):
-        """A value in words, as the panels show it."""
+        """A value in words, as the launcher shows it."""
         return str(value) if value not in (None, "") else self.none or "none"
 
     def describe(self):
@@ -188,7 +188,7 @@ class Number(Setting):
 
     @property
     def summary(self):
-        # The value itself can have another unit than the one that the panels show
+        # The value itself can have another unit than the one that the launcher shows
         unit = self.unit if self.scale == 1 else {"ms": "s", "µs": "s", "MHz": "Hz"}[self.unit]
         unit = unit and " " + unit
         low, high = (str(int(value)) if float(value).is_integer() else f"{value:g}" for value in self.range) if all(map(math.isfinite, self.range)) else ("", "")
@@ -385,12 +385,12 @@ class Schema:
             similar = [lasts[match] for match in difflib.get_close_matches(last, lasts, 1, 0.6)]
         return f". Did you mean {' or '.join(similar)}?" if similar else ". Run the demo with --help to list all settings."
 
-    def describe(self, running=False):
-        """The groups as plain data for the panels and the launcher. A ``running`` demo leaves out what it only reads at the start."""
+    def describe(self):
+        """The groups as plain data for the launcher."""
         above = {setting.below: name for name, setting in self.settings.items() if getattr(setting, "below", "")}
         described = []
         for path, group in self.groups():
-            settings = [{"key": f"{path}.{name}", **member.describe()} for name, member in group.members.items() if isinstance(member, Setting) and not (running and member.at_start)]
+            settings = [{"key": f"{path}.{name}", **member.describe()} for name, member in group.members.items() if isinstance(member, Setting)]
             for setting in settings:
                 setting["above"] = above.get(setting["key"], "")
                 setting["when"] = [{"key": key, "values": list(values)} for key, values in setting["when"].items()]

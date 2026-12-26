@@ -24,5 +24,5 @@ polarization shows two stacked arrays, with feed 2 above feed 3. Each array
 estimates phase independently using only observations on its feed. Other
 RF-input settings show one array.
 
-Set the number of packets to combine in the App drawer or with
-`-o packets.backlog_size=32`.
+Set backlog size in the App drawer or with `-o packets.backlog_size=32`. This demo does
+not have a `-b` option.

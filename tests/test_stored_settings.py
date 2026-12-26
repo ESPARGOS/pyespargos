@@ -2,6 +2,7 @@
 
 import copy
 import importlib.util
+import json
 import os
 from pathlib import Path
 import sys
@@ -13,7 +14,6 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PyQt6")
 from PyQt6.QtWidgets import QApplication
-import yaml
 
 from demo_settings import settings as start_settings
 from demos.common.config_manager import ConfigManager, deep_update
@@ -124,7 +124,6 @@ def test_wifi_demo_takes_the_settings_of_the_array(app):
         "mac_filter": "",
         "force_lltf": True,
     }
-    assert demo.shown.chosen == set()  # nothing to export, as nobody chose anything
 
 
 def test_chosen_wifi_settings_replace_those_of_the_array(app):
@@ -152,7 +151,6 @@ def test_the_first_array_decides_if_the_others_differ(app):
     # Except for the RF input and the address of a filter that is switched off
     assert first == WIFI and second == {**WIFI, "feed": "antenna_r", "mac_filter": second["mac_filter"]}
     assert demo.shown.get("channel") == 5 and demo.shown.get("rx_gain") == 41 and demo.shown.get("feed") is None
-    assert demo.shown.chosen == set()
     (note,) = demo.notes
     assert note.splitlines() == [
         "The arrays had different settings. All of them now use those of board0.",
@@ -209,25 +207,22 @@ WIFI_IQ = {
 def test_wifi_iq_demo(app, chosen, written):
     array = Array({**WIFI_IQ, "secondary_channel": 1} if chosen.get("channel") == 14 else WIFI_IQ)
     schema = Schema.of(load("wifi_iq/tdoas-over-time").EspargosDemoTDOAOverTime)
-    config = ConfigManager({**schema.defaults()["receiver"], **chosen})
-    controls = WiFiIQControls(array, config)
+    schema.check({"receiver": chosen})
+    controls = WiFiIQControls(array)
     try:
         controls.start(chosen, calibrate=False).result(timeout=5)
         wait_for(app, lambda: not controls.busy)
         assert array.writes == written
-        shown = config.get()
+        shown = controls.settings
         assert shown["channel"] == chosen.get("channel", 5) and shown["max_pps"] == 50 and shown["boot_sync"] is True
-        assert shown["trigger_sensors"] == chosen.get("trigger_sensors", [0, 1])
-        assert shown["capture_words"] == 1536
-        assert config.chosen == set()
+        assert shown["boot_trigger_mask"] == (0x81 if "trigger_sensors" in chosen else 0b11)
     finally:
         controls.close()
 
 
 def test_wifi_iq_arrays_follow_the_first_one(app):
     array = Array(WIFI_IQ, {"channel": 11, "gain_mode": "manual", "rx_gain": 12, "feed": "antenna_l", "boot_trigger_mask": 0xFF, "ofdm_words": 2048, "max_pps": 80}, {"channel": 11})
-    schema = Schema.of(load("wifi_iq/tdoas-over-time").EspargosDemoTDOAOverTime)
-    controls, notes = WiFiIQControls(array, ConfigManager(schema.defaults()["receiver"])), []
+    controls, notes = WiFiIQControls(array), []
     controls.settingsTakenOver.connect(notes.append)
     try:
         controls.start({"max_pps": 100}, calibrate=False).result(timeout=5)
@@ -336,6 +331,46 @@ def test_another_signal_path_brings_a_rate_and_filter_that_fit(analyzer):
     assert result["sample_rate_hz"] == 32000000 and result["bandwidth_hz"] == 8300000
 
 
+def test_the_panel_of_the_analyzer_shows_and_changes_the_array(app):
+    array = Array(IQ)
+    controller, shown, errors = IQController(array), [], []
+    controller.configSnapshot.connect(lambda text: shown.append(json.loads(text)))
+    controller.configFailed.connect(errors.append)
+    try:
+        controller.request_config()
+        wait_for(app, lambda: shown)
+        assert shown[0] == {**IQ, "trigger": INTERVAL}
+        controller.queue_config_json(json.dumps({"trigger": {**INTERVAL, "offset_chunks": 9}}))
+        wait_for(app, lambda: array.writes)
+        assert array.writes == [{"trigger": {**INTERVAL, "offset_chunks": 9}}]
+
+        def refuse(**_):
+            raise EspargosHTTPStatusError(400, "api/v6/iq/rx", "the burst must fit within the interval")
+
+        array.configure = refuse
+        shown.clear()
+        controller.queue_config_json(json.dumps({"trigger": {**INTERVAL, "burst_chunks": 4000}}))
+        wait_for(app, lambda: errors and shown)  # The panel goes back to what the array has
+        assert errors == ["the burst must fit within the interval"] and shown[0]["trigger"]["offset_chunks"] == 9
+    finally:
+        controller.close()
+
+
+def test_the_wifi_panel_remembers_the_address_of_a_filter(app):
+    array = Array(WIFI)
+    demo = WiFiDemo(app, array, {})
+    address = "12:34:56:78:9a:bc"
+    demo.shown.setConfigFromUI(json.dumps({"mac_address": address}))
+    wait_for(app, lambda: demo.shown.get("mac_address") == address)
+    demo.shown.setConfigFromUI(json.dumps({"mac_filter": address}))
+    wait_for(app, lambda: array.writes)
+    demo.shown.setConfigFromUI(json.dumps({"mac_filter": ""}))
+    wait_for(app, lambda: len(array.writes) == 2)
+    assert array.writes == [{"mac_filter": address}, {"mac_filter": False}]
+    wait_for(app, lambda: demo.shown.get("mac_filter") == "")
+    assert demo.shown.get("mac_address") == address
+
+
 def test_what_the_array_reports_is_what_it_was_given(analyzer):
     settings = analyzer.receiver_settings
     for trigger in (SIGNAL, INTERVAL):
@@ -345,66 +380,6 @@ def test_what_the_array_reports_is_what_it_was_given(analyzer):
         if "antennas" in written["trigger"]:
             written["trigger"]["antennas"] = tuple(written["trigger"]["antennas"])
         assert {"mode": "iq_rx", **written} == {**IQ, "trigger": trigger}
-
-
-def test_edits_of_the_analyzer_reach_the_array_and_come_back(app, analyzer):
-    array = Array(IQ)
-    config = ConfigManager(analyzer.defaults()["receiver"])
-    config.updateUIState.connect(lambda _: config.updateUIStateHandled.emit())
-    controller = IQController(array, config=config, settings=analyzer.receiver_settings)
-    try:
-        controller.request_config()
-        wait_for(app, lambda: config.get("frequency_hz") == 2457000000)
-        assert config.get("trigger", "interval_chunks") == 2048 and config.chosen == set()
-        config.setConfigFromUI('{"trigger": {"offset_chunks": 9}}')
-        wait_for(app, lambda: array.writes)
-        assert array.writes == [{"trigger": {**INTERVAL, "offset_chunks": 9}}]
-        assert config.chosen == {"trigger.offset_chunks"}
-    finally:
-        controller.close()
-
-
-def test_a_refused_edit_shows_the_reason_and_goes_back(app, analyzer):
-    array = Array(IQ)
-    config = ConfigManager(analyzer.defaults()["receiver"])
-    config.updateUIState.connect(lambda _: config.updateUIStateHandled.emit())
-    errors = []
-    config.showError.connect(lambda title, message: errors.append(message))
-    controller = IQController(array, config=config, settings=analyzer.receiver_settings)
-    try:
-        controller.request_config()
-        wait_for(app, lambda: config.get("frequency_hz") == 2457000000)
-
-        def refuse(**_):
-            raise EspargosHTTPStatusError(400, "api/v6/iq/rx", "the burst must fit within the interval")
-
-        array.configure = refuse
-        config.setConfigFromUI('{"trigger": {"burst_chunks": 4000}}')
-        wait_for(app, lambda: errors and config.get("trigger", "burst_chunks") == INTERVAL["burst_chunks"])
-        assert errors == ["the burst must fit within the interval"]
-    finally:
-        controller.close()
-
-
-@pytest.mark.parametrize("calibration", [None, object()])
-def test_the_wifi_radar_transmits_only_with_a_calibration(monkeypatch, calibration):
-    radar = load("wifi/radar").EspargosDemoRadarCSI
-    monkeypatch.setattr(ESPARGOSWiFiApplication, "_on_update_app_state", lambda self, newcfg: None)
-    sent = []
-
-    class Radar(radar):
-        ready = _radar_enabled = True
-        pooldrawer = SimpleNamespace(calibration_running=False)
-        receiver = SimpleNamespace(calibration=calibration)
-
-        def __init__(self):
-            pass
-
-        def _transmit_in_turns(self):
-            sent.append(True)
-
-    Radar()._on_update_app_state({"transmitter": {"slot_s": 0.002}})
-    assert bool(sent) == (calibration is not None)
 
 
 @pytest.mark.parametrize(
@@ -441,26 +416,5 @@ def test_transmit_beams():
     data = beams.control_data(deep_update(schema.defaults(), nested(chosen)))
     assert data["frequency"] == 2412.345 and data["bandwidth"] == 20 and data["count"] == 2
     assert data["beams"][1]["type"] == "lfm" and data["beams"][1]["duration_us"] == 1.6 and data["beams"][1]["start_mhz"] == -5
-    back = beams.from_control({**{key: 0 for key, _ in beams.CONTROLS.values()}, **data})
-    assert {name: back[name] for name in chosen} == chosen
-    assert set(back) == {name for name in schema.settings if not name.startswith("generic.")}
-
-
-def test_export_from_a_running_demo(app):
-    """It contains what the user chose at the start or later. Everything else stays up to the demo and the array."""
-    from demos.common.application import ESPARGOSApplication
-
-    receiver = ConfigManager({**start_settings(ESPARGOSWiFiApplication)["receiver"]})
-    receiver.set({"channel": 5, "rx_gain": 41})  # from the array
-    receiver.setConfigFromUI('{"feed": "antenna_r"}')
-    camera = load("wifi/camera").CSICameraDemo
-    appconfig = ConfigManager({name: values for name, values in start_settings(camera, beamformer={"method": "MVDR"}, camera={"fov_azimuth": 60}).items() if name not in ("receiver", "generic")})
-    for config in (receiver, appconfig):
-        config.updateAppState.connect(lambda _, config=config: config.updateAppStateHandled.emit())
-    appconfig.setConfigFromUI('{"display": {"space": "beamspace"}, "beamformer": {"resolution_azimuth": 32}}')
-    appconfig.setConfigFromUI('{"beamformer": {"resolution_azimuth": 64}}')  # the default again
-    wait_for(app, lambda: appconfig.get("beamformer", "resolution_azimuth") == 64 and receiver.get("feed") == "antenna_r")
-    demo = SimpleNamespace(schema=Schema.of(camera), appconfig=appconfig, receiverconfig=receiver, RECEIVER_PANEL=True, chosen_settings={"beamformer.method": "MVDR", "camera.fov_azimuth": 60, "receiver.channel": 5})
-    exported = yaml.safe_load(ESPARGOSApplication.settings_as_yaml(demo))
-    assert exported == {"receiver": {"channel": 5, "feed": "antenna_r"}, "beamformer": {"method": "MVDR"}, "camera": {"fov_azimuth": 60}, "display": {"space": "beamspace"}}
-    assert Schema.of(camera).check(exported)
+    everything = {name: setting.default for name, setting in schema.settings.items() if not name.startswith("generic.")}
+    assert {key for name in everything for index, key, _ in [beams.to_control(name, everything[name])] if index is None} == {key for key, _ in beams.CONTROLS.values()}

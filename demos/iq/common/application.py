@@ -17,7 +17,7 @@ import PyQt6.QtCore
 from demos.common.application import ESPARGOSApplication
 from demos.common.config_manager import reason
 from demos.common.first_array import take_over
-from demos.common.settings import flatten, nested
+from demos.common.settings import flatten
 from demos.iq.common.settings import comparable, from_pool, to_pool
 
 from espargos import Pool
@@ -63,12 +63,14 @@ class IQController(PyQt6.QtCore.QObject):
     # Tone state changed OUTSIDE the GUI tone controls (sync/calibration
     # disable the tone); GUI reloads its switch/fields from the controller.
     configChanged = PyQt6.QtCore.pyqtSignal(object)
+    configSnapshot = PyQt6.QtCore.pyqtSignal(str)
     configApplied = PyQt6.QtCore.pyqtSignal(dict)
     configFailed = PyQt6.QtCore.pyqtSignal(str)
     toneChanged = PyQt6.QtCore.pyqtSignal()
     calibrationChanged = PyQt6.QtCore.pyqtSignal()
     referenceBusyChanged = PyQt6.QtCore.pyqtSignal()
     syncNeededChanged = PyQt6.QtCore.pyqtSignal()
+    gainPhaseCompensationChanged = PyQt6.QtCore.pyqtSignal()
 
     def __init__(
         self,
@@ -77,22 +79,11 @@ class IQController(PyQt6.QtCore.QObject):
         parent=None,
         *,
         capture_config=None,
-        config=None,
-        settings=None,
     ):
         """
         :param capture_config: Receiver settings as ``pool.configure()`` takes them, to restore after a restart of the array
-        :param config: ConfigManager that connects the receiver settings with their panel
-        :param settings: Descriptions of the receiver settings by name
         """
         super().__init__(parent)
-        self.config = config
-        self.settings = settings
-        if config is not None:
-            config.updateAppState.connect(self._on_panel_edit)
-            config.action.connect(lambda name: {"calibrate": self.sync_async, "reload_config": self.request_config}[name]())
-            self.configChanged.connect(self._update_panel)
-            self.configFailed.connect(lambda message: config.emitShowError("The receiver did not accept the settings", message))
         self.pool = pool
         self.receiver = pool.iq_rx
         self._desired_capture = None if capture_config is None else dict(capture_config)
@@ -113,7 +104,6 @@ class IQController(PyQt6.QtCore.QObject):
         self._config_pending = None
         self._config_worker = None
         self._reading_config = False
-        self._trigger_mode = None  # last reported by the array or chosen in the panel
         self._io_workers = []
         self._closing = False
         self.receiver.measurements.subscribe(self._observe_capture)
@@ -177,33 +167,19 @@ class IQController(PyQt6.QtCore.QObject):
         self.calibrationChanged.emit()
         self.toneChanged.emit()
         self.referenceBusyChanged.emit()
-        if self.config is not None:
-            self.request_config()
 
     # ---- capture configuration ----
 
-    @PyQt6.QtCore.pyqtSlot(dict)
-    def _on_panel_edit(self, changes):
-        changes = flatten(changes)
-        if changes.get("gain_phase_compensation") is not None:
-            self.receiver.gain_phase_compensation = changes["gain_phase_compensation"]
-        if changes.get("gain_mode") == "manual":
-            # Now the gain that the panel shows applies, and an array can have another one
-            changes.setdefault("rx_gain", self.config.get("rx_gain"))
-        # The configuration already contains the changes
-        config = to_pool(changes, {**flatten(self.config.get()), "trigger.mode": self._trigger_mode}, self.settings)
-        self._trigger_mode = changes.get("trigger.mode", self._trigger_mode)
-        if config:
-            self.queue_config(config)
-        self.config.updateAppStateHandled.emit()
-
-    def _update_panel(self, config):
-        shown = from_pool(config, self.settings)
-        self._trigger_mode = shown.get("trigger.mode", self._trigger_mode)
-        self.config.set(nested(shown))
-
-    def queue_config(self, config):
+    @PyQt6.QtCore.pyqtSlot(str)
+    def queue_config_json(self, config_json):
         """Coalesce interactive receiver edits without blocking video or QML."""
+        try:
+            config = json.loads(config_json)
+            if not isinstance(config, dict):
+                raise ValueError("Receiver configuration must be an object")
+        except (ValueError, TypeError) as error:
+            self.logger.error("Invalid receiver configuration: %s", error)
+            return
         with self._config_state_lock:
             if self._closing or self._reference_busy:
                 return
@@ -259,8 +235,6 @@ class IQController(PyQt6.QtCore.QObject):
             self._check_calibration_config(config)
             self.configApplied.emit(config)
             self.configChanged.emit(config)
-            if self.config is not None:
-                self.request_config()  # The array can have rounded a value
         except Exception as e:
             self.logger.error(f"Receiver configuration failed: {e}")
             self.configFailed.emit(reason(e))
@@ -282,6 +256,7 @@ class IQController(PyQt6.QtCore.QObject):
                     config = self.capture_settings()
                 self._check_calibration_config(config)
                 self.configChanged.emit(config)
+                self.configSnapshot.emit(json.dumps(config))
             except Exception as error:
                 self.logger.warning("Could not read receiver settings: %s", error)
                 self.configFailed.emit(reason(error))
@@ -290,6 +265,18 @@ class IQController(PyQt6.QtCore.QObject):
                     self._reading_config = False
 
         self._start_io_worker(read)
+
+    @PyQt6.QtCore.pyqtProperty(bool, notify=gainPhaseCompensationChanged)
+    def gain_phase_compensation(self):
+        return self.receiver.gain_phase_compensation
+
+    @PyQt6.QtCore.pyqtSlot(bool)
+    def set_gain_phase_compensation(self, enabled):
+        enabled = bool(enabled)
+        if enabled == self.receiver.gain_phase_compensation:
+            return
+        self.receiver.gain_phase_compensation = enabled
+        self.gainPhaseCompensationChanged.emit()
 
     # ---- combined synchronization and calibration ----
 
@@ -492,7 +479,7 @@ class IQCaptureApplication(ESPARGOSIQApplication):
 
     def create_iq_controller(self, *, capture_config=None) -> IQController:
         """Create the QML adapter for this application's pool."""
-        controller = IQController(self.pool, logger=self.logger, parent=self, capture_config=capture_config, config=self.receiverconfig, settings=self.schema.receiver_settings)
+        controller = IQController(self.pool, logger=self.logger, parent=self, capture_config=capture_config)
         self.receiver.gain_phase_compensation = self.receiverconfig.get("gain_phase_compensation")
         if not hasattr(self, "_iq_controllers"):
             self._iq_controllers = []

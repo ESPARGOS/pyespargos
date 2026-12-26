@@ -20,7 +20,7 @@ import logging
 
 from . import limit_math_threads
 from .config_manager import ConfigManager, deep_update
-from .settings import MAC_ADDRESS, Group, Schema, SettingsError, Switch, Text, flatten, nested
+from .settings import MAC_ADDRESS, Group, Schema, SettingsError, Switch, Text, nested
 
 
 class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
@@ -67,7 +67,6 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
     initComplete = PyQt6.QtCore.pyqtSignal()
     appConfigChanged = PyQt6.QtCore.pyqtSignal(dict)  # Emitted when app config changes, with the changed keys
 
-    settingGroupsChanged = PyQt6.QtCore.pyqtSignal()
     noteChanged = PyQt6.QtCore.pyqtSignal()
 
     def __init__(
@@ -201,32 +200,6 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
     def chosen_receiver_settings(self):
         """Receiver settings to apply at the start. The array decides about all others."""
         return {name: value for name, value in self.initial_config["receiver"].items() if value is not None}
-
-    def change_setting(self, name, **details):
-        """Adapt the description of a setting to what the connected array can do, for example the ``range`` of a number."""
-        setting = self.schema.settings[name]
-        if any(getattr(setting, detail) != value for detail, value in details.items()):
-            vars(setting).update(details)
-            self.settingGroupsChanged.emit()
-
-    @PyQt6.QtCore.pyqtProperty("QVariantList", notify=settingGroupsChanged)
-    def settingGroups(self):
-        return self.schema.describe(running=True)
-
-    @PyQt6.QtCore.pyqtSlot()
-    def copySettings(self):
-        """Put the settings that differ from the defaults on the clipboard, as a configuration file for -c."""
-        self.clipboard().setText(self.settings_as_yaml())
-
-    def settings_as_yaml(self):
-        """What the user chose at the start or in the panels. Everything else stays up to the demo and the array."""
-        current = flatten(self.appconfig.get())
-        chosen = {*self.chosen_settings, *self.appconfig.chosen}
-        if self.RECEIVER_PANEL:
-            current.update(flatten(self.receiverconfig.get(), "receiver."))
-            chosen.update("receiver." + name for name in self.receiverconfig.chosen)
-        settings = {name: current[name] for name, setting in self.schema.settings.items() if name in chosen & current.keys() and (setting.stored or current[name] != setting.default)}
-        return yaml.safe_dump(nested(settings), sort_keys=False)
 
     def _on_update_app_state(self, newcfg):
         """

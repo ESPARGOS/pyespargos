@@ -90,8 +90,6 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
         # Connect actions
         self.cfgman.action.connect(
             lambda action_name: {
-                "reset_config": self._action_reset_config,
-                "reload_config": self._action_reload_config,
                 "calibrate": self._action_calibrate,
             }.get(action_name, lambda: None)()
         )
@@ -142,8 +140,11 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
         taken, text = take_over(values, self.settings, dict(chosen))
         # Sensors may use different inputs
         feeds = {row["feed"] for row in rows.values()}
+        first = next(iter(values.values()))
         config = {
-            **next(iter(values.values())),
+            **first,
+            # The panel also remembers the address of a filter that is switched off
+            "mac_address": first["mac_filter"] or self.cfgman.get("mac_address") or str(next(iter(rows.values()))["mac_filter"].get("mac") or ""),
             "feed": feeds.pop() if len(feeds) == 1 else None,
             "gain_phase_compensation": self.receiver.gain_phase_compensation,
             "show_reference": self.receiver.emit_calibration_csi,
@@ -218,19 +219,6 @@ class WiFiTransceiverDrawer(PyQt6.QtCore.QObject):
             self.cfgman.updateAppStateHandled.emit()
 
         threading.Thread(target=worker, daemon=True).start()
-
-    def _action_reset_config(self):
-        self._write_config_to_pool({**{name: setting.default for name, setting in self.settings.items()}, **self.force_config})
-
-    def _action_reload_config(self):
-        # Boards that do not answer must not take the application down.
-        try:
-            config, taken, self._taken_over = self._read_config_from_pool()
-            self.cfgman.set(config)
-            if taken:
-                self._write_config_to_pool(taken)
-        except Exception as error:
-            self.cfgman.emitShowError("Failed to read configuration", error)
 
     def _action_calibrate(self):
         if self.calibration_running:

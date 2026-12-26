@@ -42,8 +42,8 @@ uses the spacing of the windows. Every accepted window contains the same
 repetitions from every receiving antenna. The drawer shows the share of the
 samples that the sensors could average as input coverage.
 
-All settings are available in the window. Use `-o` to choose them at startup, and
-`--help` to list their names and defaults:
+All settings are available in the window. Use `-o` to
+choose them at startup, and `--help` to list their names and defaults:
 
 ```sh
 ./demos/iq/mimo-radar/main.py -s 192.168.1.2 \
@@ -52,7 +52,7 @@ All settings are available in the window. Use `-o` to choose them at startup, an
 
 Changing frequency, sample rate, or calibration method recalibrates the array.
 Integration time, TX amplitude, RX gain, and antenna feeds update without
-recalibration. With automatic **Gain**, the demo sets the receive gain so
+recalibration. With **Automatic RX gain**, the demo sets the receive gain so
 that the transmitters' direct signal just fills the converter range, which
 gives the lowest noise floor. It adjusts the gain again when the TX amplitude
 or a feed changes. Switch it off to set the gain yourself. The status line
@@ -63,8 +63,8 @@ See [IQ Radar](../../../docs/iq-radar.rst) for background and API documentation,
 and [mimo_processing.py](mimo_processing.py) for processing code. After editing
 shaders, run `./demos/iq/radar/compile_shader.sh`.
 
-Set **Longest distance** in the right drawer to search farther away. Both plots
-and the range processing grid update without recalibration. **Automatic** keeps the
+Set **Max range (m)** in the right drawer to search farther away. Both plots
+and the range processing grid update without recalibration. `0` keeps the
 sample-rate-dependent default. The requested limit is capped below the pilot's
 unambiguous range (about 240 m at 80 MSa/s or 959 m at 20 MSa/s). Lowering the
 sample rate can extend this limit. The drawer shows the effective range.

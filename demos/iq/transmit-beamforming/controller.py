@@ -249,7 +249,7 @@ class IQTxController(QObject):
         if self.closing or self.data["exclusive"]:
             return
         integer = {"count", "samples", "gain_a", "gain_b", "bandwidth", "monitor_gain", "monitor_rate", "monitor_samples", "monitor_interval", "monitor_offset", "monitor_bw"}
-        if key not in integer | {"frequency", "output", "unlocked", "calibration_method", "calibration_path", "monitor_enabled"}:
+        if key not in integer | {"frequency", "output", "unlocked", "calibration_method", "calibration_path"}:
             return
         if key == "calibration_method" and value not in {"monitor", "reciprocity"}:
             return
@@ -516,6 +516,14 @@ class IQTxController(QObject):
             self._queue("stop")
         else:
             self._queue("start")
+
+    @pyqtSlot()
+    def toggleMonitor(self):
+        if not self.data["authorized"] or self.closing:
+            return
+        self.data["monitor_enabled"] = not self.data["monitor_enabled"]
+        self._queue("monitor")
+        self.changed.emit()
 
     @pyqtSlot()
     def configureMonitor(self):

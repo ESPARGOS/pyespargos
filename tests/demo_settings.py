@@ -20,7 +20,7 @@ def config_manager(demo, **groups):
 
 
 def setting_row(window, name):
-    """The panel row of a setting. Its ``choose`` method changes the setting like its control does."""
+    """The row of a setting in the launcher's panel. Its ``choose`` method changes the setting like its control does."""
     from PyQt6 import QtCore, QtQuick  # noqa: F401 (the second one lets PyQt return items instead of plain objects)
 
     def search(item):

@@ -7,8 +7,6 @@ import logging
 import json
 import copy
 
-from .settings import flatten
-
 # The ConfigManager is an interface between the UI (QML) and the underlying
 # configuration of a demo application. It handles updating the program state
 # when the user changes settings in the UI, and notifying the UI when the
@@ -84,9 +82,6 @@ class ConfigManager(PyQt6.QtCore.QObject):
         # Both UI and app are responsible for fetching initial state, they will not receive signals initially.
         self.app_config: dict = copy.deepcopy(default_config) if default_config is not None else dict()
         self.ui_config: dict = copy.deepcopy(default_config) if default_config is not None else dict()
-
-        # Names of the settings that the user changed in the UI
-        self.chosen: set = set()
 
         # Initialize asynchronous apply machinery
         self._pending_to_app: dict = dict()
@@ -177,14 +172,6 @@ class ConfigManager(PyQt6.QtCore.QObject):
             self._force_app_pending = self._force_ui_pending = True
         self._scheduleApplyTimer.emit()
 
-    def choose(self, new_config: dict):
-        """
-        Apply a choice that the user made somewhere else than in the panel of these settings.
-        """
-        with self._apply_lock:
-            self.chosen.update(flatten(new_config))
-        self.force(new_config)
-
     @PyQt6.QtCore.pyqtSlot()
     def _async_apply(self):
         def apply_delta(current, pending, force):
@@ -232,7 +219,6 @@ class ConfigManager(PyQt6.QtCore.QObject):
         # Queue pending changes (newest wins per key)
         # Update UI state immediately, queue changes to app
         with self._apply_lock:
-            self.chosen.update(flatten(delta))
             deep_update(self.ui_config, delta)
             deep_update(self._pending_to_app, delta)
 

@@ -38,7 +38,7 @@ def test_a_note_appears_after_the_start_until_it_is_closed():
     app = QApplication.instance() or QApplication([])
     engine, backend = QtQml.QQmlApplicationEngine(), Backend()
     engine.rootContext().setContextProperty("backend", backend)
-    engine.loadData(b'import QtQuick\nimport "."\nESPARGOSApplication { id: window; appDrawerComponent: null }', QtCore.QUrl.fromLocalFile(str(COMMON / "Note.qml")))
+    engine.loadData(b'import QtQuick\nimport "."\nESPARGOSApplication { id: window }', QtCore.QUrl.fromLocalFile(str(COMMON / "Note.qml")))
     (window,) = engine.rootObjects()
 
     def shown(expected):

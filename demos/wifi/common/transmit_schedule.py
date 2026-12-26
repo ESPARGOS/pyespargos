@@ -44,8 +44,8 @@ class TransmitScheduleMixin:
                 "offset_s": offsets,
                 "mac": macs,
                 "power": WiFiTxPower(int(settings["power_dbm"] * 4)),
-                "phy": WiFiPhyMode.WIFI_PHY_MODE_11G,
-                "rate": WiFiPhyRate.WIFI_PHY_RATE_6M,
+                "phy": WiFiPhyMode(settings.get("phy_mode", WiFiPhyMode.WIFI_PHY_MODE_11G)),
+                "rate": WiFiPhyRate(settings.get("rate", WiFiPhyRate.WIFI_PHY_RATE_6M)),
                 "feed": settings["feed"],
             }
         )

@@ -3,7 +3,6 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtQuick.Shapes
-import "." as Common
 
 ApplicationWindow {
 	id: root
@@ -115,7 +114,7 @@ ApplicationWindow {
 	}
 
 	/** Demo-specific configuration drawer **/
-	property Component appDrawerComponent: Component { Common.AppDrawer {} }
+	property Component appDrawerComponent: null
 	property var appDrawer: null
 
 	Component.onCompleted: {

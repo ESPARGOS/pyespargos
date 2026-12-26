@@ -25,7 +25,111 @@ Common.ESPARGOSApplication {
 	// Front view of the array: top row antids 4..7, bottom row 0..3
 	property var frontViewRows: [[4, 5, 6, 7], [0, 1, 2, 3]]
 
-	receiverDrawerComponent: Component { IQ.IQRxDrawer { controller: iqcontrol } }
+	/** RX drawer: the reusable IQ capture settings (replaces the CSI pool drawer) **/
+	receiverDrawerComponent: Component {
+		IQ.IQRxDrawer {
+            allowStreaming: true
+			controller: iqcontrol
+		}
+	}
+
+	/** App drawer: app-specific display settings only **/
+	appDrawerComponent: Component {
+		Common.AppDrawer {
+			id: appDrawer
+			title: "Display"
+			endpoint: appconfig
+			// Keep this addon's grid narrower than the drawer viewport. AppDrawer
+			// then has no horizontal overflow to scroll, without changing the
+			// shared component used by WiFi demos.
+			contentLayout.width: Math.max(0, appDrawer.width - 40)
+
+			Label { text: "Mode"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			ComboBox {
+				property string configKey: "display.mode"
+				property string configProp: "currentValue"
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
+				implicitWidth: 180
+				textRole: "text"
+				valueRole: "value"
+				model: [
+					{ value: "power", text: "Power waterfall" },
+					{ value: "phase", text: "Relative phase" },
+					{ value: "time", text: "Time domain I/Q" },
+					{ value: "constellation", text: "I/Q constellation" },
+					{ value: "spectrum", text: "Amplitude spectrum" }
+				]
+				currentValue: "power"
+			}
+
+			Label { text: "FFT size"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			Row {
+				id: fftSize
+				property string configKey: "display.fft_size"
+				property string configProp: "choice"
+				property int choice: 0
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onChoiceChanged: appDrawer.configManager.onControlChanged(this)
+				Connections {
+					target: backend
+					function onFftLimitChanged() {
+						if (fftSize.choice > backend.maximumFftSize) fftSize.choice = 0
+					}
+				}
+				Repeater {
+					model: [0, 1024, 512, 256]
+					delegate: Button {
+						required property int modelData
+						width: 45
+						height: 34
+						padding: 0
+						topInset: 0
+						bottomInset: 0
+						text: modelData === 0 ? "Auto" : String(modelData)
+						contentItem: Text {
+							text: parent.text
+							color: parent.enabled ? "#ffffff" : "#89959b"
+							horizontalAlignment: Text.AlignHCenter
+							verticalAlignment: Text.AlignVCenter
+							fontSizeMode: Text.Fit
+						}
+						enabled: modelData <= backend.maximumFftSize
+						checked: fftSize.choice === modelData
+						onClicked: fftSize.choice = modelData
+						background: Rectangle {
+							color: parent.checked ? Material.accent : "#34434b"
+							opacity: parent.enabled ? 1 : 0.45
+						}
+						ToolTip.visible: hovered
+						ToolTip.text: "Auto uses the largest FFT that fits in one burst or accumulation vector. Each row or trace spans " + backend.traceSampleCount + " samples."
+					}
+				}
+			}
+
+			Label { text: "Use Calibration"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			Switch {
+				property string configKey: "display.calibrated"
+				property string configProp: "checked"
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onCheckedChanged: appDrawer.configManager.onControlChanged(this)
+				checked: true
+				ToolTip.visible: hovered
+				ToolTip.text: "Apply the fine per-sensor time/phase calibration to the relative-phase display. No effect until a calibration has been run (drawer button or startup)."
+			}
+
+			Label { text: "Complete only"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			Switch {
+				property string configKey: "display.complete_only"
+				property string configProp: "checked"
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onCheckedChanged: appDrawer.configManager.onControlChanged(this)
+				checked: false
+				ToolTip.visible: hovered
+				ToolTip.text: "On: render only sets where ALL sensors delivered the chunk (incomplete data is skipped). Off: render everything; sensors missing a chunk show black / placeholder rows."
+			}
+		}
+	}
 
 	/** 2x4 antenna displays, front view; one tab per board on multi-board
 	    coherent arrays (only the active board is rendered) **/

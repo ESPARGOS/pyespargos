@@ -73,5 +73,5 @@ def time_span():
     return Number(10, "Time shown", "Length of the time axis", range=(1, 60), step=1, unit="s")
 
 
-def max_delay(when):
-    return Number(0.2, "Largest delay", "Delay after the strongest path at which the color no longer changes", range=(0.01, 2.8), step=0.01, unit="samples", when=when)
+def max_delay(when, maximum=2.8):
+    return Number(0.2, "Largest delay", "Delay after the strongest path at which the color no longer changes", range=(0.01, maximum), step=0.01, unit="samples", when=when)

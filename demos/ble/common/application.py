@@ -49,7 +49,6 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
                 example="12:34:56:78:9a:bc",
                 several=True,
                 level=ESSENTIAL,
-                at_start=True,
             ),
             backlog_size=Number(8, "Packets to combine", "More packets reduce noise, but react more slowly", range=(1, 64), step=1),
             max_age=Number(0.5, "Longest age", "Ignore packets that are older", range=(0.05, 1), step=0.025, unit="ms", scale=1e-3),
@@ -73,7 +72,6 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
         self.controller.connected.connect(self._connected)
         self.controller.operationStarted.connect(self._clear)
         self.controller.configChanged.connect(self._receiver_config_changed)
-        self.receiverconfig.updateAppState.connect(self._on_receiver_panel_edit)
         self.controller.stateChanged.connect(self.progressChanged)
         self.controller.stateChanged.connect(self._report_startup_failure)
         self.receiver = None
@@ -97,10 +95,6 @@ class ESPARGOSBluetoothApplication(ESPARGOSApplication):
 
     def _receiver_config_changed(self, config):
         self.receiverconfig.set(config)
-
-    def _on_receiver_panel_edit(self, changes):
-        self.controller.configureReceiver(changes)
-        self.receiverconfig.updateAppStateHandled.emit()
 
     def _connected(self):
         self.receiver = self.controller.receiver

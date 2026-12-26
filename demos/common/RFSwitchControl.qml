@@ -12,7 +12,7 @@ RowLayout {
         isolated: {name: "Isolated", text: "Iso", icon: ""},
         antenna_r: {name: "Antennas, first polarization", text: "", icon: "img/polarization.svg"},
         antenna_l: {name: "Antennas, second polarization", text: "", icon: "img/polarization-second.svg"},
-        random: {name: "Antennas, random polarization", text: "", icon: "img/shuffle.svg"},
+        random: {name: "Random polarization", text: "", icon: "img/shuffle.svg"},
         reference: {name: "Reference network", text: "Ref", icon: ""}
     })
     signal activated(string feed)

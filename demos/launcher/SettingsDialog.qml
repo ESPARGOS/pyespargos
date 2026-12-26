@@ -48,7 +48,7 @@ LauncherDialog {
                 wrapMode: Text.WordWrap
             }
         }
-        Common.ShowAllSwitch {
+        ShowAllSwitch {
             panel: settingsPanel
             text: dialog.width < 600 ? "Show all" : "Show all settings"
             Layout.rightMargin: 24
@@ -62,14 +62,11 @@ LauncherDialog {
             anchors { fill: parent; leftMargin: 24; rightMargin: 8 }
             contentWidth: availableWidth
             clip: true
-            Common.SettingsPanel {
+            SettingsPanel {
                 id: settingsPanel
                 width: view.availableWidth - 20
                 groups: dialog.launcher.kiosk ? (dialog.settings?.groups ?? []).filter(group => group.key !== "generic") : dialog.settings?.groups ?? []
                 configManager: manager
-                essentialsFirst: true
-                inlineHelp: true
-                offerStored: true
                 choices: ({
                     "camera.device": dialog.launcher.cameras,
                     "camera.format": dialog.launcher.cameraFormats(manager.value("camera.device") ?? "")

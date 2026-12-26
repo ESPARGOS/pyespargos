@@ -90,7 +90,7 @@ it, no matter how many packets you average. Spatial smoothing helps here.
 It compares shifted copies of a smaller subarray, at the cost of
 resolution. The SDK enables smoothing by default where the layout supports
 it. Pass ``spatial_smoothing=False`` to keep the full aperture, as the
-camera demos do. Their **Several directions** switch only controls the estimation of
+camera demos do. Their **Multipath** switch only controls the estimation of
 the source count.
 
 .. _direction-wifi:

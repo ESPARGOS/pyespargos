@@ -11,8 +11,9 @@ sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 
 import espargos
 import espargos.constants
+from espargos.wifi.frames import WiFiPhyMode, WiFiPhyRate
 from demos.wifi.common.application import ESPARGOSWiFiApplication
-from demos.common.settings import Group, Number
+from demos.common.settings import EXPERT, Choice, Group, Number
 from demos.wifi.common.transmit_schedule import TransmitScheduleMixin
 
 
@@ -26,6 +27,10 @@ class EspargosDemoRadarScheduleCheck(TransmitScheduleMixin, ESPARGOSWiFiApplicat
     txRxTimestampTableChanged = PyQt6.QtCore.pyqtSignal()
 
     SETTINGS = {
+        "transmitter": Group(
+            phy_mode=Choice(2, "Packet format", options={mode.value: mode.name.removeprefix("WIFI_PHY_MODE_") for mode in WiFiPhyMode}, level=EXPERT),
+            rate=Choice(11, "Data rate", options={rate.value: rate.name.removeprefix("WIFI_PHY_RATE_") for rate in WiFiPhyRate}, level=EXPERT),
+        ),
         "display": Group(
             "Statistics",
             history_packets=Number(100, "Packets to average", "Of every sensor", range=(5, 1000), step=5),

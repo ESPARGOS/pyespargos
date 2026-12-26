@@ -18,6 +18,142 @@ Common.ESPARGOSApplication {
 
 	property var colorCycle: ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf", "#aec7e8", "#ffbb78", "#98df8a", "#ff9896", "#c5b0d5", "#c49c94", "#f7b6d2", "#c7c7c7", "#dbdb8d", "#9edae5"]
 
+	appDrawerComponent: Component {
+		Common.AppDrawer {
+			id: appDrawer
+			title: "Settings"
+			endpoint: appconfig
+
+			Label { Layout.columnSpan: 2; text: "Power Settings"; color: "#9fb3c8" }
+
+			Label { text: "Mode"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			ComboBox {
+				id: modeCombo
+				property string configKey: "display.mode"
+				property string configProp: "currentValue"
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
+				implicitWidth: 180
+
+				model: [
+					{ value: "sum", text: "All Subcarriers" },
+					{ value: "subcarrier", text: "Single Subcarrier" }
+				]
+				textRole: "text"
+				valueRole: "value"
+				currentValue: "sum"
+			}
+
+			Label { text: "Sensors"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			ComboBox {
+				id: sensorModeCombo
+				property string configKey: "display.sensor_mode"
+				property string configProp: "currentValue"
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
+				implicitWidth: 180
+
+				model: [
+					{ value: "all", text: "All Sensors" },
+					{ value: "single", text: "Single Sensor" },
+					{ value: "sum", text: "Sum of Powers" }
+				]
+				textRole: "text"
+				valueRole: "value"
+				currentValue: "all"
+			}
+
+			Label { text: "Sensor Index"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: backend.sensorMode === "single" }
+			SpinBox {
+				id: selectedSensorSpinBox
+				property string configKey: "display.selected_sensor"
+				property string configProp: "value"
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onValueChanged: appDrawer.configManager.onControlChanged(this)
+				implicitWidth: 180
+				from: 0
+				to: Math.max(0, backend.sensorCount - 1)
+				value: 0
+				visible: backend.sensorMode === "single"
+			}
+
+			Label { text: "Subcarrier"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: backend.mode === "subcarrier" }
+			SpinBox {
+				id: subcarrierSpinBox
+				property string configKey: "display.subcarrier"
+				property string configProp: "value"
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onValueChanged: appDrawer.configManager.onControlChanged(this)
+				implicitWidth: 180
+				from: backend.minSubcarrierIndex
+				to: backend.maxSubcarrierIndex
+				value: 0
+				visible: backend.mode === "subcarrier"
+			}
+
+			Label { text: "Scale"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			ComboBox {
+				id: scaleCombo
+				property string configKey: "display.scale"
+				property string configProp: "currentValue"
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
+				implicitWidth: 180
+
+				model: [
+					{ value: "log", text: "Logarithmic" },
+					{ value: "linear", text: "Linear" }
+				]
+				textRole: "text"
+				valueRole: "value"
+				currentValue: "log"
+			}
+
+			Label { text: "Max Age (s)"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
+			SpinBox {
+				id: maxAgeSpinBox
+				property string configKey: "display.time_span"
+				property string configProp: "value"
+				property var encode: function(v) { return v }
+				property var decode: function(v) { return Number(v) }
+				Component.onCompleted: appDrawer.configManager.register(this)
+				onValueChanged: appDrawer.configManager.onControlChanged(this)
+				implicitWidth: 180
+				from: 1
+				to: 60
+				value: 10
+			}
+
+			WiFi.CSIAppSettings {
+				id: genericAppSettings
+				insertBefore: genericAppSettingsAnchor
+				controlWidth: 180
+			}
+
+			Item {
+				id: genericAppSettingsAnchor
+				Layout.columnSpan: 2
+				width: 0
+				height: 0
+				visible: false
+			}
+
+			WiFi.CSIBacklogSettings {
+				configManager: appDrawer.configManager
+				antennaKey: "packets.min_antennas"
+				maximumAntennas: backend.sensorCount
+			}
+
+			Rectangle {
+				id: endSpacer
+				Layout.columnSpan: 2
+				width: 1
+				height: 30
+				color: "transparent"
+			}
+		}
+	}
+
 	Rectangle {
 		anchors.fill: parent
 		anchors.margins: 10
@@ -185,6 +321,7 @@ Common.ESPARGOSApplication {
 						}
 
 						function onModeChanged() {
+							backend.clampSubcarrierToRange()
 							amplitudesOverTime.resetChart()
 						}
 
@@ -193,6 +330,7 @@ Common.ESPARGOSApplication {
 						}
 
 						function onPreambleFormatChanged() {
+							backend.clampSubcarrierToRange()
 							amplitudesOverTime.resetChart()
 						}
 					}

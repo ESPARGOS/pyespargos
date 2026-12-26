@@ -53,16 +53,9 @@ class WiFiIQControls(QtCore.QObject):
     settingsTakenOver = QtCore.pyqtSignal(str)  # The other arrays now have settings of the first one
     _finished = QtCore.pyqtSignal(object, str)
 
-    def __init__(self, pool, config=None, parent=None):
-        """
-        :param config: ConfigManager that connects the receiver settings with their panel
-        """
+    def __init__(self, pool, parent=None):
         super().__init__(parent)
         self.pool = pool
-        self.config = config
-        if config is not None:
-            config.updateAppState.connect(self._on_panel_edit)
-            config.action.connect(lambda name: self.calibrate() if name == "calibrate" else None)
         self._settings = {}
         self._backlog = None
         self._filter = None
@@ -158,7 +151,6 @@ class WiFiIQControls(QtCore.QObject):
         if config is not None:
             self._settings = config
         self._calibrated = self.pool.calibrations.covers(self.pool)
-        self._update_panel()
         if self._pending:
             pending, self._pending = self._pending, {}
             self._submit(pending)
@@ -191,42 +183,6 @@ class WiFiIQControls(QtCore.QObject):
         if "trigger_sensors" in settings:
             settings["boot_trigger_mask"] = sum(1 << sensor for sensor in settings.pop("trigger_sensors"))
         return settings
-
-    def _on_panel_edit(self, changes):
-        changes = dict(changes)
-        if "estimator" in changes:
-            self.setEstimator(changes.pop("estimator"))
-        if "mac_filter" in changes:
-            self.setMacFilter(changes.pop("mac_filter"))
-        if changes.keys() & {"channel", "secondary_channel"}:
-            self._tune(changes)
-        if changes:
-            self.apply(self._pool_settings(changes))
-        self.config.updateAppStateHandled.emit()
-
-    def _tune(self, changes):
-        """Keep channel, secondary channel and capture window consistent."""
-        channel, secondary = (changes.get(key, self.config.get(key)) for key in ("channel", "secondary_channel"))
-        secondary = secondary or 0
-        if channel and secondary not in shared.SECONDARY_CHANNELS[channel]:
-            secondary = 0
-        changes["secondary_channel"] = secondary
-        if bool(secondary) != bool(self._settings.get("secondary_channel")):
-            # The window stays equally long, up to the size of the buffer
-            changes["capture_words"] = 4096 if secondary else max(1024, -(-(self.config.get("capture_words") or 2048) // 16) * 8)
-
-    def _update_panel(self):
-        if self.config is None or not self._settings:
-            return
-        values = {key: None if isinstance(value, list) else value for key, value in self._settings.items()}
-        shown = {key: values[key] for key in RECEIVER_SETTINGS.members if key in values}
-        if values.get("boot_trigger_mask"):
-            shown["trigger_sensors"] = [sensor for sensor in range(8) if values["boot_trigger_mask"] & 1 << sensor]
-        words = [values.get(key) for key in ("ofdm_words", "dsss_words")]
-        if None not in words:
-            minimum = 1024 if not values.get("secondary_channel") else 4096 if values.get("boot_sync") else 3072
-            shown["capture_words"] = min(4096, max(*words, minimum))
-        self.config.set({**shown, "estimator": self.estimator, "mac_filter": self._mac})
 
     @QtCore.pyqtSlot("QVariantMap")
     def apply(self, settings):
@@ -266,7 +222,6 @@ class WiFiIQControls(QtCore.QObject):
             self._backlog.add_filter(self._filter)
         self.acquisitionChanged.emit()
         self.filterChanged.emit()
-        self._update_panel()
 
     def close(self):
         self._closed = True

@@ -112,7 +112,7 @@ class EspargosDemoRadiationPattern3D(MatchedBeamformingMixin, CSIBacklogMixin, C
         "display": Group(
             "Display",
             colors=Choice("power", "Colors", options={"power": "Power", "delay": "Relative delay"}, level=ESSENTIAL),
-            max_delay=max_delay({"display.colors": ["delay"]}),
+            max_delay=max_delay({"display.colors": ["delay"]}, 0.8),
             pattern_scale=Number(100, "Size of the pattern", range=(10, 300), step=5, unit="%"),
             element_pattern=Switch(True, "Element pattern", "Include the directivity of the patch antennas. Otherwise the pattern is the same behind the array"),
             show_array=Switch(True, "Show the array"),

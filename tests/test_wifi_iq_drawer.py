@@ -118,7 +118,7 @@ def test_backlog_stores_only_fields_provided_by_receiver(receiver_type):
     from demos.wifi.common.application import CSIBacklogMixin, ESPARGOSWiFiApplication, SingleCSIFormatMixin
 
     class Demo(SingleCSIFormatMixin, CSIBacklogMixin, ESPARGOSWiFiApplication):
-        pass
+        storedFormatsChanged = Mock()  # Qt does not know this object
 
     receiver = receiver_type(SimpleNamespace(boards=[]))
     demo = Demo.__new__(Demo)
@@ -130,6 +130,11 @@ def test_backlog_stores_only_fields_provided_by_receiver(receiver_type):
         assert demo.backlog.fields & set(Demo.CSI_FORMATS) == {"lltf"} | measured
         assert demo.backlog.size == 12
         demo.pool.start_processing.assert_called_once()
+        # The switches of the panel
+        demo.storeFormat("lltf", False)
+        demo.storeFormat("mac", False)
+        assert demo.backlog.fields & set(Demo.CSI_FORMATS) == measured and "mac" in demo.backlog.fields
+        assert set(demo.storedFormats) == measured
     finally:
         demo.backlog.close()
         receiver._close()

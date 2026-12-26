@@ -22,7 +22,6 @@ def test_threshold_update_cannot_restore_a_stale_trigger_mode():
     current = {"mode": "interval", "interval_chunks": 1024, "burst_chunks": 1}
     app = SimpleNamespace(
         autoThreshold=True,
-        receiverconfig=Mock(),
         _noise_power=None,
         _capture_time=0,
         iqcontrol=SimpleNamespace(referenceBusy=False, _reference_io_lock=threading.Lock(), apply_capture_patch=applied.append),
@@ -40,7 +39,6 @@ def test_threshold_update_preserves_a_new_manual_threshold():
     applied = []
     app = SimpleNamespace(
         autoThreshold=True,
-        receiverconfig=Mock(),
         _noise_power=None,
         _capture_time=0,
         iqcontrol=SimpleNamespace(referenceBusy=False, _reference_io_lock=threading.Lock(), apply_capture_patch=applied.append),
@@ -84,8 +82,6 @@ def starting_camera(mode="auto"):
     camera = SimpleNamespace(
         schema=Schema.of(EspargosIQCamera),
         initial_config=settings(EspargosIQCamera, receiver={"trigger": {"mode": mode}}),
-        receiverconfig=Mock(),
-        change_setting=Mock(),
         request_mode=EspargosIQCamera.request_mode,
         restore_wifi=EspargosIQCamera.restore_wifi,
     )
@@ -109,9 +105,6 @@ def test_camera_chooses_supported_trigger_and_sends_only_its_fields(boards, mode
     assert ("interval_chunks" in trigger) == (expected != "signal")
     if expected == "interval":
         assert trigger["interval_chunks"] == 4096
-    # The panel shows the trigger in use and offers signals only where they work
-    camera.receiverconfig.set.assert_called_once_with({"trigger": {"mode": expected}})
-    assert ("signal" in camera.change_setting.call_args.kwargs["options"]) == (boards == 1)
 
 
 def test_a_combined_array_cannot_wait_for_signals():
@@ -130,7 +123,6 @@ def test_auto_threshold_respects_firmware_limits(power, age, quiet, expected):
     updates = []
     app = SimpleNamespace(
         autoThreshold=True,
-        receiverconfig=Mock(),
         _noise_power=np.array([power]) if power is not None else None,
         _capture_time=time.monotonic() - age,
         iqcontrol=SimpleNamespace(referenceBusy=False, _reference_io_lock=threading.Lock(), apply_capture_patch=updates.append),

@@ -16,7 +16,6 @@ def test_yaml_overrides_gui_updates_and_validation(tmp_path):
 import json, sys, time
 from PyQt6 import QtCore
 from main import MIMORadar
-from demo_settings import setting_row
 
 # Keep the worker running without connecting to hardware.
 MIMORadar._work = lambda self, config=None: self.stopping.wait()
@@ -36,10 +35,10 @@ try:
     assert app._settings['processing.integration_time'] == .2
     assert root.property('linearScale') is False
     app._busy = False
-    def choose(name, value):
-        QtCore.QMetaObject.invokeMethod(setting_row(root, name), 'choose', QtCore.Q_ARG('QVariant', value))
+    def enter(name, value):
+        QtCore.QMetaObject.invokeMethod(root.findChild(QtCore.QObject, name), 'commit', QtCore.Q_ARG('QVariant', value))
         drain()
-    choose('transmitter.frequency_hz', 2420000000)
+    enter('frequencyInput', 2420)
     name, value = app.commands.get_nowait()
     assert name == 'config' and value['transmitter.frequency_hz'] == 2420000000
     # GUI edits stay queued until the worker applies them.
@@ -50,7 +49,13 @@ try:
     drain()
     assert app.appconfig.get() == previous and app.commands.empty()
     app._busy = False
-    choose('processing.range_maximum', 900)
+    for name, value in [('transmitter.amplitude', 2), ('processing.integration_time', .01), ('receiver.sample_rate_hz', 13000000),
+                        ('processing.range_maximum', -1), ('processing.range_maximum', float('inf')), ('transmitter.feed', 'random'), ('calibration.method', 'invalid')]:
+        group, key = name.split('.')
+        app.appconfig.setConfigFromUI(json.dumps({group: {key: value}}))
+        drain()
+        assert app.appconfig.get() == previous and app.commands.empty(), name
+    enter('rangeMaximumInput', 900)
     name, value = app.commands.get_nowait()
     assert name == 'config' and value['processing.range_maximum'] == 900
     app._apply_radar_settings(value)
@@ -59,12 +64,10 @@ try:
     assert app.rangeMaximum == 900
     app._busy = False
     before = root.property('velocitySpan')
-    choose('display.full_velocity_range', True)
+    root.setProperty('fullVelocityRange', True)
+    drain()
     assert app.appconfig.get('display', 'full_velocity_range') is True
     assert root.property('velocitySpan') > before
-    # The colors keep their order.
-    choose('display.floor_db', 60)
-    assert app.appconfig.get('display', 'floor_db') == 23
     assert app.commands.empty()  # Display changes leave calibration alone.
 finally:
     app.onAboutToQuit()

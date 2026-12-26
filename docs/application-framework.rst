@@ -50,12 +50,15 @@ transmitters to ``iq_tx`` and its receiving sensors to ``iq_rx``.
 Packet backlog controls
 -----------------------
 
-BLE, WiFi and WiFi IQ packet demos have a **Packets** group in the App
-drawer. **Packets to combine** sets the window size. Demos with an age
-cutoff or a packet admission threshold also show **Longest age** or
-**Antennas required**. The mixins in ``wifi/common/application.py`` declare
-these settings and apply them to the CSI backlog, so that demos get them
-without code of their own.
+BLE, WiFi and WiFi IQ packet demos place **Packet backlog** at the top of
+the App drawer. Use **Packets** to set the window size. Demos with an age
+cutoff or a packet admission threshold also show **Max age** or **Min. antennas**.
+WiFi storage and format filters appear below these controls.
+
+Use ``common/BacklogWindowSettings.qml`` to bind these controls to a demo's
+existing settings. CSI demos use ``wifi/common/CSIBacklogSettings.qml``,
+which binds the packet count and storage filters to the CSI backlog. The
+mixins in ``wifi/common/application.py`` declare the settings behind them.
 Both WiFi demos subscribe to ``receiver.measurements``. When another sensor
 reports a displayed packet, its existing backlog row gains that CSI.
 Use ``backlog.version`` to detect such changes between redraws.
@@ -112,8 +115,8 @@ Drawers and workers
 
 The shared QML window accepts ``receiverDrawerComponent`` on the left and
 ``appDrawerComponent`` on the right. An omitted drawer has no button.
-A drawer without contents of its own shows the settings of the demo (see
-:ref:`demo-settings`). ``initialize_qml()`` exposes the application as
+Each demo lays out its own controls. A ``Common.ConfigManager`` connects them to
+the settings of the demo (see :ref:`demo-settings`) by their ``configKey``, such as ``"display.smoothing"``. ``initialize_qml()`` exposes the application as
 ``backend`` and the settings as ``appconfig`` and ``receiverconfig``. Pass additional objects in
 ``context_props``. For example, both CSI cameras use the same window and each
 assigns a different receiver drawer in its own ``Main.qml``.
@@ -141,7 +144,8 @@ Settings
 --------
 
 A demo describes each of its settings once, in ``SETTINGS``. The command line,
-the configuration file, the drawers and the launcher all use this description::
+the configuration file and the launcher all use this description, and the
+controls in the drawers refer to its names::
 
    from demos.common.settings import ESSENTIAL, EXPERT, Choice, Group, Number, Switch
 
@@ -166,7 +170,7 @@ would change should not be a setting at all, but a constant in the code.
 
 ``self.appconfig.get("display", "smoothing")`` returns the current value.
 Override ``_on_update_app_state()`` to react to changes from the drawers. If
-the program itself changes a setting, use ``change_setting()``, which updates the drawers, too.
+the program itself changes a setting, use ``self.appconfig.set()``, which updates the drawers, too.
 
 To see all settings of a demo with their defaults, run it with ``--help``.
 Choose a value at the start with ``-o``, or write several into a YAML file for ``-c``::
@@ -185,8 +189,8 @@ Choose a value at the start with ``-o``, or write several into a YAML file for `
      backlog_size: 64
 
 A command-line option wins over the file. Unknown names and values outside
-the valid range end the program with an explanation. **Copy settings as YAML** in
-the App drawer puts the settings that you changed on the clipboard in this format.
+the valid range end the program with an explanation. **Copy YAML** in the settings
+of a demo in the launcher puts the settings that you changed on the clipboard in this format.
 
 Settings stored on the array
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -205,8 +209,8 @@ input stays as it is on each array, and so do settings without effect, such as a
 fixed gain while the gain is automatic. Outside of the demos, the library never
 changes an array to match another one. ``pool.configuration()`` raises an error instead.
 
-Declare such a setting with ``stored=True``. Its default is only used by
-**Reset to defaults** in the drawer. The WiFi and WiFi IQ demos, the signal analyzer
+Declare such a setting with ``stored=True``. Its default is only what the
+launcher suggests first. The WiFi and WiFi IQ demos, the signal analyzer
 and the transmit beams use settings from the array. The Bluetooth demos, the
 IQ camera and the radars always start with their own settings, because they
 only work with suitable ones.
