@@ -113,7 +113,7 @@ class Launcher(QtCore.QObject):
         self._running = None
         self._stopped = False
         self._output = b""
-        self._update = ""  # a newer version than this one
+        self._update = {"state": ""}  # then "checking", and "current", "available" or "unknown"
         self._network = QtNetwork.QNetworkAccessManager(self)
         self._files = tempfile.TemporaryDirectory(prefix="espargos-launcher-")
         self._workers = ThreadPoolExecutor(max_workers=8, thread_name_prefix="launcher")
@@ -581,9 +581,15 @@ class Launcher(QtCore.QObject):
 
     # Updates, which the launcher only points out
 
+    def _set_update(self, state, version=""):
+        self._update = {"state": state, "version": version}
+        self.updateChanged.emit()
+
+    @QtCore.pyqtSlot()
     def check_for_update(self, url=NEWEST_VERSION):
-        if self._kiosk:
-            return  # visitors cannot install it
+        if self._update["state"] == "checking":
+            return
+        self._set_update("checking")
         request = QtNetwork.QNetworkRequest(QtCore.QUrl(url))
         request.setTransferTimeout(10_000)
         reply = self._network.get(request)
@@ -595,16 +601,15 @@ class Launcher(QtCore.QObject):
 
         reply.deleteLater()
         if reply.error() != QtNetwork.QNetworkReply.NetworkError.NoError:
-            return  # often, there is no internet access
+            return self._set_update("unknown")  # often, there is no internet access
         try:
             newest = json.loads(bytes(reply.readAll()))["version"]
-            if numbers(newest) > numbers(__version__):
-                self._update = newest
-                self.updateChanged.emit()
+            self._set_update("available" if numbers(newest) > numbers(__version__) else "current", newest)
         except (ValueError, KeyError, TypeError, AttributeError) as error:
+            self._set_update("unknown")
             logging.getLogger(__name__).warning("Could not read the newest version: %r", error)
 
-    @QtCore.pyqtProperty(str, notify=updateChanged)
+    @QtCore.pyqtProperty("QVariantMap", notify=updateChanged)
     def update(self):
         return self._update
 

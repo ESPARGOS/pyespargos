@@ -286,19 +286,19 @@ def make_launcher(app, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "answer, update",
+    "answer, state",
     [
-        ('{"version": "0.10.0", "more": "for later"}', "0.10.0"),
-        ('{"version": "0.9.1"}', ""),
-        ('{"version": "0.9.0"}', ""),
-        (None, ""),  # 404
-        ("<html>Log in to this WiFi network</html>", ""),
-        ('["0.10.0"]', ""),
-        ('{"version": 1}', ""),
-        ('{"version": "next"}', ""),
+        ('{"version": "0.10.0", "more": "for later"}', "available"),
+        ('{"version": "0.9.1"}', "current"),
+        ('{"version": "0.9.0"}', "current"),
+        (None, "unknown"),  # 404
+        ("<html>Log in to this WiFi network</html>", "unknown"),
+        ('["0.10.0"]', "unknown"),
+        ('{"version": 1}', "unknown"),
+        ('{"version": "next"}', "unknown"),
     ],
 )
-def test_newer_versions_are_pointed_out(make_launcher, monkeypatch, answer, update):
+def test_newer_versions_are_pointed_out(make_launcher, monkeypatch, answer, state):
     class Site(BaseHTTPRequestHandler):
         def do_GET(self):
             requests.append(self.path)
@@ -310,19 +310,20 @@ def test_newer_versions_are_pointed_out(make_launcher, monkeypatch, answer, upda
             pass
 
     monkeypatch.setattr(launcher_main, "__version__", "0.9.1")
-    requests, answers = [], []
+    requests = []
     with ThreadingHTTPServer(("127.0.0.1", 0), Site) as site:
         threading.Thread(target=site.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{site.server_port}/launcher.json"
-        kiosk, _ = make_launcher(LauncherFile([Setup.single(HOSTS[0])]), kiosk=True)
-        kiosk.check_for_update(url)
         launcher, _ = make_launcher(LauncherFile())
-        launcher._network.finished.connect(answers.append)
         launcher.check_for_update(url)
-        wait_for(lambda: answers)
-        wait_for(lambda: launcher.update == update)
+        launcher.check_for_update(url)  # one at a time
+        assert launcher.update["state"] == "checking"
+        wait_for(lambda: launcher.update["state"] == state)
+        assert launcher.update["version"] == ("0.10.0" if state == "available" else launcher.update["version"])
+        launcher.check_for_update(url)
+        wait_for(lambda: len(requests) == 2 and launcher.update["state"] == state)
         site.shutdown()
-    assert requests == ["/launcher.json"] and kiosk.update == ""
+    assert requests == ["/launcher.json"] * 2
 
 
 @pytest.mark.parametrize("legacy", [False, True])

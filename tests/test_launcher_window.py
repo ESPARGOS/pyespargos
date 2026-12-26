@@ -10,6 +10,7 @@ import os
 import sys
 import time
 import traceback
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -775,21 +776,34 @@ def test_3d_view_survives_switching(make_window, controllers, network):
 
 
 @pytest.mark.parametrize("size", [(1280, 820), (900, 600), (560, 900)])
-def test_update_notice(make_window, monkeypatch, size):
-    opened = []
+def test_update_state_is_always_shown(make_window, monkeypatch, size):
+    opened, checks = [], []
     monkeypatch.setattr(launcher_main.QtGui.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
     ui = make_window(size=size)
-    assert not ui.shown("update")
-    ui.launcher._update = "12.10.3"
-    ui.launcher.updateChanged.emit()
-    ui.pump(0.2)
+    reply = SimpleNamespace(finished=SimpleNamespace(connect=lambda _: None))
+    ui.launcher._network = SimpleNamespace(get=lambda request: checks.append(request.url().toString()) or reply)
     button = ui.item("update")
     logo = next(item for item in ui.items(button.parentItem()) if "espargos_logo" in str(item.property("source")))
-    left, right = button.mapToScene(QtCore.QPointF(0, 0)).x(), button.mapToScene(QtCore.QPointF(button.width(), 0)).x()
-    assert left >= logo.mapToScene(QtCore.QPointF(logo.property("paintedWidth"), 0)).x()
     panel = button.parentItem().parentItem()
-    assert right <= panel.mapToScene(QtCore.QPointF(panel.width(), 0)).x() + 1
-    assert button.width() >= button.property("implicitContentWidth") + 20
+    for state, text in (("", "Checking …"), ("checking", "Checking …"), ("current", "Up to date ✓"), ("unknown", "No update info"), ("available", "Update available")):
+        ui.launcher._set_update(state, "12.10.3")
+        ui.pump(0.1)
+        assert button.isVisible() and button.property("text") == text
+        assert button.isEnabled() == (state not in ("", "checking"))
+        left, right = button.mapToScene(QtCore.QPointF(0, 0)).x(), button.mapToScene(QtCore.QPointF(button.width(), 0)).x()
+        assert left >= logo.mapToScene(QtCore.QPointF(logo.property("paintedWidth"), 0)).x()
+        assert right <= panel.mapToScene(QtCore.QPointF(panel.width(), 0)).x() + 1
+        assert button.width() >= button.property("implicitContentWidth") + 20
     ui.click("update")
-    assert opened == [launcher_main.DOWNLOAD_PAGE]
-    assert not ui.errors
+    assert opened == [launcher_main.DOWNLOAD_PAGE] and not checks
+    ui.launcher._set_update("unknown")
+    ui.click("update")
+    assert len(opened) == 1 and checks == [launcher_main.NEWEST_VERSION] and ui.launcher.update["state"] == "checking"
+
+
+def test_kiosk_shows_updates_without_the_link(make_window, controllers):
+    ui = make_window(LauncherFile([Setup.single(controllers("array").host)]), kiosk=True)
+    ui.launcher._set_update("available", "12.10.3")
+    ui.pump(0.1)
+    button = ui.item("update")
+    assert button.property("text") == "Update available" and not button.isEnabled()

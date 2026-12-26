@@ -172,7 +172,7 @@ espargos-launcher
 
 To run a demo on several arrays at once, tick them in the list. Arrays and kits can be combined in any way, and each keeps its own clock. If clock cables connect all of them, switch on **Shared clock**. The launcher does so by itself if exactly one of the boards is set as clock master and all others as clock slaves. Demos that treat all antennas as one large array, such as the cameras, only run on a single array or kit.
 
-When a newer version is available, **Update available** appears next to the logo and opens the download page. The launcher looks for it on espargos.net when it starts, but not in kiosk mode, and never installs anything by itself.
+Next to the logo, the launcher shows whether it is up to date. **Update available** opens the download page, and **No update info** means that it could not ask espargos.net, for example without internet access. The launcher checks when it starts and never installs anything by itself. In kiosk mode, it does not open the page.
 
 The launcher does not save anything. To start with arrays that you already know, give it an [array layout](docs/array-layouts.rst) such as `config/aperture-kit-8x4.yml`, or a launcher file that lists several arrays, as in [example.yml](demos/launcher/example.yml). With `--kiosk`, the launcher fills the screen and offers only the arrays in the file. Its demos then open in kiosk mode, too, with an exit button that leads back to the launcher. A demo can also run in kiosk mode without the launcher, with `-o generic.kiosk_mode=true`. Its exit button then offers to shut down the computer, too, unless you add `-o generic.kiosk_mode_allow_shutdown=false`.
 

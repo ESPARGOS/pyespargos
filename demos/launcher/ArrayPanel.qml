@@ -52,16 +52,20 @@ Rectangle {
             Item { Layout.fillWidth: true }
             LauncherButton {
                 objectName: "update"
-                visible: panel.launcher.update !== ""
-                text: "Update available"
+                readonly property string state: panel.launcher.update.state
+                readonly property bool available: state === "available"
+                enabled: !panel.launcher.kiosk && (available || state === "current" || state === "unknown")
+                text: available ? "Update available" : state === "current" ? "Up to date ✓" : state === "unknown" ? "No update info" : "Checking …"
+                flat: !available
                 font.pixelSize: 14
                 leftPadding: 10; rightPadding: 10; topInset: 0; bottomInset: 0
                 Layout.preferredHeight: 32
-                Material.foreground: Theme.accent
-                onClicked: panel.launcher.openDownloadPage()
+                Material.foreground: available ? Theme.accent : Theme.muted
+                onClicked: available ? panel.launcher.openDownloadPage() : panel.launcher.check_for_update()
                 ToolTip.visible: hovered || visualFocus
                 ToolTip.delay: 400
-                ToolTip.text: "Version " + panel.launcher.update + " is available, this is " + panel.launcher.version + ". Opens the download page"
+                ToolTip.text: "This is version " + panel.launcher.version + ". " + (available ? "Version " + panel.launcher.update.version + " is available. Click to open the download page"
+                    : state === "current" ? "There is no newer one. Click to check again" : "Could not ask espargos.net for a newer one. Click to try again")
             }
         }
         Flickable {
