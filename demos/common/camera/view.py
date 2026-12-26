@@ -63,6 +63,11 @@ class CameraView(PyQt6.QtCore.QObject):
 
     def start(self):
         if self.enabled and self.video_camera is not None:
+            application = PyQt6.QtCore.QCoreApplication.instance()
+            permission = PyQt6.QtCore.QCameraPermission()
+            if application.checkPermission(permission) == PyQt6.QtCore.Qt.PermissionStatus.Undetermined:
+                application.requestPermission(permission, lambda _: self.start())  # macOS asks the user once
+                return
             self.video_camera.setFocusMode(PyQt6.QtMultimedia.QCamera.FocusMode.FocusModeManual)
             self.video_camera.start()
 

@@ -45,3 +45,24 @@ def test_device_and_format_changes_report_the_applied_video_mode(requested, supp
     CameraView._on_update_app_state(view, {"camera": {"device": "camera B", "format": requested}})
     view.appconfig.set.assert_called_once_with({"camera": {"device": "camera B", "format": requested if supported else "480p YUYV"}})
     assert view.appconfig.emitShowError.called != supported
+
+
+@pytest.mark.parametrize("answer", ["Granted", "Denied"])
+def test_macos_asks_for_the_camera_before_it_starts(monkeypatch, answer):
+    from unittest.mock import Mock
+    from PyQt6.QtCore import QCoreApplication, Qt
+    from demos.common.camera.view import CameraView
+
+    status = Qt.PermissionStatus
+    application = Mock()
+    application.checkPermission.return_value = status.Undetermined
+    monkeypatch.setattr(QCoreApplication, "instance", lambda: application)
+    camera = Mock()
+    view = SimpleNamespace(enabled=True, video_camera=camera)
+    view.start = lambda: CameraView.start(view)
+    view.start()
+    camera.start.assert_not_called()
+    application.checkPermission.return_value = status[answer]
+    application.requestPermission.call_args.args[1](None)
+    application.requestPermission.assert_called_once()
+    camera.start.assert_called_once()  # without permission, Qt explains it
