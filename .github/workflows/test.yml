@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
       QT_QPA_PLATFORM: offscreen
@@ -82,9 +82,10 @@ jobs:
         include:
           # An AppImage does not run on older distributions than the one that it was built on
           - {name: Linux, os: ubuntu-22.04, wheel: packages-ubuntu-latest}
+          - {name: Linux-ARM, os: ubuntu-24.04-arm, wheel: packages-ubuntu-24.04-arm}  # Qt for ARM needs the glibc of 24.04
           - {name: Windows, os: windows-latest, wheel: packages-windows-latest}
-          - {name: macOS-Apple-Silicon, os: macos-15, wheel: packages-macos-latest}
-          - {name: macOS-Intel, os: macos-15-intel, wheel: packages-macos-latest}
+          # GitHub has too few Macs with Apple Silicon. This one builds the app for them, too, but only tests the one for Intel.
+          - {name: macOS, os: macos-15-intel, wheel: packages-macos-15-intel}
     runs-on: ${{ matrix.os }}
     env:
       QT_QPA_PLATFORM: offscreen
@@ -136,7 +137,7 @@ jobs:
         timeout-minutes: 5
         run: |
           exec > >(tee "$RUNNER_TEMP/install.log") 2>&1
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" bundles/*.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" bundles/*-Intel.dmg
           cp -R "$RUNNER_TEMP/image/ESPARGOS Launcher.app" "$RUNNER_TEMP/image/Applications/"
           hdiutil detach "$RUNNER_TEMP/image"
           app="/Applications/ESPARGOS Launcher.app"

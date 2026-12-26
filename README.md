@@ -36,9 +36,8 @@ The [launcher](#launcher) finds your arrays and starts the demos. It contains ev
 
 * <img src="img/windows-logo.svg" width="16" height="16"> **Windows 10 or 11:** Run the [installer](https://espargos.net/pyespargos/ESPARGOS-Launcher-Setup.exe). If Windows warns about an unknown publisher, choose *More info → Run anyway*. There is also a [ZIP file](https://espargos.net/pyespargos/ESPARGOS-Launcher-Windows.zip) that runs without installation.
 * <img src="img/linux-logo.svg" width="16" height="16"> **Linux (x86-64):** Download the [AppImage](https://espargos.net/pyespargos/ESPARGOS-Launcher-x86_64.AppImage), make it executable with `chmod +x ESPARGOS-Launcher-x86_64.AppImage` and start it. It needs Ubuntu 22.04 or a distribution of similar age or newer.
+* <img src="img/rpi-logo.svg" height="16"> **Raspberry Pi and other 64-bit ARM computers with Linux:** Use [this AppImage](https://espargos.net/pyespargos/ESPARGOS-Launcher-aarch64.AppImage) in the same way. It needs the 64-bit Raspberry Pi OS based on Debian 13 (Trixie), Ubuntu 24.04 or newer.
 * <img src="img/macos-logo.svg" width="16" height="16"> **macOS 14.4 or newer:** Open the disk image for [Apple Silicon](https://espargos.net/pyespargos/ESPARGOS-Launcher-macOS-Apple-Silicon.dmg) or [Intel](https://espargos.net/pyespargos/ESPARGOS-Launcher-macOS-Intel.dmg) and drag the launcher into *Applications*. macOS blocks the first start, because the app is not registered with Apple. Allow it under *System Settings → Privacy & Security → Open Anyway*, and then allow access to the local network.
-
-On a <img src="img/rpi-logo.svg" height="16"> Raspberry Pi, install the Python package with the demos instead.
 
 ### Use the library
 

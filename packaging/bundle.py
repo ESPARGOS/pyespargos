@@ -7,7 +7,8 @@ old distribution, because it does not run on older ones than that.
 Windows: a ZIP file to run in place and an installer, which need a C compiler and
 Inno Setup.
 macOS: a disk image with an app for the processor of this computer, which needs the
-command line tools of Xcode. The app is not signed by a developer known to Apple.
+command line tools of Xcode. An Intel Mac also makes the one for Apple Silicon, but
+cannot run it. The apps are not signed by a developer known to Apple.
 """
 
 import argparse
@@ -35,6 +36,11 @@ DOWNLOADS = {
         "appimagetool": ("https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage", "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"),
         "runtime": ("https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64", "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"),
     },
+    "Linux-aarch64": {
+        "python": (PYTHON.format("aarch64-unknown-linux-gnu"), "6ba18019c976442543df14609e3c8d32943a85dff417900cea3fc9290a61748d"),
+        "appimagetool": ("https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-aarch64.AppImage", "f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158"),
+        "runtime": ("https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-aarch64", "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444"),
+    },
 }
 
 PLATFORM = f"{platform.system()}-{platform.machine()}"
@@ -42,7 +48,7 @@ MACOS = (14, 4)  # the oldest version that Qt supports
 
 # What the demos do not use, relative to the folder of Python
 UNUSED_PYTHON = ["include", "share", "tcl", "Scripts", "libs", "lib/*tcl[0-9]*", "lib/tk[0-9]*", "lib/thread[0-9]*", "lib/pkgconfig"]
-UNUSED_LIBRARY = ["ensurepip", "idlelib", "lib2to3", "test", "tkinter", "turtledemo", "site-packages/pip"]
+UNUSED_LIBRARY = ["ensurepip", "idlelib", "lib2to3", "test", "tkinter", "turtledemo", "site-packages/pip", "site-packages/bin", "site-packages/share"]
 UNUSED_LIBRARY_PATTERNS = ["config-3.13-*", "lib-dynload/_tkinter.*", "site-packages/pip-*", "site-packages/matplotlib/mpl-data/sample_data", "site-packages/**/tests"]
 UNUSED_QT = """
     Bluetooth Designer Help Nfc Pdf PdfQuick PdfWidgets Positioning PositioningQuick Quick3DPhysics Quick3DPhysicsHelpers Quick3DSpatialAudio
@@ -55,9 +61,9 @@ UNUSED_QML = "QtBluetooth QtNfc QtPositioning QtQuick/Pdf QtQuick/Scene2D QtQuic
 X11_LIBRARIES = "libxcb-cursor.so.0 libxcb-icccm.so.4 libxcb-image.so.0 libxcb-keysyms.so.1 libxcb-render-util.so.0 libxcb-util.so.1 libxcb-xkb.so.1 libxkbcommon.so.0 libxkbcommon-x11.so.0".split()
 
 
-def download(name, folder):
-    url, checksum = DOWNLOADS[PLATFORM][name]
-    file = folder / checksum[:16]
+def download(name, output, target=PLATFORM):
+    url, checksum = DOWNLOADS[target][name]
+    file = output / "downloads" / checksum[:16]
     if not file.exists():
         # Unlike Python, curl knows the certificates of a new Windows installation
         data = subprocess.run(["curl", "-sSfL", "--retry", "3", url], check=True, stdout=subprocess.PIPE).stdout
@@ -76,15 +82,27 @@ def remove(folder, *patterns):
                 path.unlink(missing_ok=True)
 
 
-def install_python(folder, wheel, downloads):
-    """A Python in ``folder`` with the launcher, the demos and all that they need. Returns its executable."""
-    with tarfile.open(download("python", downloads)) as archive:
+def unpack_python(folder, output, target=PLATFORM):
+    """Returns the executable and the library."""
+    with tarfile.open(download("python", output, target)) as archive:
         archive.extractall(folder.parent, filter="data")  # contains the directory "python"
     windows = platform.system() == "Windows"
-    executable = folder / ("python.exe" if windows else "bin/python3.13")
-    library = folder / ("Lib" if windows else "lib/python3.13")
+    return folder / ("python.exe" if windows else "bin/python3.13"), folder / ("Lib" if windows else "lib/python3.13")
+
+
+def install_python(folder, wheel, output, target=PLATFORM):
+    """A Python in ``folder`` with the launcher, the demos and all that they need. Returns an executable of the same version for this computer, and the packages."""
+    executable, library = unpack_python(folder, output, target)
+    options = []
+    if target != PLATFORM:
+        # Pip can also select packages for another processor
+        host = output / "work/host"
+        host.mkdir()
+        executable, _ = unpack_python(host / "python", output)
+        system = f"macosx_{MACOS[0]}_0_{target.split('-')[1]}"
+        options = ["--target", library / "site-packages", "--platform", system, "--python-version", "3.13", "--implementation", "cp", "--abi", "cp313", "--abi", "abi3", "--abi", "none"]
     environment = {name: value for name, value in os.environ.items() if not name.startswith(("PYTHON", "PIP_"))}
-    subprocess.run([executable, "-I", "-m", "pip", "install", "--no-compile", "--no-warn-script-location", "--disable-pip-version-check", "--only-binary=:all:", f"{wheel}[demos]"], env=environment, check=True)
+    subprocess.run([executable, "-I", "-m", "pip", "install", "--no-compile", "--no-warn-script-location", "--disable-pip-version-check", "--only-binary=:all:", *options, f"{wheel}[demos]"], env=environment, check=True)
 
     remove(folder, *UNUSED_PYTHON)
     remove(library, *UNUSED_LIBRARY, *UNUSED_LIBRARY_PATTERNS)
@@ -98,27 +116,28 @@ def install_python(folder, wheel, downloads):
     (folder / "espargos-launcher-package").write_text("Tells the launcher where its updates are\n")
     # The folder can be read-only, and files that are copied or unpacked get new dates
     subprocess.run([executable, "-I", "-m", "compileall", "-q", "-j0", "--invalidation-mode", "unchecked-hash", library], check=True)
-    return executable
+    return executable, library / "site-packages"
 
 
-def write_licenses(executable, file):
+def write_licenses(executable, packages, file):
     """What the package contains, with the licenses. Their texts are next to each package."""
     script = (
+        "import sys\n"
         "from importlib.metadata import distributions\n"
-        "for d in sorted(distributions(), key=lambda d: d.name.lower()):\n"
+        "for d in sorted(distributions(path=sys.argv[1:]), key=lambda d: d.name.lower()):\n"
         "    m = d.metadata\n"
         "    names = [c.split(' :: ')[-1] for c in m.get_all('Classifier', []) if c.startswith('License')]\n"
         "    text = m['License-Expression'] or ', '.join(names) or (m['License'] or 'see the package').splitlines()[0]\n"
         "    page = m['Home-page'] or next(iter(m.get_all('Project-URL', [])), '').split(', ')[-1]\n"
         "    print(f'{d.name} {d.version}: {text}, {page}')\n"
     )
-    packages = subprocess.run([executable, "-I", "-c", script], check=True, capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
+    names = subprocess.run([executable, "-I", "-c", script, packages], check=True, capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
     file.write_text(
         "pyespargos, the launcher and the demos are free software under the GNU Lesser General Public License, version 3 or later:\n"
         "https://github.com/ESPARGOS/pyespargos\n\n"
         "This package also contains Python (https://www.python.org, PSF license) and the packages below. PyQt6 is licensed under\n"
         "the GNU General Public License, version 3, which therefore applies to this package as a whole. The texts of the licenses\n"
-        "are in the *.dist-info directories.\n\n" + packages,
+        "are in the *.dist-info directories.\n\n" + names,
         encoding="utf-8",
     )
 
@@ -149,32 +168,34 @@ def render_icon(executable, file):
 def bundle_linux(wheel, version, output, work):
     folder = work / "AppDir"
     folder.mkdir()
-    executable = install_python(folder / "python", wheel, work.parent / "downloads")
+    executable, packages = install_python(folder / "python", wheel, output)
     libraries = subprocess.run(["/sbin/ldconfig", "-p"], check=True, capture_output=True, text=True).stdout
-    qt = next(folder.glob("python/lib/python*/site-packages/PyQt6/Qt6/lib"))
+    machine = platform.machine()
+    processor = {"x86_64": "x86-64", "aarch64": "AArch64"}[machine]
+    qt = packages / "PyQt6/Qt6/lib"
     for name in X11_LIBRARIES:
-        found = next((line.split(" => ")[1] for line in libraries.splitlines() if line.split() and line.split()[0] == name and "x86-64" in line), None)
+        found = next((line.split(" => ")[1] for line in libraries.splitlines() if line.split() and line.split()[0] == name and processor in line), None)
         if found is None:
             raise SystemExit(f"Install the package that contains {name}")
         shutil.copy(found, qt / name)
         subprocess.run(["patchelf", "--set-rpath", "$ORIGIN", qt / name], check=True)  # they need each other
-    write_licenses(executable, folder / "LICENSES.txt")
+    write_licenses(executable, packages, folder / "LICENSES.txt")
     render_icon(executable, folder / "espargos-launcher.png")
     for name in ("AppRun", "espargos-launcher.desktop"):
         shutil.copy(HERE / "linux" / name, folder / name)
     (folder / "AppRun").chmod(0o755)
 
     tool = work / "appimagetool"
-    shutil.copy(download("appimagetool", work.parent / "downloads"), tool)
+    shutil.copy(download("appimagetool", output), tool)
     tool.chmod(0o755)
-    file = output / "ESPARGOS-Launcher-x86_64.AppImage"
+    file = output / f"ESPARGOS-Launcher-{machine}.AppImage"
     subprocess.run(
         [
             tool,
             "--appimage-extract-and-run",
             "--no-appstream",
             "--runtime-file",
-            download("runtime", work.parent / "downloads"),
+            download("runtime", output),
             "--comp",
             "zstd",
             *(f"--mksquashfs-opt={option}" for option in ("-Xcompression-level", "19", "-b", "1M", "-quiet")),
@@ -182,15 +203,15 @@ def bundle_linux(wheel, version, output, work):
             file,
         ],
         check=True,
-        env={**os.environ, "ARCH": "x86_64", "VERSION": version},
+        env={**os.environ, "ARCH": machine, "VERSION": version},
     )
 
 
 def bundle_windows(wheel, version, output, work):
     folder = work / NAME
     folder.mkdir()
-    executable = install_python(folder / "python", wheel, work.parent / "downloads")
-    write_licenses(executable, folder / "Licenses.txt")
+    executable, packages = install_python(folder / "python", wheel, output)
+    write_licenses(executable, packages, folder / "Licenses.txt")
     render_icon(executable, work / "launcher.ico")
 
     for name in ("launcher.c", "launcher.rc", "launcher.manifest"):
@@ -210,32 +231,47 @@ def bundle_windows(wheel, version, output, work):
     subprocess.run([compiler, "/Qp", f"/DVersion={version}", f"/DSource={folder}", f"/DIcon={work / 'launcher.ico'}", f"/O{output}", HERE / "windows/installer.iss"], check=True)
 
 
-def check_macos_version(folder):
-    """Pip selects packages for the macOS of this computer, which can be newer than what the app promises."""
+def check_libraries(folder, machine):
+    """Pip selects packages for the macOS of this computer, which can be newer than what the app promises. The app for the other processor is not even tested here."""
     libraries = [file for pattern in ("*.so", "*.dylib", "*.framework/Versions/A/Qt*") for file in folder.rglob(pattern)]
-    commands = subprocess.run(["otool", "-l", *libraries], check=True, capture_output=True, text=True).stdout
+    commands = subprocess.run(["otool", "-arch", machine, "-l", *libraries], check=True, capture_output=True, text=True).stdout
     versions = {tuple(map(int, version.split("."))) for version in re.findall(r"^ +minos ([\d.]+)$", commands, re.MULTILINE)}
     if not versions or max(versions) > MACOS:
         raise SystemExit(f"The libraries need macOS {max(versions, default='?')}")
+    for library in libraries:
+        subprocess.run(["lipo", library, "-verify_arch", machine], check=True)
+    if machine == "arm64":  # these Macs do not load anything without a signature
+        subprocess.run(["codesign", "--verify", "--ignore-resources", "--architecture", machine, *libraries], check=True)
 
 
 def bundle_macos(wheel, version, output, work):
+    icon = work / "launcher.icns"
+    machines = {"arm64": ["arm64"], "x86_64": ["x86_64", "arm64"]}[platform.machine()]
+    for machine in machines:
+        (work / machine).mkdir()
+        bundle_app(wheel, version, output, work / machine, machine, icon)
+
+
+def bundle_app(wheel, version, output, work, machine, icon):
+    target = f"Darwin-{machine}"
     image = work / "image"
     app = image / f"{NAME}.app"
     resources = app / "Contents/Resources"
     programs = app / "Contents/MacOS"
     resources.mkdir(parents=True)
     programs.mkdir()
-    executable = install_python(resources / "python", wheel, work.parent / "downloads")
-    check_macos_version(resources / "python")
-    write_licenses(executable, resources / "Licenses.txt")
-    render_icon(executable, resources / "launcher.icns")
+    executable, packages = install_python(resources / "python", wheel, output, target)
+    check_libraries(resources / "python", machine)
+    write_licenses(executable, packages, resources / "Licenses.txt")
+    if not icon.exists():
+        render_icon(executable, icon)
+    shutil.copy(icon, resources / "launcher.icns")
 
-    with tarfile.open(download("python", work.parent / "downloads")) as archive:
+    with tarfile.open(download("python", output, target)) as archive:
         archive.extractall(work, [member for member in archive if member.name.startswith("python/include/")], filter="data")
     subprocess.run(
         [
-            *("clang", "-Os", "-Wall", "-Wextra", "-Werror", f"-mmacosx-version-min={MACOS[0]}.{MACOS[1]}"),
+            *("clang", "-arch", machine, "-Os", "-Wall", "-Wextra", "-Werror", f"-mmacosx-version-min={MACOS[0]}.{MACOS[1]}"),
             *("-I", work / "python/include/python3.13", HERE / "macos/launcher.c", "-o", programs / NAME),
             *("-L", resources / "python/lib", "-lpython3.13", "-Wl,-rpath,@executable_path/../Resources/python/lib", "-framework", "CoreFoundation"),
         ],
@@ -267,7 +303,7 @@ def bundle_macos(wheel, version, output, work):
     subprocess.run(["codesign", "--verify", "--strict", "--verbose", app], check=True)
 
     (image / "Applications").symlink_to("/Applications")
-    file = output / f"ESPARGOS-Launcher-macOS-{'Apple-Silicon' if platform.machine() == 'arm64' else 'Intel'}.dmg"
+    file = output / f"ESPARGOS-Launcher-macOS-{'Apple-Silicon' if machine == 'arm64' else 'Intel'}.dmg"
     for attempt in range(5):
         created = subprocess.run(["hdiutil", "create", "-ov", "-volname", NAME, "-srcfolder", image, "-fs", "HFS+", "-format", "ULMO", file])
         if created.returncode == 0:
