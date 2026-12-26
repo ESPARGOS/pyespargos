@@ -155,6 +155,7 @@ ApplicationWindow {
     // While a demo has the array
     Rectangle {
         id: runningView
+        objectName: "runningView"
         property var shown: ({})
         readonly property var current: window.launcher.running
         onCurrentChanged: if (current.name !== undefined) shown = current

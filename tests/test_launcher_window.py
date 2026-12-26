@@ -63,6 +63,13 @@ class Window:
             self.pump(0.02)
         self.pump(0.05)
 
+    def settle(self):
+        """Wait for everything that is opening or closing. Meanwhile, clicks would get lost or hit something else."""
+        popups = [popup for popup in self.window.findChildren(QtCore.QObject) if popup.property("opened") is not None]
+        self.wait_for(lambda: all(popup.property("visible") == popup.property("opened") for popup in popups))
+        running = self.window.findChild(QtCore.QObject, "runningView")
+        self.wait_for(lambda: running.property("opacity") == self.window.property("demoRunning"))
+
     def items(self, root=None):
         for item in (root or self.window.contentItem()).childItems():
             if item.isVisible():
@@ -80,6 +87,7 @@ class Window:
         return next((item for item in found if isinstance(item, QtQuick.QQuickItem) and item.property("pressed") is not None), found[0])
 
     def click(self, target, x=0.5, y=0.5):
+        self.settle()
         item = self.item(target) if isinstance(target, str) else target
         point = item.mapToScene(QtCore.QPointF(item.width() * x, item.height() * y)).toPoint()
         assert self.window.contentItem().contains(QtCore.QPointF(point)), f"{target} is outside the window"
@@ -87,6 +95,7 @@ class Window:
         self.pump(0.05)
         QTest.mouseClick(self.window, QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, point)
         self.pump(0.35)
+        self.settle()
 
     def scroll_to(self, name):
         flickable, card = self.item("demoList"), next(item for item in self.items() if item.objectName() == name)
