@@ -470,8 +470,10 @@ def test_a_real_demo_starts_and_its_error_is_shown(make_window, controllers, mon
     ui = make_window(LauncherFile([Setup.single(controller.host)]))
     ui.wait_for(lambda: ui.launcher.online)
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")  # for the demo
+    started = []
+    ui.launcher.changed.connect(lambda: started.append(ui.launcher.running.get("name")))
     ui.click("demo:wifi/phases-by-antenna")
-    assert ui.launcher.running["name"] == "Antenna Phases"
+    assert "Antenna Phases" in started  # it can already be over
     # The simulated controller has no sensors, so the demo has to give up.
     ui.wait_for(lambda: not ui.launcher.running, 50)
     dialog = ui.window.findChild(QtCore.QObject, "errorDialog")
