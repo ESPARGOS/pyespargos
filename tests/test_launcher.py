@@ -162,7 +162,7 @@ def test_every_demo_takes_the_command_line_of_the_launcher(tmp_path):
         finally:
             timeout.cancel()
             if not stayed_open.is_set():
-                with contextlib.suppress(ProcessLookupError):
+                with contextlib.suppress(ProcessLookupError, PermissionError):  # the latter from macOS
                     end()
             process.wait()
             process.stdout.close()
