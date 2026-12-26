@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 import http.client
 import json
+import select
 import socket
 import time
 
@@ -87,12 +88,21 @@ def _upload(host, image, data, progress):
         connection.endheaders()
         try:
             for start in range(0, len(data), 4096):
+                # An early answer means that the array gave up. Windows forgets it when sending goes on.
+                answered, ready, _ = select.select([connection.sock], [connection.sock], [], UPLOAD_TIMEOUT)
+                if answered:
+                    break
+                if not ready:
+                    raise TimeoutError(f"The array does not take the {image.text}.")
                 connection.send(data[start : start + 4096])
                 progress(start / len(data))
         except ConnectionError:
-            pass  # the array gave up, and its answer tells why
-        response = connection.getresponse()
-        answer = response.read().decode(errors="replace").strip()
+            pass
+        try:
+            response = connection.getresponse()
+            answer = response.read().decode(errors="replace").strip()
+        except ConnectionError as error:
+            raise ConnectionError(f"The array closed the connection while it received the {image.text}. Please try again.") from error
     finally:
         connection.close()
     if response.status != 200:

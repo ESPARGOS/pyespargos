@@ -41,6 +41,9 @@ class FakeController:
                     self.send_header("Connection", "close")
                     self.end_headers()
                     self.wfile.write(error.encode())
+                    self.wfile.flush()
+                    time.sleep(0.2)  # otherwise, Windows may forget the answer
+                    self.close_connection = True
                     return
                 received = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 fake.requests.append((self.command, self.path))

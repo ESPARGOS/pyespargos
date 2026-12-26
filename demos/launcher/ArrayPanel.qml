@@ -99,6 +99,9 @@ Rectangle {
         }
     }
 
+    // Without the usual margins, because there can be several rows in a small window
+    component PanelButton: LauncherButton { topInset: 0; bottomInset: 0; height: 42 }
+
     ColumnLayout {
         id: details
         anchors { left: parent.left; bottom: parent.bottom; margins: 24 }
@@ -162,29 +165,29 @@ Rectangle {
             Layout.fillWidth: true
             Layout.topMargin: 12
             spacing: 8
-            LauncherButton {
+            PanelButton {
                 enabled: !panel.launcher.kiosk
                 text: !panel.hasSetup && panel.launcher.found.length > 0 ? "Choose array" : "Find arrays"
                 highlighted: true
                 onClicked: panel.findRequested()
             }
-            LauncherButton {
+            PanelButton {
                 id: web
                 enabled: panel.launcher.webInterfaces.length > 0
                 text: "Web interface"
                 onClicked: panel.webRequested(web)
             }
-            LauncherButton {
+            PanelButton {
                 objectName: "firmware"
                 readonly property string state: panel.launcher.firmware.state
                 readonly property bool available: state === "available"
                 enabled: panel.hasSetup && !panel.launcher.kiosk
-                text: available ? "Firmware update" : state === "current" ? "Firmware up to date ✓" : state === "checking" ? "Checking firmware …" : "No firmware info"
+                text: available ? "Firmware update" : state === "current" ? "Firmware up to date" : state === "checking" ? "Checking firmware …" : "No firmware info"
                 flat: !available
                 Material.foreground: available ? Theme.accent : Theme.muted
                 onClicked: panel.firmwareRequested()
             }
-            LauncherButton {
+            PanelButton {
                 enabled: panel.hasSetup && !panel.launcher.kiosk
                 text: copied.running ? "Copied ✓" : "Copy YAML"
                 flat: true
