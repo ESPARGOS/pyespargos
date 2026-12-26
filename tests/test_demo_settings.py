@@ -151,8 +151,8 @@ def test_every_setting_has_a_control(panel, demo):
         for setting in group["settings"]:
             row = setting_row(window, setting["key"])
             assert row is not None, setting["key"]
-            if not setting["when"] and row.property("chosen"):
-                assert row.isVisible(), setting["key"]
+            # What has no effect is greyed out and says why, but it does not disappear
+            assert row.isVisible() and row.isEnabled() == (row.property("reason") == ""), setting["key"]
     # Drawing the panel is no choice of the user
     assert not config.edits
     assert not messages, messages
@@ -178,12 +178,14 @@ def test_choices_reach_the_program_and_limit_each_other(panel):
     assert {name for edit in config.edits for name in flatten(edit)} == {"receiver.sample_rate_hz", "transmitter.pulse_period_chunks"}
     choose(panel, window, "display.floor_db", 50)
     assert config.get("display", "floor_db") == 18  # stays below the brightest color
-    assert not setting_row(window, "scan.limit").isVisible()
+    limit = setting_row(window, "scan.limit")
+    assert limit.isVisible() and not limit.isEnabled() and limit.property("reason").startswith("Only if “")
     choose(panel, window, "scan.step", 10)
-    assert setting_row(window, "scan.limit").isVisible()
+    assert limit.isVisible() and limit.isEnabled() and not limit.property("reason")
     window.close()
 
     window, config, _ = panel(descriptions()["iq/transmit-beamforming"])
+    assert setting_row(window, "beams.beam_2.waveform").property("reason") == "Only if “Number of beams” is 2, 3 or 4"
     choose(panel, window, "beams.beam_1.amplitude", 0.8)
     assert config.get("beams", "beam_1", "amplitude") == 0.4
     choose(panel, window, "transmitter.high_power", True)

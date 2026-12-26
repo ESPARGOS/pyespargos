@@ -285,7 +285,7 @@ def test_several_arrays_side_by_side(make_window, controllers, network, monkeypa
     ui.click("tick:array-0")
     assert len(ui.launcher.setup.hosts) == 2
     ui.click("array-0")
-    assert ui.launcher.setup.hosts == [boards[0].host] and not ui.shown("sharedClock")
+    assert ui.launcher.setup.hosts == [boards[0].host] and not ui.item("sharedClock").isEnabled()
 
 
 @pytest.mark.parametrize("size", [(560, 900), (1280, 820)])
@@ -563,7 +563,9 @@ def test_settings_in_kiosk_mode_are_for_one_start(make_window, controllers, monk
     ui = make_window(LauncherFile([Setup.single(controller.host)], options={"wifi/camera": {"receiver.channel": 11}}), kiosk=True)
     settings = SettingsWindow(ui, monkeypatch, tmp_path)
     settings.open()
-    assert not ui.shown("Copy YAML") and not ui.shown("generic.kiosk_mode")
+    assert not ui.item("copyDemo").isEnabled()
+    kiosk = settings.row("generic.kiosk_mode")
+    assert kiosk.property("reason") == "Set by the launcher" and kiosk.property("value") is True
     assert settings.control("receiver.channel").property("displayText").startswith("11 (")
     settings.pick("receiver.channel", "6")
     ui.click("startWithSettings")
@@ -615,11 +617,35 @@ def test_tapping_the_board_lets_it_blink(make_window, controllers):
     ui.wait_for(lambda: controller.blinked)
 
 
+def test_what_does_not_apply_is_greyed_out_but_stays(make_window, controllers, monkeypatch, tmp_path):
+    ui = make_window(LauncherFile([Setup.single(controllers("array", authorized=False).host)]))
+    settings = SettingsWindow(ui, monkeypatch, tmp_path)
+    assert ui.shown("arrayList") and not ui.item("sharedClock").isEnabled()
+
+    # A demo that needs the permission to transmit
+    ui.scroll_to("demo:iq/pulse-radar")
+    assert not ui.item("settings:iq/pulse-radar").isEnabled()
+    ui.click("settings:iq/pulse-radar")
+    assert ui.window.findChild(QtCore.QObject, "hintDialog").property("visible")
+    assert not ui.item("Switch to network").isEnabled() and not ui.item("Start").isEnabled()
+    ui.click("Close")
+
+    settings.open()
+    ui.click("showAllSettings", x=0.1)
+    gain = settings.row("receiver.rx_gain")
+    assert not gain.isEnabled() and gain.property("reason") == "Only if “Gain” is Manual"
+    # Options that the channel rules out stay in the list
+    settings.pick("receiver.channel", "1")
+    secondary = settings.control("receiver.secondary_channel")
+    blocked = [option["text"] for option in secondary.property("options").toVariant() if option.get("blocked")]
+    assert blocked and len(blocked) < secondary.property("count")
+
+
 def test_kiosk_offers_only_the_array(make_window, controllers):
     controller = controllers("array")
     ui = make_window(LauncherFile([Setup.single(controller.host)]), kiosk=True)
     ui.wait_for(lambda: ui.launcher.online)
-    assert ui.shown("Web interface") and not ui.shown("Find arrays") and not ui.shown("Copy YAML")
+    assert ui.item("Web interface").isEnabled() and not ui.item("Find arrays").isEnabled() and not ui.item("Copy YAML").isEnabled()
     ui.click("✕")
     assert ui.shown("Close launcher")
 

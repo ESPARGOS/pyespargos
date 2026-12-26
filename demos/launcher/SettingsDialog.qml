@@ -65,17 +65,22 @@ LauncherDialog {
             SettingsPanel {
                 id: settingsPanel
                 width: view.availableWidth - 20
-                groups: dialog.launcher.kiosk ? (dialog.settings?.groups ?? []).filter(group => group.key !== "generic") : dialog.settings?.groups ?? []
+                groups: dialog.settings?.groups ?? []
                 configManager: manager
                 choices: ({
                     "camera.device": dialog.launcher.cameras,
                     "camera.format": dialog.launcher.cameraFormats(manager.value("camera.device") ?? "")
                 })
-                unavailable: dialog.launcher.cameras.length ? ({}) : ({
-                    "camera.enable": "No camera is connected to this computer",
-                    "camera.device": "No camera is connected to this computer",
-                    "camera.format": "No camera is connected to this computer"
-                })
+                unavailable: Object.assign({},
+                    dialog.launcher.cameras.length ? {} : {
+                        "camera.enable": "No camera is connected to this computer",
+                        "camera.device": "No camera is connected to this computer",
+                        "camera.format": "No camera is connected to this computer"
+                    },
+                    dialog.launcher.kiosk ? {
+                        "generic.kiosk_mode": "Set by the launcher",
+                        "generic.kiosk_mode_allow_shutdown": "Set by the launcher"
+                    } : {})
             }
         }
         Common.ConfigManager {
@@ -106,9 +111,8 @@ LauncherDialog {
             LauncherButton { objectName: "resetSettings"; flat: true; text: "Reset"; enabled: (dialog.settings?.changes ?? 0) > 0; onClicked: dialog.settings.reset() }
             LauncherButton {
                 objectName: "copyDemo"
-                visible: !dialog.launcher.kiosk
                 flat: true
-                enabled: (dialog.settings?.groups.length ?? 0) > 0
+                enabled: !dialog.launcher.kiosk && (dialog.settings?.groups.length ?? 0) > 0
                 text: copied.running ? "Copied" : "Copy YAML"
                 onClicked: { dialog.launcher.copyDemo(dialog.demo.id); copied.restart() }
                 ToolTip.visible: hovered && !copied.running

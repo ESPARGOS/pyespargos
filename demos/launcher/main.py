@@ -79,7 +79,9 @@ class Launcher(QtCore.QObject):
         self._demos = load_demos()
         if unknown := content.options.keys() - {demo.id for demo in self._demos}:
             raise ValueError(f"Options for unknown demos: {', '.join(sorted(unknown))}")
-        self._settings = {demo.id: DemoSettings(demo, content.options.get(demo.id, {}), self) for demo in self._demos}
+        # A demo inherits the kiosk mode, and its exit button leads straight back here
+        inherited = {"generic.kiosk_mode": True, "generic.kiosk_mode_allow_shutdown": False} if self._kiosk else {}
+        self._settings = {demo.id: DemoSettings(demo, {**inherited, **content.options.get(demo.id, {})}, self) for demo in self._demos}
         for settings in self._settings.values():
             settings.changed.connect(self.settingsChanged)
         self._media = QtMultimedia.QMediaDevices(self)
@@ -577,11 +579,9 @@ class Launcher(QtCore.QObject):
         self.stopSearch()  # leave the array to the demo
         layout = Path(self._files.name) / "setup.yml"
         layout.write_text(yaml.safe_dump(self.setup.layout, sort_keys=False), encoding="utf-8")
-        # A demo inherits the kiosk mode, and its exit button leads straight back here
-        inherited = {"generic.kiosk_mode": True, "generic.kiosk_mode_allow_shutdown": False} if self._kiosk else {}
         program, arguments = demo.command(
             layout,
-            {**inherited, **self._settings[demo.id].options},
+            self._settings[demo.id].options,
             camera_available=not demo.camera or bool(QtMultimedia.QMediaDevices.videoInputs()),
         )
         self._output, self._stopped = b"", False

@@ -19,7 +19,8 @@ ColumnLayout {
     readonly property var essentials: groups.reduce((found, group) => found.concat(group.settings.filter(setting => setting.level === "essential")), [])
     readonly property var shownGroups: (essentials.length ? [{key: "", title: "Most important", help: "", settings: essentials}] : []).concat(
         groups.map(group => Object.assign({}, group, {settings: group.settings.filter(setting => setting.level !== "essential")})).filter(group => group.settings.length))
-    readonly property bool hasExpertSettings: groups.some(group => group.settings.some(setting => setting.level === "expert"))
+    readonly property var allSettings: groups.reduce((all, group) => all.concat(group.settings), [])
+    readonly property bool hasExpertSettings: allSettings.some(setting => setting.level === "expert")
 
     function value(key) {
         return configManager.value(key)
@@ -30,7 +31,7 @@ ColumnLayout {
     }
     // Move the settings that this one limits to options which are still available
     function adaptTo(key, value) {
-        for (const setting of groups.reduce((all, group) => all.concat(group.settings), [])) {
+        for (const setting of allSettings) {
             if (setting.limited_by !== key) continue
             const limits = allowed(setting, value), current = root.value(setting.key)
             if (!limits || current === null || current === undefined) continue
@@ -40,8 +41,15 @@ ColumnLayout {
             if (closest !== current) configManager.controls.find(control => control.setting?.key === setting.key)?.choose(closest)
         }
     }
-    function relevant(setting) {
-        return setting.when.every(condition => condition.values.includes(value(condition.key)))
+    // Why a setting has no effect at the moment, or nothing if it has one
+    function obstacle(setting) {
+        if (unavailable[setting.key]) return unavailable[setting.key]
+        const missing = setting.when.find(condition => !condition.values.includes(value(condition.key)))
+        const other = missing && allSettings.find(candidate => candidate.key === missing.key)
+        if (!other) return ""  // also while the dialog changes to another demo
+        if (other.kind === "switch") return (missing.values.includes(true) ? "Needs “" : "Not with “") + other.label + "”"
+        const names = missing.values.map(value => value === null ? other.none : other.options?.find(option => option.value === value)?.text ?? String(value))
+        return "Only if “" + other.label + "” is " + (names.length > 1 ? names.slice(0, -1).join(", ") + " or " : "") + names[names.length - 1]
     }
 
     spacing: 4
@@ -56,7 +64,7 @@ ColumnLayout {
             spacing: 6
             Layout.fillWidth: true
             Layout.topMargin: index > 0 ? 18 : 0
-            visible: modelData.settings.some(setting => root.relevant(setting) && (root.showAll || setting.level !== "expert"))
+            visible: root.showAll || modelData.settings.some(setting => setting.level !== "expert")
 
             Label {
                 text: group.modelData.title
@@ -79,7 +87,7 @@ ColumnLayout {
                     required property var modelData
                     setting: modelData
                     panel: root
-                    visible: root.relevant(modelData) && (root.showAll || modelData.level !== "expert")
+                    visible: root.showAll || modelData.level !== "expert"
                     Layout.fillWidth: true
                 }
             }

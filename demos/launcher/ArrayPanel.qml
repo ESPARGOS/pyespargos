@@ -52,7 +52,7 @@ Rectangle {
             objectName: "arrayList"
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(chips.height, panel.wide ? 90 : panel.height * 0.35)
-            visible: panel.launcher.setupNames.length > (panel.hasSetup ? 1 : 0)
+            visible: panel.launcher.setupNames.length > 0
             contentHeight: chips.height
             boundsBehavior: Flickable.StopAtBounds
             interactive: contentHeight > height
@@ -117,7 +117,7 @@ Rectangle {
             }
         }
         RowLayout {
-            visible: panel.several
+            enabled: panel.several
             spacing: 10
             Switch {
                 objectName: "sharedClock"
@@ -129,7 +129,7 @@ Rectangle {
             }
             Text {
                 Layout.fillWidth: true
-                text: panel.launcher.sharedClock ? "Clock cables connect all of them" : "Each array has its own clock"
+                text: !panel.several ? "Needs several arrays" : panel.launcher.sharedClock ? "Clock cables connect all of them" : "Each array has its own clock"
                 color: Theme.muted
                 font.pixelSize: 15
                 wrapMode: Text.WordWrap
@@ -141,7 +141,7 @@ Rectangle {
             Layout.topMargin: 12
             spacing: 8
             LauncherButton {
-                visible: !panel.launcher.kiosk
+                enabled: !panel.launcher.kiosk
                 text: !panel.hasSetup && panel.launcher.found.length > 0 ? "Choose array" : "Find arrays"
                 highlighted: true
                 onClicked: panel.findRequested()
@@ -153,8 +153,7 @@ Rectangle {
                 onClicked: panel.webRequested(web)
             }
             LauncherButton {
-                visible: !panel.launcher.kiosk
-                enabled: panel.hasSetup
+                enabled: panel.hasSetup && !panel.launcher.kiosk
                 text: copied.running ? "Copied ✓" : "Copy YAML"
                 flat: true
                 onClicked: { panel.launcher.copySetup(); copied.restart() }

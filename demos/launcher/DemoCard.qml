@@ -53,7 +53,7 @@ Rectangle {
             spacing: 1
             Text {
                 Layout.fillWidth: true
-                Layout.rightMargin: card.locked ? 18 : 26
+                Layout.rightMargin: card.locked ? 52 : 26
                 text: card.demo.name
                 color: card.ready ? Theme.text : Theme.muted
                 font { pixelSize: 18; bold: true }
@@ -83,7 +83,7 @@ Rectangle {
     }
     Rectangle {
         visible: card.locked
-        anchors { right: parent.right; top: parent.top; margins: 9 }
+        anchors { right: gear.left; rightMargin: -8; top: parent.top; topMargin: 10 }
         width: 20; height: 20; radius: 10
         color: mouse.containsMouse ? Theme.warning : "transparent"
         border { width: 1.5; color: Theme.warning }
@@ -95,7 +95,8 @@ Rectangle {
     Item {
         id: gear
         objectName: "settings:" + card.demo.id
-        visible: !card.locked
+        enabled: !card.locked
+        opacity: enabled ? 1 : 0.4
         anchors { right: parent.right; top: parent.top }
         width: 44; height: 40
         activeFocusOnTab: true

@@ -15,7 +15,7 @@ RowLayout {
 
     // Whether "no value" can be chosen, for example to keep what the array stores
     readonly property bool optional: setting.none !== ""
-    readonly property string reason: panel.unavailable[setting.key] ?? ""
+    readonly property string reason: panel.obstacle(setting)
     readonly property string help: [reason, setting.help].filter(text => text !== "").join("\n")
     readonly property bool wide: setting.control === "feed" && !optional || setting.kind === "sensors"
     // Values without a control for "no value" get a check box for it
@@ -84,7 +84,7 @@ RowLayout {
         }
         Loader {
             id: control
-            visible: row.chosen || !row.checkable
+            enabled: row.chosen || !row.checkable
             Layout.fillWidth: true
             Layout.minimumHeight: 40
             sourceComponent: {
@@ -127,7 +127,7 @@ RowLayout {
                 let options = row.setting.kind === "switch" ? [{value: true, text: "On"}, {value: false, text: "Off"}]
                     : row.setting.key in row.panel.choices ? row.panel.choices[row.setting.key]
                     : row.setting.options
-                if (row.allowed) options = options.filter(option => row.allowed.includes(option.value))
+                if (row.allowed) options = options.map(option => Object.assign({}, option, {blocked: !row.allowed.includes(option.value)}))
                 if (row.optional) options = [{value: null, text: row.setting.none}].concat(options)
                 // The array can also have a value that is not offered here
                 if (row.value !== null && row.value !== undefined && !options.some(option => option.value === row.value))
@@ -142,7 +142,17 @@ RowLayout {
             onModelChanged: showValue()
             Component.onCompleted: showValue()
             Connections { target: row; function onValueChanged() { list.showValue() } }
-            onActivated: index => row.choose(options[index].value)
+            // The keyboard also reaches the options that are greyed out
+            onActivated: index => options[index].blocked ? showValue() : row.choose(options[index].value)
+            delegate: MenuItem {
+                required property var modelData
+                required property int index
+                width: ListView.view.width
+                text: modelData.text
+                enabled: !modelData.blocked
+                Material.foreground: list.currentIndex === index ? Material.accent : list.Material.foreground
+                highlighted: list.highlightedIndex === index
+            }
         }
     }
 
@@ -208,7 +218,7 @@ RowLayout {
                 stepSize: row.setting.step / number.scale
                 title: row.setting.label
                 unit: row.setting.unit
-                valueText: number.describe(value)
+                valueText: row.chosen ? number.describe(value) : "–"
                 valueWidthSample: number.describe(to).length > number.describe(from).length ? number.describe(to) : number.describe(from)
                 Binding on value { value: number.shown; restoreMode: Binding.RestoreNone }
                 onValueChanged: if (pressed) row.choose(value * number.scale)
@@ -225,6 +235,7 @@ RowLayout {
                 decimals: row.setting.whole && number.scale === 1 ? 0 : 3
                 assignOnEdit: false
                 value: number.shown
+                text: row.chosen ? number.describe(value) : "–"
                 onEdited: entered => row.choose(entered * number.scale)
             }
         }
@@ -235,6 +246,7 @@ RowLayout {
         TextField {
             objectName: "control"
             readonly property bool active: activeFocus
+            opacity: enabled ? 1 : 0.4
             readonly property var entries: row.setting.several ? text.split(",").map(entry => entry.trim()).filter(entry => entry !== "") : [text.trim()]
             // JavaScript has a flag instead of (?i)
             readonly property bool valid: entries.every(entry => entry === "" || new RegExp("^(?:" + (row.setting.pattern.replace("(?i)", "") || ".*") + ")$", "i").test(entry))

@@ -720,7 +720,7 @@ def test_visitors_of_a_kiosk_do_not_keep_settings(make_launcher):
     settings.setConfigFromUI(json.dumps({"receiver": {"channel": 3}}))
     assert settings.options["receiver.channel"] == 3
     launcher.forgetVisitor()
-    assert settings.options == {"receiver.channel": 11}
+    assert settings.options["receiver.channel"] == 11 and not settings.chosen
 
 
 def test_a_demo_that_cannot_describe_itself(make_launcher, monkeypatch):

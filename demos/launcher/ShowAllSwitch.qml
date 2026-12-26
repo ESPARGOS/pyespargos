@@ -6,7 +6,7 @@ Switch {
     required property SettingsPanel panel
     objectName: "showAllSettings"
     text: "Show all"
-    visible: panel.hasExpertSettings
+    enabled: panel.hasExpertSettings
     checked: panel.showAll
     onToggled: panel.showAll = checked
 }

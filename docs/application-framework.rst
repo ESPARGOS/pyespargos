@@ -164,7 +164,7 @@ Base classes and mixins contribute groups of their own. Groups with the same
 name are merged, and ``DEFAULTS`` changes defaults that a base class
 chose. The **level** decides how prominent a setting is. The launcher shows
 essential settings first, and expert settings are hidden until somebody asks for them.
-``when`` hides a setting that has no effect because of another one, such as
+``when`` greys out a setting that has no effect because of another one, such as
 the manual gain while the gain is automatic. A setting that only developers
 would change should not be a setting at all, but a constant in the code.
 

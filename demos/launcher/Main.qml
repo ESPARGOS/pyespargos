@@ -228,8 +228,8 @@ ApplicationWindow {
                 anchors { right: parent.right; rightMargin: 24; top: parent.top }
                 spacing: 8
                 LauncherButton { text: "Close"; flat: true; onClicked: hintDialog.close() }
-                LauncherButton { id: hintWeb; visible: window.launcher.webInterfaces.length > 0; text: "Web interface"; onClicked: window.openWebInterface(hintWeb) }
-                LauncherButton { visible: window.launcher.networkAddress !== ""; enabled: !window.launcher.searching; text: "Switch to network"; onClicked: window.launcher.switchToNetwork() }
+                LauncherButton { id: hintWeb; enabled: window.launcher.webInterfaces.length > 0; text: "Web interface"; onClicked: window.openWebInterface(hintWeb) }
+                LauncherButton { enabled: window.launcher.networkAddress !== "" && !window.launcher.searching; text: "Switch to network"; onClicked: window.launcher.switchToNetwork() }
                 // Lights up as soon as the obstacle is gone
                 LauncherButton { text: "Start"; highlighted: true; enabled: hintDialog.obstacle.text === ""; onClicked: { hintDialog.close(); window.start(hintDialog.demo) } }
             }
@@ -269,7 +269,7 @@ ApplicationWindow {
         contentItem: ColumnLayout {
             spacing: 8
             LauncherButton { text: "Close launcher"; Layout.fillWidth: true; onClicked: window.close() }
-            LauncherButton { text: "Shut down computer"; danger: true; visible: Qt.platform.os === "linux"; Layout.fillWidth: true; onClicked: window.launcher.shutdownComputer() }
+            LauncherButton { text: "Shut down computer"; danger: true; enabled: Qt.platform.os === "linux"; Layout.fillWidth: true; onClicked: window.launcher.shutdownComputer() }
             LauncherButton { text: "Cancel"; flat: true; Layout.fillWidth: true; onClicked: exitDialog.close() }
         }
     }
