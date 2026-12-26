@@ -146,7 +146,7 @@ def test_every_demo_takes_the_command_line_of_the_launcher(tmp_path):
 
     def run(demo, setup):
         file = tmp_path / f"{setup}.yml"
-        program, arguments = demo.command(file, {**demo.options, "generic.kiosk_mode": True}, camera_available=False, from_launcher=True)
+        program, arguments = demo.command(file, {**demo.options, "generic.kiosk_mode": True}, camera_available=False)
         process = subprocess.Popen([program, *arguments], env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         stayed_open = threading.Event()  # transmit-beamforming shows the error only in its window
         end = process.kill if sys.platform == "win32" else lambda: os.killpg(process.pid, signal.SIGKILL)  # with its helpers
@@ -572,7 +572,7 @@ def test_usb(make_launcher, monkeypatch, tmp_path):
 def test_run_and_stop_a_demo(make_launcher, monkeypatch, tmp_path):
     script = tmp_path / "main.py"
     script.write_text("import sys, time\nprint(*sys.argv[1:], flush=True)\nopen(sys.argv[2]).read()\ntime.sleep(60 if 'app.wait=true' in sys.argv else 0)\nsys.exit('it broke')\n")
-    monkeypatch.setattr(Demo, "command", lambda self, layout, options, **_: (sys.executable, [str(script), "-c", str(layout), *(f"{k}={json.dumps(v)}" for k, v in options.items()), f"from_launcher={_['from_launcher']}"]))
+    monkeypatch.setattr(Demo, "command", lambda self, layout, options, **_: (sys.executable, [str(script), "-c", str(layout), *(f"{k}={json.dumps(v)}" for k, v in options.items())]))
     launcher, online = make_launcher(LauncherFile([Setup.single(HOSTS[0])], options={"wifi/camera": {"app.wait": True}}), kiosk=True)
     failures = []
     launcher.failed.connect(lambda *message: failures.append(message))
@@ -588,7 +588,7 @@ def test_run_and_stop_a_demo(make_launcher, monkeypatch, tmp_path):
 
     launcher.launch("wifi/camera")
     assert launcher.running["name"] == "WiFi Camera"
-    wait_for(lambda: b"generic.kiosk_mode=true app.wait=true from_launcher=True" in launcher._output)
+    wait_for(lambda: b"generic.kiosk_mode=true generic.kiosk_mode_allow_shutdown=false app.wait=true" in launcher._output)
     launcher.stop()
     wait_for(lambda: not launcher.running)
     assert not failures  # stopping is not a failure
@@ -668,7 +668,7 @@ def test_helpers_of_a_demo_do_not_stay_behind(make_launcher, monkeypatch, tmp_pa
 def test_demos_inherit_only_a_kiosk_mode_that_is_on(make_launcher, monkeypatch, tmp_path):
     (tmp_path / "main.py").write_text("")
     options = []
-    monkeypatch.setattr(Demo, "command", lambda self, layout, given, from_launcher, **_: options.append((given, from_launcher)) or (sys.executable, [str(tmp_path / "main.py")]))
+    monkeypatch.setattr(Demo, "command", lambda self, layout, given, **_: options.append(given) or (sys.executable, [str(tmp_path / "main.py")]))
     (tmp_path / "launcher.yml").write_text(f"kiosk: true\nsetups: [{{name: a, host: {HOSTS[0]}}}]\noptions: {{ble/camera: {{generic.kiosk_mode: false}}}}")
     for content in (LauncherFile([Setup.single(HOSTS[0])]), LauncherFile.load(tmp_path / "launcher.yml")):
         launcher, online = make_launcher(content)
@@ -677,7 +677,8 @@ def test_demos_inherit_only_a_kiosk_mode_that_is_on(make_launcher, monkeypatch, 
         for demo in ("wifi/camera", "ble/camera"):
             launcher.launch(demo)
             wait_for(lambda: not launcher.running)
-    assert options == [({}, False), ({}, False), ({"generic.kiosk_mode": True}, True), ({"generic.kiosk_mode": False}, True)]
+    no_shutdown = {"generic.kiosk_mode_allow_shutdown": False}  # the exit button leads back to the launcher
+    assert options == [{}, {}, {"generic.kiosk_mode": True, **no_shutdown}, {"generic.kiosk_mode": False, **no_shutdown}]
 
 
 def test_settings_before_the_start(make_launcher, monkeypatch, tmp_path):

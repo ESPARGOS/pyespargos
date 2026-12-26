@@ -337,12 +337,13 @@ ApplicationWindow {
 		anchors.right: parent.right
 		anchors.bottom: parent.bottom
 		anchors.margins: 10
-		text: backend.returnToLauncher ? "← Back" : "✕ Exit"
+		text: "✕ Exit"
 		flat: true
 		font.pixelSize: 14
 		Material.background: "#227b3d"
 		Material.foreground: "#ffffffff"
-		onClicked: backend.returnToLauncher ? root.close() : kioskExitDialog.open()
+		// Without the shutdown, there is nothing to choose
+		onClicked: backend.kioskModeAllowShutdown ? kioskExitDialog.open() : root.close()
 	}
 
 	// Kiosk mode: Exit confirmation dialog

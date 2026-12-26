@@ -577,13 +577,12 @@ class Launcher(QtCore.QObject):
         self.stopSearch()  # leave the array to the demo
         layout = Path(self._files.name) / "setup.yml"
         layout.write_text(yaml.safe_dump(self.setup.layout, sort_keys=False), encoding="utf-8")
-        # A demo inherits the kiosk mode, and its exit button leads back here
-        inherited = {"generic.kiosk_mode": True} if self._kiosk else {}
+        # A demo inherits the kiosk mode, and its exit button leads straight back here
+        inherited = {"generic.kiosk_mode": True, "generic.kiosk_mode_allow_shutdown": False} if self._kiosk else {}
         program, arguments = demo.command(
             layout,
             {**inherited, **self._settings[demo.id].options},
             camera_available=not demo.camera or bool(QtMultimedia.QMediaDevices.videoInputs()),
-            from_launcher=self._kiosk,
         )
         self._output, self._stopped = b"", False
         self._process = process = QtCore.QProcess(self)

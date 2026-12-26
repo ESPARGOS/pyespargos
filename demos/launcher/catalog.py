@@ -97,14 +97,9 @@ class Demo:
         """Prints all settings of the demo as JSON."""
         return sys.executable, [str(self.directory / "main.py"), "--describe-settings"]
 
-    def command(self, layout_file, options, *, camera_available=True, from_launcher=False):
-        """
-        :param options: Settings by full name
-        :param from_launcher: Let the exit button of the kiosk mode lead back to the launcher
-        """
+    def command(self, layout_file, options, *, camera_available=True):
+        """The program and its arguments, with ``options`` as settings by full name."""
         arguments = [str(self.directory / "main.py"), "-c", str(layout_file)]
-        if from_launcher:
-            arguments.append("--from-launcher")
         if self.camera and not camera_available:
             arguments.append("--no-camera")
         for key, value in options.items():

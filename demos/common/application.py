@@ -20,7 +20,7 @@ import logging
 
 from . import limit_math_threads
 from .config_manager import ConfigManager, deep_update
-from .settings import MAC_ADDRESS, Group, Schema, SettingsError, Switch, Text, nested
+from .settings import EXPERT, MAC_ADDRESS, Group, Schema, SettingsError, Switch, Text, nested
 
 
 class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
@@ -52,6 +52,7 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         "generic": Group(
             "Window",
             kiosk_mode=Switch(False, "Kiosk mode", "Fill the screen, for public displays"),
+            kiosk_mode_allow_shutdown=Switch(True, "Offer to shut down", "The exit button of the kiosk mode can also shut down the computer. Otherwise it only closes the demo", when={"generic.kiosk_mode": [True]}, level=EXPERT),
         ),
     }
     DEFAULTS = {}
@@ -129,7 +130,6 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
             help="Change a setting, e.g. -o generic.kiosk_mode=true. Can be repeated, and takes precedence over the configuration file",
         )
         parser.add_argument("--describe-settings", action="store_true", help="Print all settings as JSON and exit")
-        parser.add_argument("--from-launcher", action="store_true", help=argparse.SUPPRESS)  # leaving kiosk mode leads back to it
 
         # Let mixins add their arguments
         self._add_argparse_arguments(parser)
@@ -543,8 +543,8 @@ class ESPARGOSApplication(PyQt6.QtWidgets.QApplication):
         return bool(self.genericconfig.get("kiosk_mode"))
 
     @PyQt6.QtCore.pyqtProperty(bool, constant=True)
-    def returnToLauncher(self):
-        return self.args.from_launcher
+    def kioskModeAllowShutdown(self):
+        return bool(self.genericconfig.get("kiosk_mode_allow_shutdown"))
 
     @PyQt6.QtCore.pyqtSlot()
     def shutdownComputer(self):
