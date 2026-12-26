@@ -24,192 +24,106 @@ The [documentation](https://espargos.net/docs/) includes runnable examples and t
 
 ## Installation
 
-To only run the demos, download the [launcher](#launcher), which works without Python:
+| You want to … | Install |
+| --- | --- |
+| try ESPARGOS One and run the demos | [the launcher](#run-the-demos), without Python |
+| write your own programs | [the Python package](#use-the-library) |
+| change *pyespargos* or the demos | [the source code](#develop-pyespargos) |
 
-* **Windows:** [Installer](https://espargos.net/pyespargos/ESPARGOS-Launcher-Setup.exe) or [ZIP file to run in place](https://espargos.net/pyespargos/ESPARGOS-Launcher-Windows.zip)
-* **Linux (x86-64):** [AppImage](https://espargos.net/pyespargos/ESPARGOS-Launcher-x86_64.AppImage). Make it executable with `chmod +x` before you start it.
-* **macOS 14.4 or newer:** App for [Apple Silicon](https://espargos.net/pyespargos/ESPARGOS-Launcher-macOS-Apple-Silicon.dmg) or [Intel](https://espargos.net/pyespargos/ESPARGOS-Launcher-macOS-Intel.dmg). It is not registered with Apple: After the first start, allow it under *System Settings → Privacy & Security → Open Anyway*.
+### Run the demos
 
-To write your own programs, install the library. *pyespargos* requires **Python 3.11 or newer**. Follow the instructions for your operating system below.
+The [launcher](#launcher) finds your arrays and starts the demos. It contains everything that it needs.
 
----
+* <img src="img/windows-logo.svg" width="16" height="16"> **Windows 10 or 11:** Run the [installer](https://espargos.net/pyespargos/ESPARGOS-Launcher-Setup.exe). If Windows warns about an unknown publisher, choose *More info → Run anyway*. There is also a [ZIP file](https://espargos.net/pyespargos/ESPARGOS-Launcher-Windows.zip) that runs without installation.
+* <img src="img/linux-logo.svg" width="16" height="16"> **Linux (x86-64):** Download the [AppImage](https://espargos.net/pyespargos/ESPARGOS-Launcher-x86_64.AppImage), make it executable with `chmod +x ESPARGOS-Launcher-x86_64.AppImage` and start it. It needs Ubuntu 22.04 or a distribution of similar age or newer.
+* <img src="img/macos-logo.svg" width="16" height="16"> **macOS 14.4 or newer:** Open the disk image for [Apple Silicon](https://espargos.net/pyespargos/ESPARGOS-Launcher-macOS-Apple-Silicon.dmg) or [Intel](https://espargos.net/pyespargos/ESPARGOS-Launcher-macOS-Intel.dmg) and drag the launcher into *Applications*. macOS blocks the first start, because the app is not registered with Apple. Allow it under *System Settings → Privacy & Security → Open Anyway*, and then allow access to the local network.
 
-### <img src="img/linux-logo.svg" width="20" height="20" style="vertical-align: middle;"> Linux / <img src="img/rpi-logo.svg" height="20" style="vertical-align: middle;"> Raspberry Pi
+On a <img src="img/rpi-logo.svg" height="16"> Raspberry Pi, install the Python package with the demos instead.
 
-<details>
-<summary><b>Click to expand Linux instructions</b></summary>
+### Use the library
 
-#### 1. Install Python
+*pyespargos* requires **Python 3.11 or newer**. Install it in a [virtual environment](https://docs.python.org/3/library/venv.html):
 
-Most Linux distributions ship with Python pre-installed. Verify by running:
-
-```bash
-python3 --version
+```sh
+python -m pip install pyespargos --find-links https://espargos.net/pyespargos/
 ```
 
-Install Python and the build tools for the native packet decoder using your package manager:
+With `"pyespargos[demos]"` instead of `pyespargos`, you also get the demos and the command `espargos-launcher`.
+
+There are packages for Windows (x86-64), macOS and Linux (x86-64 and 64-bit ARM). On other systems, pip builds *pyespargos* from source, which needs a C compiler. Continue with the [first steps](docs/get-started.rst).
+
+### Develop pyespargos
+
+#### 1. Install Python, Git and a C compiler
+
+The compiler is needed for the native packet decoder.
+
+<details>
+<summary><img src="img/linux-logo.svg" width="16" height="16"> <b>Linux</b> / <img src="img/rpi-logo.svg" height="16"> <b>Raspberry Pi</b></summary>
 
 ```bash
 # Debian / Ubuntu / Raspberry Pi OS
-sudo apt update && sudo apt install python3 python3-venv python3-pip python3-dev build-essential
+sudo apt update && sudo apt install git python3 python3-venv python3-pip python3-dev build-essential
 
 # Fedora
-sudo dnf install python3 python3-pip python3-devel gcc
+sudo dnf install git python3 python3-pip python3-devel gcc
 
 # Arch Linux
-sudo pacman -S python python-pip base-devel
-```
-
-#### 2. Clone the repository
-
-```bash
-git clone --recurse-submodules https://github.com/ESPARGOS/pyespargos.git
-```
-
-#### 3. Create and activate a virtual environment
-
-```bash
-cd pyespargos
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-> **Note:** You need to run `source .venv/bin/activate` (from the `pyespargos` directory) every time you open a new terminal before using *pyespargos*.
-
-#### 4. Install pyespargos
-
-```bash
-python -m pip install -e .
-```
-
-#### 5. Install demo dependencies (optional)
-
-If you want to run the demo applications:
-
-```bash
-python -m pip install -e ".[demos]"
+sudo pacman -S git python python-pip base-devel
 ```
 
 </details>
 
----
-
-### <img src="img/windows-logo.svg" width="20" height="20" style="vertical-align: middle;"> Windows
-
 <details>
-<summary><b>Click to expand Windows instructions</b></summary>
+<summary><img src="img/windows-logo.svg" width="16" height="16"> <b>Windows</b></summary>
 
-#### 1. Install Python and a C compiler
-
-Install [64-bit Python](https://www.python.org/downloads/windows/) and [Git for Windows](https://gitforwindows.org/). Select **Add python.exe to PATH** in the Python installer.
-
-The native packet decoder also requires [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/).
-
-1. Open **Visual Studio Installer**. If Build Tools or Visual Studio is already installed, select **Modify**.
-2. Select **Desktop development with C++**. Under **Installation details**, make sure **MSVC C++ x64/x86 build tools** and a **Windows 11 SDK** are selected.
-3. Click **Install** or **Modify** and wait for installation to finish.
-
-Open a new **Command Prompt** and verify the Python installation:
-
-```cmd
-python --version
-```
-
-#### 2. Clone the repository
-
-```cmd
-git clone --recurse-submodules https://github.com/ESPARGOS/pyespargos.git
-```
-
-#### 3. Create and activate a virtual environment
-
-```cmd
-cd pyespargos
-python -m venv .venv
-.venv\Scripts\activate.bat
-```
-
-> **Note:** Activate the virtual environment from the `pyespargos` directory each time you open a new terminal. In PowerShell, use `.\.venv\Scripts\Activate.ps1` instead of `.venv\Scripts\activate.bat`.
-
-#### 4. Install pyespargos
-
-```cmd
-python -m pip install -e .
-```
-
-#### 5. Install demo dependencies (optional)
-
-If you want to run the demo applications:
-
-```cmd
-python -m pip install -e ".[demos]"
-```
+1. Install [64-bit Python](https://www.python.org/downloads/windows/) and [Git for Windows](https://gitforwindows.org/). Select **Add python.exe to PATH** in the Python installer.
+2. Install [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/). If Build Tools or Visual Studio is already installed, open **Visual Studio Installer** and select **Modify**.
+3. Select **Desktop development with C++**. Under **Installation details**, make sure **MSVC C++ x64/x86 build tools** and a **Windows 11 SDK** are selected.
+4. Open a new **Command Prompt** for the next step.
 
 </details>
 
----
-
-### <img src="img/macos-logo.svg" width="20" height="20" style="vertical-align: middle;"> macOS
-
 <details>
-<summary><b>Click to expand macOS instructions</b></summary>
-
-#### 1. Install Python
-
-The recommended way to install Python on macOS is via [Homebrew](https://brew.sh/):
+<summary><img src="img/macos-logo.svg" width="16" height="16"> <b>macOS</b></summary>
 
 ```bash
-# Install Homebrew (if not already installed)
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-
-# Install the command-line compiler tools for the native packet decoder
+# The compiler and Git
 xcode-select --install
 
-# Install Python
+# Python with Homebrew (https://brew.sh). The installer from https://www.python.org/downloads/ works, too
 brew install python
 ```
 
-> **Important:** After installing Python with Homebrew, **close and re-open your terminal** so that the Homebrew-installed Python is used instead of the older macOS system Python.
+Close and re-open your terminal afterwards. Otherwise, it can still use the older Python of macOS.
 
-Verify the installation:
+</details>
 
-```bash
-python3 --version
-```
+#### 2. Get the source code and install it
 
-> **Alternative:** You can also download the installer from [python.org/downloads](https://www.python.org/downloads/).
-
-#### 2. Clone the repository
+Linux and macOS:
 
 ```bash
 git clone --recurse-submodules https://github.com/ESPARGOS/pyespargos.git
-```
-
-#### 3. Create and activate a virtual environment
-
-```bash
 cd pyespargos
 python3 -m venv .venv
 source .venv/bin/activate
-```
-
-> **Note:** You need to run `source .venv/bin/activate` (from the `pyespargos` directory) every time you open a new terminal before using *pyespargos*.
-
-#### 4. Install pyespargos
-
-```bash
-python -m pip install -e .
-```
-
-#### 5. Install demo dependencies (optional)
-
-If you want to run the demo applications:
-
-```bash
 python -m pip install -e ".[demos]"
 ```
 
-</details>
+Windows:
+
+```cmd
+git clone --recurse-submodules https://github.com/ESPARGOS/pyespargos.git
+cd pyespargos
+python -m venv .venv
+.venv\Scripts\activate.bat
+python -m pip install -e ".[demos]"
+```
+
+Changes to the source code take effect without installing it again. Without `[demos]`, only the library and its dependencies are installed.
+
+> **Note:** Activate the virtual environment from the `pyespargos` directory each time you open a new terminal. In PowerShell, use `.\.venv\Scripts\Activate.ps1`.
 
 The [3D radiation pattern demo](demos/wifi/radiation-pattern-3d/README.md) uses Qt Quick 3D and its Assimp asset importer to load the antenna model. Its README lists the packages for system Qt installations.
 
@@ -249,7 +163,7 @@ Most demos support both a single ESPARGOS One array and combined multi-board set
 
 ### Launcher
 
-The launcher finds arrays on your network and starts demos on them. It is installed together with the demo dependencies:
+The launcher finds arrays on your network and starts demos on them. [Install it as an application](#run-the-demos), or start the one that comes with the demos of the Python package:
 
 ```sh
 espargos-launcher
@@ -269,7 +183,7 @@ A demo appears in the launcher if its directory contains a `demo.yml` and an `ic
 
 ### Running a Demo
 
-With the demo dependencies installed and your virtual environment active, run the **Instantaneous CSI** demo from the repository root. Replace the example address with your ESPARGOS One controller’s address.
+With the [source code](#develop-pyespargos) and your virtual environment active, run the **Instantaneous CSI** demo from the repository root. Replace the example address with your ESPARGOS One controller’s address.
 
 ```sh
 python demos/wifi/instantaneous-csi/main.py 192.168.1.2
