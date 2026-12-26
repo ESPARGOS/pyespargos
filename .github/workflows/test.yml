@@ -174,3 +174,32 @@ jobs:
           for file in "$RUNNER_TEMP"/{build,install}.log ~/Library/Logs/"ESPARGOS Launcher.log"; do
             if [ -s "$file" ]; then echo "::error title=$(basename "$file")::$(tail -n 25 "$file" | tr -d '\r' | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; fi
           done
+
+  # https://espargos.net/pyespargos/, which the setup guide on espargos.net links to
+  publish:
+    needs: bundle
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: launcher-*
+          merge-multiple: true
+          path: site
+      - name: Lead visitors to the setup guide
+        run: |
+          ls -l site
+          echo '<!DOCTYPE html><title>ESPARGOS Launcher</title><meta http-equiv="refresh" content="0; url=https://espargos.net/setup/#launcher"><a href="https://espargos.net/setup/#launcher">Download the ESPARGOS Launcher</a>' > site/index.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5

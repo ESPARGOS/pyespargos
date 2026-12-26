@@ -24,7 +24,13 @@ The [documentation](https://espargos.net/docs/) includes runnable examples and t
 
 ## Installation
 
-*pyespargos* requires **Python 3.11 or newer**. Follow the instructions for your operating system below.
+To only run the demos, download the [launcher](#launcher), which works without Python:
+
+* **Windows:** [Installer](https://espargos.net/pyespargos/ESPARGOS-Launcher-Setup.exe) or [ZIP file to run in place](https://espargos.net/pyespargos/ESPARGOS-Launcher-Windows.zip)
+* **Linux (x86-64):** [AppImage](https://espargos.net/pyespargos/ESPARGOS-Launcher-x86_64.AppImage). Make it executable with `chmod +x` before you start it.
+* **macOS 14.4 or newer:** App for [Apple Silicon](https://espargos.net/pyespargos/ESPARGOS-Launcher-macOS-Apple-Silicon.dmg) or [Intel](https://espargos.net/pyespargos/ESPARGOS-Launcher-macOS-Intel.dmg). It is not registered with Apple: After the first start, allow it under *System Settings → Privacy & Security → Open Anyway*.
+
+To write your own programs, install the library. *pyespargos* requires **Python 3.11 or newer**. Follow the instructions for your operating system below.
 
 ---
 
