@@ -159,6 +159,7 @@ jobs:
           demos=$("$BUNDLED_PYTHON" -c 'import pyespargos_demos; print(list(pyespargos_demos.__path__)[0])')
           export PYTHONPATH=$(python -c 'import os, sys; print(os.pathsep.join(map(os.path.abspath, sys.argv[1:])))' "$demos" test-tools)
           "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider installed-tests/test_launcher.py installed-tests/test_launcher_window.py
+          if [ "$RUNNER_OS" = macOS ]; then QT_QPA_PLATFORM=cocoa "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider installed-tests/test_launcher_window.py -k "3d_view or dragging"; fi
       - name: Uninstall
         if: runner.os == 'Windows'
         run: |
