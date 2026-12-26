@@ -20,13 +20,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PyQt6")
 from PyQt6.QtWidgets import QApplication
 
+from demos.launcher import firmware
 from demos.launcher import main as launcher_main
 from demos.launcher.board_model import read_model
 from demos.launcher.catalog import DEMOS, Demo, load_demos
 from demos.launcher.setups import LauncherFile, Setup, as_launcher_yaml, assemble_kit, kit_presets
 from espargos import discovery
 from espargos.discovery import DiscoveredBoard
-from fake_controller import FakeController
+from fake_controller import OLD_FIRMWARE, FakeController, FakeUpdateServer
 
 HOSTS = ["10.0.0.3", "10.0.0.4", "10.0.0.5", "10.0.0.6"]
 
@@ -324,6 +325,193 @@ def test_newer_versions_are_pointed_out(make_launcher, monkeypatch, answer, stat
         wait_for(lambda: len(requests) == 2 and launcher.update["state"] == state)
         site.shutdown()
     assert requests == ["/launcher.json"] * 2
+
+
+NEW_BUILDS = {"controller": ("c7e7374", "2026-12-19T11:58:51Z"), "sensors": ("eb81894", "2026-12-19T11:59:02Z")}
+
+
+@pytest.fixture
+def update_server(monkeypatch):
+    server = FakeUpdateServer()
+    monkeypatch.setattr(firmware, "SERVER", server.url)
+    yield server
+    server.close()
+
+
+@pytest.fixture
+def old_arrays(app):
+    """A launcher with simulated arrays that have an old firmware."""
+    controllers, launchers = [], []
+
+    def start(count=1, **options):
+        for index in range(count):
+            controllers.append(FakeController(f"array-{index}"))
+            controllers[-1].firmware = dict(OLD_FIRMWARE)
+        launchers.append(launcher_main.Launcher(LauncherFile([Setup.single(c.host) for c in controllers]), **options))
+        launchers[-1]._choose(list(range(count)))
+        launchers[-1].problems = []
+        launchers[-1].failed.connect(lambda title, message, _: launchers[-1].problems.append((title, message)))
+        return launchers[-1], controllers
+
+    yield start
+    for launcher in launchers:
+        launcher.close()
+    for controller in controllers:
+        controller.close()
+
+
+@pytest.mark.parametrize(
+    "controller, sensors, parts",
+    [
+        (("old", "2026-12-01 10:00:00"), [("old", "2026-12-01 10:00:00")] * 8, ["sensors", "web", "controller"]),
+        (("c7e7374", "2026-12-19 11:58:52"), [("old", "2026-12-01 10:00:00")] * 8, ["sensors"]),
+        (("old", "2026-12-01 10:00:00"), [("eb81894", "2026-12-19 11:59:03")] * 8, ["web", "controller"]),
+        (("c7e7374", "2026-12-19 11:58:52"), [("eb81894", "2026-12-19 11:59:03")] * 7 + [("old", "2026-12-01 10:00:00")], ["sensors"]),
+        (("c7e7374", "2026-12-19 11:58:52"), [("eb81894", "2026-12-19 11:59:03")] * 8, []),
+        (("c7e7374", "2026-12-01 11:58:52"), [("eb81894", "2026-12-01 11:59:03")] * 8, []),  # the same, built at another time
+        (("own", "2026-12-24 14:10:39"), [("own", "2026-12-24 14:10:39")] * 8, []),  # newer than the published one
+    ],
+)
+def test_which_parts_get_new_firmware(controller, sensors, parts):
+    assert firmware.find_updates(discovery.Firmware(controller, tuple(sensors)), NEW_BUILDS) == parts
+
+
+def test_firmware_is_updated_on_one_array_after_the_other(old_arrays, update_server):
+    launcher, controllers = old_arrays(3)
+    controllers[1].firmware = {"controller": ("c7e7374", "2026-12-19 11:58:52"), "sensors": OLD_FIRMWARE["sensors"]}
+    controllers[2].firmware = {"controller": ("c7e7374", "2026-12-19 11:58:52"), "sensors": [("eb81894", "2026-12-19 11:59:03")] * 8}
+    wait_for(lambda: launcher.firmware["state"] == "available")
+    wait_for(lambda: [entry["state"] for entry in launcher.firmware["boards"]] == ["available", "available", "current"])
+    assert launcher.firmware["obstacle"] == ""
+    assert "New: controller c7e7374 from 2026-12-19, sensors eb81894" in launcher.firmware["boards"][0]["text"]
+    assert len(update_server.requests) == 2  # not once per array
+
+    steps = []
+    launcher.installingChanged.connect(lambda: steps.append(dict(launcher.installing)))
+    launcher.updateFirmware()
+    launcher.updateFirmware()  # one at a time
+    launcher.launch("wifi/camera")  # not now
+    launcher.search()
+    assert launcher.running == {} and not launcher.searching
+    wait_for(lambda: launcher.installing == {}, 30)
+    assert launcher.problems == []
+    images = {path.split("/")[-1]: content for path, content in update_server.files.items()}
+    sensors, web, controller = images["espargos-sensor-firmware.bin"], images["espargos-controller-assets.bin"], images["espargos-controller-firmware.bin"]
+    prefix = "/api/v6/updates/"
+    assert controllers[0].uploads == [(prefix + "sensors/application", sensors), (prefix + "partition?partition=web", web), (prefix + "controller", controller)]
+    assert controllers[1].uploads == [(prefix + "sensors/application", sensors)]
+    assert controllers[2].uploads == []
+    progress = [step["progress"] for step in steps[:-1]]
+    assert progress == sorted(progress) and 0 <= progress[0] and 0.9 < progress[-1] <= 1
+    names = [step["text"].split(":")[0] for step in steps if ":" in step.get("text", "")]
+    assert names == sorted(names)
+    wait_for(lambda: launcher.firmware["state"] == "current")
+
+
+def test_a_failed_firmware_update_can_be_repeated(old_arrays, update_server):
+    launcher, (first, second) = old_arrays(2)
+    first.refuse = {"/updates/controller": "Validation / Activation Error"}
+    wait_for(lambda: [entry["state"] for entry in launcher.firmware["boards"]] == ["available"] * 2)
+    launcher.updateFirmware()
+    wait_for(lambda: launcher.problems, 30)
+    assert launcher.problems == [("The update of array-0 failed", "Validation / Activation Error")] and launcher.installing == {}
+    assert not second.uploads
+    # The controller changes last, so this array still needs the update
+    wait_for(lambda: [entry["state"] for entry in launcher.firmware["boards"]] == ["available"] * 2)
+    first.refuse, first.uploads = {}, []
+    launcher.updateFirmware()
+    wait_for(lambda: launcher.firmware["state"] == "current", 30)
+    assert [path.split("/")[-1] for path, _ in first.uploads] == ["partition?partition=web", "controller"]
+    assert len(second.uploads) == 3 and len(launcher.problems) == 1
+
+
+@pytest.mark.parametrize("part", ["controller", "sensors", "web"])
+def test_a_wrong_firmware_file_is_not_installed(old_arrays, update_server, part):
+    launcher, (controller,) = old_arrays()
+    wait_for(lambda: launcher.firmware["state"] == "available")
+    path = "/stable/" + firmware.IMAGES[part].file
+    for content in (b"<html>Log in to this WiFi network</html>", update_server.files["/stable/espargos-controller-firmware.bin"].replace(b"c7e7374", b"c7e7375"), None):
+        update_server.files[path] = content
+        launcher.problems.clear()
+        launcher.updateFirmware()
+        wait_for(lambda: launcher.problems)
+        assert launcher.problems[0][0] == "Nothing was updated"
+        assert ("Could not download" if content is None else "is not the expected one") in launcher.problems[0][1]
+        wait_for(lambda: launcher.firmware["state"] == "available")
+    assert controller.uploads == []
+
+
+def test_an_array_that_keeps_its_old_firmware(old_arrays, update_server, monkeypatch):
+    launcher, (controller,) = old_arrays()
+    monkeypatch.setattr(firmware, "RESTART_TIMEOUT", 1)
+    monkeypatch.setattr(controller, "install", lambda path, image: None)
+    wait_for(lambda: launcher.firmware["state"] == "available")
+    launcher.updateFirmware()
+    wait_for(lambda: launcher.problems)
+    assert launcher.problems[0][0] == "The update of array-0 failed" and "does not report the new sensor firmware" in launcher.problems[0][1]
+
+
+def test_closing_waits_for_the_running_upload(old_arrays, update_server, monkeypatch):
+    launcher, (controller,) = old_arrays()
+    install = controller.install
+
+    def slow(path, image):
+        if "partition" in path:
+            assert launcher._closing.wait(20)
+        install(path, image)
+
+    monkeypatch.setattr(controller, "install", slow)
+    wait_for(lambda: launcher.firmware["state"] == "available")
+    launcher.updateFirmware()
+    wait_for(lambda: "web interface" in launcher.installing["text"])
+    launcher.close()
+    assert [path.split("/")[-1] for path, _ in controller.uploads] == ["application", "partition?partition=web"]
+
+
+def test_unknown_firmware_says_why(old_arrays, update_server):
+    launcher, (controller,) = old_arrays()
+
+    def expect(state, text, **changes):
+        for name, value in changes.items():
+            setattr(controller, name, value)
+        launcher.checkFirmware()
+        wait_for(lambda: launcher.firmware["state"] == state and text in launcher.firmware["boards"][0]["text"])
+
+    expect("available", "New: ")
+    expect("unknown", "Only 6 of 8 sensors", firmware=dict(OLD_FIRMWARE, sensors=OLD_FIRMWARE["sensors"][:6]))
+    expect("unknown", "cannot be read", firmware=dict(OLD_FIRMWARE, controller=("a", "yesterday")))
+    expect("unknown", "Does not report", firmware=None)
+    expect("unknown", "its own update server", firmware=OLD_FIRMWARE, updates={"channel": "stable", "server": "example.org", "token_set": False})
+    expect("unknown", "its own update server", updates={"channel": "../..", "server": "espargos.net", "token_set": False})
+    expect("unknown", "Could not ask espargos.net", updates={"channel": "dev", "server": "espargos.net", "token_set": False})  # nothing there
+    expect("available", "New: ", updates={"channel": "stable", "server": "espargos.net", "token_set": False})
+    update_server.files["/stable/espargos-sensor-artifact.json"] = b"<html>Log in to this WiFi network</html>"
+    expect("unknown", "Could not ask espargos.net")
+    launcher.updateFirmware()
+    assert launcher.installing == {} and controller.uploads == []
+
+
+def test_firmware_that_the_launcher_does_not_update(old_arrays, update_server, monkeypatch):
+    opened = []
+    monkeypatch.setattr(launcher_main.QtGui.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
+    launcher, (controller,) = old_arrays()
+    host = controller.host
+    wait_for(lambda: launcher.firmware["state"] == "available")
+    controller.stream = {"transport": "udp", "address": "::ffff:10.0.0.99", "port": 1}
+    launcher.poll()
+    wait_for(lambda: launcher.firmware["obstacle"] == "In use by 10.0.0.99. An update would interrupt that.")
+    controller.legacy = True
+    launcher.poll()
+    wait_for(lambda: "too old" in launcher.firmware["obstacle"])
+    launcher._boards["uart:/dev/ttyUSB7"] = launcher._boards[host]
+    launcher._add(Setup.single("uart:/dev/ttyUSB7"))
+    monkeypatch.setattr(discovery, "usb_connected", lambda _: True)
+    assert launcher.firmware["state"] == "available" and "network connection" in launcher.firmware["obstacle"]
+    assert launcher.firmware["boards"][0]["page"] == ""
+    launcher.updateFirmware()
+    assert launcher.installing == {} and controller.uploads == []
+    launcher.openUpdatePage(host)
+    assert opened == [f"http://{host}/#update"]
 
 
 @pytest.mark.parametrize("legacy", [False, True])

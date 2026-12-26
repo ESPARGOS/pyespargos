@@ -23,6 +23,16 @@ _ERRORS = (OSError, http.client.HTTPException, KeyError, ValueError, EspargosHTT
 
 
 @dataclass(frozen=True)
+class Firmware:
+    """Installed firmware. Each build is a pair of version and build date."""
+
+    controller: tuple[str, str]
+    sensors: tuple[tuple[str, str], ...]  #: Of the sensors that have reported
+    channel: str | None = "stable"  #: Where updates come from on espargos.net, None for another server
+    takes_uploads: bool = False  #: Whether the controller has ``api/v6/updates``
+
+
+@dataclass(frozen=True)
 class DiscoveredBoard:
     """A controller that answered. ``problem`` tells why this library cannot use it."""
 
@@ -33,6 +43,7 @@ class DiscoveredBoard:
     problem: str = ""
     client: str = ""  #: Address that currently receives the measurements, "USB" for a serial connection
     address: str = ""  #: Network address that the controller reports, also over USB
+    firmware: Firmware | None = None
 
 
 def _answers(host, timeout):
@@ -47,6 +58,23 @@ def _answers(host, timeout):
         return False
     finally:
         connection.close()
+
+
+def _read_firmware(board):
+    current = board.api_version[0] >= 6
+    try:
+        installed = json.loads(board.control.fetch("api/v6/device/firmware" if current else "fw_version"))
+        controller, *sensors = ((build["version"], build["build_date"]) for build in [installed["controller"], *installed["sensors"]])
+    except _ERRORS + (TypeError,):
+        return None
+    channel = "stable"
+    try:
+        updates = json.loads(board.control.fetch("api/v6/config/updates" if current else "get_webupdate_conf"))
+        own_server = updates["server"] != "espargos.net" or updates.get("token_set") or not re.fullmatch("[a-z0-9-]+", updates["channel"])
+        channel = None if own_server else updates["channel"]
+    except _ERRORS + (TypeError,):
+        pass
+    return Firmware(controller, tuple(sensors), channel, takes_uploads=board.api_version >= (6, 1))
 
 
 def probe(host, *, timeout=1.0) -> DiscoveredBoard | None:
@@ -79,7 +107,7 @@ def probe(host, *, timeout=1.0) -> DiscoveredBoard | None:
         except _ERRORS:
             pass
         address = board.ip_info.get("ip", "")
-        return DiscoveredBoard(host, board.name, role, authorized, client=client, address="" if address == "0.0.0.0" else address)
+        return DiscoveredBoard(host, board.name, role, authorized, client=client, address="" if address == "0.0.0.0" else address, firmware=_read_firmware(board))
     finally:
         board.close()
 

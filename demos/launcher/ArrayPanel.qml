@@ -15,6 +15,7 @@ Rectangle {
     implicitHeight: top.height + details.height + 64  // without overlaps
     signal findRequested()
     signal webRequested(Item button)
+    signal firmwareRequested()
 
     gradient: Gradient {
         GradientStop { position: 0; color: "#182a2b" }
@@ -172,6 +173,16 @@ Rectangle {
                 enabled: panel.launcher.webInterfaces.length > 0
                 text: "Web interface"
                 onClicked: panel.webRequested(web)
+            }
+            LauncherButton {
+                objectName: "firmware"
+                readonly property string state: panel.launcher.firmware.state
+                readonly property bool available: state === "available"
+                enabled: panel.hasSetup && !panel.launcher.kiosk
+                text: available ? "Firmware update" : state === "current" ? "Firmware up to date ✓" : state === "checking" ? "Checking firmware …" : "No firmware info"
+                flat: !available
+                Material.foreground: available ? Theme.accent : Theme.muted
+                onClicked: panel.firmwareRequested()
             }
             LauncherButton {
                 enabled: panel.hasSetup && !panel.launcher.kiosk

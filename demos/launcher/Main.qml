@@ -63,6 +63,7 @@ ApplicationWindow {
         height: wide ? Math.max(Math.min(330, window.height * 0.42), implicitHeight) : window.height
         onFindRequested: findDialog.open()
         onWebRequested: button => window.openWebInterface(button)
+        onFirmwareRequested: firmwareDialog.open()
     }
 
     Flickable {
@@ -204,6 +205,8 @@ ApplicationWindow {
     }
 
     FindDialog { id: findDialog; objectName: "findDialog"; launcher: window.launcher }
+    FirmwareDialog { id: firmwareDialog; objectName: "firmwareDialog"; launcher: window.launcher }
+    onClosing: close => close.accepted = !firmwareDialog.installing
 
     LauncherDialog {
         id: hintDialog

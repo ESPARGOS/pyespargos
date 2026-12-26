@@ -8,6 +8,7 @@ import gc
 import ipaddress
 import os
 import sys
+import threading
 import time
 import traceback
 from types import SimpleNamespace
@@ -23,11 +24,12 @@ from PyQt6 import QtCore, QtGui, QtQuick
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
+from demos.launcher import firmware
 from demos.launcher import main as launcher_main
 from demos.launcher.catalog import Demo, load_demos
 from demos.launcher.setups import LauncherFile, Setup, assemble_kit, kit_presets
 from espargos import discovery
-from fake_controller import FakeController
+from fake_controller import OLD_FIRMWARE, FakeController, FakeUpdateServer
 
 HAS_DISPLAY = os.environ["QT_QPA_PLATFORM"] != "offscreen"
 SLEEPING_DEMO = "import sys, time\nprint('started', flush=True)\ntime.sleep(60)\n"
@@ -694,7 +696,7 @@ def test_keyboard_reaches_every_demo(make_window, controllers):
     ui.pump(0.3)
     reached = set()
     flickable = ui.item("demoList")
-    for _ in range(40):
+    for _ in range(60):
         QTest.keyClick(ui.window, QtCore.Qt.Key.Key_Tab)
         ui.pump(0.02)
         item = ui.window.activeFocusItem()
@@ -807,3 +809,75 @@ def test_kiosk_shows_updates_without_the_link(make_window, controllers):
     ui.pump(0.1)
     button = ui.item("update")
     assert button.property("text") == "Update available" and not button.isEnabled()
+
+
+@pytest.fixture
+def update_server(monkeypatch):
+    server = FakeUpdateServer()
+    monkeypatch.setattr(firmware, "SERVER", server.url)
+    yield server
+    server.close()
+
+
+@pytest.mark.parametrize("size", [(1280, 820), (900, 600), (560, 900), (560, 560)])
+def test_updating_the_firmware_of_two_arrays(make_window, controllers, update_server, monkeypatch, size):
+    opened = []
+    monkeypatch.setattr(launcher_main.QtGui.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
+    arrays = [controllers("first"), controllers("second")]
+    for array in arrays:
+        array.firmware = dict(OLD_FIRMWARE)
+    ui = make_window(LauncherFile([Setup.single(array.host, name) for array, name in zip(arrays, ("first", "second"))]), size=size)
+    ui.launcher._choose([0, 1])
+    ui.wait_for(lambda: [entry["state"] for entry in ui.launcher.firmware["boards"]] == ["available"] * 2)
+    assert ui.item("firmware").property("text") == "Firmware update"
+    ui.click("firmware")
+    dialog = ui.window.findChild(QtCore.QObject, "firmwareDialog")
+    assert dialog.property("opened") and 0 <= dialog.property("y") and dialog.property("y") + dialog.property("height") <= size[1]
+    ui.click("updatePage:first")
+    assert opened == [f"http://{arrays[0].host}/#update"]
+
+    # Until the first array has everything, nothing can be closed
+    install = arrays[0].install
+    proceed = threading.Event()
+    monkeypatch.setattr(arrays[0], "install", lambda path, image: (proceed.wait(30), install(path, image)))
+    ui.click("installFirmware")
+    ui.wait_for(lambda: "Installing the sensor firmware" in ui.item("firmwareText").property("text"))
+    ui.window.close()
+    QTest.keyClick(ui.window, QtCore.Qt.Key.Key_Escape)
+    QTest.mouseClick(ui.window, QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, QtCore.QPoint(3, 3))
+    ui.pump(0.3)
+    assert ui.window.isVisible() and dialog.property("opened")
+    assert not any(ui.item(name).isEnabled() for name in ("installFirmware", "Close", "Check again", "updatePage:first"))
+    proceed.set()
+    ui.wait_for(lambda: ui.launcher.installing == {} and ui.launcher.firmware["state"] == "current", 40)
+    assert [len(array.uploads) for array in arrays] == [3, 3]
+    assert not ui.item("installFirmware").isEnabled()
+    ui.click("Close")
+    assert ui.item("firmware").property("text") == "Firmware up to date ✓"
+    assert not ui.warnings and not ui.errors
+
+
+def test_firmware_state_is_always_shown(make_window, controllers, update_server):
+    array = controllers("array")
+    ui = make_window(LauncherFile([Setup.single(array.host)]))
+    ui.wait_for(lambda: ui.item("firmware").property("text") == "No firmware info")
+    ui.click("firmware")
+    assert ui.item("Does not report its firmware") and not ui.item("installFirmware").isEnabled() and ui.item("updatePage:array").isEnabled()
+    array.firmware = dict(OLD_FIRMWARE)
+    ui.click("Check again")
+    ui.wait_for(lambda: ui.item("installFirmware").isEnabled())
+
+
+def test_firmware_without_an_array(make_window):
+    button = make_window().item("firmware")
+    assert button.property("text") == "No firmware info" and not button.isEnabled()
+
+
+def test_kiosk_shows_the_firmware_state_only(make_window, controllers, update_server):
+    array = controllers("array")
+    array.firmware = dict(OLD_FIRMWARE)
+    ui = make_window(LauncherFile([Setup.single(array.host)]), kiosk=True)
+    ui.wait_for(lambda: ui.item("firmware").property("text") == "Firmware update")
+    assert not ui.item("firmware").isEnabled()
+    ui.launcher.updateFirmware()
+    assert ui.launcher.installing == {}

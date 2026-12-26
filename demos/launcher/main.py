@@ -26,6 +26,7 @@ except ImportError as error:
 import yaml
 
 from demos.common.camera.video import device_name, format_name
+from demos.launcher import firmware
 from demos.launcher.catalog import GROUPS, load_demos
 from demos.launcher.demo_settings import DemoSettings
 from demos.launcher.setups import LauncherFile, Setup, as_demo_yaml, as_launcher_yaml, assemble_kit, kit_presets
@@ -70,6 +71,7 @@ DOWNLOAD_PAGE = "https://espargos.net/setup/#launcher" if PACKAGED else "https:/
 class Launcher(QtCore.QObject):
     changed = QtCore.pyqtSignal()
     updateChanged = QtCore.pyqtSignal()
+    installingChanged = QtCore.pyqtSignal()
     scanChanged = QtCore.pyqtSignal()
     settingsChanged = QtCore.pyqtSignal()
     camerasChanged = QtCore.pyqtSignal()
@@ -78,6 +80,8 @@ class Launcher(QtCore.QObject):
     _searchProgress = QtCore.pyqtSignal(int, int)
     _searchDone = QtCore.pyqtSignal(object, str)  # addresses that were asked, error
     _polled = QtCore.pyqtSignal(object)
+    _installProgress = QtCore.pyqtSignal(str, float)
+    _installDone = QtCore.pyqtSignal(str, str)  # title and message if it failed
 
     def __init__(self, content, *, kiosk=False, parent=None):
         super().__init__(parent)
@@ -114,6 +118,8 @@ class Launcher(QtCore.QObject):
         self._stopped = False
         self._output = b""
         self._update = {"state": ""}  # then "checking", and "current", "available" or "unknown"
+        self._published = {}  # channel -> builds, None while asking, or an error text
+        self._installing = {}  # what the running firmware update does
         self._network = QtNetwork.QNetworkAccessManager(self)
         self._files = tempfile.TemporaryDirectory(prefix="espargos-launcher-")
         self._workers = ThreadPoolExecutor(max_workers=8, thread_name_prefix="launcher")
@@ -121,6 +127,8 @@ class Launcher(QtCore.QObject):
         self._searchProgress.connect(self._on_search_progress)
         self._searchDone.connect(self._on_search_done)
         self._polled.connect(self._on_polled)
+        self._installProgress.connect(self._set_installing)
+        self._installDone.connect(self._on_installed)
         self._timer = QtCore.QTimer(self)
         self._timer.setInterval(POLL_INTERVAL_MS)
         self._timer.timeout.connect(self.poll)
@@ -128,6 +136,10 @@ class Launcher(QtCore.QObject):
         self.poll()
 
     # State shown by the window
+
+    @property
+    def _busy(self):
+        return self._process is not None or bool(self._installing)
 
     @property
     def temporary_directory(self):
@@ -402,8 +414,8 @@ class Launcher(QtCore.QObject):
 
     @QtCore.pyqtSlot()
     def poll(self):
-        # A running demo has the array to itself.
-        if self._polling or self._process is not None or self.setup is None or self._closing.is_set():
+        # A running demo or update has the array to itself.
+        if self._polling or self._busy or self.setup is None or self._closing.is_set():
             return
         self._polling = True
         hosts, known = self.setup.hosts, dict(self._boards)
@@ -427,8 +439,11 @@ class Launcher(QtCore.QObject):
 
     def _on_polled(self, boards):
         self._polling = False
+        if self._installing:
+            return
         changed = any(host not in self._boards or self._boards[host] != board for host, board in boards.items())
         self._boards.update(boards)
+        self._ask_for_firmware()
         if changed:
             self.changed.emit()
         if self.setup and any(host not in self._boards for host in self.setup.hosts):
@@ -442,7 +457,7 @@ class Launcher(QtCore.QObject):
     @QtCore.pyqtSlot(str)
     def search(self, where=""):
         """Ask every address of the given networks, or of the networks of this computer."""
-        if self._searching or self._process is not None:
+        if self._searching or self._busy:
             return
         try:
             hosts, networks = discovery.parse_targets(where.strip() or self.localNetworks())
@@ -462,7 +477,7 @@ class Launcher(QtCore.QObject):
 
     @QtCore.pyqtSlot()
     def searchUsb(self):
-        if self._searching or self._process is not None:
+        if self._searching or self._busy:
             return
         hosts = discovery.usb_hosts()
         devices = [parse_uart_host(host)[0] for host in hosts]
@@ -530,6 +545,7 @@ class Launcher(QtCore.QObject):
         self._answered.add(board.host)
         self._found[board.host] = board
         self._boards[board.host] = board
+        self._ask_for_firmware()
         self.changed.emit()
 
     def _on_search_done(self, asked, message):
@@ -556,7 +572,7 @@ class Launcher(QtCore.QObject):
     @QtCore.pyqtSlot(str)
     def blink(self, host):
         """Let the lights of one array blink."""
-        if self._process is not None:
+        if self._busy:
             return
 
         def ask():
@@ -579,7 +595,7 @@ class Launcher(QtCore.QObject):
     def openWebInterface(self, host):
         QtGui.QDesktopServices.openUrl(QtCore.QUrl("http://" + host))
 
-    # Updates, which the launcher only points out
+    # Updates of the launcher, which it only points out
 
     def _set_update(self, state, version=""):
         self._update = {"state": state, "version": version}
@@ -621,12 +637,180 @@ class Launcher(QtCore.QObject):
     def openDownloadPage(self):
         QtGui.QDesktopServices.openUrl(QtCore.QUrl(DOWNLOAD_PAGE))
 
+    # Firmware of the arrays
+
+    def _download(self, url, done, progress=None):
+        """Call ``done`` with the content, or None if that failed."""
+        request = QtNetwork.QNetworkRequest(QtCore.QUrl(url))
+        request.setTransferTimeout(10_000)
+        reply = self._network.get(request)
+        if progress is not None:
+            reply.downloadProgress.connect(lambda received, total: progress(received / total if total > 0 else 0.0))
+
+        def finished():
+            reply.deleteLater()
+            done(bytes(reply.readAll()) if reply.error() == QtNetwork.QNetworkReply.NetworkError.NoError else None)
+
+        reply.finished.connect(finished)
+
+    def _download_all(self, urls, done, progress=lambda fraction: None):
+        """Call ``done`` with a dictionary of all contents, by the keys of ``urls``."""
+        contents, fractions = {}, dict.fromkeys(urls, 0.0)
+
+        def take(key, content):
+            contents[key] = content
+            if len(contents) == len(urls):
+                done(contents)
+
+        def count(key, fraction):
+            fractions[key] = fraction
+            progress(sum(fractions.values()) / len(fractions))
+
+        for key, url in urls.items():
+            self._download(url, lambda content, key=key: take(key, content), lambda fraction, key=key: count(key, fraction))
+
+    def _ask_for_firmware(self):
+        """Find out what is published for the arrays that are here."""
+        for channel in {board.firmware.channel for board in self._boards.values() if board and board.firmware} - {None, *self._published}:
+            self._published[channel] = None
+
+            def done(answers, channel=channel):
+                try:
+                    if None in answers.values():
+                        raise ValueError("no answer")  # often, there is no internet access
+                    self._published[channel] = firmware.read_published(**answers)
+                except ValueError as error:
+                    self._published[channel] = str(error)
+                self.changed.emit()
+
+            names = {"controller": "controller", "sensors": "sensor"}
+            self._download_all({part: f"{firmware.SERVER}/{channel}/espargos-{name}-artifact.json" for part, name in names.items()}, done)
+
+    @QtCore.pyqtSlot()
+    def checkFirmware(self):
+        self._published = {channel: published for channel, published in self._published.items() if published is None}
+        self._ask_for_firmware()
+        self.changed.emit()
+        self.poll()
+
+    def _firmware_updates(self, board):
+        """The state of the firmware, why it is unknown, and the parts to update."""
+        if board is None:
+            return "unknown", "Does not answer", []
+        if board.firmware is None:
+            return "unknown", board.problem or "Does not report its firmware", []
+        if board.firmware.channel is None:
+            return "unknown", "Set to its own update server. The update page can ask it", []
+        published = self._published.get(board.firmware.channel)
+        if published is None:
+            return "checking", "Asking espargos.net …", []
+        if isinstance(published, str):
+            return "unknown", "Could not ask espargos.net for new firmware", []
+        if (count := len(board.firmware.sensors)) != firmware.SENSOR_COUNT:
+            return "unknown", f"Only {count} of {firmware.SENSOR_COUNT} sensors have reported their firmware", []
+        try:
+            parts = firmware.find_updates(board.firmware, published)
+        except ValueError:
+            return "unknown", "Reports a build date that cannot be read", []
+        if not parts:
+            return "current", "Up to date", []
+        new = [f"{name} {published[part][0]} from {published[part][1][:10]}" for part, name in (("controller", "controller"), ("sensors", "sensors")) if part in parts]
+        return "available", "New: " + ", ".join(new), parts
+
+    @QtCore.pyqtProperty("QVariantMap", notify=changed)
+    def firmware(self):
+        """What is installed on each board of the setup, and whether there is something newer."""
+        boards, obstacle = [], ""
+        for host in self.setup.hosts if self.setup else []:
+            board = self._boards.get(host)
+            state, text, _ = self._firmware_updates(board) if host in self._boards else ("checking", "Connecting …", [])
+            name = board.name if board else host
+            installed = ""
+            if board and board.firmware:
+                sensors = " and ".join(sorted({f"{version} from {date[:10]}" for version, date in board.firmware.sensors})) or "unknown"
+                installed = "Controller {} from {:.10}, sensors {}".format(*board.firmware.controller, sensors)
+            if state == "available" and is_uart_host(host):
+                obstacle = f"{name} is connected over USB. Updates need a network connection."
+            elif state == "available" and not board.firmware.takes_uploads:
+                obstacle = f"The firmware of {name} is too old to be updated from here. Please use its update page."
+            page = "" if board is None or is_uart_host(host) else host
+            boards.append({"host": host, "name": name, "state": state, "text": text, "installed": installed, "page": page})
+        states = [board["state"] for board in boards]
+        state = next((state for state in ("available", "checking", "unknown", "current") if state in states), "")
+        if state == "available" and self.usedBy and not obstacle:
+            obstacle = f"In use by {self.usedBy}. An update would interrupt that."
+        return {"state": state, "boards": boards, "obstacle": obstacle}
+
+    @QtCore.pyqtProperty("QVariantMap", notify=installingChanged)
+    def installing(self):
+        """Text and progress of the running update, or nothing."""
+        return self._installing
+
+    def _set_installing(self, text, progress):
+        self._installing = {"text": text, "progress": progress}
+        self.installingChanged.emit()
+
+    @QtCore.pyqtSlot(str)
+    def openUpdatePage(self, host):
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl(f"http://{host}/#update"))
+
+    @QtCore.pyqtSlot()
+    def updateFirmware(self):
+        """Install the new firmware on all boards of the setup that need it, one after the other.
+
+        In a kit, the clock of a board can come from another one, which must not restart meanwhile.
+        """
+        if self._busy or self._kiosk or self.firmware["state"] != "available" or self.firmware["obstacle"]:
+            return
+        self.stopSearch()
+        jobs = []
+        for host in self.setup.hosts:
+            board = self._boards[host]
+            if parts := self._firmware_updates(board)[2]:
+                jobs.append((host, board.name, board.firmware.channel, parts))
+        published = dict(self._published)
+        urls = {(channel, part): f"{firmware.SERVER}/{channel}/{firmware.IMAGES[part].file}" for _, _, channel, parts in jobs for part in parts}
+        steps = 1 + sum(len(parts) for *_, parts in jobs)
+
+        def install(images):
+            name, done = "", 1
+            try:
+                for (channel, part), data in images.items():
+                    if data is None:
+                        raise ConnectionError("Could not download the new firmware from espargos.net.")
+                    firmware.check_image(part, data, published[channel])
+                for host, name, channel, parts in jobs:
+
+                    def progress(part, text, fraction):
+                        self._installProgress.emit(f"{name}: {text} …", (done + parts.index(part) + fraction) / steps)
+
+                    firmware.install(host, parts, {part: images[channel, part] for part in parts}, published[channel], progress=progress, cancelled=self._closing.is_set)
+                    done += len(parts)
+                self._installDone.emit("", "")
+            except Exception as error:
+                if not self._closing.is_set():
+                    self._installDone.emit(f"The update of {name} failed" if name else "Nothing was updated", str(error) or type(error).__name__)
+
+        self._set_installing("Downloading the new firmware …", 0.0)
+        self.changed.emit()
+        self._download_all(urls, lambda images: self._workers.submit(install, images), lambda fraction: self._set_installing("Downloading the new firmware …", fraction / steps))
+
+    def _on_installed(self, title, message):
+        self._installing = {}
+        for host in self.setup.hosts:
+            self._boards.pop(host, None)  # it has restarted
+        self.installingChanged.emit()
+        self.changed.emit()
+        self.poll()
+        if title:
+            self.failed.emit(title, message, "")
+
     # Demos
 
     @QtCore.pyqtSlot(str)
     def launch(self, demo_id):
         demo = next(demo for demo in self._demos if demo.id == demo_id)
-        if self._process is not None or demo.obstacle(self.setup, self._boards):
+        if self._busy or demo.obstacle(self.setup, self._boards):
             return
         self.stopSearch()  # leave the array to the demo
         layout = Path(self._files.name) / "setup.yml"
