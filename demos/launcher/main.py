@@ -587,6 +587,8 @@ class Launcher(QtCore.QObject):
         self._output, self._stopped = b"", False
         self._process = process = QtCore.QProcess(self)
         process.setProcessChannelMode(QtCore.QProcess.ProcessChannelMode.MergedChannels)
+        environment = QtCore.QProcessEnvironment.systemEnvironment()
+        environment.insert("PYTHONIOENCODING", "utf-8")  # as _on_finished reads it, Windows has another default
         if sys.platform != "win32":
             process.setUnixProcessParameters(QtCore.QProcess.UnixProcessFlag.CreateNewSession)  # see _end_helpers
             process.started.connect(lambda: setattr(self, "_group", process.processId()))
@@ -594,9 +596,8 @@ class Launcher(QtCore.QObject):
             # The python.exe of a virtual environment only starts the real interpreter, so
             # stop() would not reach the demo. Start that one directly, like multiprocessing.
             program = sys._base_executable
-            environment = QtCore.QProcessEnvironment.systemEnvironment()
             environment.insert("__PYVENV_LAUNCHER__", sys.executable)
-            process.setProcessEnvironment(environment)
+        process.setProcessEnvironment(environment)
         process.readyRead.connect(self._read_output)
         process.finished.connect(self._on_finished)
         process.errorOccurred.connect(self._on_process_error)

@@ -598,6 +598,21 @@ def test_run_and_stop_a_demo(make_launcher, monkeypatch, tmp_path):
     assert "stopped unexpectedly" in failures[0][0] and "it broke" in failures[0][1]
 
 
+def test_messages_of_a_demo_keep_their_characters(make_launcher, monkeypatch, tmp_path):
+    script = tmp_path / "main.py"
+    script.write_text("import sys\nprint('Gerät → fehlt')\nsys.exit(1)", encoding="utf-8")
+    monkeypatch.setattr(Demo, "command", lambda *_, **__: (sys.executable, [str(script)]))
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")  # the default on many Windows computers
+    launcher, online = make_launcher(LauncherFile([Setup.single(HOSTS[0])]))
+    failures = []
+    launcher.failed.connect(lambda *message: failures.append(message))
+    online[HOSTS[0]] = board(HOSTS[0])
+    wait_for(lambda: launcher.online or launcher.poll())
+    launcher.launch("wifi/camera")
+    wait_for(lambda: not launcher.running)
+    assert "Gerät → fehlt" in failures[0][1]
+
+
 @pytest.mark.parametrize("end", ["by itself", "crash", "stop", "close"])
 def test_array_is_silent_after_a_demo_that_could_not_clean_up(app, monkeypatch, tmp_path, end):
     script = tmp_path / "main.py"
