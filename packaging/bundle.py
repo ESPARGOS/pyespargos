@@ -48,7 +48,7 @@ UNUSED_QT = """
     Bluetooth Designer Help Nfc Pdf PdfQuick PdfWidgets Positioning PositioningQuick Quick3DPhysics Quick3DPhysicsHelpers Quick3DSpatialAudio
     RemoteObjects RemoteObjectsQml Sensors SensorsQuick SerialPort SpatialAudio Sql TextToSpeech WebChannel WebChannelQuick WebSockets
 """.split()
-UNUSED_QT_PLUGINS = "designer geometryloaders help position qmllint qmlls qmltooling renderers renderplugins sceneparsers scxmldatamodel sensors sqldrivers texttospeech webview imageformats/*pdf*".split()
+UNUSED_QT_PLUGINS = "designer geometryloaders help permissions position qmllint qmlls qmltooling renderers renderplugins sceneparsers scxmldatamodel sensors sqldrivers texttospeech webview imageformats/*pdf*".split()
 UNUSED_QML = "QtBluetooth QtNfc QtPositioning QtQuick/Pdf QtQuick/Scene2D QtQuick/Scene3D QtQuick3D/Physics QtQuick3D/SpatialAudio QtRemoteObjects QtSensors QtTest QtTextToSpeech QtWebChannel QtWebSockets".split()
 
 # Qt needs these on X11, and not even Ubuntu installs all of them. GTK also works with this libxkbcommon, which has to match its -x11 part.
@@ -226,29 +226,22 @@ def bundle_macos(wheel, version, output, work):
     resources.mkdir(parents=True)
     programs.mkdir()
     executable = install_python(resources / "python", wheel, work.parent / "downloads")
-    library = resources / "python/lib/python3.13"
     check_macos_version(resources / "python")
     write_licenses(executable, resources / "Licenses.txt")
     render_icon(executable, resources / "launcher.icns")
 
     with tarfile.open(download("python", work.parent / "downloads")) as archive:
         archive.extractall(work, [member for member in archive if member.name.startswith("python/include/")], filter="data")
-    # Qt only uses the camera with this part, which has to be linked into the program of an app
-    qt = library / "site-packages/PyQt6/Qt6"
-    permission = [qt / "plugins/permissions/libqdarwincamerapermission.a", *qt.glob("plugins/permissions/objects-*/QDarwinCameraPermissionPlugin_init/*.o")]
     subprocess.run(
         [
             *("clang", "-Os", "-Wall", "-Wextra", "-Werror", f"-mmacosx-version-min={MACOS[0]}.{MACOS[1]}"),
             *("-I", work / "python/include/python3.13", HERE / "macos/launcher.c", "-o", programs / NAME),
-            *("-L", resources / "python/lib", "-lpython3.13", "-Wl,-rpath,@executable_path/../Resources/python/lib"),
-            *(*permission, qt / "lib/QtCore.framework/Versions/A/QtCore", f"-Wl,-rpath,@executable_path/../{qt.relative_to(app / 'Contents')}/lib"),
-            *("-lc++", "-framework", "AVFoundation", "-framework", "Foundation"),
+            *("-L", resources / "python/lib", "-lpython3.13", "-Wl,-rpath,@executable_path/../Resources/python/lib", "-framework", "CoreFoundation"),
         ],
         check=True,
     )
     (programs / "python").symlink_to(NAME)
     remove(resources / "python", "bin")
-    remove(qt, "plugins/permissions")
 
     with open(app / "Contents/Info.plist", "wb") as file:
         plistlib.dump(
@@ -262,6 +255,7 @@ def bundle_macos(wheel, version, output, work):
                 "CFBundleShortVersionString": version,
                 "CFBundleVersion": version,
                 "LSMinimumSystemVersion": f"{MACOS[0]}.{MACOS[1]}",
+                "NSCameraUseContinuityCameraDeviceType": True,  # an iPhone
                 "NSCameraUsageDescription": "Some demos show the received signals on top of the camera image.",
                 "NSHighResolutionCapable": True,
                 "NSLocalNetworkUsageDescription": "The launcher finds ESPARGOS arrays in your network, and the demos receive their data.",

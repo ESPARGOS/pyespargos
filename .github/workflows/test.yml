@@ -142,7 +142,7 @@ jobs:
           app="/Applications/ESPARGOS Launcher.app"
           codesign --verify --strict --verbose "$app"
           "$app/Contents/MacOS/ESPARGOS Launcher" --help
-          # The camera has to be available to the app, or at least to those who allow it
+          # Qt refuses the camera if something is missing in the app
           "$app/Contents/MacOS/python" -c 'from PyQt6.QtCore import *; status = QCoreApplication([]).checkPermission(QCameraPermission()); print(status); assert status != Qt.PermissionStatus.Denied'
           # The window has to stay open until the time is over
           env -u QT_QPA_PLATFORM open "$app"
