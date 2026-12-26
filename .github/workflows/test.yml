@@ -84,7 +84,7 @@ jobs:
           - {name: Linux, os: ubuntu-22.04, wheel: packages-ubuntu-latest}
           - {name: Linux-ARM, os: ubuntu-24.04-arm, wheel: packages-ubuntu-24.04-arm}  # Qt for ARM needs the glibc of 24.04
           - {name: Windows, os: windows-latest, wheel: packages-windows-latest}
-          # GitHub has too few Macs with Apple Silicon. This one builds the app for them, too, but only tests the one for Intel.
+          # GitHub has too few Macs with Apple Silicon. This one builds the app for them, too, but only tests the one for Intel. See apple-silicon below.
           - {name: macOS, os: macos-15-intel, wheel: packages-macos-15-intel}
     runs-on: ${{ matrix.os }}
     env:
@@ -131,13 +131,14 @@ jobs:
           $launcher = Start-Process "$folder\ESPARGOS Launcher.exe" -ArgumentList '--help' -Wait -PassThru
           if ($launcher.ExitCode) { throw "The launcher failed with $($launcher.ExitCode)" }
           "BUNDLED_PYTHON=$folder\python\python.exe" >> $env:GITHUB_ENV
-      - name: Install the app
+      - &install-app
+        name: Install the app
         if: runner.os == 'macOS'
         shell: bash
         timeout-minutes: 5
         run: |
           exec > >(tee "$RUNNER_TEMP/install.log") 2>&1
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" bundles/*-Intel.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" bundles/*-${{ runner.arch == 'ARM64' && 'Apple-Silicon' || 'Intel' }}.dmg
           cp -R "$RUNNER_TEMP/image/ESPARGOS Launcher.app" "$RUNNER_TEMP/image/Applications/"
           hdiutil detach "$RUNNER_TEMP/image"
           app="/Applications/ESPARGOS Launcher.app"
@@ -151,7 +152,8 @@ jobs:
           cat ~/Library/Logs/"ESPARGOS Launcher.log"
           pkill -f "$app/Contents/MacOS/ESPARGOS Launcher"
           echo "BUNDLED_PYTHON=$app/Contents/MacOS/python" >> "$GITHUB_ENV"
-      - name: Test the launcher and the demos
+      - &test-app
+        name: Test the launcher and the demos
         shell: bash
         working-directory: ${{ runner.temp }}
         run: |
@@ -170,13 +172,50 @@ jobs:
           Start-Process "$folder\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
           Start-Sleep 5
           if (Test-Path "$folder\python\python.exe") { throw "The uninstaller left files behind" }
-      - name: Show what went wrong on the summary page
+      - &show-logs
+        name: Show what went wrong on the summary page
         if: failure()
         shell: bash
         run: |
           for file in "$RUNNER_TEMP"/{build,install}.log ~/Library/Logs/"ESPARGOS Launcher.log"; do
             if [ -s "$file" ]; then echo "::error title=$(basename "$file")::$(tail -n 25 "$file" | tr -d '\r' | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; fi
           done
+
+  # Nothing waits for this job, because often no such Mac is free. GitHub then cancels it after 15 minutes.
+  apple-silicon:
+    needs: bundle
+    runs-on: macos-latest
+    continue-on-error: true
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          name: launcher-macOS
+          path: bundles
+      - *install-app
+      - *test-app
+      # Dialogs did not open here after the tests of the demos, which take long
+      - name: Test only the window
+        if: always() && env.BUNDLED_PYTHON
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          demos=$("$BUNDLED_PYTHON" -c 'import pyespargos_demos; print(list(pyespargos_demos.__path__)[0])')
+          export PYTHONPATH="$demos:$PWD/test-tools"
+          for platform in offscreen cocoa; do
+            result=0
+            QT_QPA_PLATFORM=$platform "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider installed-tests/test_launcher_window.py > "$platform.log" 2>&1 || result=$?
+            cat "$platform.log"
+            echo "::notice title=Window tests with $platform::$(tail -n 1 "$platform.log")"
+            if [ $result != 0 ]; then failed=1; fi
+          done
+          [ -z "$failed" ]
+      - *show-logs
 
   # https://espargos.net/pyespargos/, which the setup guide on espargos.net links to
   publish:
