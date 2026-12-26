@@ -81,8 +81,10 @@ jobs:
       matrix:
         include:
           # An AppImage does not run on older distributions than the one that it was built on
-          - {os: ubuntu-22.04, wheel: packages-ubuntu-latest}
-          - {os: windows-latest, wheel: packages-windows-latest}
+          - {name: Linux, os: ubuntu-22.04, wheel: packages-ubuntu-latest}
+          - {name: Windows, os: windows-latest, wheel: packages-windows-latest}
+          - {name: macOS-Apple-Silicon, os: macos-15, wheel: packages-macos-latest}
+          - {name: macOS-Intel, os: macos-15-intel, wheel: packages-macos-latest}
     runs-on: ${{ matrix.os }}
     env:
       QT_QPA_PLATFORM: offscreen
@@ -103,10 +105,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends patchelf xvfb libegl1 libgl1 libva-drm2 libpulse0 libxcb-shape0 $LIBRARIES
       - name: Build
         shell: bash
-        run: python packaging/bundle.py wheelhouse/*.whl bundles
+        run: python packaging/bundle.py wheelhouse/*.whl bundles 2>&1 | tee "$RUNNER_TEMP/build.log"
       - uses: actions/upload-artifact@v7
         with:
-          name: launcher-${{ runner.os }}
+          name: launcher-${{ matrix.name }}
           path: bundles/ESPARGOS-*
           compression-level: 0
       - name: Unpack the AppImage without the libraries that it contains
@@ -128,6 +130,26 @@ jobs:
           $launcher = Start-Process "$folder\ESPARGOS Launcher.exe" -ArgumentList '--help' -Wait -PassThru
           if ($launcher.ExitCode) { throw "The launcher failed with $($launcher.ExitCode)" }
           "BUNDLED_PYTHON=$folder\python\python.exe" >> $env:GITHUB_ENV
+      - name: Install the app
+        if: runner.os == 'macOS'
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          exec > >(tee "$RUNNER_TEMP/install.log") 2>&1
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" bundles/*.dmg
+          cp -R "$RUNNER_TEMP/image/ESPARGOS Launcher.app" "$RUNNER_TEMP/image/Applications/"
+          hdiutil detach "$RUNNER_TEMP/image"
+          app="/Applications/ESPARGOS Launcher.app"
+          codesign --verify --strict --verbose "$app"
+          "$app/Contents/MacOS/ESPARGOS Launcher" --help
+          # The camera has to be available to the app, or at least to those who allow it
+          "$app/Contents/MacOS/python" -c 'from PyQt6.QtCore import *; status = QCoreApplication([]).checkPermission(QCameraPermission()); print(status); assert status != Qt.PermissionStatus.Denied'
+          # The window has to stay open until the time is over
+          env -u QT_QPA_PLATFORM open "$app"
+          sleep 20
+          cat ~/Library/Logs/"ESPARGOS Launcher.log"
+          pkill -f "$app/Contents/MacOS/ESPARGOS Launcher"
+          echo "BUNDLED_PYTHON=$app/Contents/MacOS/python" >> "$GITHUB_ENV"
       - name: Test the launcher and the demos
         shell: bash
         working-directory: ${{ runner.temp }}
@@ -144,3 +166,10 @@ jobs:
           Start-Process "$folder\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
           Start-Sleep 5
           if (Test-Path "$folder\python\python.exe") { throw "The uninstaller left files behind" }
+      - name: Show what went wrong on the summary page
+        if: failure()
+        shell: bash
+        run: |
+          for file in "$RUNNER_TEMP"/{build,install}.log ~/Library/Logs/"ESPARGOS Launcher.log"; do
+            if [ -s "$file" ]; then echo "::error title=$(basename "$file")::$(tail -n 25 "$file" | tr -d '\r' | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; fi
+          done
