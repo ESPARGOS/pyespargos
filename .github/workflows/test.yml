@@ -72,3 +72,75 @@ jobs:
       - name: Run tests
         if: runner.os == 'Linux' || runner.os == 'Windows'
         run: python -m pytest -q
+
+  # The launcher for computers without Python, see packaging/bundle.py
+  bundle:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # An AppImage does not run on older distributions than the one that it was built on
+          - {os: ubuntu-22.04, wheel: packages-ubuntu-latest}
+          - {os: windows-latest, wheel: packages-windows-latest}
+    runs-on: ${{ matrix.os }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+      LIBRARIES: libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-util1 libxcb-xkb1 libxkbcommon-x11-0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.wheel }}
+          path: wheelhouse
+      - name: Install tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends patchelf xvfb libegl1 libgl1 libva-drm2 libpulse0 libxcb-shape0 $LIBRARIES
+      - name: Build
+        shell: bash
+        run: python packaging/bundle.py wheelhouse/*.whl bundles
+      - uses: actions/upload-artifact@v7
+        with:
+          name: launcher-${{ runner.os }}
+          path: bundles/ESPARGOS-*
+          compression-level: 0
+      - name: Unpack the AppImage without the libraries that it contains
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get remove -y $LIBRARIES
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE"/bundles/ESPARGOS-*.AppImage --appimage-extract > /dev/null
+          squashfs-root/AppRun --help
+          # The window has to stay open until the time is over
+          timeout 20 xvfb-run -s '-screen 0 1920x1300x24' env -u QT_QPA_PLATFORM squashfs-root/AppRun || [ $? = 124 ]
+          echo "BUNDLED_PYTHON=$RUNNER_TEMP/squashfs-root/python/bin/python3.13" >> "$GITHUB_ENV"
+      - name: Run the installer
+        if: runner.os == 'Windows'
+        run: |
+          $setup = Start-Process (Get-Item bundles\ESPARGOS-Launcher-Setup.exe) -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($setup.ExitCode) { throw "The installer failed with $($setup.ExitCode)" }
+          $folder = "$env:LOCALAPPDATA\Programs\ESPARGOS Launcher"
+          $launcher = Start-Process "$folder\ESPARGOS Launcher.exe" -ArgumentList '--help' -Wait -PassThru
+          if ($launcher.ExitCode) { throw "The launcher failed with $($launcher.ExitCode)" }
+          "BUNDLED_PYTHON=$folder\python\python.exe" >> $env:GITHUB_ENV
+      - name: Test the launcher and the demos
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pip install --target test-tools pytest pytest-github-actions-annotate-failures
+          cp -r "$GITHUB_WORKSPACE/tests" installed-tests
+          demos=$("$BUNDLED_PYTHON" -c 'import pyespargos_demos; print(list(pyespargos_demos.__path__)[0])')
+          export PYTHONPATH=$(python -c 'import os, sys; print(os.pathsep.join(map(os.path.abspath, sys.argv[1:])))' "$demos" test-tools)
+          "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider installed-tests/test_launcher.py installed-tests/test_launcher_window.py
+      - name: Uninstall
+        if: runner.os == 'Windows'
+        run: |
+          $folder = "$env:LOCALAPPDATA\Programs\ESPARGOS Launcher"
+          Start-Process "$folder\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          Start-Sleep 5
+          if (Test-Path "$folder\python\python.exe") { throw "The uninstaller left files behind" }

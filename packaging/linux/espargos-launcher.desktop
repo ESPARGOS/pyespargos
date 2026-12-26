@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ESPARGOS Launcher
+Comment=Find ESPARGOS arrays and run demos on them
+Exec=espargos-launcher %f
+Icon=espargos-launcher
+Categories=Science;Education;
+Terminal=false
