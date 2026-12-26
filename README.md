@@ -48,7 +48,7 @@ On a <img src="img/rpi-logo.svg" height="16"> Raspberry Pi, install the Python p
 python -m pip install pyespargos --find-links https://espargos.net/pyespargos/
 ```
 
-With `"pyespargos[demos]"` instead of `pyespargos`, you also get the demos and the command `espargos-launcher`.
+Add `--upgrade` to update an existing installation. With `"pyespargos[demos]"` instead of `pyespargos`, you also get the demos and the command `espargos-launcher`.
 
 There are packages for Windows (x86-64), macOS and Linux (x86-64 and 64-bit ARM). On other systems, pip builds *pyespargos* from source, which needs a C compiler. Continue with the [first steps](docs/get-started.rst).
 
@@ -172,6 +172,8 @@ espargos-launcher
 **Find arrays** scans the networks that your computer is part of, or any other network or address that you enter, such as `192.168.0.0/24`. It also finds arrays connected over USB, which can only run the WiFi demos. Boards of an aperture kit can be put together under **Find arrays → Build a kit**.
 
 To run a demo on several arrays at once, tick them in the list. Arrays and kits can be combined in any way, and each keeps its own clock. If clock cables connect all of them, switch on **Shared clock**. The launcher does so by itself if exactly one of the boards is set as clock master and all others as clock slaves. Demos that treat all antennas as one large array, such as the cameras, only run on a single array or kit.
+
+When a newer version is available, **Update available** appears next to the logo and opens the download page. The launcher looks for it on espargos.net when it starts, but not in kiosk mode, and never installs anything by itself.
 
 The launcher does not save anything. To start with arrays that you already know, give it an [array layout](docs/array-layouts.rst) such as `config/aperture-kit-8x4.yml`, or a launcher file that lists several arrays, as in [example.yml](demos/launcher/example.yml). With `--kiosk`, the launcher fills the screen and offers only the arrays in the file. Its demos then open in kiosk mode, too, with an exit button that leads back to the launcher. A demo can also run in kiosk mode without the launcher, with `-o generic.kiosk_mode=true`. Its exit button then offers to shut down the computer, too, unless you add `-o generic.kiosk_mode_allow_shutdown=false`.
 

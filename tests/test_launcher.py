@@ -285,6 +285,46 @@ def make_launcher(app, monkeypatch):
         launcher.close()
 
 
+@pytest.mark.parametrize(
+    "answer, update",
+    [
+        ('{"version": "0.10.0", "more": "for later"}', "0.10.0"),
+        ('{"version": "0.9.1"}', ""),
+        ('{"version": "0.9.0"}', ""),
+        (None, ""),  # 404
+        ("<html>Log in to this WiFi network</html>", ""),
+        ('["0.10.0"]', ""),
+        ('{"version": 1}', ""),
+        ('{"version": "next"}', ""),
+    ],
+)
+def test_newer_versions_are_pointed_out(make_launcher, monkeypatch, answer, update):
+    class Site(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            self.send_response(404 if answer is None else 200)
+            self.end_headers()
+            self.wfile.write((answer or "").encode())
+
+        def log_message(self, *_):
+            pass
+
+    monkeypatch.setattr(launcher_main, "__version__", "0.9.1")
+    requests, answers = [], []
+    with ThreadingHTTPServer(("127.0.0.1", 0), Site) as site:
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{site.server_port}/launcher.json"
+        kiosk, _ = make_launcher(LauncherFile([Setup.single(HOSTS[0])]), kiosk=True)
+        kiosk.check_for_update(url)
+        launcher, _ = make_launcher(LauncherFile())
+        launcher._network.finished.connect(answers.append)
+        launcher.check_for_update(url)
+        wait_for(lambda: answers)
+        wait_for(lambda: launcher.update == update)
+        site.shutdown()
+    assert requests == ["/launcher.json"] and kiosk.update == ""
+
+
 @pytest.mark.parametrize("legacy", [False, True])
 def test_blink_and_clock_role_over_http(app, legacy):
     controller = FakeController("array", "master", authorized=False, legacy=legacy)

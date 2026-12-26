@@ -761,3 +761,24 @@ def test_3d_view_survives_switching(make_window, controllers, network):
     ui.click("Build a kit")
     ui.pump(1)
     assert circuit_board(ui.picture(ui.item("kitView"))) > 0.1
+
+
+@pytest.mark.parametrize("size", [(1280, 820), (900, 600), (560, 900)])
+def test_update_notice(make_window, monkeypatch, size):
+    opened = []
+    monkeypatch.setattr(launcher_main.QtGui.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
+    ui = make_window(size=size)
+    assert not ui.shown("update")
+    ui.launcher._update = "12.10.3"
+    ui.launcher.updateChanged.emit()
+    ui.pump(0.2)
+    button = ui.item("update")
+    logo = next(item for item in ui.items(button.parentItem()) if "espargos_logo" in str(item.property("source")))
+    left, right = button.mapToScene(QtCore.QPointF(0, 0)).x(), button.mapToScene(QtCore.QPointF(button.width(), 0)).x()
+    assert left >= logo.mapToScene(QtCore.QPointF(logo.property("paintedWidth"), 0)).x()
+    panel = button.parentItem().parentItem()
+    assert right <= panel.mapToScene(QtCore.QPointF(panel.width(), 0)).x() + 1
+    assert button.width() >= button.property("implicitContentWidth") + 20
+    ui.click("update")
+    assert opened == [launcher_main.DOWNLOAD_PAGE]
+    assert not ui.errors

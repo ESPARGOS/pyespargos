@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material
 import QtQuick.Layouts
 import "."
 
@@ -46,7 +47,23 @@ Rectangle {
         id: top
         anchors { left: parent.left; right: parent.right; top: parent.top; margins: 24 }
         spacing: 16
-        Image { source: "../common/img/espargos_logo.svg"; sourceSize.height: 80; Layout.preferredHeight: 40; Layout.preferredWidth: 200; fillMode: Image.PreserveAspectFit; horizontalAlignment: Image.AlignLeft; mipmap: true; Layout.leftMargin: -13 }
+        RowLayout {
+            Image { source: "../common/img/espargos_logo.svg"; sourceSize.height: 80; Layout.preferredHeight: 40; Layout.fillWidth: true; Layout.preferredWidth: 200; Layout.maximumWidth: 200; fillMode: Image.PreserveAspectFit; horizontalAlignment: Image.AlignLeft; mipmap: true; Layout.leftMargin: -13 }
+            Item { Layout.fillWidth: true }
+            LauncherButton {
+                objectName: "update"
+                visible: panel.launcher.update !== ""
+                text: "Update available"
+                font.pixelSize: 14
+                leftPadding: 10; rightPadding: 10; topInset: 0; bottomInset: 0
+                Layout.preferredHeight: 32
+                Material.foreground: Theme.accent
+                onClicked: panel.launcher.openDownloadPage()
+                ToolTip.visible: hovered || visualFocus
+                ToolTip.delay: 400
+                ToolTip.text: "Version " + panel.launcher.update + " is available, this is " + panel.launcher.version + ". Opens the download page"
+            }
+        }
         Flickable {
             id: list
             objectName: "arrayList"

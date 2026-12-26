@@ -158,6 +158,8 @@ jobs:
           cp -r "$GITHUB_WORKSPACE/tests" installed-tests
           demos=$("$BUNDLED_PYTHON" -c 'import pyespargos_demos; print(list(pyespargos_demos.__path__)[0])')
           export PYTHONPATH=$(python -c 'import os, sys; print(os.pathsep.join(map(os.path.abspath, sys.argv[1:])))' "$demos" test-tools)
+          # To find updates
+          "$BUNDLED_PYTHON" -c 'from PyQt6.QtNetwork import QSslSocket; from demos.launcher.main import PACKAGED; assert PACKAGED and QSslSocket.supportsSsl()'
           "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider installed-tests/test_launcher.py installed-tests/test_launcher_window.py
           if [ "$RUNNER_OS" = macOS ]; then QT_QPA_PLATFORM=cocoa "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider installed-tests/test_launcher_window.py -k "3d_view or dragging"; fi
       - name: Uninstall
@@ -210,6 +212,12 @@ jobs:
             echo '</ul>'
           } > ../index.html
           mv ../index.html .
+      # The launcher points out a new version once the number in setup.py and espargos/__init__.py is higher
+      - name: Tell the launcher the newest version
+        working-directory: site
+        run: |
+          version=$(basename pyespargos-*.tar.gz .tar.gz)
+          echo "{\"version\": \"${version#pyespargos-}\"}" | tee launcher.json
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

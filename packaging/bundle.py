@@ -95,6 +95,7 @@ def install_python(folder, wheel, downloads):
         remove(qt, f"lib/libQt6{module}.so*", f"bin/Qt6{module}.dll", f"lib/Qt{module}.framework")
     remove(bindings, "bindings", "uic", "lupdate")
     remove(qt, "qsci", "translations", *(f"plugins/{name}" for name in UNUSED_QT_PLUGINS), *(f"qml/{module}" for module in UNUSED_QML))
+    (folder / "espargos-launcher-package").write_text("Tells the launcher where its updates are\n")
     # The folder can be read-only, and files that are copied or unpacked get new dates
     subprocess.run([executable, "-I", "-m", "compileall", "-q", "-j0", "--invalidation-mode", "unchecked-hash", library], check=True)
     return executable

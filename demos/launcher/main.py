@@ -5,6 +5,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import ipaddress
+import json
 import logging
 import os
 from pathlib import Path
@@ -28,7 +29,7 @@ from demos.common.camera.video import device_name, format_name
 from demos.launcher.catalog import GROUPS, load_demos
 from demos.launcher.demo_settings import DemoSettings
 from demos.launcher.setups import LauncherFile, Setup, as_demo_yaml, as_launcher_yaml, assemble_kit, kit_presets
-from espargos import discovery
+from espargos import __version__, discovery
 from espargos.board import Board
 from espargos.hardware.uart import is_uart_host, parse_uart_host
 
@@ -60,8 +61,15 @@ def count_arrays(count):
     return "1 array" if count == 1 else f"{count or 'no'} arrays"
 
 
+# Published together with the packages, see .github/workflows/test.yml
+NEWEST_VERSION = "https://espargos.net/pyespargos/launcher.json"
+PACKAGED = Path(sys.prefix, "espargos-launcher-package").exists()  # see packaging/bundle.py
+DOWNLOAD_PAGE = "https://espargos.net/setup/#launcher" if PACKAGED else "https://github.com/ESPARGOS/pyespargos#installation"
+
+
 class Launcher(QtCore.QObject):
     changed = QtCore.pyqtSignal()
+    updateChanged = QtCore.pyqtSignal()
     scanChanged = QtCore.pyqtSignal()
     settingsChanged = QtCore.pyqtSignal()
     camerasChanged = QtCore.pyqtSignal()
@@ -105,6 +113,8 @@ class Launcher(QtCore.QObject):
         self._running = None
         self._stopped = False
         self._output = b""
+        self._update = ""  # a newer version than this one
+        self._network = QtNetwork.QNetworkAccessManager(self)
         self._files = tempfile.TemporaryDirectory(prefix="espargos-launcher-")
         self._workers = ThreadPoolExecutor(max_workers=8, thread_name_prefix="launcher")
         self._boardFound.connect(self._on_board_found)
@@ -569,6 +579,43 @@ class Launcher(QtCore.QObject):
     def openWebInterface(self, host):
         QtGui.QDesktopServices.openUrl(QtCore.QUrl("http://" + host))
 
+    # Updates, which the launcher only points out
+
+    def check_for_update(self, url=NEWEST_VERSION):
+        if self._kiosk:
+            return  # visitors cannot install it
+        request = QtNetwork.QNetworkRequest(QtCore.QUrl(url))
+        request.setTransferTimeout(10_000)
+        reply = self._network.get(request)
+        reply.finished.connect(lambda: self._on_newest_version(reply))
+
+    def _on_newest_version(self, reply):
+        def numbers(version):
+            return [int(number) for number in version.split(".")]
+
+        reply.deleteLater()
+        if reply.error() != QtNetwork.QNetworkReply.NetworkError.NoError:
+            return  # often, there is no internet access
+        try:
+            newest = json.loads(bytes(reply.readAll()))["version"]
+            if numbers(newest) > numbers(__version__):
+                self._update = newest
+                self.updateChanged.emit()
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            logging.getLogger(__name__).warning("Could not read the newest version: %r", error)
+
+    @QtCore.pyqtProperty(str, notify=updateChanged)
+    def update(self):
+        return self._update
+
+    @QtCore.pyqtProperty(str, constant=True)
+    def version(self):
+        return __version__
+
+    @QtCore.pyqtSlot()
+    def openDownloadPage(self):
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl(DOWNLOAD_PAGE))
+
     # Demos
 
     @QtCore.pyqtSlot(str)
@@ -785,6 +832,7 @@ def main(argv=None):
         return 1
     if not content.setups:
         launcher.search()
+    launcher.check_for_update()
     try:
         return app.exec()
     finally:
