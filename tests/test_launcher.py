@@ -148,7 +148,7 @@ def test_every_demo_takes_the_command_line_of_the_launcher(tmp_path):
     def run(demo, setup):
         file = tmp_path / f"{setup}.yml"
         program, arguments = demo.command(file, {**demo.options, "generic.kiosk_mode": True}, camera_available=False)
-        process = subprocess.Popen([program, *arguments], env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        process = subprocess.Popen([program, *arguments], env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONFAULTHANDLER": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         stayed_open = threading.Event()  # transmit-beamforming shows the error only in its window
         end = process.kill if sys.platform == "win32" else lambda: os.killpg(process.pid, signal.SIGKILL)  # with its helpers
         timeout = threading.Timer(10 if sys.platform == "linux" else 40, lambda: (stayed_open.set(), end()))
@@ -159,7 +159,10 @@ def test_every_demo_takes_the_command_line_of_the_launcher(tmp_path):
                 output += line
                 if "Could not connect to board" in line:
                     return ""
-            return "" if stayed_open.is_set() and "Traceback" not in output else output[-600:] or "no output"
+            if stayed_open.is_set() and "Traceback" not in output:
+                return ""
+            crash = output.find("Fatal Python error")
+            return f"{output[-600:] if crash < 0 else output[crash:][:6000]}\nended with {process.wait()}"
         finally:
             timeout.cancel()
             if not stayed_open.is_set():
@@ -170,7 +173,8 @@ def test_every_demo_takes_the_command_line_of_the_launcher(tmp_path):
 
     demos = load_demos()
     with ThreadPoolExecutor(max_workers=6) as workers:
-        assert {demo.id: output for demo, output in zip(demos, workers.map(check, demos)) if output} == {}
+        failures = [f"{demo.id}: {output}" for demo, output in zip(demos, workers.map(check, demos)) if output]
+    assert not failures, "\n\n".join(failures)
 
 
 def test_transmitting_demos_need_authorization_on_every_board():
