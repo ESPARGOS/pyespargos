@@ -763,7 +763,7 @@ class Launcher(QtCore.QObject):
         In a kit, the clock of a board can come from another one, which must not restart meanwhile.
         """
         state = self.firmware
-        if self._busy or self._kiosk or not state["installable"] or state["obstacle"]:
+        if self._busy or not state["installable"] or state["obstacle"]:
             return
         self.stopSearch()
         jobs = []

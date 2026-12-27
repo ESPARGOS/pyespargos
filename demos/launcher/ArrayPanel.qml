@@ -181,7 +181,7 @@ Rectangle {
                 objectName: "firmware"
                 readonly property string state: panel.launcher.firmware.state
                 readonly property bool available: state === "available"
-                enabled: panel.hasSetup && !panel.launcher.kiosk
+                enabled: panel.hasSetup
                 text: available ? "Firmware update" : state === "current" || state === "newer" ? "Firmware up to date" : state === "checking" ? "Checking firmware …" : "No firmware info"
                 flat: !available
                 Material.foreground: available ? Theme.accent : Theme.muted

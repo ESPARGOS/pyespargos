@@ -903,11 +903,12 @@ def test_firmware_without_an_array(make_window):
     assert button.property("text") == "No firmware info" and not button.isEnabled()
 
 
-def test_kiosk_shows_the_firmware_state_only(make_window, controllers, update_server):
+def test_kiosk_updates_the_firmware(make_window, controllers, update_server):
     array = controllers("array")
     array.firmware = dict(OLD_FIRMWARE)
     ui = make_window(LauncherFile([Setup.single(array.host)]), kiosk=True)
     ui.wait_for(lambda: ui.item("firmware").property("text") == "Firmware update")
-    assert not ui.item("firmware").isEnabled()
-    ui.launcher.updateFirmware()
-    assert ui.launcher.installing == {}
+    ui.click("firmware")
+    ui.click("installFirmware")
+    ui.wait_for(lambda: ui.launcher.installing == {} and ui.launcher.firmware["state"] == "current", 40)
+    assert len(array.uploads) == 3 and ui.item("installFirmware").property("text") == "Install again"
