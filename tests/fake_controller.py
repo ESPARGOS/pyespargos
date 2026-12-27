@@ -74,11 +74,11 @@ class FakeController:
         if time.monotonic() < self.asleep_until:
             self.interrupted.append(path)
         self.uploads.append((path, image))
-        build = image[48:80].rstrip(b"\0").decode(), "2026-12-19 11:58:52"
+        version = image[48:80].rstrip(b"\0").decode()
         if path.endswith("/sensors/application"):
-            self.firmware = dict(self.firmware, sensors=[build] * 8)
+            self.firmware = dict(self.firmware, sensors=[(version, "2026-12-19 11:59:03")] * 8)
         elif path.endswith("/controller"):
-            self.firmware = dict(self.firmware, controller=build)
+            self.firmware = dict(self.firmware, controller=(version, "2026-12-19 11:58:52"))
         if "partition" not in path:
             self.restarts_at = time.monotonic() + 0.3
             self.asleep_until = self.restarts_at + 0.5

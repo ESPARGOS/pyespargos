@@ -51,12 +51,15 @@ def read_published(controller, sensors):
 
 
 def is_newer(published, installed):
-    """Builds are pairs of version and date. Versions are Git hashes, so only the dates have an order."""
+    """Builds are pairs of version and date. Versions are Git hashes, so only the dates have an order.
+
+    The same version can be built again, with other tools. As on the update page of the array, the later build counts.
+    """
 
     def date(build):
         return datetime.fromisoformat(build[1].removesuffix("Z"))
 
-    return published[0] != installed[0] and date(published) > date(installed)
+    return date(published) > date(installed)
 
 
 def find_updates(installed, published):

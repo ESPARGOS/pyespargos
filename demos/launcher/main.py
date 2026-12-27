@@ -711,7 +711,11 @@ class Launcher(QtCore.QObject):
             state, text = "newer", "Newer than on espargos.net: "
         if not parts:
             return "current", "Up to date", list(firmware.IMAGES)
-        builds = [f"{name} {published[part][0]} from {published[part][1][:10]}" for part, name in (("controller", "controller"), ("sensors", "sensors")) if part in parts]
+        builds = []
+        for part, installed in (("controller", [board.firmware.controller]), ("sensors", board.firmware.sensors)):
+            if part in parts:
+                version, date = published[part]
+                builds.append(f"{part} {version} {'rebuilt on' if {build[0] for build in installed} == {version} else 'from'} {date[:10]}")
         return state, text + ", ".join(builds), parts
 
     @QtCore.pyqtProperty("QVariantMap", notify=changed)

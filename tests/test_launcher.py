@@ -377,7 +377,8 @@ def old_arrays(app):
         (("old", "2026-12-01 10:00:00"), [("eb81894", "2026-12-19 11:59:03")] * 8, ["web", "controller"]),
         (("c7e7374", "2026-12-19 11:58:52"), [("eb81894", "2026-12-19 11:59:03")] * 7 + [("old", "2026-12-01 10:00:00")], ["sensors"]),
         (("c7e7374", "2026-12-19 11:58:52"), [("eb81894", "2026-12-19 11:59:03")] * 8, []),
-        (("c7e7374", "2026-12-01 11:58:52"), [("eb81894", "2026-12-01 11:59:03")] * 8, []),  # the same, built at another time
+        (("c7e7374", "2026-12-19 11:58:52"), [("eb81894", "2026-12-01 11:59:03")] * 8, ["sensors"]),  # the same version, built again since
+        (("c7e7374", "2026-12-24 14:10:39"), [("eb81894", "2026-12-24 14:10:39")] * 8, []),
         (("own", "2026-12-24 14:10:39"), [("own", "2026-12-24 14:10:39")] * 8, []),  # newer than the published one
     ],
 )
@@ -440,6 +441,16 @@ def test_the_same_firmware_can_be_installed_again(old_arrays, update_server):
     wait_for(lambda: "In use by 10.0.0.99" in launcher.firmware["obstacle"])
     launcher.updateFirmware()
     assert launcher.installing == {} and len(controllers[0].uploads) == 3
+
+
+def test_a_new_build_of_the_same_version_is_an_update(old_arrays, update_server):
+    launcher, (controller,) = old_arrays()
+    controller.firmware = dict(OLD_FIRMWARE, sensors=[("eb81894", "2026-12-01 10:00:00")] * 8)
+    wait_for(lambda: "sensors eb81894 rebuilt on 2026-12-19" in launcher.firmware["boards"][0]["text"])
+    assert launcher.firmware["boards"][0]["text"] == "New: controller c7e7374 from 2026-12-19, sensors eb81894 rebuilt on 2026-12-19"
+    launcher.updateFirmware()
+    wait_for(lambda: launcher.installing == {}, 30)
+    assert launcher.problems == [] and len(controller.uploads) == 3  # with the sensors
 
 
 def test_a_newer_firmware_can_be_replaced_by_the_published_one(old_arrays, update_server):
