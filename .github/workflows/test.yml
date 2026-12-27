@@ -3,14 +3,12 @@ name: Build and test
 on: [push, pull_request, workflow_dispatch]
 
 jobs:
-  test:
+  wheel:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, windows-latest]
+        os: &systems [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
-    env:
-      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,6 +24,27 @@ jobs:
           python -m pip install build
           python -m build --sdist --outdir wheelhouse
       - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.os }}
+          path: wheelhouse
+
+  test:
+    needs: wheel
+    strategy:
+      fail-fast: false
+      matrix:
+        os: *systems
+    runs-on: ${{ matrix.os }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
         with:
           name: packages-${{ matrix.os }}
           path: wheelhouse
@@ -55,7 +74,7 @@ jobs:
         shell: bash
         run: |
           wheels=(wheelhouse/*.whl)
-          python -m pip install "${wheels[0]}[demos]" pytest pytest-github-actions-annotate-failures
+          python -m pip install "${wheels[0]}[demos]" pytest pytest-xdist pytest-github-actions-annotate-failures
       - name: Test installed launcher and demos
         shell: bash
         working-directory: ${{ runner.temp }}
@@ -63,19 +82,19 @@ jobs:
           espargos-launcher --help
           cp -r "$GITHUB_WORKSPACE/tests" installed-tests
           export PYTHONPATH="$(python -c 'import pyespargos_demos; print(list(pyespargos_demos.__path__)[0])')"
-          python -m pytest -q installed-tests/test_launcher.py installed-tests/test_launcher_window.py
+          python -m pytest -q -n auto --dist worksteal installed-tests/test_launcher.py installed-tests/test_launcher_window.py
       - name: Check Windows editable installation with MSVC
         if: runner.os == 'Windows'
         run: |
           python -m pip install -e ".[demos]" pytest
           python -m pip check
-      - name: Run tests
+      - name: Run all other tests
         if: runner.os == 'Linux' || runner.os == 'Windows'
-        run: python -m pytest -q
+        run: python -m pytest -q --ignore=tests/test_launcher.py --ignore=tests/test_launcher_window.py
 
   # The launcher for computers without Python, see packaging/bundle.py
   bundle:
-    needs: test
+    needs: wheel
     strategy:
       fail-fast: false
       matrix:
@@ -157,13 +176,13 @@ jobs:
         shell: bash
         working-directory: ${{ runner.temp }}
         run: |
-          python -m pip install --target test-tools pytest pytest-github-actions-annotate-failures
+          python -m pip install --target test-tools pytest pytest-xdist pytest-github-actions-annotate-failures
           cp -r "$GITHUB_WORKSPACE/tests" installed-tests
           demos=$("$BUNDLED_PYTHON" -c 'import pyespargos_demos; print(list(pyespargos_demos.__path__)[0])')
           export PYTHONPATH=$(python -c 'import os, sys; print(os.pathsep.join(map(os.path.abspath, sys.argv[1:])))' "$demos" test-tools)
           # To find updates
           "$BUNDLED_PYTHON" -c 'from PyQt6.QtNetwork import QSslSocket; assert QSslSocket.supportsSsl()'
-          "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider installed-tests/test_launcher.py installed-tests/test_launcher_window.py
+          "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider -n auto --dist worksteal installed-tests/test_launcher.py installed-tests/test_launcher_window.py
           if [ "$RUNNER_OS" = macOS ]; then QT_QPA_PLATFORM=cocoa "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider installed-tests/test_launcher_window.py -k "3d_view or dragging"; fi
       - name: Uninstall
         if: runner.os == 'Windows'
@@ -217,7 +236,7 @@ jobs:
 
   # https://espargos.net/pyespargos/, which the setup guide on espargos.net links to
   publish:
-    needs: bundle
+    needs: [test, bundle]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
