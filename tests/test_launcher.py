@@ -153,7 +153,9 @@ def test_every_demo_takes_the_command_line_of_the_launcher(tmp_path):
     def run(demo, setup):
         file = tmp_path / f"{setup}.yml"
         program, arguments = demo.command(file, {**demo.options, "generic.kiosk_mode": True}, camera_available=False)
-        process = subprocess.Popen([program, *arguments], env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONFAULTHANDLER": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        environment = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONFAULTHANDLER": "1"}
+        environment.pop("QSG_RENDER_LOOP", None)  # from test_launcher_window.py. Without a GPU, Qt can crash with the threaded loop when it draws text.
+        process = subprocess.Popen([program, *arguments], env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         stayed_open = threading.Event()  # transmit-beamforming shows the error only in its window
         end = process.kill if sys.platform == "win32" else lambda: os.killpg(process.pid, signal.SIGKILL)  # with its helpers
         timeout = threading.Timer(10 if sys.platform == "linux" else 40, lambda: (stayed_open.set(), end()))
