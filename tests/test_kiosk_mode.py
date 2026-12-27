@@ -31,7 +31,7 @@ def test_exit_button_asks_only_if_there_is_a_choice(allow_shutdown):
     finally:
         window.close()
         engine.deleteLater()
-        app.processEvents()
+        app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)  # otherwise, its timers disturb later tests
 
 
 def test_the_computer_can_be_shut_down_unless_somebody_forbids_it():

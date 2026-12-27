@@ -64,4 +64,4 @@ def test_a_note_appears_after_the_start_until_it_is_closed():
     finally:
         window.close()
         engine.deleteLater()
-        app.processEvents()
+        app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)  # otherwise, its timers disturb later tests
