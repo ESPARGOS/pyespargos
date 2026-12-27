@@ -80,8 +80,8 @@ class FakeController:
         elif path.endswith("/controller"):
             self.firmware = dict(self.firmware, controller=(version, "2026-12-19 11:58:52"))
         if "partition" not in path:
-            self.restarts_at = time.monotonic() + 0.3
-            self.asleep_until = self.restarts_at + 0.5
+            self.restarts_at = time.monotonic() + 0.1
+            self.asleep_until = self.restarts_at + 0.2
 
     def answer(self, method, path):
         info = {"device": "espargos", "revision": "densiflorus", "api-major": 5, "api-minor": 1}

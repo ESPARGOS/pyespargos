@@ -342,7 +342,7 @@ NEW_BUILDS = {"controller": ("c7e7374", "2026-12-19T11:58:51Z"), "sensors": ("eb
 def update_server(monkeypatch):
     server = FakeUpdateServer()
     monkeypatch.setattr(firmware, "SERVER", server.url)
-    monkeypatch.setattr(firmware, "RESTART_DELAY", 0.5)  # longer than FakeController needs
+    monkeypatch.setattr(firmware, "RESTART_DELAY", 0.3)  # longer than FakeController needs
     yield server
     server.close()
 

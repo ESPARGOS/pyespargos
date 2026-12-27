@@ -71,9 +71,8 @@ class Window:
     def settle(self):
         """Wait for everything that is opening or closing. Meanwhile, clicks would get lost or hit something else."""
         popups = [popup for popup in self.window.findChildren(QtCore.QObject) if popup.property("opened") is not None]
-        self.wait_for(lambda: all(popup.property("visible") == popup.property("opened") for popup in popups))
         running = self.window.findChild(QtCore.QObject, "runningView")
-        self.wait_for(lambda: running.property("opacity") == self.window.property("demoRunning"))
+        self.wait_for(lambda: all(popup.property("visible") == popup.property("opened") for popup in popups) and running.property("opacity") == self.window.property("demoRunning"))
 
     def items(self, root=None):
         for item in (root or self.window.contentItem()).childItems():
@@ -99,7 +98,7 @@ class Window:
         QTest.mouseMove(self.window, point)
         self.pump(0.05)
         QTest.mouseClick(self.window, QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, point)
-        self.pump(0.35)
+        self.pump(0.15)
         self.settle()
 
     def scroll_to(self, name):
@@ -138,7 +137,8 @@ class Window:
 
 
 @pytest.fixture
-def make_window():
+def make_window(monkeypatch):
+    monkeypatch.setattr(launcher_main, "POLL_INTERVAL_MS", 1000)
     windows = []
 
     def make(content=None, **options):
@@ -819,7 +819,7 @@ def test_kiosk_shows_updates_without_the_link(make_window, controllers):
 def update_server(monkeypatch):
     server = FakeUpdateServer()
     monkeypatch.setattr(firmware, "SERVER", server.url)
-    monkeypatch.setattr(firmware, "RESTART_DELAY", 0.5)  # longer than FakeController needs
+    monkeypatch.setattr(firmware, "RESTART_DELAY", 0.3)  # longer than FakeController needs
     yield server
     server.close()
 
