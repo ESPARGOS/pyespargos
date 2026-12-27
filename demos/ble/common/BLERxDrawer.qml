@@ -8,13 +8,13 @@ import "../../common" as Common
 // request configuration. Controller snapshots never send settings back.
 Common.AppDrawer {
     id: root
-    property var receiverConfig: ({channel: 37, gain: 40, polarization: 2, phy: "LE1M", gain_mode: "auto", decimation: 0})
+    property var receiverConfig: ({channel: 37, rx_gain: 40, feed: "antenna_r", phy: "LE1M", gain_mode: "auto", decimation: 0})
     property bool busy: false
     property bool calibrating: false
     property bool needsCalibration: true
     property bool calibrationSupported: true
     property string statusMessage: ""
-    readonly property int rfSwitchMode: polarization.value
+    readonly property string feed: polarization.value
     signal configurationRequested(var settings)
     signal calibrationRequested()
     objectName: "bleReceiverDrawer"
@@ -25,16 +25,16 @@ Common.AppDrawer {
     function loadConfig() {
         if (!channel || !gain || !polarization || !phy || !automatic || !decimation) return
         channel.currentIndex = channel.indexOfValue(receiverConfig.channel)
-        gain.value = receiverConfig.gain
-        polarization.value = receiverConfig.polarization
+        gain.value = receiverConfig.rx_gain
+        polarization.value = receiverConfig.feed
         phy.currentIndex = phy.indexOfValue(receiverConfig.phy)
         automatic.checked = receiverConfig.gain_mode === "auto"
         decimation.currentIndex = decimation.indexOfValue(receiverConfig.decimation)
     }
     function configure() {
         if (busy) return
-        configurationRequested({channel: channel.currentValue, gain: Math.round(gain.value),
-            polarization: polarization.value, phy: phy.currentValue,
+        configurationRequested({channel: channel.currentValue, rx_gain: Math.round(gain.value),
+            feed: polarization.value, phy: phy.currentValue,
             gain_mode: automatic.checked ? "auto" : "manual",
             decimation: decimation.currentValue})
     }
@@ -88,7 +88,7 @@ Common.AppDrawer {
     Label { text: "RF input"; Layout.alignment: Qt.AlignRight }
     Common.RFSwitchControl {
         id: polarization
-        modes: [0, 2, 3, 4, 1]
+        feeds: ["isolated", "antenna_r", "antenna_l", "random", "reference"]
         enabled: !root.busy
         onActivated: root.configure()
     }

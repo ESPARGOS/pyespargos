@@ -8,10 +8,15 @@ class Advertisers(QtCore.QAbstractListModel):
     selectionChanged = QtCore.pyqtSignal()
     ROLES = ("identity", "address", "addressType", "name", "packets", "age", "selected")
 
-    def __init__(self, parent=None, selected=()):
+    def __init__(self, parent=None, selected=(), several=True):
+        """
+        :param selected: Addresses to select when they are heard for the first time
+        :param several: Otherwise only the first of them is selected
+        """
         super().__init__(parent)
         self.rows = []
         self.initial_selection = set(selected)
+        self.several = several
 
     def roleNames(self):
         return {QtCore.Qt.ItemDataRole.UserRole + i: name.encode() for i, name in enumerate(self.ROLES)}
@@ -41,7 +46,7 @@ class Advertisers(QtCore.QAbstractListModel):
                 self.endRemoveRows()
             row = len(self.rows)
             self.beginInsertRows(QtCore.QModelIndex(), row, row)
-            item = dict(record, packets=0, age=0.0, selected=record["address"] in self.initial_selection, event=None)
+            item = dict(record, packets=0, age=0.0, selected=record["address"] in self.initial_selection and (self.several or not self.selected), event=None)
             self.rows.append(item)
             self.endInsertRows()
             if item["selected"]:

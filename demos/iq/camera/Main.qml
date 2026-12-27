@@ -38,7 +38,7 @@ Common.ESPARGOSApplication {
             ComboBox {
                 id: methodSelector
                 Layout.fillWidth: true
-                property string configKey: "beamformer.type"
+                property string configKey: "beamformer.method"
                 property string configProp: "currentValue"
                 model: ["Bartlett", "MVDR", "MUSIC"].concat(rootMusicAvailable ? ["Root-MUSIC"] : [])
                 Component.onCompleted: drawer.configManager.register(this)
@@ -65,6 +65,8 @@ Common.ESPARGOSApplication {
                 component FrequencyField: Common.NumberButton {
                     required property string configKey
                     readonly property string configProp: "value"
+                    function encode(megahertz) { return Math.round(megahertz * 1e6) }
+                    function decode(hertz) { return hertz / 1e6 }
                     Layout.fillWidth: true
                     Layout.preferredWidth: 75
                     minimum: 0
@@ -74,9 +76,9 @@ Common.ESPARGOSApplication {
                     Component.onCompleted: drawer.configManager.register(this)
                     onEdited: drawer.configManager.onControlChanged(this)
                 }
-                FrequencyField { configKey: "beamformer.band_low_mhz"; title: "Lower frequency" }
+                FrequencyField { configKey: "beamformer.band_low_hz"; title: "Lower frequency" }
                 Label { text: "to" }
-                FrequencyField { configKey: "beamformer.band_high_mhz"; title: "Upper frequency" }
+                FrequencyField { configKey: "beamformer.band_high_hz"; title: "Upper frequency" }
             }
             Label {
                 text: "Backlog"
@@ -125,14 +127,14 @@ Common.ESPARGOSApplication {
             Label { text: "Display"; color: "#9fb3c8"; Layout.columnSpan: 2 }
             Label { text: "Direction labels"; color: "white" }
             Switch {
-                property string configKey: "visualization.markers"
+                property string configKey: "display.markers"
                 property string configProp: "checked"
                 Component.onCompleted: drawer.configManager.register(this)
                 onToggled: drawer.configManager.onControlChanged(this)
             }
             Label { text: "Waterfall"; color: "white" }
             Switch {
-                property string configKey: "visualization.waterfall"
+                property string configKey: "display.waterfall"
                 property string configProp: "checked"
                 Component.onCompleted: drawer.configManager.register(this)
                 onToggled: drawer.configManager.onControlChanged(this)

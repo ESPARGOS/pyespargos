@@ -31,7 +31,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Bins"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
 				id: binSpinBox
-				property string configKey: "bin_count"
+				property string configKey: "display.bin_count"
 				property string configProp: "value"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -44,7 +44,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Max Samples"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
 				id: maxSamplesSpinBox
-				property string configKey: "max_samples"
+				property string configKey: "display.max_samples"
 				property string configProp: "value"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -58,7 +58,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Fit Overlay"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			ComboBox {
 				id: fitModelCombo
-				property string configKey: "fit_model"
+				property string configKey: "display.fit_model"
 				property string configProp: "currentValue"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)

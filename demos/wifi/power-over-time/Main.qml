@@ -29,7 +29,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Mode"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			ComboBox {
 				id: modeCombo
-				property string configKey: "mode"
+				property string configKey: "display.mode"
 				property string configProp: "currentValue"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -47,7 +47,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Sensors"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			ComboBox {
 				id: sensorModeCombo
-				property string configKey: "sensor_mode"
+				property string configKey: "display.sensor_mode"
 				property string configProp: "currentValue"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -66,7 +66,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Sensor Index"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: backend.sensorMode === "single" }
 			SpinBox {
 				id: selectedSensorSpinBox
-				property string configKey: "selected_sensor"
+				property string configKey: "display.selected_sensor"
 				property string configProp: "value"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -80,7 +80,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Subcarrier"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: backend.mode === "subcarrier" }
 			SpinBox {
 				id: subcarrierSpinBox
-				property string configKey: "subcarrier"
+				property string configKey: "display.subcarrier"
 				property string configProp: "value"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -94,7 +94,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Scale"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			ComboBox {
 				id: scaleCombo
-				property string configKey: "scale"
+				property string configKey: "display.scale"
 				property string configProp: "currentValue"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -112,7 +112,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Max Age (s)"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
 				id: maxAgeSpinBox
-				property string configKey: "max_age"
+				property string configKey: "display.time_span"
 				property string configProp: "value"
 				property var encode: function(v) { return v }
 				property var decode: function(v) { return Number(v) }
@@ -140,7 +140,7 @@ Common.ESPARGOSApplication {
 
 			WiFi.CSIBacklogSettings {
 				configManager: appDrawer.configManager
-				antennaKey: "required_antennas"
+				antennaKey: "packets.min_antennas"
 				maximumAntennas: backend.sensorCount
 			}
 

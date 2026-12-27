@@ -5,10 +5,8 @@ import sys
 
 sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 
-from demos.wifi.common.application import ESPARGOSWiFiApplication
+from demos.wifi.common.application import ESPARGOSWiFiApplication, MinAntennasMixin
 
-import numpy as np
-import espargos
 import argparse
 import time
 import threading
@@ -16,13 +14,10 @@ import threading
 import PyQt6.QtCore
 
 
-class EspargosDemoSpeedtest(ESPARGOSWiFiApplication):
+class EspargosDemoSpeedtest(MinAntennasMixin, ESPARGOSWiFiApplication):
     throughputChanged = PyQt6.QtCore.pyqtSignal()
-    minAntennasChanged = PyQt6.QtCore.pyqtSignal()
 
-    DEFAULT_CONFIG = {
-        "min_antennas": 1,
-    }
+    DEFAULTS = {"packets": {"min_antennas": 1}}
 
     def __init__(self, argv):
         parser = argparse.ArgumentParser(
@@ -47,31 +42,6 @@ class EspargosDemoSpeedtest(ESPARGOSWiFiApplication):
             pathlib.Path(__file__).resolve().parent / "Main.qml",
         )
 
-    def _on_update_app_state(self, newcfg):
-        if "min_antennas" in newcfg:
-            # Re-register the callback with the new predicate
-            self._register_callback()
-            self.minAntennasChanged.emit()
-
-        super()._on_update_app_state(newcfg)
-
-    def _make_predicate(self):
-        min_antennas = self.appconfig.get("min_antennas")
-
-        def predicate(cluster):
-            return np.sum(cluster.completion) >= min_antennas
-
-        return predicate
-
-    def _register_callback(self):
-        if self._callback_handle is None:
-            self._callback_handle = self.receiver.measurements.subscribe(
-                self._on_csi,
-                accept_when=self._make_predicate(),
-            )
-        else:
-            self._callback_handle.accept_when = self._make_predicate()
-
     def _on_csi(self, clustered_csi):
         with self._lock:
             self._packet_count += 1
@@ -91,16 +61,8 @@ class EspargosDemoSpeedtest(ESPARGOSWiFiApplication):
     def throughput(self):
         return self._throughput
 
-    @PyQt6.QtCore.pyqtProperty(int, constant=True)
-    def totalAntennas(self):
-        return int(np.prod(self.receiver.shape))
-
-    @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=minAntennasChanged)
-    def minAntennas(self):
-        return self.appconfig.get("min_antennas")
-
     def onInitComplete(self):
-        self._register_callback()
+        self._callback_handle = self.receiver.measurements.subscribe(self._on_csi, accept_when=self._received_by_enough)
         self.pool.start_processing()
 
         self.poll_timer = PyQt6.QtCore.QTimer(self)

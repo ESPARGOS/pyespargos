@@ -25,7 +25,7 @@ Common.ESPARGOSApplication {
             Label { text: "Delay Min"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
             SpinBox {
                 id: delayMinSpinBox
-                property string configKey: "delay_min"
+                property string configKey: "display.delay_min"
                 property string configProp: "value"
                 Component.onCompleted: appDrawer.configManager.register(this)
                 onValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -38,7 +38,7 @@ Common.ESPARGOSApplication {
             Label { text: "Delay Max"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
             SpinBox {
                 id: delayMaxSpinBox
-                property string configKey: "delay_max"
+                property string configKey: "display.delay_max"
                 property string configProp: "value"
                 Component.onCompleted: appDrawer.configManager.register(this)
                 onValueChanged: appDrawer.configManager.onControlChanged(this)

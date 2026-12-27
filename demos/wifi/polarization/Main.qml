@@ -386,7 +386,7 @@ Common.ESPARGOSApplication {
             Switch {
                 id: showMeanSwitch
 
-                property string configKey: "show_mean"
+                property string configKey: "display.show_mean"
                 property string configProp: "checked"
 
                 Component.onCompleted: appDrawer.configManager.register(this)

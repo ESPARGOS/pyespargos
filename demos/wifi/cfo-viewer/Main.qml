@@ -29,7 +29,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Max Age (s)"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
 				id: maxAgeSpinBox
-				property string configKey: "max_age"
+				property string configKey: "display.time_span"
 				property string configProp: "value"
 				property var encode: function(v) { return v }
 				property var decode: function(v) { return Number(v) }
@@ -56,7 +56,7 @@ Common.ESPARGOSApplication {
 
 			WiFi.CSIBacklogSettings {
 				configManager: appDrawer.configManager
-				antennaKey: "min_antennas"
+				antennaKey: "packets.min_antennas"
 				maximumAntennas: backend.sensorCount
 			}
 

@@ -1,5 +1,7 @@
 """Time differences of arrival from WiFi CSI or hardware RX timestamps."""
 
+from demos.common.settings import ESSENTIAL, Choice, Group, Switch
+from demos.common.shared_settings import time_span
 from demos.wifi.common.application import CSIApplication, CSIBacklogMixin, SingleCSIFormatMixin
 from demos.wifi.common.delays import DelayEstimators, baseband_frequencies
 
@@ -53,11 +55,22 @@ class TDOAsOverTime(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
     maxAgeChanged = PyQt6.QtCore.pyqtSignal()
     resetPlot = PyQt6.QtCore.pyqtSignal()
 
-    DEFAULT_CONFIG = {
-        "max_age": 10.0,
-        "algorithm": "phase_slope",  # "phase_slope", "music", "unwrap", "sensor_timestamp"
-        "average": False,
+    SETTINGS = {
+        "display": Group(
+            "Time differences",
+            algorithm=Choice(
+                "phase_slope",
+                "Method",
+                "Measured on the channel, or directly by the clocks of the sensors",
+                options={"phase_slope": "Phase slope", "music": "Root-MUSIC (first path)", "unwrap": "Unwrapped phase", "sensor_timestamp": "Sensor timestamps"},
+                level=ESSENTIAL,
+            ),
+            average=Switch(False, "One line per board", "Average over the antennas of a board"),
+            time_span=time_span(),
+        ),
     }
+
+    additional_backlog_fields = ("calibrated_timestamp",)
 
     def __init__(self, argv):
         # Parse command line arguments
@@ -79,15 +92,12 @@ class TDOAsOverTime(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
         self._last_point = None
         self.initialize_qml(self.qml_file)
 
-    def _extend_default_config(self, config):
-        super()._extend_default_config(config)
-        config["backlog"]["fields"]["calibrated_timestamp"] = True
-
     def _on_update_app_state(self, newcfg):
-        if "max_age" in newcfg:
+        display = newcfg.get("display", {})
+        if "time_span" in display:
             self.maxAgeChanged.emit()
 
-        if "average" in newcfg or "algorithm" in newcfg:
+        if "average" in display or "algorithm" in display:
             self._last_point = None
             self.resetPlot.emit()
 
@@ -95,12 +105,12 @@ class TDOAsOverTime(CSIBacklogMixin, SingleCSIFormatMixin, CSIApplication):
 
     @PyQt6.QtCore.pyqtProperty(float, constant=False, notify=maxAgeChanged)
     def maxCSIAge(self):
-        return self.appconfig.get("max_age")
+        return self.appconfig.get("display", "time_span")
 
     @PyQt6.QtCore.pyqtSlot()
     def update(self):
-        algorithm = self.appconfig.get("algorithm")
-        do_average = self.appconfig.get("average")
+        algorithm = self.appconfig.get("display", "algorithm")
+        do_average = self.appconfig.get("display", "average")
         if not hasattr(self, "backlog") or not self.backlog.has_data:
             return
 

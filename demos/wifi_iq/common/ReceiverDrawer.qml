@@ -7,9 +7,7 @@ import "../../common" as Common
 Drawer {
     id: drawer
     property int headerHeight: 0
-    readonly property int rfSwitchMode: feed.value
-    // The pool's feed names, indexed by the values of the RF input buttons.
-    readonly property var feeds: ["isolated", "reference", "antenna_r", "antenna_l", "random"]
+    readonly property string feed: feedInput.value
     implicitHeight: parent ? parent.height - headerHeight : 0
     implicitWidth: 400
     y: headerHeight
@@ -40,7 +38,7 @@ Drawer {
         secondary.currentIndex = secondary.values.indexOf(cfg.secondary_channel ?? 0)
         gainMode.currentIndex = gainMode.modes.indexOf(cfg.gain_mode)
         if (!gain.pressed && typeof cfg.rx_gain === "number") gain.value = cfg.rx_gain
-        feed.value = feeds.indexOf(cfg.feed)
+        feedInput.value = typeof cfg.feed === "string" ? cfg.feed : ""
         shared.checked = cfg.boot_sync
         triggers.mask = cfg.boot_trigger_mask ?? 255
         if (typeof cfg.max_pps === "number") rate.value = cfg.max_pps
@@ -54,7 +52,7 @@ Drawer {
     }
     Common.ConfigManager {
         id: trainingConfig
-        endpoint: csiconfig
+        endpoint: appconfig
         Component.onCompleted: fetchAndApply()
     }
     Component.onCompleted: readSettings()
@@ -129,7 +127,7 @@ Drawer {
             Section { text: "Signal Path / Format" }
             FieldLabel { text: "Spatial stream" }
             ComboBox {
-                property string configKey: "space_time_stream"
+                property string configKey: "packets.spatial_stream"
                 property string configProp: "currentIndex"
                 property var encode: index => index === 0 ? "auto" : index - 1
                 property var decode: stream => stream === "auto" ? 0 : stream + 1
@@ -138,7 +136,7 @@ Drawer {
                 onActivated: trainingConfig.onControlChanged(this)
             }
             FieldLabel { text: "RF input" }
-            Common.RFSwitchControl { id: feed; modes: [0, 2, 3, 4, 1]; onActivated: wifiIQControls.apply({feed: drawer.feeds[value]}) }
+            Common.RFSwitchControl { id: feedInput; feeds: ["isolated", "antenna_r", "antenna_l", "random", "reference"]; onActivated: wifiIQControls.apply({feed: value}) }
             FieldLabel { text: "Analog RX filter" }
             ComboBox { id: filter; onActivated: wifiIQControls.apply({filter_bw_mhz: [0, 255, bandwidth.value][currentIndex]}); model: ["Native", "Open", "Manual"]; enabled: wifiIQControls.settings.filter_bw_mhz !== undefined }
             FieldLabel { text: "Bandwidth" }

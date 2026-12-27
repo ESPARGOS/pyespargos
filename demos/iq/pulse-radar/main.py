@@ -10,8 +10,9 @@ import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from demos.iq.radar.application import RadarApplication, run
-from demos.iq.radar.processing import PULSE_RATES, PULSE_SAMPLES, RATE, SAMPLES
+from demos.common.settings import ESSENTIAL, EXPERT, Choice, Group, Number, Switch
+from demos.iq.radar.application import RadarApplication, blank_samples, run
+from demos.iq.radar.processing import C, MAX_PULSE_SAMPLES, PULSE_RATES, PULSE_SAMPLES, RATE, SAMPLES
 from PyQt6 import QtCore
 from espargos import IQBlanking
 from espargos.iq.blanking import round_to_tick
@@ -21,7 +22,6 @@ from pulse_processing import AzimuthSweep, PulseProcessor, RX_LEAD_NS, TX_LEAD_N
 
 class PulseRadar(RadarApplication):
     processor_type = PulseProcessor
-    supported_rates = PULSE_RATES
     # Leave margin for variation between pulses and steering directions.
     GAIN_TARGET_DBFS = -2.0
     # From about 52 upwards the receiver's own noise sets the floor. In
@@ -33,70 +33,79 @@ class PulseRadar(RadarApplication):
     # reducing the gain for it would hide weak echoes all the time.
     GAIN_OVERLOAD_FRACTION = 0.1
     SATURATION_DBFS = -0.3
-    DEFAULT_CONFIG = dict(
-        RadarApplication.DEFAULT_CONFIG,
-        sample_rate=40.0,
-        rx_bandwidth=-1,
-        amplitude=0.4,
-        automatic_gain=True,
-        rx_gain=50,
-        tx_gain_a=6,
-        tx_gain_b=5,
-        pulse_samples=PULSE_SAMPLES,
-        pulse_period_chunks=2,
-        short_windows=True,
-        full_velocity_range=True,
-        blank_samples=-1,
-        tx_blanking=True,
-        rx_blanking=True,
-        sweep_step=0,
-        sweep_limit=60,
-        sweep_integration_time=0.2,
-        # Fast targets rarely hold their speed. Accelerating by 0.5 m/s² already
-        # spreads an echo over many Doppler bins within two seconds.
-        integration_time=0.5,
-        floor_db=13.0,
-        ceiling_db=19.0,
-        automatic_maximum=False,
-        linear_scale=False,
-        zero_doppler_filter=True,
-    )
-    SWEEP_SETTINGS = ("sweep_step", "sweep_limit", "sweep_integration_time")
-    RADAR_SETTINGS = RadarApplication.RADAR_SETTINGS + ("tx_gain_a", "tx_gain_b", "tx_blanking", "rx_blanking", "blank_samples", "pulse_samples", "pulse_period_chunks", "short_windows", "rx_bandwidth") + SWEEP_SETTINGS
-    RECALIBRATION_SETTINGS = RadarApplication.RECALIBRATION_SETTINGS + ("pulse_period_chunks", "short_windows", "rx_bandwidth", "tx_blanking", "rx_blanking")
-    PROCESSING_SETTINGS = RadarApplication.PROCESSING_SETTINGS + ("pulse_samples",) + SWEEP_SETTINGS
+    SETTINGS = {
+        "transmitter": Group(
+            gain_a=Number(6, "Gain A", range=(0, 7), step=1),
+            gain_b=Number(5, "Gain B", range=(0, 7), step=1),
+            pulse_samples=Number(
+                PULSE_SAMPLES,
+                "Pulse length",
+                "In samples of the receiver. Longer pulses reveal weaker echoes, but hide those from nearby. Very short pulses can take more bandwidth than selected",
+                range=(1, MAX_PULSE_SAMPLES),
+                step=1,
+            ),
+            pulse_period_chunks=Choice(
+                2,
+                "Pulse interval",
+                "In samples of the receiver",
+                options={1: "256 samples", 2: "512 samples", 4: "1024 samples"},
+                limited_by="receiver.sample_rate_hz",
+                limits={10_000_000: [1, 2]},  # The waveform memory holds two pulses
+                level=EXPERT,
+            ),
+            blanking=Switch(True, "Disconnect between pulses", "Keeps the noise of the transmitters away from the receivers", level=EXPERT),
+        ),
+        "receiver": Group(
+            sample_rate_hz=Choice(40_000_000, "Sample rate", "A higher rate separates distances better, a lower one reaches further", options={round(rate): f"{rate / 1e6:g} MSa/s" for rate in PULSE_RATES}, level=ESSENTIAL),
+            bandwidth_hz=Choice(None, "Analog filter", none="Automatic", options={0: "Open", **{mhz * 1_000_000: f"{mhz} MHz" for mhz in (13, 20, 30, 40)}}, level=EXPERT),
+            blanking=Switch(True, "Disconnect during pulses", "Protects the receivers from the direct signal of the transmitters", level=EXPERT),
+            blank_samples=Number(
+                None,
+                "Samples to discard",
+                "Automatic skips the pulse, the recovery of the receiver and the switching before the next pulse. A number only applies to the start of a recording",
+                none="Automatic",
+                range=(0, SAMPLES - PULSE_SAMPLES - 1),
+                step=1,
+                level=EXPERT,
+            ),
+        ),
+        "scan": Group(
+            "Scan",
+            "Point the beam in different directions",
+            step=Choice(0, "Azimuth", options={0: "Fixed, straight ahead", 5: "Steps of 5°", 10: "Steps of 10°", 20: "Steps of 20°"}, level=ESSENTIAL),
+            limit=Choice(60, "Sector", options={angle: f"−{angle}° to +{angle}°" for angle in (20, 40, 60)}, when={"scan.step": [5, 10, 20]}),
+            integration_time=Number(0.2, "Time per angle", "More time reveals weaker echoes and separates velocities better", range=(0.005, 4), step=0.0001, unit="ms", scale=1e-3, when={"scan.step": [5, 10, 20]}),
+        ),
+        "processing": Group(
+            # Fast targets rarely hold their speed. Accelerating by 0.5 m/s² already
+            # spreads an echo over many Doppler bins within two seconds.
+            integration_time=Number(0.5, "Integration time", "More time reveals weaker echoes and separates velocities better, but fast targets smear", range=(0.1, 4), step=0.05, unit="s", when={"scan.step": [0]}, level=ESSENTIAL),
+            short_windows=Switch(True, "Fast targets", "Measure velocities up to 19 m/s. Turn it off for slow targets"),
+        ),
+        "display": Group(zero_doppler_filter=Switch(True, "Hide what does not move")),
+    }
+    DEFAULTS = {
+        "receiver": {"rx_gain": 50},
+        "display": {"floor_db": 13.0, "ceiling_db": 19.0, "automatic_maximum": False, "linear_scale": False, "full_velocity_range": True},
+    }
+    RECALIBRATION_SETTINGS = RadarApplication.RECALIBRATION_SETTINGS + ("transmitter.pulse_period_chunks", "processing.short_windows", "receiver.bandwidth_hz", "transmitter.blanking", "receiver.blanking")
+    PROCESSING_SETTINGS = RadarApplication.PROCESSING_SETTINGS + ("transmitter.pulse_samples", "scan.step", "scan.limit", "scan.integration_time")
     _run = None
     _sweep = None
 
     @classmethod
     def validate_config(cls, config):
-        super().validate_config(config)
-        if isinstance(config["rx_bandwidth"], bool) or config["rx_bandwidth"] not in (-1, 0, 13, 20, 30, 40):
-            raise ValueError("app.rx_bandwidth must be -1 (automatic), 0 (wide open), 13, 20, 30 or 40 MHz")
-        period = config["pulse_period_chunks"]
-        if isinstance(period, bool) or period not in (1, 2, 4):
-            raise ValueError("app.pulse_period_chunks must be 1, 2 or 4")
-        if period == 4 and config["sample_rate"] == 10:
-            # Two pulses would need twice the maximum replay buffer.
-            raise ValueError("A pulse period of 1024 samples requires a sample rate of at least 20 MSa/s")
-        for key in ("zero_doppler_filter", "tx_blanking", "rx_blanking", "short_windows"):
-            if not isinstance(config[key], bool):
-                raise ValueError(f"app.{key} must be a boolean")
-
-        step = config["sweep_step"]
-        if isinstance(step, bool) or step not in (0, 5, 10, 20):
-            raise ValueError("app.sweep_step must be 0 (fixed), 5, 10 or 20 degrees")
-        if config["sweep_limit"] not in (20, 40, 60):
-            raise ValueError("app.sweep_limit must be 20, 40 or 60 degrees")
-        minimum = 8 * cls.processor_type.sampling_for(config).dt
-        seconds = config["sweep_integration_time"]
-        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not minimum <= seconds <= 4:
-            raise ValueError(f"app.sweep_integration_time must be between {minimum:.7f} seconds (8 windows) and 4 seconds")
+        sampling = cls.processor_type.sampling_for(config)
+        if blank_samples(config) * C / (2 * sampling.rate) >= sampling.display_range(config["processing.range_maximum"] or 0):
+            raise ValueError("Everything up to the longest distance is discarded. Increase processing.range_maximum, or reduce receiver.blank_samples or the length of the pulse")
+        minimum = 8 * sampling.dt
+        if config["scan.integration_time"] < minimum:
+            raise ValueError(f"scan.integration_time must be at least {minimum:.7f} s (8 windows)")
 
     @property
     def _history(self):
-        if self._settings["sweep_step"]:
-            return self._sampling.history(self._settings["sweep_integration_time"])
+        if self._settings["scan.step"]:
+            return self._sampling.history(self._settings["scan.integration_time"])
         return super()._history
 
     def _make_processor(self):
@@ -106,10 +115,10 @@ class PulseRadar(RadarApplication):
         return p
 
     def _needs_calibration(self, config):
-        return super()._needs_calibration(config) or ((config["tx_blanking"] or config["rx_blanking"]) and config["pulse_samples"] != self._settings["pulse_samples"])
+        return super()._needs_calibration(config) or ((config["transmitter.blanking"] or config["receiver.blanking"]) and config["transmitter.pulse_samples"] != self._settings["transmitter.pulse_samples"])
 
     def _prepare_blanking(self):
-        if not (self._settings["tx_blanking"] or self._settings["rx_blanking"]):
+        if not (self._settings["transmitter.blanking"] or self._settings["receiver.blanking"]):
             return
         # All sensors still receive here. Measure both switch directions
         # together before assigning transmitters and calibrating phase.
@@ -119,7 +128,7 @@ class PulseRadar(RadarApplication):
         self._timings = self._pool.calibrate(IQBlanking(blank_ns=isolated, active_ns=p.period_ns - isolated, inverted=self._tx_antennas))
 
     def _apply_blanking(self, arrival_ns):
-        if not self._settings["tx_blanking"] and not self._settings["rx_blanking"]:
+        if not self._settings["transmitter.blanking"] and not self._settings["receiver.blanking"]:
             # Clear schedules left by a previous run, including in mixed firmware pools.
             boards = [b for b in self._pool.boards if b.api_version >= (6, 5)]
             if boards:
@@ -127,7 +136,7 @@ class PulseRadar(RadarApplication):
             return
 
         schedules = dict.fromkeys(self._pool.sensors)
-        if self._settings["tx_blanking"]:
+        if self._settings["transmitter.blanking"]:
             # Connect TX after RX isolates and disconnect at the end of
             # the chirp. Round the two corrected edges only once, in schedule().
             p = self._processor
@@ -135,7 +144,7 @@ class PulseRadar(RadarApplication):
             for sensor in self._tx_antennas:
                 timing = self._timings.blanking_timing(sensor)
                 schedules[sensor] = timing.schedule(offset_ns=arrival_ns + p.pulse_ns, blank_ns=p.period_ns - active, active_ns=active)
-        if self._settings["rx_blanking"]:
+        if self._settings["receiver.blanking"]:
             for sensor in self._rx_antennas:
                 timing = self._timings.blanking_timing(sensor)
                 schedules[sensor] = timing.schedule(offset_ns=arrival_ns - RX_LEAD_NS)
@@ -144,7 +153,7 @@ class PulseRadar(RadarApplication):
     def _use_calibration(self, calibration):
         super()._use_calibration(calibration)
         delay = np.mean(list(self._tx_rx_delays.values()))
-        if self._settings["pulse_period_chunks"] == 1:
+        if self._settings["transmitter.pulse_period_chunks"] == 1:
             self._apply_blanking(delay * 1e9)
             return
         # The receiver discards the next chunk. Correcting a late pulse in
@@ -250,7 +259,7 @@ class PulseRadar(RadarApplication):
 
     def _update_live_settings(self, config):
         self._stop_sweep()
-        if self.sweepStep and not config["sweep_step"]:
+        if self.sweepStep and not config["scan.step"]:
             # Cancellation holds the last angle. Schedule the original beam
             # on a common boundary so even the longest replay fits in time.
             tx = self._pool.iq_tx
@@ -279,7 +288,7 @@ class PulseRadar(RadarApplication):
 
     def _process_frame(self, index, channels):
         if self._sweep is not None:
-            return self._sweep.push(index, channels, self._requested_settings["zero_doppler_filter"], self._requested_settings["full_velocity_range"])
+            return self._sweep.push(index, channels, self._requested_settings["display.zero_doppler_filter"], self._requested_settings["display.full_velocity_range"])
         return super()._process_frame(index, channels)
 
     @QtCore.pyqtSlot(bool, float, float, float, result="QVariantMap")
@@ -288,7 +297,7 @@ class PulseRadar(RadarApplication):
         return sweep.inspect(polar, distance, coordinate, velocity_width) if sweep is not None else {}
 
     def _plot_window(self):
-        return self._processor.capture_window(self._requested_settings["zero_doppler_filter"], self._requested_settings["full_velocity_range"])
+        return self._processor.capture_window(self._requested_settings["display.zero_doppler_filter"], self._requested_settings["display.full_velocity_range"])
 
 
 if __name__ == "__main__":

@@ -25,8 +25,10 @@ Common.ESPARGOSApplication {
 
 			Label { text: "Start [us]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
-				property string configKey: "start_us"
+				property string configKey: "transmitter.start_s"
 				property string configProp: "value"
+				property var encode: function(v) { return v / 1e6 }
+				property var decode: function(v) { return Math.round(v * 1e6) }
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
 				from: 0
@@ -38,8 +40,10 @@ Common.ESPARGOSApplication {
 
 			Label { text: "Slot [us]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
-				property string configKey: "slot_us"
+				property string configKey: "transmitter.slot_s"
 				property string configProp: "value"
+				property var encode: function(v) { return v / 1e6 }
+				property var decode: function(v) { return Math.round(v * 1e6) }
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
 				from: 1
@@ -51,8 +55,10 @@ Common.ESPARGOSApplication {
 
 			Label { text: "Period [us]"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
-				property string configKey: "period_us"
+				property string configKey: "transmitter.period_s"
 				property string configProp: "value"
+				property var encode: function(v) { return v / 1e6 }
+				property var decode: function(v) { return Math.round(v * 1e6) }
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
 				from: 1000
@@ -64,7 +70,7 @@ Common.ESPARGOSApplication {
 
 			Label { text: "Stats Window"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
-				property string configKey: "history_packets"
+				property string configKey: "display.history_packets"
 				property string configProp: "value"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -77,8 +83,10 @@ Common.ESPARGOSApplication {
 
 			Label { text: "TX Power"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
-				property string configKey: "tx_power"
+				property string configKey: "transmitter.power_dbm"
 				property string configProp: "value"
+				property var encode: function(v) { return v / 4 }
+				property var decode: function(v) { return Math.round(v * 4) }
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
 				from: 0
@@ -89,7 +97,7 @@ Common.ESPARGOSApplication {
 
 			Label { text: "PHY Mode"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
-				property string configKey: "tx_phymode"
+				property string configKey: "transmitter.phy_mode"
 				property string configProp: "value"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -101,7 +109,7 @@ Common.ESPARGOSApplication {
 
 			Label { text: "Rate"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
-				property string configKey: "tx_rate"
+				property string configKey: "transmitter.rate"
 				property string configProp: "value"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -113,8 +121,11 @@ Common.ESPARGOSApplication {
 
 			Label { text: "Radar RF Switch"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
-				property string configKey: "rfswitch_state"
+				property string configKey: "transmitter.feed"
+				property var feeds: ["isolated", "reference", "antenna_r", "antenna_l", "random"]
 				property string configProp: "value"
+				property var encode: function(v) { return feeds[v] }
+				property var decode: function(v) { return feeds.indexOf(v) }
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
 				from: 0

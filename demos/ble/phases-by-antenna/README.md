@@ -23,7 +23,7 @@ Missing or stale measurements turn gray after the configured maximum age.
 
 The RX drawer contains receiver settings and reference calibration. The App
 drawer can disable calibration for diagnostics. Standard `-o` configuration
-works here, including `-o app.advertiser=30:ed:a0:e5:e5:72`.
+works here, including `-o packets.advertisers=30:ed:a0:e5:e5:72`.
 
 Random polarization shows two stacked arrays, with feed 2 above feed 3.
 Each array has its own phase reference and uses only measurements from that

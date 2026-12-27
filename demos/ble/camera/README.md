@@ -14,11 +14,11 @@ From the repository root, with the demo dependencies installed:
 python demos/ble/camera/main.py -s 192.168.0.234
 ```
 
-Use `--no-camera` (or `-o app.camera.enable=false`) for an overlay on black. To select advertisers on startup:
+Use `--no-camera` (or `-o camera.enable=false`) for an overlay on black. To select advertisers on startup:
 
 ```sh
-python demos/ble/camera/main.py -s 192.168.0.234 -o app.camera.enable=false \
-  -o 'app.receiver.advertisers=["c8:12:0b:62:de:49"]'
+python demos/ble/camera/main.py -s 192.168.0.234 -o camera.enable=false \
+  -o 'packets.advertisers=["c8:12:0b:62:de:49"]'
 ```
 
 The compact overlay lists MAC addresses, packet counts and seconds since the
@@ -63,7 +63,7 @@ The demo needs a controller that supports Bluetooth LE packet IQ capture (API 5 
 and LE 2M with either automatic or fixed gain. LE Coded is unsupported.
 LE 2M calibration needs
 an external reference because the controller generates LE 1M only. Set its
-advertiser address with `-o 'app.receiver.reference_address="aa:bb:cc:dd:ee:ff"'`.
+advertiser address with `-o 'receiver.reference_address="aa:bb:cc:dd:ee:ff"'`.
 Other advertisers are excluded from calibration even if their packets leak into REF. The advertiser list can count a packet heard by a single sensor. Direction
 estimation needs phase measurements from at least two sensors on the same
 packet. Complete events are available immediately. The camera also accepts
@@ -78,7 +78,7 @@ peak. Each advertiser has a separate backlog of up to eight observations
 over half a second by default. A single fixed-feed packet can already
 provide a bearing.
 For slower advertisers or sparse random-feed coverage, increase
-`app.beamformer.backlog_age` and `app.beamformer.backlog_size`. A longer window
+`packets.max_age` and `packets.backlog_size`. A longer window
 also averages over more of a moving transmitter’s previous positions.
 
 When processing falls behind, the camera keeps up to the configured packet count

@@ -4,6 +4,7 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtQml import qmlRegisterType
 from demos.common.application import CombinedArrayMixin
 from demos.iq.common.application import ESPARGOSIQApplication
+from beam_settings import SETTINGS, control_data
 from controller import IQTxController
 from plot import IQTxPlot
 
@@ -21,16 +22,21 @@ class ESPARGOSTxApplication(CombinedArrayMixin, ESPARGOSIQApplication):
         source.add_argument("-s", "--single-array", type=single_host, metavar="HOST", help="Single ESPARGOS array")
         source.add_argument("-c", "--config", metavar="FILE", help="Combined-array YAML configuration")
 
+    SETTINGS = SETTINGS
+
     def _add_argparse_arguments(self, parser):
-        parser.add_argument("--tx-calibration", choices=("monitor", "reciprocity"), default=None, help="Default: monitor for one board, reciprocity for combined arrays")
-        parser.add_argument("--calibration-path", choices=("reference", "antenna_l", "antenna_r"), default="reference")
+        pass  # The array comes from -s or -c
 
     def __init__(self, argv):
         super().__init__(argv)
         hosts = self.get_initial_config("pool", "hosts") or None
         config = self.initial_config if self.get_initial_config("boards") else None
         self.pool = self._make_pool(layout=config, hosts=hosts)
-        self.txcontrol = IQTxController(self.pool, self, all_tx=True, calibration_method=self.args.tx_calibration or self._default_tx_calibration(self.pool), calibration_path=self.args.calibration_path)
+        chosen = control_data(self.appconfig.get())
+        if chosen["calibration_method"] == "auto":
+            chosen["calibration_method"] = self._default_tx_calibration(self.pool)
+        self.txcontrol = IQTxController(self.pool, self, all_tx=True, chosen=chosen)
+        self.txcontrol.settingsTakenOver.connect(self.show_note)
         self.txcontrol.closed.connect(self.quit)
         self.txcontrol.changed.connect(self._ready)
         qmlRegisterType(IQTxPlot, "ESPARGOS.Tx", 1, 0, "IQTxPlot")

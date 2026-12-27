@@ -76,6 +76,29 @@ class TransmitBeamUITests(unittest.TestCase):
         self.assertTrue(c.data["playing"])
         self.assertFalse(c.data["calibrating"])
 
+    def test_boards_of_a_kit_follow_the_first_one(self):
+        def state(frequency, gain, samples):
+            sensor = {"frequency_hz": frequency, "rf_gain": {"a": gain, "b": 0}, "bandwidth_mhz": 40, "output": "reference", "samples": samples}
+            return {"max_beams": 4, "sensors": [sensor] * 8, "calibration": {"phase_deg": [0] * 8, "delay_samples": [0] * 8}}
+
+        c = self.control
+        c.pool = Mock(hosts=["first", "second"], names=["a", "b"])
+        c.all_tx = True
+        c.chosen = {"gain_a": 0}
+        c.session.calibrate.return_value = Mock(diagnostics={"phase_residual_deg": 0.2})
+        c.pool.calibrate = c.session.calibrate
+        c.session.sensor_modes = [["iq_tx"] * 8] * 2
+        notes = []
+        c.settingsTakenOver.connect(notes.append)
+        # Without a waveform, a board gets the usual length
+        c._connected(([state(2380000000, 1, 1024), state(2412000000, 2, 0)], [True, True]))
+        self.assertEqual(notes, [])  # Nothing is written yet
+        while c.pending:
+            c.flush()
+        self.assertEqual(notes, ["The arrays had different settings. All of them now use those of first.\nsecond:  Frequency: 2412 MHz → 2380 MHz"])
+        written = [call.args[0] for call in c.session.settings.call_args_list if "frequency_hz" in call.args[0]]
+        self.assertEqual({row["frequency_hz"] for row in written}, {2380000000})
+
     def test_failed_startup_never_unmutes(self):
         c = self.control
         c.session.calibrate.side_effect = RuntimeError("calibration failed")

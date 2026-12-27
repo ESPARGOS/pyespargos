@@ -53,7 +53,7 @@ Item  {
 
 	Common.ConfigManager {
 		id: csiConfigManager
-		endpoint: csiconfig
+		endpoint: appconfig
 	}
 
 	Component.onCompleted: csiConfigManager.fetchAndApply()
@@ -76,7 +76,7 @@ Item  {
 
 	ComboBox {
 		id: preambleFieldCombo
-		property string configKey: "preamble_format"
+		property string configKey: "packets.format"
 		property string configProp: "currentValue"
 
 		Component.onCompleted: csiConfigManager.register(this)

@@ -28,7 +28,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Min. Antennas"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
 				id: minAntennasSpinBox
-				property string configKey: "min_antennas"
+				property string configKey: "packets.min_antennas"
 				property string configProp: "value"
 				property var encode: function(v) { return v }
 				property var decode: function(v) { return Number(v) }
@@ -36,7 +36,7 @@ Common.ESPARGOSApplication {
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
 				implicitWidth: 160
 				from: 1
-				to: backend.totalAntennas
+				to: backend.sensorCount
 				value: 1
 			}
 
@@ -73,7 +73,7 @@ Common.ESPARGOSApplication {
 		}
 
 		Label {
-			text: "Predicate: ≥ " + backend.minAntennas + " of " + backend.totalAntennas + " antennas"
+			text: "Predicate: ≥ " + backend.minAntennas + " of " + backend.sensorCount + " antennas"
 			font.pixelSize: Math.max(14, window.width / 60)
 			color: "#667788"
 			anchors.horizontalCenter: parent.horizontalCenter

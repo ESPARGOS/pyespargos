@@ -8,7 +8,7 @@ Drawer {
 	id: root
 
 	property int headerHeight: 0
-	readonly property int rfSwitchMode: rfSwitchInput.value
+	readonly property string feed: rfSwitchInput.value
 	readonly property bool tooltipsEnabled: ApplicationWindow.window ? ApplicationWindow.window.tooltipsEnabled : true
 	readonly property string gainTooltipText: "RX gain is configured in 1 dB units. FFT gain is configured in 0.25 dB units."
 
@@ -80,8 +80,9 @@ Drawer {
 				id: secChanInput
 				property string configKey: "secondary_channel"
 				property string configProp: "currentIndex"
-				property var encode: function(v) { return v }
-				property var decode: function(v) { return Math.max(0, Math.min(3, parseInt(v||0))) }
+				property var offsets: [0, 1, -1]
+				property var encode: function(v) { return offsets[v] }
+				property var decode: function(v) { return Math.max(0, offsets.indexOf(v)) }
 				Component.onCompleted: poolConfigManager.register(this)
 				onCurrentIndexChanged: {
 					if (poolConfigManager.onControlChanged(this))
@@ -108,10 +109,10 @@ Drawer {
 			Label { text: "RF input"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
             Common.RFSwitchControl {
                 id: rfSwitchInput
-                property string configKey: "rf_switch"
+                property string configKey: "feed"
                 property string configProp: "value"
-                property var decode: function(v) { return Number(v) }
-                modes: [0, 2, 3, 4, 1]
+                property var decode: function(v) { return v ?? "" }
+                feeds: ["isolated", "antenna_r", "antenna_l", "random", "reference"]
                 Component.onCompleted: poolConfigManager.register(this)
                 onActivated: poolConfigManager.onControlChanged(this)
             }
@@ -121,8 +122,6 @@ Drawer {
 				id: showReferenceSwitch
 				property string configKey: "show_reference"
 				property string configProp: "checked"
-				property var encode: function(v) { return v ? 1 : 0 }
-				property var decode: function(v) { return !!v }
 				Component.onCompleted: poolConfigManager.register(this)
 				onCheckedChanged: poolConfigManager.onControlChanged(this)
 				checked: false
@@ -133,10 +132,8 @@ Drawer {
 			Label { text: "Force L-LTF"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Switch {
 				id: forceAcquireLLTFSwitch
-				property string configKey: "acquire_lltf_force"
+				property string configKey: "force_lltf"
 				property string configProp: "checked"
-				property var encode: function(v) { return v ? 1 : 0 }
-				property var decode: function(v) { return !!v }
 				Component.onCompleted: poolConfigManager.register(this)
 				onCheckedChanged: poolConfigManager.onControlChanged(this)
 				checked: false
@@ -147,10 +144,8 @@ Drawer {
 			Label { text: "L-LTF 8-Bit Mode"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Switch {
 				id: lltf8BitModeSwitch
-				property string configKey: "lltf_8bit_mode"
+				property string configKey: "lltf_8bit"
 				property string configProp: "checked"
-				property var encode: function(v) { return v ? 1 : 0 }
-				property var decode: function(v) { return !!v }
 				Component.onCompleted: poolConfigManager.register(this)
 				onCheckedChanged: poolConfigManager.onControlChanged(this)
 				checked: false
@@ -163,8 +158,6 @@ Drawer {
 				id: compressCSISwitch
 				property string configKey: "compress_csi"
 				property string configProp: "checked"
-				property var encode: function(v) { return v ? 1 : 0 }
-				property var decode: function(v) { return !!v }
 				Component.onCompleted: poolConfigManager.register(this)
 				onCheckedChanged: poolConfigManager.onControlChanged(this)
 				checked: false
@@ -177,10 +170,10 @@ Drawer {
 			Label { text: "CFO correct."; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			ComboBox {
 				id: cfoMode
-				property string configKey: "cfo_compensation"
+				property string configKey: "cfo_correction"
 				property string configProp: "currentIndex"
-				property var encode: function(v) { return v === 0 }
-				property var decode: function(v) { return v ? 0 : 1 }
+				property var encode: function(v) { return v === 0 ? "auto" : "manual" }
+				property var decode: function(v) { return v === "auto" ? 0 : 1 }
 				Component.onCompleted: poolConfigManager.register(this)
 				onActivated: poolConfigManager.onControlChanged(this)
 				model: [ "Auto", "Manual" ]
@@ -194,7 +187,7 @@ Drawer {
 				id: cfoValue
 				// Store hardware steps in increasing Hz order (the negative of NRXFOE).
 				readonly property real hzPerStep: 80000000 / Math.pow(2, 20)
-				property string configKey: "cfo_value_hz"
+				property string configKey: "cfo_hz"
 				property string configProp: "value"
 				property var encode: function(v) { return v * hzPerStep }
 				property var decode: function(v) { return -Math.round(-Number(v) / hzPerStep) }
@@ -254,10 +247,10 @@ Drawer {
 			Label { text: "Automatic"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Switch {
 				id: gainSwitch
-				property string configKey: "gain.automatic"
+				property string configKey: "gain_mode"
 				property string configProp: "checked"
-				property var encode: function(v) { return v ? 1 : 0 }
-				property var decode: function(v) { return !!v }
+				property var encode: function(v) { return v ? "auto" : "manual" }
+				property var decode: function(v) { return v !== "manual" }
 				Component.onCompleted: poolConfigManager.register(this)
 				onCheckedChanged: poolConfigManager.onControlChanged(this)
 				checked: true
@@ -266,7 +259,7 @@ Drawer {
 			Label { text: "RX Gain"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
             Common.GainSlider {
                 id: lnaGainSlider
-                property string configKey: "gain.rx_gain_value"
+                property string configKey: "rx_gain"
                 property string configProp: "value"
                 property var encode: function(v) { return Math.round(v) }
                 property var decode: function(v) { return Math.max(0, Math.min(76, Number(v ?? 32))) }
@@ -282,7 +275,7 @@ Drawer {
 			Label { text: "FFT Gain"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
             Common.GainSlider {
                 id: fftGainSlider
-                property string configKey: "gain.fft_gain_value"
+                property string configKey: "fft_gain"
                 property string configProp: "value"
                 property var encode: function(v) { return Math.round(v) }
                 property var decode: function(v) { return Math.max(-128, Math.min(127, Number(v ?? 0))) }
@@ -300,9 +293,10 @@ Drawer {
 			Label { text: "Enable Filter"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Switch {
 				id: macFilterSwitch
-				property string configKey: "mac_filter.enable"
+				property string configKey: "mac_filter"
 				property string configProp: "checked"
-				property var encode: function(v) { return !!v }
+				// The setting is the address of the active filter. It is empty while the filter is off
+				property var encode: function(v) { return v ? macAddrInput.text.trim() : "" }
 				property var decode: function(v) { return !!v }
 				Component.onCompleted: poolConfigManager.register(this)
 				onCheckedChanged: poolConfigManager.onControlChanged(this)
@@ -315,10 +309,8 @@ Drawer {
 			Label { text: "MAC Address"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			TextField {
 				id: macAddrInput
-				property string configKey: "mac_filter.mac_address"
+				property string configKey: "mac_address"
 				property string configProp: "text"
-				property var encode: function(v) { return v.toString() }
-				property var decode: function(v) { return v.toString() }
 				property bool isValidMac: false
 
 				Component.onCompleted: poolConfigManager.register(this)
@@ -328,6 +320,8 @@ Drawer {
 					isValidMac = poolConfigManager.isValidMacAddress(text)
 					if (isValidMac) {
 						poolConfigManager.onControlChanged(this)
+						if (macFilterSwitch.checked)
+							poolConfigManager.onControlChanged(macFilterSwitch)
 					} else {
 						macFilterSwitch.checked = false
 					}
@@ -347,23 +341,6 @@ Drawer {
 				Layout.columnSpan: 2
 				width: 1; height: 10
 				color: "transparent"
-			}
-
-			Button {
-				Layout.columnSpan: 2
-				Layout.alignment: Qt.AlignCenter
-				text: "Reload from Board"
-				onClicked: poolConfigManager.action("reload_config")
-			}
-
-			Button {
-				Layout.columnSpan: 2
-				Layout.alignment: Qt.AlignCenter
-				text: "Reset to Defaults"
-				onClicked: {
-					poolConfigManager.action("reset_config")
-					// Note: UI will be updated via updateUIState connection
-				}
 			}
 
 			CheckBox {
@@ -390,7 +367,7 @@ Drawer {
 
 	Common.ConfigManager {
 		id: poolConfigManager
-		endpoint: poolconfig
+		endpoint: receiverconfig
 	}
 
 	Component.onCompleted: poolConfigManager.fetchAndApply()

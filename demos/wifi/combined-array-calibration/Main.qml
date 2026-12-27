@@ -26,7 +26,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Update Rate"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
 				id: updateRateSpinBox
-				property string configKey: "update_rate"
+				property string configKey: "calibration.update_rate"
 				property string configProp: "value"
 				property var encode: function(v) { return v / 1000.0 }
 				property var decode: function(v) { return Math.round(Number(v) * 1000) }
@@ -44,7 +44,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Boardwise"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Switch {
 				id: boardwiseSwitch
-				property string configKey: "boardwise"
+				property string configKey: "calibration.boardwise"
 				property string configProp: "checked"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCheckedChanged: appDrawer.configManager.onControlChanged(this)
@@ -55,7 +55,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Color by Sensor"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Switch {
 				id: colorBySensorSwitch
-				property string configKey: "color_by_sensor_index"
+				property string configKey: "calibration.color_by_sensor_index"
 				property string configProp: "checked"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCheckedChanged: appDrawer.configManager.onControlChanged(this)

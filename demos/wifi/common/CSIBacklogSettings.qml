@@ -5,32 +5,33 @@ import "../../common" as Common
 Common.BacklogWindowSettings {
     id: root
     property bool showFormatControls: true
-    sizeKey: "size"
     ageKey: ""
     maximumPackets: 128
-    packetConfigManager: backlogSettings
 
-    Common.ConfigManager {
-        id: backlogSettings
-        endpoint: backlogconfig
-        Component.onCompleted: fetchAndApply()
-    }
-
-    component BacklogSwitch: Switch {
-        required property string configKey
-        property string configProp: "checked"
-        Component.onCompleted: if (root.showFormatControls || configKey === "filters.exclude_11b") backlogSettings.register(this)
-        onToggled: backlogSettings.onControlChanged(this)
+    // Which channel estimates to keep. This follows the preamble format and is not a setting of its own.
+    component FormatSwitch: Switch {
+        required property string format
+        visible: root.showFormatControls
+        checked: backend.storedFormats.includes(format)
+        onToggled: {
+            backend.storeFormat(format, checked)
+            checked = Qt.binding(() => backend.storedFormats.includes(format))
+        }
     }
 
     Label { text: "Store L-LTF"; visible: root.showFormatControls }
-    BacklogSwitch { configKey: "fields.lltf"; visible: root.showFormatControls }
+    FormatSwitch { format: "lltf" }
     Label { text: "Store HT20"; visible: root.showFormatControls }
-    BacklogSwitch { configKey: "fields.ht20"; visible: root.showFormatControls }
+    FormatSwitch { format: "ht20" }
     Label { text: "Store HT40"; visible: root.showFormatControls }
-    BacklogSwitch { configKey: "fields.ht40"; visible: root.showFormatControls }
+    FormatSwitch { format: "ht40" }
     Label { text: "Store HE20"; visible: root.showFormatControls }
-    BacklogSwitch { configKey: "fields.he20"; visible: root.showFormatControls }
+    FormatSwitch { format: "he20" }
     Label { text: "Exclude 11b" }
-    BacklogSwitch { configKey: "filters.exclude_11b" }
+    Switch {
+        property string configKey: "packets.exclude_11b"
+        property string configProp: "checked"
+        Component.onCompleted: root.configManager.register(this)
+        onToggled: root.configManager.onControlChanged(this)
+    }
 }

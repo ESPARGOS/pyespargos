@@ -42,12 +42,12 @@ uses the spacing of the windows. Every accepted window contains the same
 repetitions from every receiving antenna. The drawer shows the share of the
 samples that the sensors could average as input coverage.
 
-All settings are available in the GUI and the YAML `app` section. Use `-o` to
-override them, and `--help` to list keys and defaults:
+All settings are available in the window. Use `-o` to
+choose them at startup, and `--help` to list their names and defaults:
 
 ```sh
 ./demos/iq/mimo-radar/main.py -s 192.168.1.2 \
-  -o app.frequency=2412 -o app.integration_time=0.2
+  -o transmitter.frequency_hz=2412000000 -o processing.integration_time=0.2
 ```
 
 Changing frequency, sample rate, or calibration method recalibrates the array.
@@ -74,5 +74,5 @@ For example, to show simulated targets out to 900 m:
 
 ```sh
 ./demos/iq/mimo-radar/main.py -s 172.16.0.241 \
-  -o app.sample_rate=20 -o app.range_maximum=900
+  -o receiver.sample_rate_hz=20000000 -o processing.range_maximum=900
 ```

@@ -7,6 +7,8 @@ sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 
 from demos.wifi.common.application import ESPARGOSWiFiApplication, CSIBacklogMixin, SingleCSIFormatMixin
 from demos.common.application import CombinedArrayMixin
+from demos.common.settings import Group, Switch
+from demos.common.shared_settings import feed
 
 from demos.wifi.common.polarization import PolarizationMixin
 
@@ -39,8 +41,12 @@ class EspargosDemoPolarization(PolarizationMixin, CSIBacklogMixin, CombinedArray
     # and rotation direction (1=LHCP, clockwise in this view, -1=RHCP, counterclockwise, 0=linear)
     updatePolarizationEllipse = PyQt6.QtCore.pyqtSignal(list, int)
 
-    DEFAULT_CONFIG = {
-        "show_mean": True,
+    SETTINGS = {
+        "receiver": Group(feed=feed("random")),  # Both feeds in turn. This demo does not make sense with only one of them
+        "display": Group(
+            "Display",
+            show_mean=Switch(True, "Average over antennas", "Show one point for all antennas instead of one point per antenna"),
+        ),
     }
 
     # Smoothed axis scale (exponential moving average)
@@ -57,6 +63,8 @@ class EspargosDemoPolarization(PolarizationMixin, CSIBacklogMixin, CombinedArray
             argparse_parent=parser,
         )
 
+        self._missing_feed = False
+
         # Set up ESPARGOS pool, backlog and QML UI
         self.initialize_pool()
 
@@ -72,8 +80,11 @@ class EspargosDemoPolarization(PolarizationMixin, CSIBacklogMixin, CombinedArray
 
         separated = espargos.wifi.processing.separate_feeds(csi_backlog, rfswitch_state)
         if separated is None:
-            self.logger.warning("Must have measurements for both R and L feeds to compute polarization (is RF switch in random mode?)")
+            if not self._missing_feed:
+                self.logger.warning("Waiting for packets on both feeds of the antennas. Select the random polarization as RF input to receive them")
+            self._missing_feed = True
             return
+        self._missing_feed = False
         csi_by_feed = self.pool.geometry.to_grid(separated, fill=0)
         occupied = self.pool.geometry.occupancy_mask
 
@@ -113,7 +124,7 @@ class EspargosDemoPolarization(PolarizationMixin, CSIBacklogMixin, CombinedArray
         feed_R_points = feed_csi[..., 0].flatten()
         feed_L_points = feed_csi[..., 1].flatten()
 
-        if self.appconfig.get("show_mean"):
+        if self.appconfig.get("display", "show_mean"):
             mean_feeds = espargos.polarization.dominant_jones_vector(feed_csi)
             feed_R_points = mean_feeds[0:1].copy()
             feed_L_points = mean_feeds[1:2].copy()
@@ -144,7 +155,7 @@ class EspargosDemoPolarization(PolarizationMixin, CSIBacklogMixin, CombinedArray
         linear_V_points = csi_linear_pol[..., 1].flatten()
 
         # Compute mean over points if enabled in config
-        if self.appconfig.get("show_mean"):
+        if self.appconfig.get("display", "show_mean"):
             linear_H_points = mean_jones[0:1].copy()
             linear_V_points = mean_jones[1:2].copy()
 

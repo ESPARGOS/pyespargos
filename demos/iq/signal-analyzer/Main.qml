@@ -46,7 +46,7 @@ Common.ESPARGOSApplication {
 
 			Label { text: "Mode"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			ComboBox {
-				property string configKey: "display_mode"
+				property string configKey: "display.mode"
 				property string configProp: "currentValue"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -66,7 +66,7 @@ Common.ESPARGOSApplication {
 			Label { text: "FFT size"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Row {
 				id: fftSize
-				property string configKey: "fft_size"
+				property string configKey: "display.fft_size"
 				property string configProp: "choice"
 				property int choice: 0
 				Component.onCompleted: appDrawer.configManager.register(this)
@@ -109,7 +109,7 @@ Common.ESPARGOSApplication {
 
 			Label { text: "Use Calibration"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Switch {
-				property string configKey: "apply_calibration"
+				property string configKey: "display.calibrated"
 				property string configProp: "checked"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCheckedChanged: appDrawer.configManager.onControlChanged(this)
@@ -120,7 +120,7 @@ Common.ESPARGOSApplication {
 
 			Label { text: "Complete only"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Switch {
-				property string configKey: "complete_only"
+				property string configKey: "display.complete_only"
 				property string configProp: "checked"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCheckedChanged: appDrawer.configManager.onControlChanged(this)

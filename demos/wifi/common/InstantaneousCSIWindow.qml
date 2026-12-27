@@ -32,7 +32,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Display Mode"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			ComboBox {
 				id: displayModeCombo
-				property string configKey: "display_mode"
+				property string configKey: "display.mode"
 				property string configProp: "currentValue"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -53,7 +53,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Oversampling"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: backend.timeDomain }
 			SpinBox {
 				id: oversamplingSpinBox
-				property string configKey: "oversampling"
+				property string configKey: "display.oversampling"
 				property string configProp: "value"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -67,7 +67,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Feed Filter"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			ComboBox {
 				id: feedFilterCombo
-				property string configKey: "feed_filter"
+				property string configKey: "display.feed_filter"
 				property string configProp: "currentValue"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -75,10 +75,10 @@ Common.ESPARGOSApplication {
 
 				model: [
 					{ value: "all", text: "All" },
-					{ value: "R", text: "45° Right" },
-					{ value: "L", text: "45° Left" },
-					{ value: "ref", text: "Reference" },
-					{ value: "iso", text: "Isolated" }
+					{ value: "antenna_r", text: "45° Right" },
+					{ value: "antenna_l", text: "45° Left" },
+					{ value: "reference", text: "Reference" },
+					{ value: "isolated", text: "Isolated" }
 				]
 				textRole: "text"
 				valueRole: "value"
@@ -88,7 +88,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Relative Phase"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Switch {
 				id: relativePhaseSwitch
-				property string configKey: "relative_phase"
+				property string configKey: "display.relative_phase"
 				property string configProp: "checked"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCheckedChanged: appDrawer.configManager.onControlChanged(this)
@@ -99,7 +99,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Align Groups"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Switch {
 				id: alignClockGroupsSwitch
-				property string configKey: "align_clock_groups"
+				property string configKey: "display.align_clock_groups"
 				property string configProp: "checked"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCheckedChanged: appDrawer.configManager.onControlChanged(this)
@@ -128,7 +128,7 @@ Common.ESPARGOSApplication {
 			WiFi.CSIBacklogSettings {
 				configManager: appDrawer.configManager
 				showFormatControls: window.selectablePreamble
-				antennaKey: "required_antennas"
+				antennaKey: "packets.min_antennas"
 				maximumAntennas: backend.sensorCount
 			}
 

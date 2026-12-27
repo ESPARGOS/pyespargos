@@ -4,7 +4,9 @@ import importlib
 import unittest
 from unittest.mock import Mock, call
 import numpy as np
+from demos.common.settings import Schema, SettingsError, nested
 from demos.iq.radar import processing as radar
+from demo_settings import flat_settings
 
 pulse = importlib.import_module("demos.iq.pulse-radar.pulse_processing")
 PulseProcessor = pulse.PulseProcessor
@@ -19,7 +21,7 @@ def first_pulse(processor):
 class PulseRadarTests(unittest.TestCase):
     def test_pulse_gain_applied_after_calibration_and_released_on_pause(self):
         app = importlib.import_module("demos.iq.pulse-radar.main").RadarApplication
-        radar = Mock(pulse=True, _settings=dict(tx_gain_a=6, tx_gain_b=5, automatic_gain=False))
+        radar = Mock(pulse=True, _settings={"transmitter.gain_a": 6, "transmitter.gain_b": 5, "receiver.gain_mode": "manual"})
         radar._apply_tx_gain = lambda active: app._apply_tx_gain(radar, active)
         app._set_running(radar, True)
         app._set_running(radar, False)
@@ -63,7 +65,7 @@ class PulseRadarTests(unittest.TestCase):
 
         app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
         tx, rx = Sensor("panel", 4), Sensor("panel", 0)
-        radar = Mock(_settings=app.DEFAULT_CONFIG, _tx_antennas=[tx])
+        radar = Mock(_settings=flat_settings(app), _tx_antennas=[tx])
         radar._pool.boards = [Mock(api_version=(6, 5))]
         radar._pool.sensors = [rx, tx]
         radar._processor = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, pulse_period_chunks=2)
@@ -92,12 +94,12 @@ class PulseRadarTests(unittest.TestCase):
     def test_next_switch_transition_is_outside_the_listening_window(self):
         app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
         for rate in radar.PULSE_RATES:
-            cfg = dict(app.DEFAULT_CONFIG, pulse_period_chunks=1, sample_rate=rate / 1e6)
+            cfg = flat_settings(app, {"transmitter.pulse_period_chunks": 1, "receiver.sample_rate_hz": rate})
             stop = PulseProcessor.sampling_for(cfg).listen_stop
             assert stop < 256
-            assert PulseProcessor.sampling_for(dict(cfg, pulse_period_chunks=2)).listen_stop == 256
-            assert PulseProcessor.sampling_for(dict(cfg, blank_samples=0)).listen_stop == 256
-            assert PulseProcessor.sampling_for(dict(cfg, rx_blanking=False, tx_blanking=False)).listen_stop == 256
+            assert PulseProcessor.sampling_for({**cfg, "transmitter.pulse_period_chunks": 2}).listen_stop == 256
+            assert PulseProcessor.sampling_for({**cfg, "receiver.blank_samples": 0}).listen_stop == 256
+            assert PulseProcessor.sampling_for({**cfg, "receiver.blanking": False, "transmitter.blanking": False}).listen_stop == 256
             p = PulseProcessor(SINGLE_BOARD, sample_rate=rate, blank_samples=40, listen_stop=stop, history=8)
             delays = np.array([0, 39, 200, 255])
             correction = np.exp(2j * np.pi * delays[:, None] * np.fft.fftfreq(256))
@@ -456,11 +458,13 @@ class PulseRadarTests(unittest.TestCase):
         app = importlib.import_module("demos.iq.pulse-radar.main").PulseRadar
         for rate in radar.PULSE_RATES:
             for period in (1, 2, 4):
-                config = dict(app.DEFAULT_CONFIG, sample_rate=rate / 1e6, pulse_period_chunks=period)
+                config = flat_settings(app, {"receiver.sample_rate_hz": int(rate), "transmitter.pulse_period_chunks": period})
                 if (rate, period) == (10e6, 4):
                     # The replay buffer has no room for two pulses.
-                    with self.assertRaisesRegex(ValueError, "at least 20 MSa/s"):
-                        app.validate_config(config)
+                    schema = Schema.of(app)
+                    with self.assertRaisesRegex(SettingsError, "The closest value is 2"):
+                        schema.adapt(nested(config), {"transmitter.pulse_period_chunks"})
+                    self.assertEqual(schema.adapt(nested(config), ()), {"transmitter": {"pulse_period_chunks": 2}})
                     continue
                 app.validate_config(config)
                 for short_windows in (False, True):
@@ -651,11 +655,12 @@ def test_pulse_controls_without_hardware():
     import sys
 
     script = """
+import json
 import sys
 import time
 from PyQt6 import QtCore
 from main import PulseRadar
-from demos.iq.radar.application import _blank_samples, _rx_bandwidth
+from demos.iq.radar.application import blank_samples, rx_bandwidth
 
 PulseRadar._work = lambda self, config=None: self.stopping.wait()
 app = PulseRadar(sys.argv)
@@ -664,80 +669,73 @@ def drain():
     for _ in range(25):
         app.processEvents()
         time.sleep(.01)
+def control(name):
+    return root.findChild(QtCore.QObject, name)
+def changed(name, value):
+    drain()
+    command, cfg = app.commands.get_nowait()
+    assert command == "config" and cfg[name] == value and app.commands.empty(), (name, cfg[name])
+    return cfg
+def click(item):
+    QtCore.QMetaObject.invokeMethod(control(item), "click")
+def pick(item, index):
+    control(item).setProperty("currentIndex", index)
+    QtCore.QMetaObject.invokeMethod(control(item), "activated", QtCore.Q_ARG(int, index))
+def slide(item, value):
+    assert control(item).property("from") <= value
+    control(item).setProperty("value", value)
+    QtCore.QMetaObject.invokeMethod(control(item), "edited")
 try:
     app._state("Receiving", True, False)
     drain()
-    assert app.sampleRateValues == [80, 40, 20, 10]
-    assert root.findChild(QtCore.QObject, "rxBandwidthInput").property("currentText") == "Auto"
-    assert _rx_bandwidth(app._settings) == 40
+    assert app.sampleRateValues == [80000000, 40000000, 20000000, 10000000]
+    assert control("rxBandwidthInput").property("currentText") == "Auto"
+    assert rx_bandwidth(app._settings) == 40
     # Automatic discard follows the ringing of the selected filter.
-    for rate, width, expected in ((40, -1, 32), (80, -1, 40), (20, -1, 34), (10, -1, 34), (40, 20, 44), (80, 20, 64)):
-        assert _blank_samples(dict(app._settings, sample_rate=rate, rx_bandwidth=width)) == expected
-    assert root.findChild(QtCore.QObject, "pulsePeriodInput").property("currentIndex") == 1
+    for rate, width, expected in ((40, None, 32), (80, None, 40), (20, None, 34), (10, None, 34), (40, 20e6, 44), (80, 20e6, 64)):
+        assert blank_samples({**app._settings, "receiver.sample_rate_hz": rate * 1e6, "receiver.bandwidth_hz": width}) == expected
+    assert control("pulsePeriodInput").property("currentIndex") == 1
     assert abs(app.blindRange - 119.92) < .02
-    switch = root.findChild(QtCore.QObject, "zeroDopplerFilter")
-    assert not switch.property("checked")
+    assert not control("zeroDopplerFilter").property("checked")
     assert "Stationary echoes included" in root.findChild(QtCore.QObject, "echoReadout").property("text")
-    QtCore.QMetaObject.invokeMethod(switch, "click")
+    click("zeroDopplerFilter")
     drain()
-    assert app._requested_settings["zero_doppler_filter"]
+    assert app._requested_settings["display.zero_doppler_filter"]
     assert "Moving echoes only" in root.findChild(QtCore.QObject, "echoReadout").property("text")
     assert app.commands.empty()
     for enabled in (False, True):
-        for key in ("tx_blanking", "rx_blanking"):
-            toggle = root.findChild(QtCore.QObject, key + "Switch")
-            assert toggle.property("checked") != enabled
-            QtCore.QMetaObject.invokeMethod(toggle, "click")
-            drain()
-            name, cfg = app.commands.get_nowait()
-            assert name == "config" and cfg[key] == enabled
+        for item, name in (("tx_blankingSwitch", "transmitter.blanking"), ("rx_blankingSwitch", "receiver.blanking")):
+            assert control(item).property("checked") != enabled
+            click(item)
+            cfg = changed(name, enabled)
             assert app._needs_calibration(cfg)
             app._apply_radar_settings(cfg)
-            assert app._needs_calibration(dict(cfg, pulse_samples=12)) == (cfg["tx_blanking"] or cfg["rx_blanking"])
+            assert app._needs_calibration({**cfg, "transmitter.pulse_samples": 12}) == (cfg["transmitter.blanking"] or cfg["receiver.blanking"])
             app._state("Receiving", True, False)
-    selector = root.findChild(QtCore.QObject, "sampleRateSelector")
-    selector.setProperty("currentIndex", 2)
-    QtCore.QMetaObject.invokeMethod(selector, "activated", QtCore.Q_ARG(int, 2))
-    drain()
-    name, cfg = app.commands.get_nowait()
-    assert name == "config" and cfg["sample_rate"] == 20 and cfg["rx_bandwidth"] == -1
+    pick("sampleRateSelector", 2)
+    cfg = changed("receiver.sample_rate_hz", 20000000)
+    assert cfg["receiver.bandwidth_hz"] is None
     app._apply_radar_settings(cfg)
-    assert _rx_bandwidth(app._settings) == 20
+    assert rx_bandwidth(app._settings) == 20
     assert abs(app.blindRange - 254.82) < .02
     app._state("Receiving", True, False)
-    azimuth = root.findChild(QtCore.QObject, "sweepSelector")
-    azimuth.setProperty("currentIndex", 2)
-    QtCore.QMetaObject.invokeMethod(azimuth, "activated", QtCore.Q_ARG(int, 2))
-    drain()
-    name, cfg = app.commands.get_nowait()
-    assert name == "config" and cfg["sweep_step"] == 10
-    app._apply_radar_settings(cfg)
+    pick("sweepSelector", 2)
+    app._apply_radar_settings(changed("scan.step", 10))
     app._state("Sweeping", True, False)
     assert abs(app.sweepSeconds - 2.641) < .01
-    sector = root.findChild(QtCore.QObject, "sectorSelector")
-    assert sector.property("currentIndex") == 2
-    sector.setProperty("currentIndex", 0)
-    QtCore.QMetaObject.invokeMethod(sector, "activated", QtCore.Q_ARG(int, 0))
-    drain()
-    name, cfg = app.commands.get_nowait()
-    assert name == "config" and cfg["sweep_limit"] == 20
-    app._apply_radar_settings(cfg)
+    assert control("sectorSelector").property("currentIndex") == 2
+    pick("sectorSelector", 0)
+    app._apply_radar_settings(changed("scan.limit", 20))
     app._state("Sweeping", True, False)
     assert abs(app.sweepSeconds - 1.016) < .01
-    for control, value in [("sweepTimeInput", 8), ("pulseSamplesInput", 1), ("blank_samplesInput", 0)]:
-        item = root.findChild(QtCore.QObject, control)
-        assert item.property("from") <= value
-        item.setProperty("value", value)
-        QtCore.QMetaObject.invokeMethod(item, "edited")
-        drain()
-        name, cfg = app.commands.get_nowait()
-        assert name == "config"
-        app._apply_radar_settings(cfg)
+    for item, position, name, value in [("sweepTimeInput", 8, "scan.integration_time", 8 * app.windowSeconds), ("pulseSamplesInput", 1, "transmitter.pulse_samples", 1), ("blank_samplesInput", 0, "receiver.blank_samples", 0)]:
+        slide(item, position)
+        app._apply_radar_settings(changed(name, value))
         app._state("Sweeping", True, False)
         assert app._history == 8 and abs(app.sweepSeconds - .08192) < 1e-6
-        if control == "pulseSamplesInput":
+        if name == "transmitter.pulse_samples":
             assert abs(app.blindRange - 82.44) < .02
-        if control == "blank_samplesInput":
+        if name == "receiver.blank_samples":
             assert app.blindRange == 0
     from types import SimpleNamespace
     from PyQt6.QtTest import QTest
@@ -751,15 +749,26 @@ try:
         drain()
         info = root.findChild(QtCore.QObject, "echoReadout").property("text")
         assert "300.0 m" in info and "0.50 m/s" in info, info
+    # Refused edits do not change anything: fewer than eight windows, and pulses that exceed the waveform memory
+    app._apply_radar_settings({**app._requested_settings, "receiver.sample_rate_hz": 10000000})
+    app._requested_settings = dict(app._settings)
+    app.appconfig.set({"receiver": {"sample_rate_hz": 10000000}})
+    drain()
+    previous = app.appconfig.get()
+    for edit in ({"scan": {"integration_time": .005}}, {"transmitter": {"pulse_period_chunks": 4}}):
+        app.appconfig.setConfigFromUI(json.dumps(edit))
+        drain()
+        assert app.commands.empty() and app.appconfig.get() == previous, edit
+    assert control("pulsePeriodInput").property("currentIndex") == 1
 finally:
     app.onAboutToQuit()
     root.deleteLater()
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 """
     result = subprocess.run(
-        [sys.executable, "-c", script, "-s", "192.168.1.2", "-o", "app.zero_doppler_filter=false"],
+        [sys.executable, "-c", script, "-s", "192.168.1.2", "-o", "display.zero_doppler_filter=false"],
         cwd=Path(__file__).resolve().parents[1] / "demos/iq/pulse-radar",
-        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": ""},
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).parent), "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": ""},
         capture_output=True,
         text=True,
         timeout=30,

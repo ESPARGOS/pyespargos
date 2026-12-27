@@ -38,7 +38,7 @@ Common.ESPARGOSApplication {
 			Label { text: "MAC List"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Switch {
 				id: macListEnabled
-				property string configKey: "receiver.mac_list_enabled"
+				property string configKey: "display.senders"
 				property string configProp: "checked"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCheckedChanged: appDrawer.configManager.onControlChanged(this)
@@ -50,7 +50,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Method"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			ComboBox {
 				id: beamformerType
-				property string configKey: "beamformer.type"
+				property string configKey: "beamformer.method"
 				property string configProp: "currentValue"
 				Component.onCompleted: appDrawer.configManager.register(this)
                 objectName: "beamformingMethod"
@@ -102,10 +102,11 @@ Common.ESPARGOSApplication {
 			Label { text: "Color"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: beamformerType.hasDelay }
 			ComboBox {
 				id: colorizeDelay
-				property string configKey: "beamformer.colorize_delay"
+				property string configKey: "display.colors"
 				property string configProp: "currentIndex"
-				property var encode: function(v) { return colorizeDelay.currentIndex === 1 }
-				property var decode: function(v) { return v ? 1 : 0 }
+				// One setting covers this list and the overlay below
+				property var encode: function(v) { return overlayMode.currentIndex === 1 ? "power" : v === 1 ? "delay" : "brightness" }
+				property var decode: function(v) { return v === "power" ? currentIndex : v === "delay" ? 1 : 0 }
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCurrentIndexChanged: appDrawer.configManager.onControlChanged(this)
 				implicitWidth: 210
@@ -117,7 +118,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Max Delay"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: beamformerType.hasDelay && colorizeDelay.currentIndex === 1 }
 			Common.GainSlider {
 				id: maxDelay
-				property string configKey: "beamformer.max_delay"
+				property string configKey: "display.max_delay"
 				property string configProp: "value"
 				from: 0.01
 				to: 2.8
@@ -137,13 +138,10 @@ Common.ESPARGOSApplication {
 			Label { text: "Overlay"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			ComboBox {
 				id: overlayMode
-				property string configKey: "visualization.overlay"
+				property string configKey: "display.colors"
 				property string configProp: "currentIndex"
-				property var encode: function(v) { return overlayMode.model[v] }
-				property var decode: function(v) {
-					let idx = overlayMode.model.indexOf(v)
-					return idx >= 0 ? idx : 0
-				}
+				property var encode: function(v) { return v === 1 ? "power" : colorizeDelay.currentIndex === 1 ? "delay" : "brightness" }
+				property var decode: function(v) { return v === "power" ? 1 : 0 }
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCurrentIndexChanged: appDrawer.configManager.onControlChanged(this)
 				implicitWidth: 210
@@ -161,8 +159,11 @@ Common.ESPARGOSApplication {
 			Label { text: "Manual"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: overlayMode.currentIndex === 0 }
 			Switch {
 				id: manualExposure
-				property string configKey: "visualization.manual_exposure"
+				property string configKey: "display.exposure"
 				property string configProp: "checked"
+				// Without a value, the exposure is automatic
+				property var encode: function(v) { return v ? exposureSlider.value : null }
+				property var decode: function(v) { return v !== null }
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCheckedChanged: appDrawer.configManager.onControlChanged(this)
 				implicitWidth: 80
@@ -173,16 +174,15 @@ Common.ESPARGOSApplication {
 			Label { text: "Brightness"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true; visible: overlayMode.currentIndex === 0 && manualExposure.checked }
 			Common.GainSlider {
 				id: exposureSlider
-				property string configKey: "visualization.exposure"
+				property string configKey: "display.exposure"
 				property string configProp: "value"
-				property var encode: function(v) { return v }
-				property var decode: function(v) { return Number(v) }
+				property var decode: function(v) { return v ?? value }
 				from: 0.0
 				to: 1.0
 				stepSize: 0.01
 				implicitWidth: 210
 				Component.onCompleted: appDrawer.configManager.register(this)
-				onValueChanged: appDrawer.configManager.onControlChanged(this)
+				onValueChanged: if (manualExposure.checked) appDrawer.configManager.onControlChanged(this)
 				value: 0.5
 				visible: overlayMode.currentIndex === 0 && manualExposure.checked
 				valueText: value.toFixed(2)
@@ -208,7 +208,7 @@ Common.ESPARGOSApplication {
 			WiFi.CSIBacklogSettings {
 				configManager: appDrawer.configManager
 				showFormatControls: window.selectablePreamble
-				ageKey: "beamformer.max_age"
+				ageKey: "packets.max_age"
 				minimumAgeMs: 0
 				maximumAgeMs: 2000
 				ageStepMs: 50

@@ -47,8 +47,6 @@ GridLayout {
 	property bool allowStreaming: false
 	readonly property var bluetoothRates: [32000000, 16000000, 8000000, 4000000, 3200000, 1600000]
 	readonly property var bluetoothFilters: [1200, 1500, 2100, 2900, 3800, 5200, 8300]
-	// RF paths in the numbering of Common.RFSwitchControl.
-	readonly property var feeds: ["isolated", "reference", "antenna_r", "antenna_l"]
 	readonly property bool bluetooth: streaming || capturePath.currentIndex === 1
 	readonly property var streamRates: [16000, 32000, 64000, 80000, 100000]
 	readonly property bool streaming: triggerModes[triggerCombo.currentIndex]?.mode === "downsample"
@@ -159,7 +157,7 @@ GridLayout {
 				}
 			}
 			if (cfg.feed !== undefined)
-				rfSwitchCombo.value = feeds.indexOf(cfg.feed)
+				rfSwitchCombo.value = cfg.feed ?? ""
 			if (cfg.gain_mode !== undefined)
 				agcSwitch.checked = cfg.gain_mode === "auto"
 			if (cfg.rx_gain !== undefined && !rxGainSlider.pressed)
@@ -240,7 +238,7 @@ GridLayout {
 	Label { text: "RF input"; color: "#ffffff"; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 	Common.RFSwitchControl {
 		id: rfSwitchCombo
-		onActivated: pushConfig({feed: iqsettings.feeds[value]})
+		onActivated: pushConfig({feed: value})
 	}
 
 	// A loaded expert gain configuration is displayed as manual gain.

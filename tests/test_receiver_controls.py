@@ -44,8 +44,8 @@ Item {
         root = component.create()
         self.assertIsNotNone(root)
         drawer = root.findChild(QtCore.QObject, "bleReceiverDrawer")
-        drawer.setProperty("receiverConfig", dict(channel=38, gain=55, polarization=4, phy="LE2M", gain_mode="manual", decimation=2, capture_samples=2048))
-        self.assertEqual(drawer.property("rfSwitchMode"), 4)
+        drawer.setProperty("receiverConfig", dict(channel=38, rx_gain=55, feed="random", phy="LE2M", gain_mode="manual", decimation=2, capture_samples=2048))
+        self.assertEqual(drawer.property("feed"), "random")
         self.assertEqual(root.property("edits"), 0)
         QtCore.QMetaObject.invokeMethod(root.findChild(QtCore.QObject, "bleCalibrate"), "clicked")
         self.assertEqual(root.property("calibrations"), 1)
@@ -67,7 +67,7 @@ Item {
     property int edits: 0
     Common.RFSwitchControl {
         objectName: "routes"
-        modes: [0, 2, 3, 4, 1]
+        feeds: ["isolated", "antenna_r", "antenna_l", "random", "reference"]
         onActivated: parent.edits++
     }
     Common.GainSlider {
@@ -86,11 +86,11 @@ Item {
         gain = root.findChild(QtCore.QObject, "gain")
         buttons = {item.objectName(): item for item in routes.childItems() if item.objectName().startswith("rfSwitch")}
         gain.setProperty("value", 55)
-        routes.setProperty("value", 1)
+        routes.setProperty("value", "reference")
         self.assertEqual(root.property("edits"), 0)
-        self.assertTrue(buttons["rfSwitch1"].property("checked"))
-        for value in (0, 2, 3, 4, 1):
-            button = buttons["rfSwitch" + str(value)]
+        self.assertTrue(buttons["rfSwitch_reference"].property("checked"))
+        for value in ("isolated", "antenna_r", "antenna_l", "random", "reference"):
+            button = buttons["rfSwitch_" + value]
             QtCore.QMetaObject.invokeMethod(button, "clicked")
             self.assertEqual(routes.property("value"), value)
             self.assertTrue(button.property("checked"))

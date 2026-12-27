@@ -30,7 +30,7 @@ Common.ESPARGOSApplication {
             Common.BacklogWindowSettings { configManager: settings.configManager }
             Label { text: "Calibration" }
             Switch {
-                property string configKey: "calibrated"
+                property string configKey: "packets.calibrated"
                 property string configProp: "checked"
                 Component.onCompleted: settings.configManager.register(this)
                 onCheckedChanged: settings.configManager.onControlChanged(this)

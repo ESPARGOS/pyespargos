@@ -28,7 +28,7 @@ To change the minimum packet coverage, pass a configuration override at
 startup:
 
 ```sh
--o app.receiver.min_antennas=2
+-o packets.min_antennas=2
 ```
 
 A per-sensor phase and delay that the cabled reference cannot see belongs in

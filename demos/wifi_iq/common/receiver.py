@@ -1,11 +1,47 @@
 """WiFi IQ controls for a camera or other calibrated CSI display. The settings apply to every board of the pool."""
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import logging
 import re
 
 from PyQt6 import QtCore
 from espargos import source_mac_matches
+from demos.common import shared_settings as shared
+from demos.common.first_array import take_over
+from demos.common.settings import EXPERT, Choice, Group, Number, Sensors, Switch
+
+RECEIVER_SETTINGS = Group(
+    "Receiver",
+    "What the array listens to. It stores most of these settings itself",
+    channel=shared.wifi_channel(14),
+    secondary_channel=shared.secondary_channel(14),
+    feed=shared.feed(stored=True),
+    gain_mode=shared.gain_mode(stored=True),
+    rx_gain=shared.rx_gain(stored=True),
+    mac_filter=shared.mac_filter(),
+    estimator=Choice(
+        "headers",
+        "Waveform fields",
+        "Parts of the packet to estimate the channel from. More fields reduce noise, but take more computing power",
+        options={"training": "Training only", "headers": "Training + header", "payload": "Training + header + payload"},
+    ),
+    filter_bw_mhz=Choice(0, "Analog filter", options={0: "Native", 255: "Open", **{mhz: f"{mhz} MHz" for mhz in range(13, 41)}}, stored=True, level=EXPERT),
+    boot_sync=Switch(False, "Shared trigger", "A packet that one sensor detects is recorded by all of them", stored=True, level=EXPERT),
+    trigger_sensors=Sensors(list(range(8)), "Trigger sensors", "Sensors whose detections start a recording", when={"receiver.boot_sync": [True]}, stored=True, level=EXPERT),
+    capture_words=Choice(
+        2048,
+        "Capture window",
+        "Samples to record of each packet. 40 MHz packets need at least 3072, or 4096 with the shared trigger",
+        options={words: f"{words} samples ({words / 20:g} µs at 20 MHz)" for words in (1024, 1536, 2048, 3072, 4096)},
+        stored=True,
+        level=EXPERT,
+    ),
+    max_pps=Number(100, "Packets per second", "Limit for each sensor", range=(1, 500), step=1, stored=True, level=EXPERT),
+)
+
+# The arrays have a capture window for each kind of packet
+CAPTURE_WINDOWS = {"ofdm_words": RECEIVER_SETTINGS.members["capture_words"], "dsss_words": replace(RECEIVER_SETTINGS.members["capture_words"], label="Capture window for 802.11b")}
 
 
 class WiFiIQControls(QtCore.QObject):
@@ -14,6 +50,7 @@ class WiFiIQControls(QtCore.QObject):
     estimatorChanged = QtCore.pyqtSignal()
     filterChanged = QtCore.pyqtSignal()
     acquisitionChanged = QtCore.pyqtSignal()
+    settingsTakenOver = QtCore.pyqtSignal(str)  # The other arrays now have settings of the first one
     _finished = QtCore.pyqtSignal(object, str)
 
     def __init__(self, pool, parent=None):
@@ -71,19 +108,28 @@ class WiFiIQControls(QtCore.QObject):
         sensors = list(self.pool.configuration(per_sensor=True).values())
         return {key: value if all(s.get(key) == value for s in sensors) else [s.get(key) for s in sensors] for key, value in sensors[0].items()}
 
+    @staticmethod
+    def _stored_values(settings):
+        """What the arrays store and the user can choose, except for the RF input, which may differ."""
+        names = {name for name, setting in RECEIVER_SETTINGS.members.items() if setting.stored and name != "feed"} | CAPTURE_WINDOWS.keys()
+        values = {name: value for name, value in settings.items() if name in names}
+        if settings.get("boot_trigger_mask") is not None:
+            values["trigger_sensors"] = [sensor for sensor in range(8) if settings["boot_trigger_mask"] & 1 << sensor]
+        return values
+
     def _configure(self, settings, calibrate):
         actual, error = None, ""
         try:
-            if "channel" not in settings or "secondary_channel" not in settings:
-                channels = [(s["channel"], s.get("secondary_channel", 0)) for s in self.pool.configuration(per_sensor=True).values()]
-                if len(set(channels)) > 1:
-                    channel, secondary = max(channels, key=channels.count)
-                    logging.getLogger(__name__).warning("Boards disagree on WiFi channels %s, using %s", sorted(set(channels)), (channel, secondary))
-                    settings = {"channel": channel, "secondary_channel": secondary, **settings}
+            rows = self.pool.configuration(per_sensor=True)
+            settings = shared.complete_channel(settings, next(iter(rows.values())))
+            taken, text = take_over({sensor: self._stored_values(row) for sensor, row in rows.items()}, {**RECEIVER_SETTINGS.members, **CAPTURE_WINDOWS}, self._stored_values(settings))
+            settings = {**self._pool_settings(taken), **settings}
             if settings:
                 # Sliders report floating-point values.
                 settings = {key: round(value) if key in ("rx_gain", "filter_bw_mhz") and isinstance(value, float) else value for key, value in settings.items()}
                 self.pool.configure(**settings)
+            if text:
+                self.settingsTakenOver.emit(text)
             if calibrate:
                 self.pool.calibrate()
         except Exception as exc:
@@ -121,13 +167,22 @@ class WiFiIQControls(QtCore.QObject):
             self._calibrated = calibrated
             self.changed.emit()
 
-    def start(self, channel=None, rx_gain=None, *, secondary_channel=None, gain_mode=None, boot_sync=None, estimator="headers", calibrate=True):
-        self.setEstimator(estimator)
-        if rx_gain is not None and gain_mode is None:
-            gain_mode = "manual"
-        overrides = dict(channel=channel, secondary_channel=secondary_channel, rx_gain=rx_gain, gain_mode=gain_mode, boot_sync=boot_sync)
-        settings = {key: value for key, value in overrides.items() if value is not None}
-        return self._submit(settings, calibrate)
+    def start(self, settings, *, calibrate=True):
+        """Apply receiver settings, given with the names of RECEIVER_SETTINGS. The array keeps all others."""
+        settings = dict(settings)
+        settings.pop("mac_filter", None)  # applied to the backlog
+        self.setEstimator(settings.pop("estimator", "headers"))
+        return self._submit(self._pool_settings(settings), calibrate)
+
+    @staticmethod
+    def _pool_settings(settings):
+        """Receiver settings with the names of ``pool.configure()``."""
+        settings = dict(settings)
+        if "capture_words" in settings:
+            settings["ofdm_words"] = settings["dsss_words"] = settings.pop("capture_words")
+        if "trigger_sensors" in settings:
+            settings["boot_trigger_mask"] = sum(1 << sensor for sensor in settings.pop("trigger_sensors"))
+        return settings
 
     @QtCore.pyqtSlot("QVariantMap")
     def apply(self, settings):
@@ -156,7 +211,7 @@ class WiFiIQControls(QtCore.QObject):
 
     @QtCore.pyqtSlot(str)
     def setMacFilter(self, mac):
-        address = mac.replace(":", "").strip().lower()
+        address = (mac or "").replace(":", "").strip().lower()
         if self._backlog is None or (address and not re.fullmatch("[0-9a-f]{12}", address)):
             return
         if self._filter is not None:

@@ -3,7 +3,7 @@
 From the SDK checkout, run:
 
 ```sh
-python demos/wifi_iq/camera/main.py -s 192.168.1.2 -o wifi_iq.channel=6
+python demos/wifi_iq/camera/main.py -s 192.168.1.2 -o receiver.channel=6
 ```
 
 The camera estimates arrival directions from WiFi packet waveforms, including 802.11b. Set the board's WiFi Reference Generation to Manual. Open **RX** to retune, choose the antenna feed, change the shared trigger or select a transmitter by MAC. Use `--no-camera` for the radio display alone.

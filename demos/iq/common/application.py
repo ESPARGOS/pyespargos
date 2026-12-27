@@ -15,6 +15,10 @@ import time
 import PyQt6.QtCore
 
 from demos.common.application import ESPARGOSApplication
+from demos.common.config_manager import reason
+from demos.common.first_array import take_over
+from demos.common.settings import flatten
+from demos.iq.common.settings import comparable, from_pool, to_pool
 
 from espargos import Pool
 from espargos.iq.rx.stream import IQ_RX_STREAM_RATES
@@ -36,26 +40,37 @@ def configure_capture(selection, **settings):
         selection.configure(trigger=trigger)
 
 
+def read_capture(pool):
+    """The settings of the IQ receivers, see :meth:`IQController.capture_settings`."""
+    rows = [row for row in pool.configuration(per_sensor=True).values() if row["mode"] == "iq_rx"]
+    if not rows:
+        raise RuntimeError("No sensor is in IQ receive mode")
+    config = dict(rows[0])
+    if any(row["feed"] != config["feed"] for row in rows):
+        config["feed"] = None
+    return config
+
+
 class IQController(PyQt6.QtCore.QObject):
     """Qt/QML controls for a :class:`.Pool` and its IQ receiver.
 
     Exposes the pool's control surface as non-blocking QML slots for the
-    shared drawer controls (``IQSettings.qml`` / ``ReftxToneSettings.qml``):
-    blocking pool calls run on worker threads, rapid tone edits coalesce, and
-    out-of-band state changes surface as Qt signals.
+    shared drawer (``IQRxDrawer.qml``): blocking pool calls run on worker
+    threads, rapid edits coalesce, and out-of-band state changes surface as
+    Qt signals.
     """
 
     # Tone state changed OUTSIDE the GUI tone controls (sync/calibration
     # disable the tone); GUI reloads its switch/fields from the controller.
     configChanged = PyQt6.QtCore.pyqtSignal(object)
-    configApplied = PyQt6.QtCore.pyqtSignal(dict)
     configSnapshot = PyQt6.QtCore.pyqtSignal(str)
+    configApplied = PyQt6.QtCore.pyqtSignal(dict)
     configFailed = PyQt6.QtCore.pyqtSignal(str)
     toneChanged = PyQt6.QtCore.pyqtSignal()
     calibrationChanged = PyQt6.QtCore.pyqtSignal()
-    gainPhaseCompensationChanged = PyQt6.QtCore.pyqtSignal()
     referenceBusyChanged = PyQt6.QtCore.pyqtSignal()
     syncNeededChanged = PyQt6.QtCore.pyqtSignal()
+    gainPhaseCompensationChanged = PyQt6.QtCore.pyqtSignal()
 
     def __init__(
         self,
@@ -65,6 +80,9 @@ class IQController(PyQt6.QtCore.QObject):
         *,
         capture_config=None,
     ):
+        """
+        :param capture_config: Receiver settings as ``pool.configure()`` takes them, to restore after a restart of the array
+        """
         super().__init__(parent)
         self.pool = pool
         self.receiver = pool.iq_rx
@@ -205,17 +223,6 @@ class IQController(PyQt6.QtCore.QObject):
             self._io_workers.append(worker)
             worker.start()
 
-    @PyQt6.QtCore.pyqtSlot(str)
-    def apply_config_json(self, config_json):
-        if self._reference_busy or self._closing:
-            return
-        try:
-            config = json.loads(config_json)
-        except (ValueError, TypeError) as error:
-            self.configFailed.emit(str(error))
-            return
-        self._apply_config(config)
-
     def _apply_config(self, config):
         try:
             # One configure() call takes tuning, gain, path and trigger.
@@ -230,7 +237,7 @@ class IQController(PyQt6.QtCore.QObject):
             self.configChanged.emit(config)
         except Exception as e:
             self.logger.error(f"Receiver configuration failed: {e}")
-            self.configFailed.emit(str(e))
+            self.configFailed.emit(reason(e))
             self.request_config()
 
     @PyQt6.QtCore.pyqtSlot()
@@ -252,7 +259,7 @@ class IQController(PyQt6.QtCore.QObject):
                 self.configSnapshot.emit(json.dumps(config))
             except Exception as error:
                 self.logger.warning("Could not read receiver settings: %s", error)
-                self.configFailed.emit(str(error))
+                self.configFailed.emit(reason(error))
             finally:
                 with self._config_state_lock:
                     self._reading_config = False
@@ -278,13 +285,7 @@ class IQController(PyQt6.QtCore.QObject):
 
         ``feed`` is None when the receivers use different RF paths.
         """
-        rows = [row for row in self.pool.configuration(per_sensor=True).values() if row["mode"] == "iq_rx"]
-        if not rows:
-            raise RuntimeError("No sensor is in IQ receive mode")
-        config = dict(rows[0])
-        if any(row["feed"] != config["feed"] for row in rows):
-            config["feed"] = None
-        return config
+        return read_capture(self.pool)
 
     def apply_capture_patch(self, config):
         """Apply and remember a receiver edit while the caller holds the I/O lock."""
@@ -435,7 +436,30 @@ class IQCaptureApplication(ESPARGOSIQApplication):
 
     def _create_receiver(self, owner) -> IQReceiver:
         self.request_mode(owner)
+        self._apply_receiver_settings(owner)
         return owner.iq_rx
+
+    def _apply_receiver_settings(self, pool, **changes):
+        """
+        Write the chosen receiver settings to the array, which keeps all others.
+
+        :param changes: Values that replace the chosen ones, by name
+        :return: What was written, as ``pool.configure()`` takes it
+        """
+        settings = self.schema.receiver_settings
+        chosen = {name: value for name, value in {**flatten(self.initial_config["receiver"]), **changes}.items() if value is not None}
+        current, taken, text = {}, {}, ""
+        if any(setting.stored and name not in chosen for name, setting in settings.items()):
+            # A part of a trigger or signal path needs the rest of it from the array. The first array decides if they differ
+            rows = {sensor: row for sensor, row in pool.configuration(per_sensor=True).items() if row["mode"] == "iq_rx"}
+            current = from_pool(next(iter(rows.values())), settings)
+            taken, text = take_over(comparable(rows, settings), settings, chosen)
+        capture = to_pool({**taken, **chosen}, current, settings)
+        if capture:
+            configure_capture(pool, **capture)
+        if text:
+            self.show_note(text)
+        return capture
 
     def _calibrate_pool(self, calibrate: bool, additional_calibrate_args: dict) -> bool:
         # The Sync controller calibrates the pool after processing starts.
@@ -456,6 +480,7 @@ class IQCaptureApplication(ESPARGOSIQApplication):
     def create_iq_controller(self, *, capture_config=None) -> IQController:
         """Create the QML adapter for this application's pool."""
         controller = IQController(self.pool, logger=self.logger, parent=self, capture_config=capture_config)
+        self.receiver.gain_phase_compensation = self.receiverconfig.get("gain_phase_compensation")
         if not hasattr(self, "_iq_controllers"):
             self._iq_controllers = []
         controller.referenceBusyChanged.connect(self.progressChanged)

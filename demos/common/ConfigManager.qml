@@ -11,6 +11,8 @@ Item {
 
 	property var controls: []
 	property var cache: ({})
+	// Counts changes of the cache, so that bindings can depend on it
+	property int revision: 0
 	// Configurable backend endpoint (e.g., backend.pool, backend.demo, ...)
 	// Must provide getConfigFromUI() and setConfigFromUI(jsonStr)
 	property var endpoint: backend
@@ -68,6 +70,24 @@ Item {
 		return val === undefined ? defaultValue : val
 	}
 
+	/** Current value of a setting, for bindings. */
+	function value(key) {
+		return revision >= 0 ? getCachedValue(key, undefined) : undefined
+	}
+
+	function _merge(target, changes) {
+		for (let key in changes) {
+			let value = changes[key]
+			if (value && typeof value === "object" && !Array.isArray(value) && target[key] && typeof target[key] === "object") _merge(target[key], value)
+			else target[key] = value
+		}
+	}
+
+	function unregister(ctrl) {
+		let index = controls.indexOf(ctrl)
+		if (index !== -1) controls.splice(index, 1)
+	}
+
 	function register(ctrl) {
 		if (!ctrl || !ctrl.configKey || !ctrl.configProp) return
 		if (controls.indexOf(ctrl) !== -1) return
@@ -113,13 +133,16 @@ Item {
 		let raw = ctrl[ctrl.configProp]
 		let val = ctrl.encode ? ctrl.encode(raw) : raw
 		_setPath(cache, ctrl.configKey, val)
+		revision += 1
 		let delta = {}
 		_setPath(delta, ctrl.configKey, val)
 		_setConfigJson(JSON.stringify(delta))
 		return true
 	}
 	function applyConfig(obj) {
-		cache = obj || {}
+		// The backend reports only what has changed
+		_merge(cache, obj || {})
+		revision += 1
 		for (let i = 0; i < controls.length; ++i) {
 			let c = controls[i]
 			if (_hasPath(cache, c.configKey)) setControl(c, _getPath(cache, c.configKey))

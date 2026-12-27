@@ -32,8 +32,6 @@ Common.ESPARGOSApplication {
             objectName: "bleAppDrawer"
             Common.BacklogWindowSettings {
                 configManager: drawer.configManager
-                sizeKey: "beamformer.backlog_size"
-                ageKey: "beamformer.backlog_age"
                 minimumPackets: 2
             }
             Common.BeamformingSettings {

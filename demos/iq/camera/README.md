@@ -6,7 +6,7 @@ Tune the receiver to the transmitter you want to see. For example, to look
 at WiFi channel 10 on a single ESPARGOS board, run:
 
 ```sh
-./demos/iq/camera/main.py -s 172.16.0.212 -o app.capture.frequency_hz=2457000000
+./demos/iq/camera/main.py -s 172.16.0.212 -o receiver.frequency_hz=2457000000
 ```
 
 Use `-c config/aperture-kit-8x4.yml` for the combined array.
@@ -60,11 +60,11 @@ including quiet rows before and after the trigger.
 Changing the backlog size uses the available capture history on the next estimate.
 The backlog also works with the waterfall hidden.
 
-Use `-o app.capture.trigger.mode=interval` to start a single board in interval
+Use `-o receiver.trigger.mode=interval` to start a single board in interval
 mode. For example, to start continuous reception at 32 kSa/s:
 
 ```sh
-./demos/iq/camera/main.py -s 172.16.0.212 -o app.capture.trigger.mode=downsample -o app.capture.trigger.sample_rate_hz=32000
+./demos/iq/camera/main.py -s 172.16.0.212 -o receiver.trigger.mode=downsample -o receiver.trigger.sample_rate_hz=32000
 ```
 
 One antenna feed stays selected until you change it in RX. Switching
@@ -101,19 +101,19 @@ A new arrival updates the overlay immediately after processing. With the default
 last detection stays bright for 0.5 s and fades over the next 0.2 s. This
 keeps short packet gaps from looking like transmitter movement. Video updates
 independently. During overload the camera processes the latest waiting capture.
-`-o app.visualization.flash_width_deg=…` sets the size of the drawing.
+`-o display.marker_width=…` sets the size of the drawing.
 
 The waterfall is on by default and shows the FFT rows from processed captures. At
 80 MS/s each row represents 3.2 µs. Time between captures is omitted.
 Power is digital power at the ADC in dBFS.
 
 For narrowband measurements, select a frequency region with
-`app.beamformer.band_limit=true`, `app.beamformer.band_low_mhz` and
-`app.beamformer.band_high_mhz`. The default DC rejection excludes the five
+`beamformer.band_limit=true`, `beamformer.band_low_hz` and
+`beamformer.band_high_hz`. The default DC rejection excludes the five
 center FFT bins. A tone at the center frequency needs
-`app.beamformer.reject_dc=false`, or a small offset in tuning.
-`app.beamformer.persistence_s` controls how quickly new direction estimates
-replace earlier ones. `app.visualization.display_mode=spectrum` shows the
+`beamformer.reject_dc=false`, or a small offset in tuning.
+`display.persistence` controls how quickly new direction estimates
+replace earlier ones. `display.style=spectrum` shows the
 directional spectrum or the fitted Root-MUSIC directions.
 
 ## Camera alignment and interpretation

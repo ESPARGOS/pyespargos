@@ -31,7 +31,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Max Age (s)"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
 				id: maxAgeSpinBox
-				property string configKey: "max_age"
+				property string configKey: "display.time_span"
 				property string configProp: "value"
 				property var encode: function(v) { return v }
 				property var decode: function(v) { return Number(v) }
@@ -46,7 +46,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Shift Peak"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Switch {
 				id: shiftPeakSwitch
-				property string configKey: "shift_peak"
+				property string configKey: "display.shift_peak"
 				property string configProp: "checked"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCheckedChanged: appDrawer.configManager.onControlChanged(this)
@@ -57,7 +57,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Ref. Antenna"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
 				id: referenceSpinBox
-				property string configKey: "reference"
+				property string configKey: "display.reference"
 				property string configProp: "value"
 				property var encode: function(v) { return v }
 				property var decode: function(v) { return Number(v) }
@@ -72,7 +72,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Curve Colors"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			ComboBox {
 				id: colorModeCombo
-				property string configKey: "color_mode"
+				property string configKey: "display.color_mode"
 				property string configProp: "currentValue"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -103,7 +103,7 @@ Common.ESPARGOSApplication {
 
 			WiFi.CSIBacklogSettings {
 				configManager: appDrawer.configManager
-				antennaKey: "required_antennas"
+				antennaKey: "packets.min_antennas"
 				maximumAntennas: backend.sensorCount
 			}
 

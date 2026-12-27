@@ -38,9 +38,9 @@ class Scene:
         self.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         self.config = ConfigManager(
             {
-                "camera": dict(CameraView.DEFAULT_CONFIG, fov_azimuth=FOV[0], fov_elevation=FOV[1]),
-                "beamformer": {"type": "FFT", "polarization_mode": "incorporate", "grid_spacing": GRID, "polarization_speed": 0, "resolution_azimuth": 128, "resolution_elevation": 128},
-                "visualization": {"space": "camera", "azimuth_correction": 0, "elevation_correction": 0},
+                "camera": {"enable": True, "flip_camera": False, "flip_overlay": False, "fov_azimuth": FOV[0], "fov_elevation": FOV[1], "azimuth_correction": 0, "elevation_correction": 0},
+                "beamformer": {"method": "Bartlett", "resolution_azimuth": 128, "resolution_elevation": 128},
+                "display": {"space": "camera", "polarization": False, "equal_ellipses": False, "ellipse_spacing": GRID, "ellipse_speed": 0},
             }
         )
         self.overlay = CameraOverlayModel(self.config)
@@ -62,9 +62,8 @@ class Scene:
     def configure(self, space="camera", flips=(False, False), shift=(0, 0), polarization=False):
         self.config.set(
             {
-                "camera": {"flip_camera": flips[0], "flip_overlay": flips[1]},
-                "visualization": {"space": space, "azimuth_correction": shift[0], "elevation_correction": shift[1]},
-                "beamformer": {"polarization_mode": "show" if polarization else "incorporate"},
+                "camera": {"flip_camera": flips[0], "flip_overlay": flips[1], "azimuth_correction": shift[0], "elevation_correction": shift[1]},
+                "display": {"space": space, "polarization": polarization},
             }
         )
         for signal in (self.camera.flipCameraChanged, self.camera.flipOverlayChanged, self.overlay.visualizationSpaceChanged, self.overlay.azimuthCorrectionChanged, self.overlay.elevationCorrectionChanged, self.overlay.polarizationVisibleChanged):

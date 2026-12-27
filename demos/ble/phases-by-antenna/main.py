@@ -13,8 +13,7 @@ from demos.common.phase_arrays import phase_arrays
 
 
 class BLEPhaseApplication(CombinedArrayMixin, ESPARGOSBluetoothApplication):
-
-    DEFAULT_CONFIG = {**ESPARGOSBluetoothApplication.DEFAULT_CONFIG, "backlog": {"size": 32, "max_age": 1.0}}
+    DEFAULTS = {"packets": {"backlog_size": 32, "max_age": 1.0}}
     QML_FILE = Path(__file__).with_name("Main.qml")
     updatePhases = QtCore.pyqtSignal(list)
     layoutChanged = QtCore.pyqtSignal()
@@ -51,7 +50,7 @@ class BLEPhaseApplication(CombinedArrayMixin, ESPARGOSBluetoothApplication):
 
     @QtCore.pyqtSlot()
     def updateRequest(self):
-        split = self.controller.receiverConfig["polarization"] == 4
+        split = self.controller.receiverConfig["feed"] == "random"
         self._trim_history()
         records = self._history
         key = (split, tuple(stamp for stamp, _ in records))

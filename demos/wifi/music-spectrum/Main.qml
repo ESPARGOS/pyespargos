@@ -26,7 +26,7 @@ Common.ESPARGOSApplication {
 			SpinBox {
 				id: sourceCount
 				objectName: "sourceCount"
-				property string configKey: "sources"
+				property string configKey: "beamformer.sources"
 				property string configProp: "value"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onValueChanged: appDrawer.configManager.onControlChanged(this)

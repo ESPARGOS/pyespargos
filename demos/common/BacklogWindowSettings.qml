@@ -6,8 +6,8 @@ GridLayout {
     id: root
     required property var configManager
     property var packetConfigManager: configManager
-    property string sizeKey: "backlog.size"
-    property string ageKey: "backlog.max_age"
+    property string sizeKey: "packets.backlog_size"
+    property string ageKey: "packets.max_age"
     property string antennaKey: ""
     property int minimumPackets: 1
     property int maximumPackets: 64

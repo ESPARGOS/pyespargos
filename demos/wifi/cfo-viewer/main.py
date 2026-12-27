@@ -6,7 +6,9 @@ import time
 
 sys.path.append(str(pathlib.Path(__file__).absolute().parents[3]))
 
-from demos.wifi.common.application import ESPARGOSWiFiApplication, CSIBacklogMixin
+from demos.wifi.common.application import ESPARGOSWiFiApplication, CSIBacklogMixin, MinAntennasMixin
+from demos.common.settings import Group
+from demos.common.shared_settings import time_span
 
 import argparse
 import numpy as np
@@ -15,16 +17,12 @@ import PyQt6.QtCore
 import espargos.wifi.processing
 
 
-class EspargosDemoCFOViewer(CSIBacklogMixin, ESPARGOSWiFiApplication):
+class EspargosDemoCFOViewer(MinAntennasMixin, CSIBacklogMixin, ESPARGOSWiFiApplication):
     updateCFOs = PyQt6.QtCore.pyqtSignal(float, list, list)
     maxAgeChanged = PyQt6.QtCore.pyqtSignal()
-    minAntennasChanged = PyQt6.QtCore.pyqtSignal()
     channelConfigChanged = PyQt6.QtCore.pyqtSignal()
 
-    DEFAULT_CONFIG = {
-        "max_age": 10.0,
-        "min_antennas": None,
-    }
+    SETTINGS = {"display": Group("Display", time_span=time_span())}
 
     def __init__(self, argv):
         parser = argparse.ArgumentParser(
@@ -37,40 +35,20 @@ class EspargosDemoCFOViewer(CSIBacklogMixin, ESPARGOSWiFiApplication):
         )
 
         self.startTimestamp = time.time()
-        self._channel_primary = None
-        self._secondary_channel_mode = None
 
-        self.initialize_pool(calibrate=False)
+        self.initialize_pool(calibrate=False, backlog_cb_predicate=self._received_by_enough)
         self.initialize_qml(
             pathlib.Path(__file__).resolve().parent / "Main.qml",
         )
 
-        self.pooldrawer.configManager().updateAppState.connect(self._on_pool_config_changed)
-        self._update_channel_config_from_pooldrawer()
-        # The drawer reads the boards' channel during startup.
-        self.initComplete.connect(self._update_channel_config_from_pooldrawer)
+        # The channel is read from the array during the start, and can be changed in the panel
+        for changed in (self.receiverconfig.updateUIState, self.receiverconfig.updateAppState):
+            changed.connect(lambda _: self.channelConfigChanged.emit())
 
     def _on_update_app_state(self, newcfg):
-        if "max_age" in newcfg:
+        if "display" in newcfg:
             self.maxAgeChanged.emit()
-        if "min_antennas" in newcfg:
-            self._register_backlog_callback()
-            self.minAntennasChanged.emit()
-
         super()._on_update_app_state(newcfg)
-
-    def _on_pool_config_changed(self, delta):
-        if "channel" in delta or "secondary_channel" in delta:
-            self._update_channel_config_from_pooldrawer()
-
-    def _update_channel_config_from_pooldrawer(self):
-        cfg = self.pooldrawer.configManager()
-        primary = cfg.get("channel")
-        secondary_mode = cfg.get("secondary_channel")
-        if primary != self._channel_primary or secondary_mode != self._secondary_channel_mode:
-            self._channel_primary = primary
-            self._secondary_channel_mode = secondary_mode
-            self.channelConfigChanged.emit()
 
     @PyQt6.QtCore.pyqtSlot()
     def update(self):
@@ -94,62 +72,18 @@ class EspargosDemoCFOViewer(CSIBacklogMixin, ESPARGOSWiFiApplication):
             np.array(latest_reception, dtype=bool, copy=True).flatten().tolist(),
         )
 
-    def _make_predicate(self):
-        min_antennas = self._effective_min_antennas()
-
-        def predicate(cluster):
-            return np.sum(cluster.completion) >= min_antennas
-
-        return predicate
-
-    def _effective_min_antennas(self):
-        min_antennas = self.appconfig.get("min_antennas")
-        if min_antennas is None:
-            return int(np.prod(self.receiver.shape))
-        return int(min_antennas)
-
-    def _register_backlog_callback(self):
-        if not hasattr(self, "pool") or not hasattr(self, "backlog"):
-            return
-
-        self.backlog.accept_when = self._make_predicate()
-
     @PyQt6.QtCore.pyqtProperty(float, constant=False, notify=maxAgeChanged)
     def maxCSIAge(self):
-        return self.appconfig.get("max_age")
-
-    @PyQt6.QtCore.pyqtProperty(int, constant=True)
-    def sensorCount(self):
-        return np.prod(self.receiver.shape)
-
-    @PyQt6.QtCore.pyqtProperty(int, constant=False, notify=minAntennasChanged)
-    def minAntennas(self):
-        return self._effective_min_antennas()
+        return self.appconfig.get("display", "time_span")
 
     @PyQt6.QtCore.pyqtProperty(float, constant=False, notify=channelConfigChanged)
     def cfoPpmScale(self):
-        center_frequency = self._get_center_frequency_hz()
-        if center_frequency is None or center_frequency <= 0:
+        channel, secondary = self.receiverconfig.get("channel"), self.receiverconfig.get("secondary_channel")
+        if channel is None:
             return 0.0
-        return 1.0e6 / center_frequency
-
-    def _get_center_frequency_hz(self):
-        if self._channel_primary is None:
-            return None
-
-        secondary_channel = self._channel_primary
-        if self._secondary_channel_mode == 1:
-            secondary_channel = self._channel_primary + 4
-        elif self._secondary_channel_mode == 2:
-            secondary_channel = self._channel_primary - 4
-
-        return espargos.wifi.processing.get_center_frequency(self._channel_primary, secondary_channel)
-
-    def onInitComplete(self):
-        self._register_backlog_callback()
+        return 1.0e6 / espargos.wifi.processing.get_center_frequency(channel, channel + 4 * (secondary or 0))
 
 
 if __name__ == "__main__":
     app = EspargosDemoCFOViewer(sys.argv)
-    app.initComplete.connect(app.onInitComplete)
     sys.exit(app.exec())

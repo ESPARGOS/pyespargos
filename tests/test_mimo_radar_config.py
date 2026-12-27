@@ -11,7 +11,7 @@ DEMO = ROOT / "demos/iq/mimo-radar"
 
 def test_yaml_overrides_gui_updates_and_validation(tmp_path):
     config = tmp_path / "radar.yml"
-    config.write_text("app:\n  frequency: 2400\n  integration_time: 0.2\n  linear_scale: false\n")
+    config.write_text("transmitter:\n  frequency_hz: 2.4e+9\nprocessing:\n  integration_time: 0.2\ndisplay:\n  linear_scale: false\n")
     script = r"""
 import json, sys, time
 from PyQt6 import QtCore
@@ -31,40 +31,43 @@ try:
     assert app.commands.get_nowait() == ("calibrate", 0)
     app._state("Receiving", True, False)
     drain()
-    assert app._settings['frequency'] == 2412
-    assert app._settings['integration_time'] == .2
+    assert app._settings['transmitter.frequency_hz'] == 2412000000
+    assert app._settings['processing.integration_time'] == .2
     assert root.property('linearScale') is False
     app._busy = False
-    field = root.findChild(QtCore.QObject, 'frequencyInput')
-    QtCore.QMetaObject.invokeMethod(field, 'commit', QtCore.Q_ARG('QVariant', 2420))
-    drain()
-    name, value = app.commands.get_nowait()
-    assert name == 'config' and value['frequency'] == 2420
-    # GUI edits stay queued until the worker applies them.
-    assert app._settings['frequency'] == 2412
-    app._busy = False
-    for key, value in [('amplitude', 2), ('integration_time', .01), ('sample_rate', 13),
-                       ('rx_gain', 1.5), ('range_maximum', -1), ('range_maximum', float('inf')), ('frequency', float('nan')),
-                       ('tx_feed', 2), ('tx_calibration', 'invalid')]:
-        previous = app.appconfig.get()
-        app.appconfig.setConfigFromUI(json.dumps({key: value}))
+    def enter(name, value):
+        QtCore.QMetaObject.invokeMethod(root.findChild(QtCore.QObject, name), 'commit', QtCore.Q_ARG('QVariant', value))
         drain()
-        assert app.appconfig.get() == previous
-        assert app.commands.empty()
-    field = root.findChild(QtCore.QObject, 'rangeMaximumInput')
-    assert field is not None
-    QtCore.QMetaObject.invokeMethod(field, 'commit', QtCore.Q_ARG('QVariant', 900))
-    drain()
+    enter('frequencyInput', 2420)
     name, value = app.commands.get_nowait()
-    assert name == 'config' and value['range_maximum'] == 900
+    assert name == 'config' and value['transmitter.frequency_hz'] == 2420000000
+    # GUI edits stay queued until the worker applies them.
+    assert app._settings['transmitter.frequency_hz'] == 2412000000
+    # While the radar is busy, further changes are taken back.
+    previous = app.appconfig.get()
+    app.appconfig.setConfigFromUI(json.dumps({'transmitter': {'amplitude': .2}}))
+    drain()
+    assert app.appconfig.get() == previous and app.commands.empty()
+    app._busy = False
+    for name, value in [('transmitter.amplitude', 2), ('processing.integration_time', .01), ('receiver.sample_rate_hz', 13000000),
+                        ('processing.range_maximum', -1), ('processing.range_maximum', float('inf')), ('transmitter.feed', 'random'), ('calibration.method', 'invalid')]:
+        group, key = name.split('.')
+        app.appconfig.setConfigFromUI(json.dumps({group: {key: value}}))
+        drain()
+        assert app.appconfig.get() == previous and app.commands.empty(), name
+    enter('rangeMaximumInput', 900)
+    name, value = app.commands.get_nowait()
+    assert name == 'config' and value['processing.range_maximum'] == 900
     app._apply_radar_settings(value)
     assert app.rangeMaximum == 239  # Limited at 80 MSa/s.
-    app._apply_radar_settings(dict(value, sample_rate=20))
+    app._apply_radar_settings({**value, 'receiver.sample_rate_hz': 20000000})
     assert app.rangeMaximum == 900
     app._busy = False
+    before = root.property('velocitySpan')
     root.setProperty('fullVelocityRange', True)
     drain()
-    assert app.appconfig.get('full_velocity_range') is True
+    assert app.appconfig.get('display', 'full_velocity_range') is True
+    assert root.property('velocitySpan') > before
     assert app.commands.empty()  # Display changes leave calibration alone.
 finally:
     app.onAboutToQuit()
@@ -72,9 +75,9 @@ finally:
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 """
     result = subprocess.run(
-        [sys.executable, "-c", script, "-c", str(config), "-o", "app.frequency=2412"],
+        [sys.executable, "-c", script, "-c", str(config), "-o", "transmitter.frequency_hz=2412000000"],
         cwd=DEMO,
-        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": ""},
+        env={**os.environ, "PYTHONPATH": str(ROOT / "tests"), "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": ""},
         capture_output=True,
         text=True,
         timeout=30,
@@ -90,11 +93,12 @@ import queue, threading
 from types import SimpleNamespace
 from unittest.mock import Mock
 import main
+from demo_settings import flat_settings
 
 from demos.iq.radar import application
-application.ProcessPoolExecutor = Mock()
+application.helper_process = Mock()
 radar = SimpleNamespace(
-    processor_type=main.MIMOProcessor, _settings=dict(main.MIMORadar.DEFAULT_CONFIG),
+    processor_type=main.MIMOProcessor, _settings=flat_settings(main.MIMORadar),
     RECALIBRATION_SETTINGS=main.MIMORadar.RECALIBRATION_SETTINGS,
     provider=Mock(), workerState=Mock(), workerError=Mock(), logger=Mock(),
     stopping=threading.Event(), commands=queue.Queue(),
@@ -115,12 +119,12 @@ def set_running(value):
     radar._capturing = value
     radar.stopping.set()
 radar._set_running = set_running
-changed = dict(radar._settings, frequency=2412, sample_rate=40, integration_time=.2,
-               amplitude=.3, rx_gain=30, tx_calibration='reciprocity', tx_feed=0)
+changed = {**radar._settings, 'transmitter.frequency_hz': 2412000000, 'receiver.sample_rate_hz': 40000000, 'processing.integration_time': .2,
+           'transmitter.amplitude': .3, 'receiver.rx_gain': 30, 'calibration.method': 'reciprocity', 'transmitter.feed': 'antenna_l'}
 radar.commands.put(('config', changed))
 main.MIMORadar._work(radar)
-assert opened == [main.MIMORadar.DEFAULT_CONFIG, changed]
-assert radar._sampling.rate == 40e6 and radar._settings["tx_feed"] == 0
+assert opened == [flat_settings(main.MIMORadar), changed]
+assert radar._sampling.rate == 40e6 and radar._settings["transmitter.feed"] == "antenna_l"
 assert radar.stopping.is_set() and radar._capturing is False
 radar.provider.clear.assert_called_once()
 radar.workerError.emit.assert_not_called()
@@ -129,6 +133,7 @@ assert radar._close_radar.call_count == 2  # Close once to reconfigure and once 
     result = subprocess.run(
         [sys.executable, "-c", script],
         cwd=DEMO,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "tests")},
         capture_output=True,
         text=True,
         timeout=15,
@@ -143,10 +148,11 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 import numpy as np
 import main
+from demo_settings import flat_settings
 
 for running in (False, True):
-    for key, value in [('integration_time', .2), ('range_maximum', 200), ('amplitude', .3), ('rx_gain', 30), ('feeds', 0)]:
-        config = dict(main.MIMORadar.DEFAULT_CONFIG, automatic_gain=key != 'rx_gain')
+    for key, value in [('processing.integration_time', .2), ('processing.range_maximum', 200), ('transmitter.amplitude', .3), ('receiver.rx_gain', 30), ('feeds', 'antenna_l')]:
+        config = flat_settings(main.MIMORadar, {'receiver.gain_mode': 'manual' if key == 'receiver.rx_gain' else 'auto'})
         pool = Mock()
         signals = [SimpleNamespace(amplitude=.4), SimpleNamespace(amplitude=.4)]
         pool.iq_tx.signals = signals
@@ -156,7 +162,7 @@ for running in (False, True):
         processor = SimpleNamespace()
         main.MIMOProcessor = Mock(return_value=processor)
         radar = SimpleNamespace(
-            processor_type=main.MIMOProcessor, RADAR_SETTINGS=main.MIMORadar.RADAR_SETTINGS,
+            processor_type=main.MIMOProcessor, radar_settings=[name for name in config if not name.startswith(('display.', 'generic.'))], GAIN_SETTINGS=main.MIMORadar.GAIN_SETTINGS,
             PROCESSING_SETTINGS=main.MIMORadar.PROCESSING_SETTINGS,
             _settings=config, _pool=pool, _capturing=running,
             _processor=previous, _frequency=2385e6, _history=20,
@@ -166,13 +172,13 @@ for running in (False, True):
         radar._make_processor = lambda: main.MIMORadar._make_processor(radar)
         radar._apply_radar_settings = lambda cfg: main.MIMORadar._apply_radar_settings(radar, cfg)
         radar._set_gain = lambda gain: main.MIMORadar._set_gain(radar, gain)
-        changes = dict(rx_feed=value, tx_feed=value) if key == 'feeds' else {key: value}
-        main.MIMORadar._update_live_settings(radar, dict(config, **changes))
+        changes = {'receiver.feed': value, 'transmitter.feed': value} if key == 'feeds' else {key: value}
+        main.MIMORadar._update_live_settings(radar, {**config, **changes})
         assert radar._capturing == running
         pool.calibrate.assert_not_called()
         pool.calibrate_tx_rx_delay.assert_not_called()
         pool.close.assert_not_called()
-        if key in ('integration_time', 'range_maximum'):
+        if key.startswith('processing.'):
             np.testing.assert_array_equal(processor.range_weights, previous.range_weights)
             pool.select.assert_not_called()
             pool.iq_tx.update.assert_not_called()
@@ -180,7 +186,7 @@ for running in (False, True):
             radar._clear_history.assert_called_once()
             continue
         radar._capture_boundary.assert_called_once()
-        if key == 'amplitude':
+        if key == 'transmitter.amplitude':
             assert all(s.amplitude == .3 for s in signals)
             assert radar._transmitters.stop_transmission.call_count == (0 if running else 1)
             # The level at the receivers changed, so the automatic gain follows while transmitting.
@@ -200,6 +206,7 @@ for running in (False, True):
     result = subprocess.run(
         [sys.executable, "-c", script],
         cwd=DEMO,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "tests")},
         capture_output=True,
         text=True,
         timeout=15,

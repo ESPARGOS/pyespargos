@@ -31,7 +31,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Algorithm"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			ComboBox {
 				id: algorithmCombo
-				property string configKey: "algorithm"
+				property string configKey: "display.algorithm"
 				property string configProp: "currentValue"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -51,7 +51,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Average"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			Switch {
 				id: averageSwitch
-				property string configKey: "average"
+				property string configKey: "display.average"
 				property string configProp: "checked"
 				Component.onCompleted: appDrawer.configManager.register(this)
 				onCheckedChanged: appDrawer.configManager.onControlChanged(this)
@@ -62,7 +62,7 @@ Common.ESPARGOSApplication {
 			Label { text: "Max Age (s)"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
 			SpinBox {
 				id: maxAgeSpinBox
-				property string configKey: "max_age"
+				property string configKey: "display.time_span"
 				property string configProp: "value"
 				property var encode: function(v) { return v }
 				property var decode: function(v) { return Number(v) }

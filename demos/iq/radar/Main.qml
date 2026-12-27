@@ -35,42 +35,42 @@ Common.ESPARGOSApplication {
         Component.onCompleted: fetchAndApply()
     }
     QtObject {
-        property string configKey: "zero_doppler_filter"
+        property string configKey: "display.zero_doppler_filter"
         property string configProp: "value"
         property alias value: window.suppressStationary
         Component.onCompleted: if (backend.pulse) settings.register(this)
         onValueChanged: if (backend.pulse) settings.onControlChanged(this)
     }
     QtObject {
-        property string configKey: "floor_db"
+        property string configKey: "display.floor_db"
         property string configProp: "value"
         property alias value: window.floorDb
         Component.onCompleted: settings.register(this)
         onValueChanged: settings.onControlChanged(this)
     }
     QtObject {
-        property string configKey: "ceiling_db"
+        property string configKey: "display.ceiling_db"
         property string configProp: "value"
         property alias value: window.ceilingDb
         Component.onCompleted: settings.register(this)
         onValueChanged: settings.onControlChanged(this)
     }
     QtObject {
-        property string configKey: "linear_scale"
+        property string configKey: "display.linear_scale"
         property string configProp: "value"
         property alias value: window.linearScale
         Component.onCompleted: settings.register(this)
         onValueChanged: settings.onControlChanged(this)
     }
     QtObject {
-        property string configKey: "automatic_maximum"
+        property string configKey: "display.automatic_maximum"
         property string configProp: "value"
         property alias value: window.automaticMaximum
         Component.onCompleted: settings.register(this)
         onValueChanged: settings.onControlChanged(this)
     }
     QtObject {
-        property string configKey: "full_velocity_range"
+        property string configKey: "display.full_velocity_range"
         property string configProp: "value"
         property alias value: window.fullVelocityRange
         Component.onCompleted: settings.register(this)
@@ -111,7 +111,7 @@ Common.ESPARGOSApplication {
                 Layout.fillWidth: true
                 model: ["Automatic", "Monitor", "Reciprocity"]
                 enabled: !backend.busy
-                property string configKey: "tx_calibration"
+                property string configKey: "calibration.method"
                 property string configProp: "currentIndex"
                 function decode(value) { return ["auto", "monitor", "reciprocity"].indexOf(value) }
                 function encode(value) { return ["auto", "monitor", "reciprocity"][value] }
@@ -128,8 +128,10 @@ Common.ESPARGOSApplication {
                 minimum: 1
                 maximum: 10000
                 decimals: 3
-                property string configKey: "frequency"
+                property string configKey: "transmitter.frequency_hz"
                 property string configProp: "value"
+                function decode(hertz) { return hertz / 1e6 }
+                function encode(megahertz) { return Math.round(megahertz * 1e6) }
                 Component.onCompleted: settings.register(this)
                 onEdited: settings.onControlChanged(this)
             }
@@ -144,7 +146,7 @@ Common.ESPARGOSApplication {
                 stepSize: 0.01
                 valueText: value.toFixed(2)
                 valueWidthSample: "0.00"
-                property string configKey: "amplitude"
+                property string configKey: "transmitter.amplitude"
                 property string configProp: "value"
                 Component.onCompleted: settings.register(this)
                 onEdited: settings.onControlChanged(this)
@@ -156,7 +158,7 @@ Common.ESPARGOSApplication {
                 Layout.fillWidth: true
                 enabled: !backend.busy
                 model: ["Fixed at 0°", "Sweep in 5° steps", "Sweep in 10° steps", "Sweep in 20° steps"]
-                property string configKey: "sweep_step"
+                property string configKey: "scan.step"
                 property string configProp: "currentIndex"
                 function decode(v) { return [0, 5, 10, 20].indexOf(v) }
                 function encode(i) { return [0, 5, 10, 20][i] }
@@ -170,7 +172,7 @@ Common.ESPARGOSApplication {
                 Layout.fillWidth: true
                 enabled: !backend.busy
                 model: ["−20° to +20°", "−40° to +40°", "−60° to +60°"]
-                property string configKey: "sweep_limit"
+                property string configKey: "scan.limit"
                 property string configProp: "currentIndex"
                 function decode(v) { return v / 20 - 1 }
                 function encode(i) { return (i + 1) * 20 }
@@ -191,7 +193,7 @@ Common.ESPARGOSApplication {
                 valueWidthSample: "698"
                 function decode(seconds) { return Math.round(seconds / backend.windowSeconds) }
                 function encode(count) { return Math.min(4, Math.round(count) * backend.windowSeconds) }
-                property string configKey: "sweep_integration_time"
+                property string configKey: "scan.integration_time"
                 property string configProp: "value"
                 Component.onCompleted: if (backend.pulse) settings.register(this)
                 onEdited: settings.onControlChanged(this)
@@ -214,7 +216,7 @@ Common.ESPARGOSApplication {
                 stepSize: 0.05
                 valueText: value.toFixed(2) + " s"
                 valueWidthSample: "0.00 s"
-                property string configKey: "integration_time"
+                property string configKey: "processing.integration_time"
                 property string configProp: "value"
                 Component.onCompleted: settings.register(this)
                 onEdited: settings.onControlChanged(this)
@@ -226,8 +228,10 @@ Common.ESPARGOSApplication {
                 Layout.alignment: Qt.AlignLeft
                 enabled: !backend.busy
                 Accessible.name: "Automatic RX gain"
-                property string configKey: "automatic_gain"
+                property string configKey: "receiver.gain_mode"
                 property string configProp: "checked"
+                function decode(mode) { return mode === "auto" }
+                function encode(automatic) { return automatic ? "auto" : "manual" }
                 Component.onCompleted: settings.register(this)
                 onToggled: settings.onControlChanged(this)
             }
@@ -240,7 +244,7 @@ Common.ESPARGOSApplication {
                 from: 0
                 to: 76
                 stepSize: 1
-                property string configKey: "rx_gain"
+                property string configKey: "receiver.rx_gain"
                 property string configProp: "value"
                 Component.onCompleted: settings.register(this)
                 onEdited: settings.onControlChanged(this)
@@ -255,7 +259,7 @@ Common.ESPARGOSApplication {
                 from: 0
                 to: 7
                 stepSize: 1
-                property string configKey: "tx_gain_a"
+                property string configKey: "transmitter.gain_a"
                 property string configProp: "value"
                 Component.onCompleted: if (backend.pulse) settings.register(this)
                 onEdited: settings.onControlChanged(this)
@@ -270,7 +274,7 @@ Common.ESPARGOSApplication {
                 from: 0
                 to: 7
                 stepSize: 1
-                property string configKey: "tx_gain_b"
+                property string configKey: "transmitter.gain_b"
                 property string configProp: "value"
                 Component.onCompleted: if (backend.pulse) settings.register(this)
                 onEdited: settings.onControlChanged(this)
@@ -286,7 +290,7 @@ Common.ESPARGOSApplication {
                 to: 64
                 toolTipText: "Longer pulses reveal weaker echoes but increase the blind range. Very short pulses can spread beyond the selected chirp bandwidth."
                 stepSize: 1
-                property string configKey: "pulse_samples"
+                property string configKey: "transmitter.pulse_samples"
                 property string configProp: "value"
                 Component.onCompleted: if (backend.pulse) settings.register(this)
                 onEdited: settings.onControlChanged(this)
@@ -298,7 +302,7 @@ Common.ESPARGOSApplication {
                 visible: backend.pulse
                 enabled: !backend.busy
                 model: ["256 RX samples", "512 RX samples", "1024 RX samples"]
-                property string configKey: "pulse_period_chunks"
+                property string configKey: "transmitter.pulse_period_chunks"
                 property string configProp: "currentIndex"
                 function decode(value) { return [1, 2, 4].indexOf(value) }
                 function encode(value) { return [1, 2, 4][value] }
@@ -313,7 +317,7 @@ Common.ESPARGOSApplication {
                 Accessible.name: "Short windows for fast targets"
                 ToolTip.visible: hovered
                 ToolTip.text: "Follow velocities up to ±19 m/s at the default frequency. Turn off for slow targets."
-                property string configKey: "short_windows"
+                property string configKey: "processing.short_windows"
                 property string configProp: "checked"
                 Component.onCompleted: if (backend.pulse) settings.register(this)
                 onToggled: settings.onControlChanged(this)
@@ -324,7 +328,7 @@ Common.ESPARGOSApplication {
                 visible: backend.pulse
                 enabled: !backend.busy
                 Accessible.name: "TX RF blanking"
-                property string configKey: "tx_blanking"
+                property string configKey: "transmitter.blanking"
                 property string configProp: "checked"
                 Component.onCompleted: if (backend.pulse) settings.register(this)
                 onToggled: settings.onControlChanged(this)
@@ -335,7 +339,7 @@ Common.ESPARGOSApplication {
                 visible: backend.pulse
                 enabled: !backend.busy
                 Accessible.name: "RX RF blanking"
-                property string configKey: "rx_blanking"
+                property string configKey: "receiver.blanking"
                 property string configProp: "checked"
                 Component.onCompleted: if (backend.pulse) settings.register(this)
                 onToggled: settings.onControlChanged(this)
@@ -353,8 +357,10 @@ Common.ESPARGOSApplication {
                 toolTipText: "Auto skips the pulse, receiver recovery and any switching before the next pulse. A manual count skips only the start of the capture."
                 to: 231
                 stepSize: 1
-                property string configKey: "blank_samples"
+                property string configKey: "receiver.blank_samples"
                 property string configProp: "value"
+                function decode(count) { return count ?? -1 }
+                function encode(count) { return count < 0 ? null : count }
                 Component.onCompleted: if (backend.pulse) settings.register(this)
                 onEdited: settings.onControlChanged(this)
             }
@@ -363,9 +369,8 @@ Common.ESPARGOSApplication {
                 objectName: "sampleRateSelector"
                 Layout.fillWidth: true
                 model: backend.sampleRates
-                currentIndex: backend.sampleRateIndex
                 enabled: !backend.busy
-                property string configKey: "sample_rate"
+                property string configKey: "receiver.sample_rate_hz"
                 property string configProp: "currentIndex"
                 function decode(value) { return backend.sampleRateValues.indexOf(value) }
                 function encode(value) { return backend.sampleRateValues[value] }
@@ -379,9 +384,9 @@ Common.ESPARGOSApplication {
                 visible: backend.pulse
                 enabled: !backend.busy
                 model: ["Auto", "Wide open", "13 MHz", "20 MHz", "30 MHz", "40 MHz"]
-                property string configKey: "rx_bandwidth"
+                property string configKey: "receiver.bandwidth_hz"
                 property string configProp: "currentIndex"
-                readonly property var widths: [-1, 0, 13, 20, 30, 40]
+                readonly property var widths: [null, 0, 13e6, 20e6, 30e6, 40e6]
                 function decode(value) { return widths.indexOf(value) }
                 function encode(value) { return widths[value] }
                 Component.onCompleted: if (backend.pulse) settings.register(this)
@@ -392,12 +397,11 @@ Common.ESPARGOSApplication {
                 objectName: "txFeedSelector"
                 Layout.fillWidth: true
                 model: ["Left", "Right"]
-                currentIndex: backend.txFeed
                 enabled: !backend.busy
-                property string configKey: "tx_feed"
+                property string configKey: "transmitter.feed"
                 property string configProp: "currentIndex"
-                function decode(value) { return value }
-                function encode(value) { return value }
+                function decode(value) { return ["antenna_l", "antenna_r"].indexOf(value) }
+                function encode(value) { return ["antenna_l", "antenna_r"][value] }
                 Component.onCompleted: settings.register(this)
                 onActivated: settings.onControlChanged(this)
             }
@@ -406,12 +410,11 @@ Common.ESPARGOSApplication {
                 objectName: "rxFeedSelector"
                 Layout.fillWidth: true
                 model: ["Left", "Right"]
-                currentIndex: backend.rxFeed
                 enabled: !backend.busy
-                property string configKey: "rx_feed"
+                property string configKey: "receiver.feed"
                 property string configProp: "currentIndex"
-                function decode(value) { return value }
-                function encode(value) { return value }
+                function decode(value) { return ["antenna_l", "antenna_r"].indexOf(value) }
+                function encode(value) { return ["antenna_l", "antenna_r"][value] }
                 Component.onCompleted: settings.register(this)
                 onActivated: settings.onControlChanged(this)
             }
@@ -458,8 +461,10 @@ Common.ESPARGOSApplication {
                 minimum: 0
                 maximum: 100000
                 decimals: 1
-                property string configKey: "range_maximum"
+                property string configKey: "processing.range_maximum"
                 property string configProp: "value"
+                function decode(metres) { return metres ?? 0 }
+                function encode(metres) { return metres > 0 ? metres : null }
                 Component.onCompleted: settings.register(this)
                 onEdited: settings.onControlChanged(this)
             }

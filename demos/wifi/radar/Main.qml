@@ -34,10 +34,10 @@ Common.ESPARGOSApplication {
 				spacing: 10
 				Slider {
 					id: periodSlider
-					property string configKey: "period_ms"
+					property string configKey: "transmitter.period_s"
 					property string configProp: "value"
-					property var encode: function(v) { return Math.round(v * 10) / 10 }
-					property var decode: function(v) { return Math.max(7, Math.min(100, Number(v === undefined || v === null || v === "" ? 12 : v))) }
+					property var encode: function(v) { return Math.round(v * 10) / 1e4 }
+					property var decode: function(v) { return Math.max(7, Math.min(100, v * 1e3)) }
 					Component.onCompleted: appDrawer.configManager.register(this)
 					onValueChanged: appDrawer.configManager.onControlChanged(this)
 					from: 7
@@ -55,10 +55,10 @@ Common.ESPARGOSApplication {
 				spacing: 10
 				Slider {
 					id: startSlider
-					property string configKey: "start_ms"
+					property string configKey: "transmitter.start_s"
 					property string configProp: "value"
-					property var encode: function(v) { return Math.round(v * 10) / 10 }
-					property var decode: function(v) { return Math.max(0, Math.min(200, Number(v === undefined || v === null || v === "" ? 10 : v))) }
+					property var encode: function(v) { return Math.round(v * 10) / 1e4 }
+					property var decode: function(v) { return Math.max(0, Math.min(200, v * 1e3)) }
 					Component.onCompleted: appDrawer.configManager.register(this)
 					onValueChanged: appDrawer.configManager.onControlChanged(this)
 					from: 0
@@ -76,10 +76,10 @@ Common.ESPARGOSApplication {
 				spacing: 10
 				Slider {
 					id: slotSlider
-					property string configKey: "slot_ms"
+					property string configKey: "transmitter.slot_s"
 					property string configProp: "value"
-					property var encode: function(v) { return Math.round(v * 10) / 10 }
-					property var decode: function(v) { return Math.max(0.1, Math.min(100, Number(v === undefined || v === null || v === "" ? 10 : v))) }
+					property var encode: function(v) { return Math.round(v * 10) / 1e4 }
+					property var decode: function(v) { return Math.max(0.1, Math.min(100, v * 1e3)) }
 					Component.onCompleted: appDrawer.configManager.register(this)
 					onValueChanged: appDrawer.configManager.onControlChanged(this)
 					from: 0.1
@@ -97,10 +97,10 @@ Common.ESPARGOSApplication {
 				spacing: 10
 				Slider {
 					id: txOffsetSlider
-					property string configKey: "tx_timestamp_offset_ns"
+					property string configKey: "display.tx_offset_ns"
 					property string configProp: "value"
 					property var encode: function(v) { return Math.round(v) }
-					property var decode: function(v) { return Math.max(-5000, Math.min(5000, parseInt(v === undefined || v === null || v === "" ? 0 : v))) }
+					property var decode: function(v) { return Math.max(-5000, Math.min(5000, v)) }
 					Component.onCompleted: appDrawer.configManager.register(this)
 					onValueChanged: appDrawer.configManager.onControlChanged(this)
 					from: -20

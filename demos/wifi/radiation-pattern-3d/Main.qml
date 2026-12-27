@@ -29,7 +29,7 @@ Common.ESPARGOSApplication {
             Label { text: "Color Mode"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
             ComboBox {
                 id: colorModeCombo
-                property string configKey: "color_mode"
+                property string configKey: "display.colors"
                 property string configProp: "currentValue"
                 Component.onCompleted: appDrawer.configManager.register(this)
                 onCurrentValueChanged: appDrawer.configManager.onControlChanged(this)
@@ -49,7 +49,7 @@ Common.ESPARGOSApplication {
                 visible: colorModeCombo.currentValue === "delay"
                 Slider {
                     id: maxDelaySlider
-                    property string configKey: "max_delay"
+                    property string configKey: "display.max_delay"
                     property string configProp: "value"
                     property var encode: function(v) { return Math.round(v * 100) / 100 }
                     property var decode: function(v) { return Math.max(0.01, Math.min(0.8, parseFloat(v || 0.2))) }
@@ -69,7 +69,7 @@ Common.ESPARGOSApplication {
                 spacing: 8
                 Slider {
                     id: patternScaleSlider
-                    property string configKey: "pattern_scale"
+                    property string configKey: "display.pattern_scale"
                     property string configProp: "value"
                     property var encode: function(v) { return Math.round(v) }
                     property var decode: function(v) { return Math.max(10, Math.min(300, parseInt(v || 100))) }
@@ -85,7 +85,7 @@ Common.ESPARGOSApplication {
             Label { text: "Element Pattern"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
             Switch {
                 id: elementPatternSwitch
-                property string configKey: "element_pattern"
+                property string configKey: "display.element_pattern"
                 property string configProp: "checked"
                 property var encode: function(v) { return v }
                 property var decode: function(v) { return !!v }
@@ -100,15 +100,21 @@ Common.ESPARGOSApplication {
             Label { text: "Show Array"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
             Switch {
                 id: showArraySwitch
+                property string configKey: "display.show_array"
+                property string configProp: "checked"
+                Component.onCompleted: appDrawer.configManager.register(this)
+                onCheckedChanged: appDrawer.configManager.onControlChanged(this)
                 checked: true
-                onCheckedChanged: arrayGroup.visible = checked
             }
 
             Label { text: "Show Axes"; color: "#ffffff"; horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight; Layout.fillWidth: true }
             Switch {
                 id: showAxesSwitch
+                property string configKey: "display.show_axes"
+                property string configProp: "checked"
+                Component.onCompleted: appDrawer.configManager.register(this)
+                onCheckedChanged: appDrawer.configManager.onControlChanged(this)
                 checked: false
-                onCheckedChanged: axesGroup.visible = checked
             }
 
             Button {
@@ -200,8 +206,7 @@ Common.ESPARGOSApplication {
 
         // Array board 3D models
         Node {
-            id: arrayGroup
-            visible: true
+            visible: backend.showArray
 
             Repeater3D {
                 model: backend.boardPlacements
@@ -223,8 +228,7 @@ Common.ESPARGOSApplication {
 
         // Coordinate axes helper
         Node {
-            id: axesGroup
-            visible: false
+            visible: backend.showAxes
 
             // X axis (red)
             Model {

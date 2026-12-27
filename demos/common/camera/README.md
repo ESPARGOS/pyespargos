@@ -7,6 +7,7 @@ WiFi, BLE and IQ camera demos compose these components:
 - `OverlayImages` delivers owned RGBA images safely to the render thread.
 - `CameraOverlay.qml` combines video and the spatial-spectrum shader.
 - `CameraSettings.qml` supplies the common camera and alignment controls.
+- `settings.py` describes these settings for the command line and the launcher.
 
 Radio discovery, calibration, packet selection and beamforming stay in the
 receiver or demo. Run `compile_shader.sh` or `compile_shader.bat` after GLSL

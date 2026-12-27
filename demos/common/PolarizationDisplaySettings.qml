@@ -24,10 +24,8 @@ GridLayout {
             enabled: overlayModel.polarizationAvailable
             id: show
             objectName: "showPolarization"
-            property string configKey: "beamformer.polarization_mode"
+            property string configKey: "display.polarization"
             property string configProp: "checked"
-            property var encode: function(value) { return value ? "show" : "incorporate" }
-            property var decode: function(value) { return value === "show" }
             Component.onCompleted: root.configManager.register(this)
             onToggled: root.configManager.onControlChanged(this)
         }
@@ -35,7 +33,7 @@ GridLayout {
     Label { text: "Equal ellipse sizes"; visible: show.enabled && show.checked }
     Switch {
         visible: show.enabled && show.checked
-        property string configKey: "beamformer.normalize_polarization"
+        property string configKey: "display.equal_ellipses"
         property string configProp: "checked"
         Component.onCompleted: root.configManager.register(this)
         onToggled: root.configManager.onControlChanged(this)
@@ -48,7 +46,7 @@ GridLayout {
         Layout.preferredWidth: 180
         from: 8; to: 128; stepSize: 1
         valueText: Math.round(value) + " px"
-        property string configKey: "beamformer.grid_spacing"
+        property string configKey: "display.ellipse_spacing"
         property string configProp: "value"
         Component.onCompleted: root.configManager.register(this)
         onEdited: root.configManager.onControlChanged(this)
@@ -59,7 +57,7 @@ GridLayout {
         Layout.preferredWidth: 180
         from: 0; to: 8; stepSize: 0.25
         valueText: value === 0 ? "Paused" : value.toFixed(2) + " Hz"
-        property string configKey: "beamformer.polarization_speed"
+        property string configKey: "display.ellipse_speed"
         property string configProp: "value"
         Component.onCompleted: root.configManager.register(this)
         onEdited: root.configManager.onControlChanged(this)

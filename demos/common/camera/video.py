@@ -6,6 +6,17 @@ class CameraUnavailableError(RuntimeError):
     """No usable video input is available."""
 
 
+def device_name(device: QCameraDevice) -> str:
+    """The name of a camera in the settings."""
+    return bytes(device.id()).decode("utf-8") + ": " + device.description()
+
+
+def format_name(fmt: QCameraFormat) -> str:
+    """The name of a video format in the settings."""
+    pixel_format = fmt.pixelFormat().name.removeprefix("Format_")
+    return f"{fmt.resolution().width()}x{fmt.resolution().height()} @ {fmt.maxFrameRate():.2f} FPS ({pixel_format})"
+
+
 class VideoCamera(QCamera):
     "QCamera which exposes relevant properties for QML."
 
@@ -53,17 +64,10 @@ class VideoCamera(QCamera):
             self.setCameraFormat(self._find_format(format_str))
 
     def getDevice(self) -> str:
-        return self._device_to_string(self.cameraDevice())
+        return device_name(self.cameraDevice())
 
     def getFormat(self) -> str:
-        return self._format_to_string(self.cameraFormat())
-
-    def _device_to_string(self, device: QCameraDevice) -> str:
-        return bytes(device.id()).decode("utf-8") + ": " + device.description()
-
-    def _format_to_string(self, fmt: QCameraFormat) -> str:
-        pixel_format = fmt.pixelFormat().name.removeprefix("Format_")
-        return f"{fmt.resolution().width()}x{fmt.resolution().height()} @ {fmt.maxFrameRate():.2f} FPS ({pixel_format})"
+        return format_name(self.cameraFormat())
 
     def _find_device(self, device_str: str) -> QCameraDevice:
         """
@@ -74,7 +78,7 @@ class VideoCamera(QCamera):
         """
         devices = QMediaDevices.videoInputs()
         for device in devices:
-            if device_str in self._device_to_string(device):
+            if device_str in device_name(device):
                 return device
         raise ValueError(f"No camera device matching '{device_str}' found")
 
@@ -88,7 +92,7 @@ class VideoCamera(QCamera):
         Raises ValueError if no matching format is found.
         """
         formats = self.cameraDevice().videoFormats()
-        matches = [fmt for fmt in formats if format_str in self._format_to_string(fmt)]
+        matches = [fmt for fmt in formats if format_str in format_name(fmt)]
         if matches:
             return next((fmt for fmt in matches if fmt.pixelFormat() == QVideoFrameFormat.PixelFormat.Format_Jpeg), matches[0])
         raise ValueError(f"No camera format matching '{format_str}' found")
@@ -96,12 +100,12 @@ class VideoCamera(QCamera):
     @PyQt6.QtCore.pyqtProperty(list, constant=True)
     def availableDevices(self) -> list:
         devices = QMediaDevices.videoInputs()
-        return [self._device_to_string(device) for device in devices]
+        return [device_name(device) for device in devices]
 
     @PyQt6.QtCore.pyqtProperty(list, notify=availableFormatsChanged)
     def availableFormats(self) -> list[str]:
         formats = self.cameraDevice().videoFormats()
-        return [self._format_to_string(fmt) for fmt in formats]
+        return [format_name(fmt) for fmt in formats]
 
 
 class DummyVideoCamera(QCamera):

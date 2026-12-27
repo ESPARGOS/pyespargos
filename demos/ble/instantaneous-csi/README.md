@@ -10,7 +10,7 @@ pilot symbols are not needed.
 
 ```sh
 python demos/ble/instantaneous-csi/main.py 192.168.0.234 \
-  -o app.advertiser=30:ed:a0:e5:e5:72
+  -o packets.advertisers=30:ed:a0:e5:e5:72
 ```
 
 For multiple boards, pass their hosts as one comma-separated argument:
@@ -37,12 +37,12 @@ window (default 8 usable advertisements, 500 ms). Set Packets to 1 for a
 single-packet display. **Min. antennas** sets how many antennas must each
 have at least two usable frequency bins in common with the reference for a
 packet to enter the backlog. The count includes the reference and defaults to
-2 of 8. For example, use `-o app.min_antennas=6` to require six antennas. Each frequency bin averages linear power and circular
+2 of 8. For example, use `-o packets.min_antennas=6` to require six antennas. Each frequency bin averages linear power and circular
 phase over observations with matching reference antenna and feed routes.
-The CLI equivalents are `-o app.backlog.size=8 -o app.backlog.max_age=0.5`. The vertical scale leaves headroom so small power fluctuations
+The CLI equivalents are `-o packets.backlog_size=8 -o packets.max_age=0.5`. The vertical scale leaves headroom so small power fluctuations
 do not repeatedly resize the plot. It clears when the last usable measurement exceeds Max age.
 
 The demo uses the same full-packet alignment and shared phase/time calibration
 model as the BLE camera. Closing the demo leaves the receiver settings unchanged.
-Use `-o app.nfft=256` for a denser frequency grid, at the cost of fewer spectral
+Use `-o display.nfft=256` for a denser frequency grid, at the cost of fewer spectral
 averages per packet. Reference calibration requires LE 1M or LE 2M.

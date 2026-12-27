@@ -11,16 +11,22 @@ from demos.common.application import CombinedArrayMixin
 import numpy as np
 from demos.common.phase_arrays import phase_arrays, sample_covariances
 import espargos
+from espargos.hardware.sensor import RFSwitchState
 import argparse
 
 import PyQt6.QtCore
+
+FEED_STATES = {
+    "isolated": RFSwitchState.SENSOR_RFSWITCH_ISOLATION,
+    "reference": RFSwitchState.SENSOR_RFSWITCH_REFERENCE,
+    "antenna_r": RFSwitchState.SENSOR_RFSWITCH_ANTENNA_R,
+    "antenna_l": RFSwitchState.SENSOR_RFSWITCH_ANTENNA_L,
+}
 
 
 class EspargosDemoPhasesByAntenna(CSIBacklogMixin, CombinedArrayMixin, SingleCSIFormatMixin, ESPARGOSWiFiApplication):
 
     updatePhases = PyQt6.QtCore.pyqtSignal(list)
-
-    DEFAULT_CONFIG = {}
 
     def __init__(self, argv):
         # Parse command line arguments
@@ -40,8 +46,8 @@ class EspargosDemoPhasesByAntenna(CSIBacklogMixin, CombinedArrayMixin, SingleCSI
 
     @PyQt6.QtCore.pyqtSlot()
     def updateRequest(self):
-        route = self.pooldrawer.configManager().get("rf_switch") if self.pooldrawer is not None else 2
-        split = route == 4
+        feed = self.receiverconfig.get("feed")
+        split = feed == "random"
         if (result := self.get_backlog_csi("rx_gain", "fft_gain", "rf_switch_state", allow_incomplete=True)) is None:
             self.updatePhases.emit([{}] * (2 if split else 1))
             return
@@ -49,7 +55,7 @@ class EspargosDemoPhasesByAntenna(CSIBacklogMixin, CombinedArrayMixin, SingleCSI
         csi, rx_gain, fft_gain, feeds = (self.pool.geometry.to_grid(data) for data in result)
         csi = espargos.wifi.processing.scale_csi_by_reported_gain(csi, rx_gain, fft_gain)
         if not split:
-            csi = np.where(feeds[..., None] == route, csi, np.nan)
+            csi = np.where(feeds[..., None] == FEED_STATES[feed], csi, np.nan)
         covariances, counts = sample_covariances(csi.reshape(len(csi), -1, csi.shape[-1]))
         self.updatePhases.emit(phase_arrays(covariances, counts, feeds.reshape(len(csi), -1), split))
 

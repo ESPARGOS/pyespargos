@@ -61,7 +61,7 @@ def test_closed_controller_does_not_start_hardware_edits():
     receiver = SimpleNamespace(measurements=SimpleNamespace(subscribe=lambda cb: None))
     controller = IQController(SimpleNamespace(iq_rx=receiver, configure=lambda **cfg: calls.append(cfg)))
     controller.close()
-    controller.apply_config_json('{"rx_gain":40}')
+    controller._apply_config({"rx_gain": 40})
     controller.queue_config_json('{"rx_gain":40}')
     assert calls == []
 

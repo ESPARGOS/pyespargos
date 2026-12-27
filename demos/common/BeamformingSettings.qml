@@ -17,7 +17,7 @@ GridLayout {
         objectName: "beamformingMethod"
         Layout.preferredWidth: 180
         model: ["Bartlett", "MVDR", "MUSIC", "Root-MUSIC"]
-        property string configKey: "beamformer.type"
+        property string configKey: "beamformer.method"
         property string configProp: "currentIndex"
         property var encode: function(v) { return model[v] }
         property var decode: function(v) { return Math.max(0, model.indexOf(v)) }

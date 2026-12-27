@@ -9,9 +9,9 @@ from espargos.polarization import inverse_jones_response, jones_response
 
 def csi_frequencies(csi_format, channel, secondary):
     if csi_format == "ht40":
-        if secondary not in (1, 2):
+        if secondary not in (1, -1):
             raise ValueError("HT40 Jones correction requires an above/below secondary channel")
-        secondary_channel = channel + (4 if secondary == 1 else -4)
+        secondary_channel = channel + 4 * secondary
         frequencies = espargos.wifi.processing.get_frequencies_ht40(channel, secondary_channel)
     elif csi_format == "dsss":
         frequencies = espargos.wifi.processing.get_frequencies_lltf(channel)[9:-9]
@@ -25,12 +25,11 @@ def csi_frequencies(csi_format, channel, secondary):
 
 class PolarizationMixin:
     def _polarization_channels(self):
-        config = self.pooldrawer.configManager()
-        return int(config.get("channel")), int(config.get("secondary_channel"))
+        return self.receiverconfig.get("channel"), self.receiverconfig.get("secondary_channel")
 
     def _center_frequency(self, csi_format):
         channel, secondary = self._polarization_channels()
-        secondary_channel = channel + (4 if secondary == 1 else -4) if csi_format == "ht40" and secondary in (1, 2) else None
+        secondary_channel = channel + 4 * secondary if csi_format == "ht40" and secondary else None
         return espargos.wifi.processing.get_center_frequency(channel, secondary_channel)
 
     def _jones_response(self, csi_format, *, inverse):

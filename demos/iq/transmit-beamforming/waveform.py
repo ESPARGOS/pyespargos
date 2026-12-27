@@ -1,30 +1,7 @@
-"""Waveform editor defaults and preview recipes."""
+"""Waveforms of the beams."""
 
 from pathlib import Path
 import numpy as np
-
-
-def default_beam_settings():
-    return dict(
-        type="cw",
-        amplitude=0.1,
-        offset_mhz=1.0,
-        first_mhz=-1.0,
-        second_mhz=1.0,
-        start_mhz=-40.0,
-        stop_mhz=40.0,
-        duration_us=0.4,
-        delay_us=0.0,
-        file="",
-        u=0.0,
-        v=0.0,
-        beamformer="bartlett",
-        taper="none",
-        sidelobe_db=30.0,
-        null_others=True,
-        focus=False,
-        distance_m=1.0,
-    )
 
 
 def load_iq(path, samples):

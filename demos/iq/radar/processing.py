@@ -123,7 +123,7 @@ class RadarProcessor:
 
     @classmethod
     def sampling_for(cls, config):
-        return Sampling(config["sample_rate"] * 1e6, cls.pulse)
+        return Sampling(config["receiver.sample_rate_hz"], cls.pulse)
 
     def __init__(self, positions, frequency=2385e6, history=DOPPLER_WINDOWS, sample_rate=RATE, range_maximum=0, blank_samples=0, pulse_samples=PULSE_SAMPLES, pulse_period_chunks=1, listen_stop=SAMPLES, short_windows=False):
         positions = np.asarray(positions).reshape(-1, 2)

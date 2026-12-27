@@ -117,20 +117,16 @@ ApplicationWindow {
 	property Component appDrawerComponent: null
 	property var appDrawer: null
 
-	onAppDrawerComponentChanged: {
-		// defer creation to avoid header height being 0 at this point
-		Qt.callLater( () => {
-			appDrawer = appDrawerComponent.createObject(root.contentItem)
-			appDrawer.headerHeight = Qt.binding(() => header.height)
-		})
+	Component.onCompleted: {
+		if (appDrawerComponent === null)
+			return
+		appDrawer = appDrawerComponent.createObject(root.contentItem)
+		appDrawer.headerHeight = Qt.binding(() => header.height)
 	}
 
 	/** Optional application-provided receiver configuration drawer. **/
 	property Component receiverDrawerComponent: null
-	readonly property int rfSwitchMode: receiverDrawerLoader.item
-		&& receiverDrawerLoader.item.rfSwitchMode !== undefined
-		? receiverDrawerLoader.item.rfSwitchMode
-		: -1
+	readonly property string receiverFeed: receiverDrawerLoader.item?.feed ?? ""
 
 	Rectangle {
 		id: rfSwitchWarning
@@ -145,12 +141,12 @@ ApplicationWindow {
 		opacity: 0.9
 		radius: 6
 		z: 10
-		visible: root.rfSwitchMode === 0 || root.rfSwitchMode === 1
+		visible: root.receiverFeed === "isolated" || root.receiverFeed === "reference"
 
 		Text {
 			id: rfSwitchWarningText
 			anchors.centerIn: parent
-			text: root.rfSwitchMode === 0
+			text: root.receiverFeed === "isolated"
 				? "Warning: RF switch is isolated"
 				: "Warning: RF switch uses reference input"
 			color: "white"
@@ -237,6 +233,49 @@ ApplicationWindow {
 		}
 	}
 
+	/** Something to know that needs no answer. It disappears by itself. **/
+	Popup {
+		objectName: "note"
+		z: 90
+		parent: Overlay.overlay
+		x: Math.round((parent.width - width) / 2)
+		y: parent.height - height - 24
+		width: Math.min(implicitWidth, parent.width - 48)
+		padding: 16
+		closePolicy: Popup.NoAutoClose
+		visible: backend.note.length > 0 && !backend.startupPending && !root.calibrationMessage.length
+		onOpened: noteTimer.restart()
+		background: Rectangle { color: "#222a2f"; border.color: "#4c9a63"; radius: 6 }
+		contentItem: RowLayout {
+			spacing: 16
+			Label {
+				text: backend.note
+				textFormat: Text.PlainText
+				wrapMode: Text.Wrap
+				font.pixelSize: 16
+				lineHeight: 1.25
+				color: "#ffffff"
+				Layout.fillWidth: true
+				Layout.maximumWidth: root.width - 160
+			}
+			Label {
+				text: "✕"
+				font.pixelSize: 18
+				color: closeNote.containsMouse ? "#ffffff" : "#a9b8bf"
+				Layout.alignment: Qt.AlignTop
+				MouseArea {
+					id: closeNote
+					objectName: "closeNote"
+					anchors { fill: parent; margins: -12 }
+					hoverEnabled: true
+					cursorShape: Qt.PointingHandCursor
+					onClicked: backend.closeNote()
+				}
+			}
+		}
+		Timer { id: noteTimer; interval: 20000; onTriggered: backend.closeNote() }
+	}
+
 	Connections {
 		target: backend
 		function onStartupErrorChanged() { root.showError("Initialization failed", backend.startupError) }
@@ -303,7 +342,8 @@ ApplicationWindow {
 		font.pixelSize: 14
 		Material.background: "#227b3d"
 		Material.foreground: "#ffffffff"
-		onClicked: kioskExitDialog.open()
+		// Without the shutdown, there is nothing to choose
+		onClicked: backend.kioskModeAllowShutdown ? kioskExitDialog.open() : root.close()
 	}
 
 	// Kiosk mode: Exit confirmation dialog

@@ -31,19 +31,19 @@ Common.ESPARGOSApplication {
             endpoint: appconfig
             Common.BacklogWindowSettings {
                 configManager: settings.configManager
-                antennaKey: "min_antennas"
+                antennaKey: "packets.min_antennas"
                 minimumAntennas: 2
             }
             Label { text: "Calibration" }
             Switch {
-                property string configKey: "calibrated"
+                property string configKey: "packets.calibrated"
                 property string configProp: "checked"
                 Component.onCompleted: settings.configManager.register(this)
                 onCheckedChanged: settings.configManager.onControlChanged(this)
             }
             Label { text: "Correct capture timing" }
             Switch {
-                property string configKey: "correct_timing"
+                property string configKey: "display.correct_timing"
                 property string configProp: "checked"
                 Component.onCompleted: settings.configManager.register(this)
                 onCheckedChanged: settings.configManager.onControlChanged(this)

@@ -15,7 +15,7 @@ GridLayout {
     ComboBox {
         objectName: "visualizationSpace"
         Layout.fillWidth: true
-        property string configKey: "visualization.space"
+        property string configKey: "display.space"
         property string configProp: "currentValue"
         textRole: "text"
         valueRole: "value"
@@ -109,7 +109,7 @@ GridLayout {
 	}
 	Label { text: "Azi shift"; color: "white"; Layout.alignment: Qt.AlignLeft; Layout.preferredWidth: 120 }
 	ValueSlider {
-		property string configKey: "visualization.azimuth_correction"
+		property string configKey: "camera.azimuth_correction"
 		property string configProp: "value"
 		property var encode: function(v) { return Math.round(v) }
 		property var decode: function(v) { return Number(v) }
@@ -122,7 +122,7 @@ GridLayout {
 	}
 	Label { text: "Ele shift"; color: "white"; Layout.alignment: Qt.AlignLeft; Layout.preferredWidth: 120 }
 	ValueSlider {
-		property string configKey: "visualization.elevation_correction"
+		property string configKey: "camera.elevation_correction"
 		property string configProp: "value"
 		property var encode: function(v) { return Math.round(v) }
 		property var decode: function(v) { return Number(v) }

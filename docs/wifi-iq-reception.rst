@@ -309,9 +309,9 @@ without recalibrating.
 Camera demo
 ~~~~~~~~~~~
 
-The demos use the array's current WiFi IQ settings, including channel, gain, feed and shared trigger. To start with fixed gain instead, pass e.g. ``-o wifi_iq.rx_gain=30``. To select a channel at startup, pass it on the command line::
+The demos use the array's current WiFi IQ settings, including channel, gain, feed and shared trigger. To start with fixed gain instead, pass e.g. ``-o receiver.rx_gain=30``. To select a channel at startup, pass it on the command line::
 
-   python demos/wifi_iq/camera/main.py -s 192.168.1.2 -o wifi_iq.channel=6
+   python demos/wifi_iq/camera/main.py -s 192.168.1.2 -o receiver.channel=6
 
 The camera calibrates one array, then overlays the directions of received
 802.11b and OFDM packets on the video. It uses the same beamformers and camera
@@ -324,8 +324,8 @@ HT training field across both channels. Otherwise they use the common
 preamble on the primary channel. Choose **Common preamble** to compare
 packets with different PHY formats, or **Stream 1** through **Stream 8**
 to keep only packets with that stream. On the command line, use
-``-o csi.space_time_stream=0`` for the common preamble or, for example,
-``-o csi.space_time_stream=2`` for the second stream.
+``-o packets.spatial_stream=0`` for the common preamble or, for example,
+``-o packets.spatial_stream=2`` for the second stream.
 
 Both demos refer CSI amplitudes to RX gain index 20,
 using each sensor's gain during the selected training field. This also applies
@@ -342,11 +342,11 @@ Instantaneous CSI demo
 
 To inspect the channel on each sensor, run::
 
-   python demos/wifi_iq/instantaneous-csi/main.py 192.168.1.2 -o wifi_iq.channel=6
+   python demos/wifi_iq/instantaneous-csi/main.py 192.168.1.2 -o receiver.channel=6
 
 For a 40 MHz transmitter on channel 5 with the secondary channel above, run::
 
-   python demos/wifi_iq/instantaneous-csi/main.py 192.168.1.2 -o wifi_iq.channel=5 -o wifi_iq.secondary_channel=1
+   python demos/wifi_iq/instantaneous-csi/main.py 192.168.1.2 -o receiver.channel=5 -o receiver.secondary_channel=1
 
 The HT40 plot spans subcarrier indices −58 to +58 around the bonded center
 frequency. The three central nulls are interpolated for display. The common
@@ -374,7 +374,7 @@ Time difference of arrival
 
 Compare the hardware timestamps with estimates from the channel response::
 
-   python demos/wifi_iq/tdoas-over-time/main.py 192.168.1.2 -o wifi_iq.channel=6
+   python demos/wifi_iq/tdoas-over-time/main.py 192.168.1.2 -o receiver.channel=6
 
 Choose **Sensor Timestamp** to plot delays relative to the first antenna.
 A missing timestamp leaves that antenna out of the plot for this packet.
