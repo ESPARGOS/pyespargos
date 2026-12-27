@@ -61,6 +61,7 @@ def test_weaker_nulls_approach_bartlett():
     assert errors == sorted(errors, reverse=True) and errors[-1] < 1e-2
 
 
+@pytest.mark.filterwarnings("ignore:This window is not suitable for spectral analysis")  # below 45 dB
 def test_chebyshev_window_matches_scipy():
     windows = pytest.importorskip("scipy.signal.windows")
     for count in (2, 3, 4, 5, 8, 9, 16):

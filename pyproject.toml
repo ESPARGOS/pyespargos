@@ -2,5 +2,15 @@
 line-length = 250
 extend-exclude = '^/external/espargos-packet-decoders/'
 
+# One wheel per platform. Built for the stable ABI, it also works with every later version of Python.
+[tool.cibuildwheel]
+build = "cp311-*"
+skip = "*-musllinux_*"
+archs = "auto64"
+test-command = 'python -c "from espargos.packet_decoders import wifi; wifi([0])"'
+
+[tool.cibuildwheel.macos]
+archs = "universal2"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

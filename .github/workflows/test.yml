@@ -7,24 +7,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: actions/setup-python@v5
+      - name: Build wheel
+        uses: pypa/cibuildwheel@v4.4.0
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Build source distribution and wheel
+      - name: Build source distribution
+        if: matrix.os == 'ubuntu-latest'
         run: |
           python -m pip install build
-          python -m build
+          python -m build --sdist --outdir wheelhouse
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.os }}
+          path: wheelhouse
       - name: Install wheel
         shell: bash
-        run: python -m pip install dist/*.whl
+        run: python -m pip install wheelhouse/*.whl
       - name: Check installed library and native decoder
         working-directory: ${{ runner.temp }}
         shell: python
@@ -39,14 +46,24 @@ jobs:
           for module in pkgutil.walk_packages(espargos.__path__, "espargos."):
               importlib.import_module(module.name)
           wifi([0])
-      - name: Install demo and test dependencies
+      - name: Install Qt system libraries
         if: runner.os == 'Linux'
-        shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libva-drm2 libpulse0
-          wheels=(dist/*.whl)
-          python -m pip install "${wheels[0]}[demos]" pytest
+      - name: Install demo and test dependencies
+        shell: bash
+        run: |
+          wheels=(wheelhouse/*.whl)
+          python -m pip install "${wheels[0]}[demos]" pytest pytest-github-actions-annotate-failures
+      - name: Test installed launcher and demos
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          espargos-launcher --help
+          cp -r "$GITHUB_WORKSPACE/tests" installed-tests
+          export PYTHONPATH="$(python -c 'import pyespargos_demos; print(list(pyespargos_demos.__path__)[0])')"
+          python -m pytest -q installed-tests/test_launcher.py installed-tests/test_launcher_window.py
       - name: Check Windows editable installation with MSVC
         if: runner.os == 'Windows'
         run: |
@@ -55,3 +72,192 @@ jobs:
       - name: Run tests
         if: runner.os == 'Linux' || runner.os == 'Windows'
         run: python -m pytest -q
+
+  # The launcher for computers without Python, see packaging/bundle.py
+  bundle:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # An AppImage does not run on older distributions than the one that it was built on
+          - {name: Linux, os: ubuntu-22.04, wheel: packages-ubuntu-latest}
+          - {name: Linux-ARM, os: ubuntu-24.04-arm, wheel: packages-ubuntu-24.04-arm}  # Qt for ARM needs the glibc of 24.04
+          - {name: Windows, os: windows-latest, wheel: packages-windows-latest}
+          # GitHub has too few Macs with Apple Silicon. This one builds the app for them, too, but only tests the one for Intel. See apple-silicon below.
+          - {name: macOS, os: macos-15-intel, wheel: packages-macos-15-intel}
+    runs-on: ${{ matrix.os }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+      LIBRARIES: libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-util1 libxcb-xkb1 libxkbcommon-x11-0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.wheel }}
+          path: wheelhouse
+      - name: Install tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends patchelf xvfb libegl1 libgl1 libva-drm2 libpulse0 libxcb-shape0 $LIBRARIES
+      - name: Build
+        shell: bash
+        run: python packaging/bundle.py wheelhouse/*.whl bundles 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: launcher-${{ matrix.name }}
+          path: bundles/ESPARGOS-*
+          compression-level: 0
+      - name: Unpack the AppImage without the libraries that it contains
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get remove -y $LIBRARIES
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE"/bundles/ESPARGOS-*.AppImage --appimage-extract > /dev/null
+          squashfs-root/AppRun --help
+          # The window has to stay open until the time is over
+          timeout 20 xvfb-run -s '-screen 0 1920x1300x24' env -u QT_QPA_PLATFORM squashfs-root/AppRun || [ $? = 124 ]
+          echo "BUNDLED_PYTHON=$RUNNER_TEMP/squashfs-root/python/bin/python3.13" >> "$GITHUB_ENV"
+      - name: Run the installer
+        if: runner.os == 'Windows'
+        run: |
+          $setup = Start-Process (Get-Item bundles\ESPARGOS-Launcher-Setup.exe) -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($setup.ExitCode) { throw "The installer failed with $($setup.ExitCode)" }
+          $folder = "$env:LOCALAPPDATA\Programs\ESPARGOS Launcher"
+          $launcher = Start-Process "$folder\ESPARGOS Launcher.exe" -ArgumentList '--help' -Wait -PassThru
+          if ($launcher.ExitCode) { throw "The launcher failed with $($launcher.ExitCode)" }
+          "BUNDLED_PYTHON=$folder\python\python.exe" >> $env:GITHUB_ENV
+      - &install-app
+        name: Install the app
+        if: runner.os == 'macOS'
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          exec > >(tee "$RUNNER_TEMP/install.log") 2>&1
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" bundles/*-${{ runner.arch == 'ARM64' && 'Apple-Silicon' || 'Intel' }}.dmg
+          cp -R "$RUNNER_TEMP/image/ESPARGOS Launcher.app" "$RUNNER_TEMP/image/Applications/"
+          hdiutil detach "$RUNNER_TEMP/image"
+          app="/Applications/ESPARGOS Launcher.app"
+          codesign --verify --strict --verbose "$app"
+          "$app/Contents/MacOS/ESPARGOS Launcher" --help
+          # Qt refuses the camera if something is missing in the app
+          "$app/Contents/MacOS/python" -c 'from PyQt6.QtCore import *; status = QCoreApplication([]).checkPermission(QCameraPermission()); print(status); assert status != Qt.PermissionStatus.Denied'
+          # The window has to stay open until the time is over
+          env -u QT_QPA_PLATFORM open "$app"
+          sleep 20
+          cat ~/Library/Logs/"ESPARGOS Launcher.log"
+          pkill -f "$app/Contents/MacOS/ESPARGOS Launcher"
+          echo "BUNDLED_PYTHON=$app/Contents/MacOS/python" >> "$GITHUB_ENV"
+      - &test-app
+        name: Test the launcher and the demos
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pip install --target test-tools pytest pytest-github-actions-annotate-failures
+          cp -r "$GITHUB_WORKSPACE/tests" installed-tests
+          demos=$("$BUNDLED_PYTHON" -c 'import pyespargos_demos; print(list(pyespargos_demos.__path__)[0])')
+          export PYTHONPATH=$(python -c 'import os, sys; print(os.pathsep.join(map(os.path.abspath, sys.argv[1:])))' "$demos" test-tools)
+          # To find updates
+          "$BUNDLED_PYTHON" -c 'from PyQt6.QtNetwork import QSslSocket; assert QSslSocket.supportsSsl()'
+          "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider installed-tests/test_launcher.py installed-tests/test_launcher_window.py
+          if [ "$RUNNER_OS" = macOS ]; then QT_QPA_PLATFORM=cocoa "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider installed-tests/test_launcher_window.py -k "3d_view or dragging"; fi
+      - name: Uninstall
+        if: runner.os == 'Windows'
+        run: |
+          $folder = "$env:LOCALAPPDATA\Programs\ESPARGOS Launcher"
+          Start-Process "$folder\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          Start-Sleep 5
+          if (Test-Path "$folder\python\python.exe") { throw "The uninstaller left files behind" }
+      - &show-logs
+        name: Show what went wrong on the summary page
+        if: failure()
+        shell: bash
+        run: |
+          for file in "$RUNNER_TEMP"/{build,install}.log ~/Library/Logs/"ESPARGOS Launcher.log"; do
+            if [ -s "$file" ]; then echo "::error title=$(basename "$file")::$(tail -n 25 "$file" | tr -d '\r' | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; fi
+          done
+
+  # Nothing waits for this job, because often no such Mac is free. GitHub then cancels it after 15 minutes.
+  apple-silicon:
+    needs: bundle
+    runs-on: macos-latest
+    continue-on-error: true
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          name: launcher-macOS
+          path: bundles
+      - *install-app
+      - *test-app
+      - name: Test with a real window
+        if: always() && env.BUNDLED_PYTHON
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          demos=$("$BUNDLED_PYTHON" -c 'import pyespargos_demos; print(list(pyespargos_demos.__path__)[0])')
+          export PYTHONPATH="$demos:$PWD/test-tools"
+          # "Keyboard navigation" in the system settings: without it, Tab skips buttons in all apps
+          defaults write NSGlobalDomain AppleKeyboardUIMode -int 2
+          result=0
+          QT_QPA_PLATFORM=cocoa "$BUNDLED_PYTHON" -m pytest -q -rs -p no:cacheprovider installed-tests/test_launcher_window.py > window.log 2>&1 || result=$?
+          cat window.log
+          echo "::notice title=Tests with a real window::$(tail -n 8 window.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          exit $result
+      - *show-logs
+
+  # https://espargos.net/pyespargos/, which the setup guide on espargos.net links to
+  publish:
+    needs: bundle
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: launcher-*
+          merge-multiple: true
+          path: site
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: site
+      # Also for pip install --find-links
+      - name: List the files
+        working-directory: site
+        run: |
+          {
+            echo '<!DOCTYPE html><meta charset="utf-8"><title>pyespargos</title><h1>pyespargos</h1>'
+            echo '<p><a href="https://github.com/ESPARGOS/pyespargos#installation">How to install the ESPARGOS Launcher</a></p><ul>'
+            for file in *; do echo "<li><a href=\"$file\">$file</a></li>"; done
+            echo '</ul>'
+          } > ../index.html
+          mv ../index.html .
+      # The launcher points out a new version once the number in setup.py and espargos/__init__.py is higher
+      - name: Tell the launcher the newest version
+        working-directory: site
+        run: |
+          version=$(basename pyespargos-*.tar.gz .tar.gz)
+          echo "{\"version\": \"${version#pyespargos-}\"}" | tee launcher.json
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5

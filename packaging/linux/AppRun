@@ -1,0 +1,5 @@
+#!/bin/sh
+# Nothing from a Python environment of the user
+unset PYTHONPATH PYTHONHOME
+export PYTHONNOUSERSITE=1
+exec "${APPDIR:-$(dirname "$(readlink -f "$0")")}/python/bin/python3.13" -P -m pyespargos_demos.demos.launcher.main "$@"
