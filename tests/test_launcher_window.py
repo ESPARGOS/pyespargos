@@ -882,6 +882,7 @@ def test_going_back_to_the_published_firmware(make_window, controllers, update_s
     assert 0 <= dialog.property("y") and dialog.property("y") + dialog.property("height") <= size[1]
     assert button.property("text") == "Downgrade" and button.isEnabled() and not button.property("highlighted")
     assert "may reset settings" in ui.item("firmwareText").property("text")
+    assert ui.item("channel:array").property("text") == "Channel: stable"
     ui.click("installFirmware")
     ui.wait_for(lambda: ui.launcher.installing == {} and ui.launcher.firmware["state"] == "current", 40)
     assert len(array.uploads) == 3 and ui.item("installFirmware").property("text") == "Install again"

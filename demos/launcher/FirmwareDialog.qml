@@ -30,7 +30,7 @@ LauncherDialog {
             delegate: Rectangle {
                 id: row
                 required property int index
-                readonly property var board: dialog.firmware.boards[index] ?? {host: "", name: "", state: "", text: "", installed: "", page: ""}
+                readonly property var board: dialog.firmware.boards[index] ?? {host: "", name: "", state: "", text: "", installed: "", channel: "", page: ""}
                 width: ListView.view.width
                 height: texts.implicitHeight + 24
                 radius: 10
@@ -45,6 +45,7 @@ LauncherDialog {
                         spacing: 2
                         Text { Layout.fillWidth: true; text: row.board.name === row.board.host ? row.board.host : row.board.name + "  ·  " + row.board.host; color: Theme.text; font { pixelSize: 17; bold: true } elide: Text.ElideRight }
                         Text { Layout.fillWidth: true; visible: text !== ""; text: row.board.installed; color: Theme.muted; font.pixelSize: 15; wrapMode: Text.WordWrap }
+                        Text { objectName: "channel:" + row.board.name; Layout.fillWidth: true; visible: row.board.channel !== ""; text: "Channel: " + row.board.channel; color: Theme.muted; font.pixelSize: 15; elide: Text.ElideRight }
                         Text {
                             Layout.fillWidth: true
                             text: row.board.text + (row.board.state === "current" ? " ✓" : "")

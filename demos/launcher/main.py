@@ -739,7 +739,8 @@ class Launcher(QtCore.QObject):
             elif install and not board.firmware.takes_uploads:
                 obstacle = f"The firmware of {name} is too old to be updated from here. Please use its update page."
             page = "" if board is None or is_uart_host(host) else host
-            boards.append({"host": host, "name": name, "state": state, "text": text, "installed": installed, "page": page, "install": install})
+            channel = board.firmware.channel or "" if board and board.firmware else ""
+            boards.append({"host": host, "name": name, "state": state, "text": text, "installed": installed, "channel": channel, "page": page, "install": install})
         installable = any(board["install"] for board in boards)
         if installable and self.usedBy and not obstacle:
             obstacle = f"In use by {self.usedBy}. An update would interrupt that."
