@@ -4,10 +4,11 @@ import math
 
 import numpy as np
 from scipy import fft
+from scipy.signal.windows import dpss
 
 from espargos.algorithms.beamforming import steering_vector
 from espargos.iq.tx.waveforms import NLFM
-from demos.iq.radar.processing import COUNTER_MODULUS, DOPPLER_OVERSAMPLING, RATE, SAMPLES, RadarProcessor, Sampling
+from demos.iq.radar.processing import C, COUNTER_MODULUS, DOPPLER_OVERSAMPLING, RATE, SAMPLES, RadarProcessor, Sampling
 
 # Half-power edges relative to the chirp. Isolate RX before connecting TX.
 RX_LEAD_NS = 650
@@ -114,6 +115,7 @@ class PulseProcessor(RadarProcessor):
         self.czt_output = (chirp(k) * center).T.astype(np.complex64)
 
     _mask_response = None
+    _slow_limit = _slow_weight = None
 
     def _listening_mask(self, correction):
         # Calibration gives each RX its own delay. The capture callback
@@ -186,18 +188,24 @@ class PulseProcessor(RadarProcessor):
         spectrum = fft.fft(iq, axis=-1) * correction
         return (spectrum * self.matched).astype(np.complex64)
 
-    def capture_window(self, zero_doppler_filter=True, full_velocity_range=True):
+    def capture_window(self, zero_doppler_filter=True, full_velocity_range=True, minimum_velocity=0.0):
         window = super().capture_window()
         if window is None:
             return None
         valid, bands = window
-        return valid, bands[0], zero_doppler_filter, full_velocity_range
+        return valid, bands[0], zero_doppler_filter, full_velocity_range, minimum_velocity
 
     def background_power(self, range_doppler):
         # A strong echo can fill most independent Doppler bins on a short
         # dwell. Limit the local noise correction to 3 dB so that the echo
         # cannot suppress its own peak and shift the apparent beam angle.
-        rows = np.median(range_doppler[:, ::DOPPLER_OVERSAMPLING], axis=1)
+        bins = range_doppler[:, ::DOPPLER_OVERSAMPLING]
+        # A velocity limit empties a band of bins, not just the one at zero.
+        # Counting them would lower the median and make noise look stronger.
+        shown = bins.any(axis=0)
+        if 0 < np.count_nonzero(shown) < len(shown) - 1:
+            bins = bins[:, shown]
+        rows = np.median(bins, axis=1)
         floor = max(float(np.median(rows[self.ranges >= self.blind_range])), 1e-20)
         # Beyond the last complete echo the range filter amplifies noise.
         # Retain the full local correction there.
@@ -244,7 +252,46 @@ class PulseProcessor(RadarProcessor):
         response = np.mean(weights @ pilot) / pilot.sum()
         return (weights / response).astype(np.float32)
 
-    def _weighted_tones(self, valid, tones, zero_doppler_filter):
+    def _slow_basis(self, limit):
+        """Orthonormal histories that make up any motion up to a Doppler shift.
+
+        Slepian sequences need the fewest terms, so the filter takes little
+        from echoes just above the limit.
+        """
+        if limit == 0:
+            return np.full((self.history, 1), self.history**-0.5)
+        cells = 2 * limit * self.history * self.dt
+        terms, inside = dpss(self.history, cells / 2, min(self.history, math.ceil(cells) + 12), return_ratios=True)
+        return terms[inside > 1e-6].T
+
+    def _slow_motion(self, weight, minimum_velocity):
+        """Weighted least-squares fit of all motion up to a velocity.
+
+        Returns the matrices that measure the slow part of a history and
+        put it back together, and the share of an echo's energy that is
+        left in each Doppler bin without it. At a limit of zero the fit is
+        the weighted mean.
+        """
+        if self._slow_limit != minimum_velocity:
+            # Doppler shift grows with frequency across the chirp.
+            self._basis = self._slow_basis(2 * minimum_velocity / C * (self.frequency + self.sample_rate / 2))
+            self._slow_limit, self._slow_weight = minimum_velocity, None
+        if self._slow_weight is None or not np.array_equal(self._slow_weight, weight):
+            # Gaps in the history leave some terms without any data.
+            root = np.sqrt(weight)[:, None]
+            motion = root * self._basis
+            strength, mix = np.linalg.eigh(motion.T @ motion)
+            keep = strength > 1e-6 * strength[-1]
+            terms = motion @ (mix[:, keep] / np.sqrt(strength[keep]))
+            energy = 1 - np.sum(abs(fft.fft(root * terms, n=self.doppler_bins, axis=0)) ** 2, axis=1)
+            # Hide velocities that keep less than 1% of their energy.
+            energy[energy < 0.01] = np.inf
+            restore = np.divide(terms, root, out=np.zeros_like(terms), where=root > 0)
+            self._slow = (root * terms).T.astype(np.float32), restore.astype(np.float32), energy
+            self._slow_weight = weight
+        return self._slow
+
+    def _weighted_tones(self, valid, tones, zero_doppler_filter, minimum_velocity=0.0):
         """Apply slow-time and noise weights to a stack of receiver histories."""
         weight = self.slow_window * valid
         weight /= weight.sum()
@@ -254,12 +301,10 @@ class PulseProcessor(RadarProcessor):
         # and makes stationary noise look like a target. With DC visible,
         # keep the full bandwidth to avoid sidelobes around strong walls.
         if zero_doppler_filter:
-            stationary = np.einsum("t,...tf->...f", weight, tones)
-            tones = (tones - stationary[..., None, :]).astype(np.complex64)
-            # Normalize each Doppler template by its remaining energy
-            # after subtracting the mean, including near-stationary echoes.
-            energy -= abs(fft.fft(weight, n=self.doppler_bins)) ** 2
-            energy[0] = np.inf
+            # Normalize each Doppler template by its remaining energy,
+            # including echoes just above the limit.
+            measure, restore, energy = self._slow_motion(weight, minimum_velocity)
+            tones = tones - restore @ (measure @ tones)
             tones *= self._range_weights(valid, tones)
         return tones * weight[:, None].astype(np.float32), energy
 
@@ -286,8 +331,8 @@ class PulseProcessor(RadarProcessor):
         power[self.ranges < self.blind_range] = 0
         return power
 
-    def _window_maps(self, valid, tones, zero_doppler_filter, full_velocity_range=True):
-        tones, energy = self._weighted_tones(valid, tones, zero_doppler_filter)
+    def _window_maps(self, valid, tones, zero_doppler_filter, full_velocity_range=True, minimum_velocity=0.0):
+        tones, energy = self._weighted_tones(valid, tones, zero_doppler_filter, minimum_velocity)
         # Sum coherently at boresight before searching for a peak. For each
         # range estimate azimuth at the strongest velocity in this beam.
         # This avoids maximizing over unrelated noise at every angle.
@@ -344,7 +389,7 @@ class AzimuthSweep:
         self.start_sample = sample
         self.chunk = sample // self.chunk_samples
 
-    def push(self, index, channels, zero_doppler_filter, full_velocity_range=True):
+    def push(self, index, channels, zero_doppler_filter, full_velocity_range=True, minimum_velocity=0.0):
         # Extend the 32-bit accumulation counter near the last known
         # position. Packet arrival order cannot advance the scan cursor.
         half = COUNTER_MODULUS // 2
@@ -357,10 +402,11 @@ class AzimuthSweep:
         if number < 0 or number < self.number:
             return None
         result = None
-        if self.view != (zero_doppler_filter, full_velocity_range):
+        view = zero_doppler_filter, full_velocity_range, minimum_velocity
+        if self.view != view:
             self.doppler = (self.empty,) * len(self.angles)
             self.peaks.fill(-200)
-            self.view = zero_doppler_filter, full_velocity_range
+            self.view = view
         if number != self.number:
             if self.number >= 0:
                 result = self._finish(number)
@@ -381,8 +427,8 @@ class AzimuthSweep:
         # previous tuple while the next burst is being processed.
         maps = list(self.doppler)
         if self.valid.mean() >= 0.8 and skipped < len(maps):
-            zero_doppler_filter, full_velocity_range = self.view
-            tones, energy = p._weighted_tones(self.valid, self.burst, zero_doppler_filter)
+            zero_doppler_filter, full_velocity_range, minimum_velocity = self.view
+            tones, energy = p._weighted_tones(self.valid, self.burst, zero_doppler_filter, minimum_velocity)
             power = np.fft.fftshift(p._range_doppler(p._doppler_spectrum(tones.mean(axis=0)), energy), axes=1)
             reference = p.background_power(power)
             maps[beam] = 10 * np.log10(np.maximum(power[:, ::-1] / reference, 1e-20))

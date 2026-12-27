@@ -82,7 +82,12 @@ class PulseRadar(RadarApplication):
             integration_time=Number(0.5, "Integration time", "More time reveals weaker echoes and separates velocities better, but fast targets smear", range=(0.1, 4), step=0.05, unit="s", when={"scan.step": [0]}, level=ESSENTIAL),
             short_windows=Switch(True, "Fast targets", "Measure velocities up to 19 m/s. Turn it off for slow targets"),
         ),
-        "display": Group(zero_doppler_filter=Switch(True, "Hide what does not move")),
+        "display": Group(
+            zero_doppler_filter=Switch(True, "Hide what does not move"),
+            minimum_velocity=Number(
+                0.0, "Hide slow movement", "Up to this speed towards or away from the array. The integration time sets how sharp the limit is", range=(0, 5), step=0.1, unit="m/s", texts={0: "Off"}, when={"display.zero_doppler_filter": [True]}
+            ),
+        ),
     }
     DEFAULTS = {
         "receiver": {"rx_gain": 50},
@@ -286,9 +291,14 @@ class PulseRadar(RadarApplication):
             self._next_check = time.monotonic() + 2
         return super()._next_frame(timeout)
 
+    @property
+    def _view(self):
+        settings = self._requested_settings
+        return tuple(settings[f"display.{name}"] for name in ("zero_doppler_filter", "full_velocity_range", "minimum_velocity"))
+
     def _process_frame(self, index, channels):
         if self._sweep is not None:
-            return self._sweep.push(index, channels, self._requested_settings["display.zero_doppler_filter"], self._requested_settings["display.full_velocity_range"])
+            return self._sweep.push(index, channels, *self._view)
         return super()._process_frame(index, channels)
 
     @QtCore.pyqtSlot(bool, float, float, float, result="QVariantMap")
@@ -297,7 +307,7 @@ class PulseRadar(RadarApplication):
         return sweep.inspect(polar, distance, coordinate, velocity_width) if sweep is not None else {}
 
     def _plot_window(self):
-        return self._processor.capture_window(self._requested_settings["display.zero_doppler_filter"], self._requested_settings["display.full_velocity_range"])
+        return self._processor.capture_window(*self._view)
 
 
 if __name__ == "__main__":

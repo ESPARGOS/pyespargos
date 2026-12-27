@@ -60,6 +60,7 @@ We measured the following on one array at 2385 MHz.
 * An echo from near the maximum range arrives as the capture ends. The plots leave out the last few cells, where less than a quarter of its energy remains.
 * The shaded area marks the blind range. **Radar → Discard RX samples** sets its duration in received samples. Lower sample rates increase both the blind range and the displayed range limit.
 * Turn off **App → Zero-Doppler filter** to see stationary reflections, including clutter. You can also start with `-o display.zero_doppler_filter=false`. The demo estimates a repeating 200 ns interference pattern from the later part of each capture, where strong nearby echoes have less influence.
+* **App → Hide below** extends the filter to slow movement, up to 5 m/s. Only the speed towards or away from the array counts, so faster targets that pass sideways can disappear too. Parts that briefly move faster, such as swaying branches or swinging arms, can stay visible. With the default integration time, echoes up to about 0.2 m/s above the limit are also weakened. A longer integration makes the limit sharper. You can also start with `-o display.minimum_velocity=0.5`.
 * With **Zero-Doppler filter** off, the demo uses the full chirp bandwidth at every velocity. Turning it on also reduces the weight of noisy frequencies, separately on each receiver, once at least 32 accumulation windows are available.
 * At boresight the demo integrates for half a second by default. A longer integration helps reveal weak echoes at nearly constant radial velocity.
 
