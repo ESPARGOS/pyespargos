@@ -1,0 +1,14 @@
+# Start with: python demos/launcher/main.py demos/launcher/example.yml
+# kiosk: true  # full screen, only the setups below
+
+setups:
+  - name: My array
+    host: 192.168.1.2
+  - name: Aperture kit
+    layout: ../../config/aperture-kit-8x4.yml
+
+# Settings for single demos. "Copy YAML" in the settings of a demo shows their names:
+# options:
+#   wifi/camera:
+#     camera: {fov_azimuth: 64, fov_elevation: 50}
+#     receiver: {channel: 6}

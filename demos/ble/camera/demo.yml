@@ -1,0 +1,5 @@
+name: Bluetooth Camera
+description: Overlays the directions of Bluetooth LE advertisers on the live camera image.
+group: Bluetooth
+order: 10
+camera: true

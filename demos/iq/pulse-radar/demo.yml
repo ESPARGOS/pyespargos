@@ -1,0 +1,5 @@
+name: Pulse Radar
+description: Experimental long-range radar with pulse compression, blind to targets closer than about 120 m.
+group: Radar
+order: 15
+transmits: true

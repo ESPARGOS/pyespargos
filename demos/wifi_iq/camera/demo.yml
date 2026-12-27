@@ -1,0 +1,5 @@
+name: WiFi I/Q Camera
+description: Overlays the directions of WiFi packets on the camera image, including older 802.11b devices.
+group: WiFi I/Q
+order: 10
+camera: true

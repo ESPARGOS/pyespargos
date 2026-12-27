@@ -1,0 +1,5 @@
+name: Azimuth and Delay
+description: Separates direct path and reflections by angle and by propagation delay.
+group: WiFi
+order: 30
+usb: true

@@ -1,0 +1,5 @@
+name: Transmit Beams
+description: Transmits up to four independent waveforms and steers each beam separately.
+group: I/Q signals
+order: 30
+transmits: true

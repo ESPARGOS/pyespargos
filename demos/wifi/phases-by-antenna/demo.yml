@@ -1,0 +1,5 @@
+name: Antenna Phases
+description: Shows the phase that each antenna receives, the basis of all direction finding.
+group: WiFi
+order: 50
+usb: true

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a4410" stop-opacity="1"/><stop offset="1" stop-color="#211a0c" stop-opacity="1"/></linearGradient><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8a66" stop-opacity="0.95"/><stop offset="1" stop-color="#ff8a66" stop-opacity="0.25"/></linearGradient><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08a" stop-opacity="0.98"/><stop offset="1" stop-color="#f2a81d" stop-opacity="0.3"/></linearGradient><linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fe3a0" stop-opacity="0.95"/><stop offset="1" stop-color="#37c964" stop-opacity="0.25"/></linearGradient></defs>
+<rect x="1.5" y="1.5" width="93" height="93" rx="21" fill="url(#bg)" stroke="#f2bd3c" stroke-opacity="0.45" stroke-width="2"/>
+<path d="M48 70C29.5 66.0 6.6 45.3 14.9 38.0C21.9 29.5 43.4 51.6 48 70Z" fill="url(#a)" fill-opacity="1"/>
+<path d="M48 70C51.7 51.4 72.0 28.2 79.4 36.4C88.0 43.2 66.3 65.0 48 70Z" fill="url(#c)" fill-opacity="1"/>
+<path d="M48 70C35.0 51.4 31.9 14.7 45.1 15.1C58.2 13.3 59.0 50.1 48 70Z" fill="url(#b)" fill-opacity="1"/>
+<rect x="17.0" y="69.0" width="62.0" height="11.0" rx="4" fill="#1f7a42" fill-opacity="1"/>
+<circle cx="26.0" cy="74.5" r="3.6" fill="#f0c64e" fill-opacity="1"/>
+<circle cx="40.7" cy="74.5" r="3.6" fill="#f0c64e" fill-opacity="1"/>
+<circle cx="55.4" cy="74.5" r="3.6" fill="#f0c64e" fill-opacity="1"/>
+<circle cx="70.1" cy="74.5" r="3.6" fill="#f0c64e" fill-opacity="1"/>
+</svg>

@@ -1,0 +1,5 @@
+name: Angle of Arrival
+description: Estimates angles of arrival with MUSIC, a super-resolution subspace method.
+group: WiFi
+order: 70
+usb: true

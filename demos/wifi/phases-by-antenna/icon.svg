@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#17533a" stop-opacity="1"/><stop offset="1" stop-color="#0c211b" stop-opacity="1"/></linearGradient></defs>
+<rect x="1.5" y="1.5" width="93" height="93" rx="21" fill="url(#bg)" stroke="#37c964" stroke-opacity="0.45" stroke-width="2"/>
+<rect x="14.0" y="30.5" width="15.5" height="15.5" rx="4" fill="#7488bf" fill-opacity="1"/>
+<path d="M21.8 38.2l4.8 -1.5" fill="none" stroke="#10221b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="1"/>
+<rect x="31.5" y="30.5" width="15.5" height="15.5" rx="4" fill="#522991" fill-opacity="1"/>
+<path d="M39.2 38.2l3.6 3.4" fill="none" stroke="#f2fff6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="1"/>
+<rect x="49.0" y="30.5" width="15.5" height="15.5" rx="4" fill="#44163e" fill-opacity="1"/>
+<path d="M56.8 38.2l-1.2 4.8" fill="none" stroke="#f2fff6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="1"/>
+<rect x="66.5" y="30.5" width="15.5" height="15.5" rx="4" fill="#9c3c52" fill-opacity="1"/>
+<path d="M74.2 38.2l-4.8 1.2" fill="none" stroke="#f2fff6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="1"/>
+<rect x="14.0" y="49.0" width="15.5" height="15.5" rx="4" fill="#5a56ac" fill-opacity="1"/>
+<path d="M21.8 56.8l4.8 1.2" fill="none" stroke="#f2fff6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="1"/>
+<rect x="31.5" y="49.0" width="15.5" height="15.5" rx="4" fill="#3a1a52" fill-opacity="1"/>
+<path d="M39.2 56.8l1.2 4.8" fill="none" stroke="#f2fff6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="1"/>
+<rect x="49.0" y="49.0" width="15.5" height="15.5" rx="4" fill="#741d4f" fill-opacity="1"/>
+<path d="M56.8 56.8l-3.6 3.4" fill="none" stroke="#f2fff6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="1"/>
+<rect x="66.5" y="49.0" width="15.5" height="15.5" rx="4" fill="#bc6c65" fill-opacity="1"/>
+<path d="M74.2 56.8l-4.8 -1.5" fill="none" stroke="#f2fff6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="1"/>
+</svg>

@@ -1,0 +1,5 @@
+name: MIMO Radar
+description: Short-range (< 50 m) MIMO-OFDM radar that sends and receives at once, limited by self-interference.
+group: Radar
+order: 10
+transmits: true

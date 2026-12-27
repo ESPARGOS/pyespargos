@@ -47,7 +47,7 @@ sys.path.insert(0, os.path.abspath("_ext"))
 extensions.append("controller_api")
 
 
-kit_files = {size: Path(__file__).resolve().parents[1] / "config" / f"aperture-kit-{size}.yml" for size in ("6x4", "8x4")}
+kit_files = {size: Path(__file__).resolve().parents[1] / "config" / f"aperture-kit-{size}.yml" for size in ("4x4", "6x4", "8x4")}
 
 
 def track_layout_presets(app, docname, source):
