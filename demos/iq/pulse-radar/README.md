@@ -4,7 +4,7 @@
 > **Highly experimental.** The demo can miss targets or show false echoes.
 > Check range and velocity estimates against a known target before relying on them.
 
-Look straight ahead or sweep a sector in azimuth with one ESPARGOS One or a single coherent aperture kit. The top half of the panel transmits a repeating chirp and the bottom half receives.
+Look straight ahead or sweep a sector in azimuth with one ESPARGOS One or a single coherent aperture kit. The bottom half of the panel transmits a repeating chirp and the top half receives.
 
 Only transmit where authorized for the full signal bandwidth and power. The default carrier is 2385 MHz. Enable transmission on each controller, then run from the repository root.
 

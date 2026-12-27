@@ -61,7 +61,8 @@ class PulseProcessor(RadarProcessor):
             self.range_matrices[0][:] *= self.range_gain
 
     def _setup_aperture(self, positions, sample_rate):
-        self.tx_indices, self.rx_indices = panel_halves(positions)
+        # The receivers in the lower half of an array pick up more noise.
+        self.rx_indices, self.tx_indices = panel_halves(positions)
         # Keep pulse duty cycle and recovery time in RX samples constant.
         # The transmitter always replays at 80 MSa/s for kit calibration.
         length = self.pulse_samples * self.sampling.sample_step

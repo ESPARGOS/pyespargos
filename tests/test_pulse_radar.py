@@ -629,8 +629,8 @@ class PulseRadarTests(unittest.TestCase):
                 positions = ((np.array([cols, rows]) - 1) / 2 - grid[:, ::-1]) * 0.06
                 positions = np.random.default_rng(42).permutation(positions)
                 p = PulseProcessor(positions, frequency=2385e6, range_maximum=15)
-                self.assertTrue(np.all(positions[p.tx_indices, 1] > 0))
-                self.assertTrue(np.all(positions[p.rx_indices, 1] < 0))
+                self.assertTrue(np.all(positions[p.tx_indices, 1] < 0))
+                self.assertTrue(np.all(positions[p.rx_indices, 1] > 0))
                 pulse = first_pulse(p)
                 self.assertEqual(np.count_nonzero(pulse), 24)
                 self.assertAlmostEqual(p.sampling.unambiguous_range, radar.C * 256 / (2 * radar.RATE))
