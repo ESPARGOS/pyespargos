@@ -183,7 +183,24 @@ jobs:
           # To find updates
           "$BUNDLED_PYTHON" -c 'from PyQt6.QtNetwork import QSslSocket; assert QSslSocket.supportsSsl()'
           "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider -n auto --dist worksteal installed-tests/test_launcher.py installed-tests/test_launcher_window.py
-          if [ "$RUNNER_OS" = macOS ]; then QT_QPA_PLATFORM=cocoa "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider installed-tests/test_launcher_window.py -k "3d_view or dragging"; fi
+      # The virtual graphics card of GitHub's Intel Macs sometimes hangs. Then, all pictures are empty, or the tests never end.
+      - &test-window
+        name: Test with a real window
+        if: always() && runner.os == 'macOS' && env.BUNDLED_PYTHON
+        continue-on-error: ${{ runner.arch == 'X64' }}
+        timeout-minutes: 10
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          demos=$("$BUNDLED_PYTHON" -c 'import pyespargos_demos; print(list(pyespargos_demos.__path__)[0])')
+          export PYTHONPATH="$demos:$PWD/test-tools"
+          # "Keyboard navigation" in the system settings: without it, Tab skips buttons in all apps
+          defaults write NSGlobalDomain AppleKeyboardUIMode -int 2
+          result=0
+          QT_QPA_PLATFORM=cocoa "$BUNDLED_PYTHON" -m pytest -q -rs -p no:cacheprovider installed-tests/test_launcher_window.py -k "${{ runner.arch == 'X64' && '3d_view or dragging' || '' }}" > window.log 2>&1 || result=$?
+          cat window.log
+          echo "::$([ $result = 0 ] && echo notice || echo warning) title=Tests with a real window::$(tail -n 8 window.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          exit $result
       - name: Uninstall
         if: runner.os == 'Windows'
         run: |
@@ -218,20 +235,7 @@ jobs:
           path: bundles
       - *install-app
       - *test-app
-      - name: Test with a real window
-        if: always() && env.BUNDLED_PYTHON
-        shell: bash
-        working-directory: ${{ runner.temp }}
-        run: |
-          demos=$("$BUNDLED_PYTHON" -c 'import pyespargos_demos; print(list(pyespargos_demos.__path__)[0])')
-          export PYTHONPATH="$demos:$PWD/test-tools"
-          # "Keyboard navigation" in the system settings: without it, Tab skips buttons in all apps
-          defaults write NSGlobalDomain AppleKeyboardUIMode -int 2
-          result=0
-          QT_QPA_PLATFORM=cocoa "$BUNDLED_PYTHON" -m pytest -q -rs -p no:cacheprovider installed-tests/test_launcher_window.py > window.log 2>&1 || result=$?
-          cat window.log
-          echo "::notice title=Tests with a real window::$(tail -n 8 window.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-          exit $result
+      - *test-window
       - *show-logs
 
   # https://espargos.net/pyespargos/, which the setup guide on espargos.net links to
