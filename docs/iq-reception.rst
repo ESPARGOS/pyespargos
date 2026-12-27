@@ -353,6 +353,17 @@ the polarity cancel. The window must contain an even number of vector periods.
 The setting works in both accumulation modes and requires current controller
 and sensor firmware. Older sensors add all vectors, so the signal cancels.
 Check :attr:`~espargos.IQAccumCluster.alternating` to detect this.
+With vectors of one chunk, the sensors add faster in this mode and can use
+about twice as many vectors.
+
+**Leaving out the checksum**
+
+Sensors protect each average with a checksum, and the pool discards averages
+that arrive damaged. Calculating it takes processing time. With
+``"checksum": False``, the checksum covers only the description of each average,
+such as its time and count, and the samples remain unchecked. This helps when
+the sensors otherwise lose windows with many short averages. The setting works
+in both accumulation modes. Arrays with older firmware check everything.
 
 At high sample rates the sensors can only process a fraction of the input.
 They select the same repetitions throughout each window. Check

@@ -38,9 +38,11 @@ IQ_SYNC_INFO_BOOT_SYNCED = 1 << 17
 IQ_SYNC_INFO_FIRE_TIME_VALID = 1 << 18
 IQ_ACCUM_FLAG_PARTIAL = 1 << 0
 IQ_ACCUM_FLAG_DEADLINE_ABORT = 1 << 1
+IQ_ACCUM_FLAG_HEADER_CRC = 1 << 2
 IQ_ACCUM_FLAG_INT16 = 1 << 8
 IQ_ACCUM_FLAG_BATCHED = 1 << 9
 IQ_ACCUM_FLAG_ALTERNATE = 1 << 11
+IQ_ACCUM_FLAG_SHIFT_S = 12  # four bits
 IQ_CHUNK_FLAG_SIGNAL_CAPTURE = 1 << 8
 IQ_CHUNK_FLAG_SIGNAL_FIRST = 1 << 9
 IQ_CHUNK_FLAG_SIGNAL_LAST = 1 << 10
@@ -48,10 +50,10 @@ IQ_CHUNK_FLAG_REFERENCE = 1 << 11
 IQ_CHUNK_FLAG_REFERENCE_READY = 1 << 12
 
 
-def _read_crc32(pktbuf, offset, packet_name):
+def _read_crc32(pktbuf, offset, packet_name, covered=None):
     """Validate the sensor's checksum before exposing samples from the SPI uplink."""
     (checksum,) = struct.unpack_from("<I", pktbuf, offset)
-    if zlib.crc32(memoryview(pktbuf)[:offset]) != checksum:
+    if zlib.crc32(memoryview(pktbuf)[: offset if covered is None else covered]) != checksum:
         raise ValueError(f"{packet_name} CRC mismatch (uplink corruption)")
     return checksum
 
@@ -150,9 +152,13 @@ class IQChunkPacket:
 class IQAccumPacket:
     """One 256-sample section of an accumulated IQ vector (magic ``IQA1``).
 
-    The wire payload keeps exact signed 16-bit or 32-bit I/Q sums. :meth:`decode_iq`
+    The wire payload holds signed 16-bit or 32-bit I/Q sums. :meth:`decode_iq`
     returns their count-normalized complex average by default, while
-    :attr:`i_sum` and :attr:`q_sum` expose the lossless integer components.
+    :attr:`i_sum` and :attr:`q_sum` expose the integer components. Sums are
+    exact except for 16-bit sums of more than 64 vectors, which the sensor
+    rounds to a multiple of a power of two. When it subtracts every second
+    one-chunk vector, strong parts may use only every second pair of vectors.
+    They are scaled to match the rest.
     """
 
     TYPE_HEADER = IQ_ACCUM_TYPE_HEADER
@@ -210,8 +216,9 @@ class IQAccumPacket:
         crc_offset = self.HEADER_BYTES + components * dtype.itemsize
         if len(pktbuf) < crc_offset + 4:
             raise ValueError("IQ accumulation packet too short")
-        self.crc32 = _read_crc32(pktbuf, crc_offset, "IQ accumulation")
-        sums = np.frombuffer(pktbuf, dtype=dtype, offset=self.HEADER_BYTES, count=components).reshape(-1, 2).copy()
+        self.crc32 = _read_crc32(pktbuf, crc_offset, "IQ accumulation", self.HEADER_BYTES if self.flags & IQ_ACCUM_FLAG_HEADER_CRC else None)
+        sums = np.frombuffer(pktbuf, dtype=dtype, offset=self.HEADER_BYTES, count=components).reshape(-1, 2).astype(np.int32)
+        sums <<= self.flags >> IQ_ACCUM_FLAG_SHIFT_S & 0xF
         self.i_sum = sums[:, 0]
         self.q_sum = sums[:, 1]
 
