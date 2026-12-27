@@ -1,6 +1,6 @@
 """The launcher against simulated controllers: search, setups, manifests and starting demos."""
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import json
@@ -27,7 +27,7 @@ from demos.launcher.catalog import DEMOS, Demo, load_demos
 from demos.launcher.setups import LauncherFile, Setup, assemble_kit, kit_presets
 from espargos import discovery
 from espargos.discovery import DiscoveredBoard
-from fake_controller import OLD_FIRMWARE, FakeController, FakeUpdateServer
+from fake_controller import OLD_FIRMWARE, FakeController, FakeUpdateServer, LocalServer
 
 HOSTS = ["10.0.0.3", "10.0.0.4", "10.0.0.5", "10.0.0.6"]
 
@@ -55,7 +55,7 @@ def web_server():
             def log_message(self, *_):
                 pass
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server = LocalServer(Handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers.append(server)
         return f"127.0.0.1:{server.server_port}"
@@ -320,7 +320,7 @@ def test_newer_versions_are_pointed_out(make_launcher, monkeypatch, answer, stat
 
     monkeypatch.setattr(launcher_main, "__version__", "0.9.1")
     requests = []
-    with ThreadingHTTPServer(("127.0.0.1", 0), Site) as site:
+    with LocalServer(Site) as site:
         threading.Thread(target=site.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{site.server_port}/launcher.json"
         launcher, _ = make_launcher(LauncherFile())
