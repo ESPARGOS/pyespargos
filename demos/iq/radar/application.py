@@ -514,6 +514,8 @@ class RadarApplication(ESPARGOSIQApplication):
             trigger.update(vector_period_chunks=period, vector_offset_chunks=0)
         if self.pulse:
             trigger["alternate"] = True
+        # Checksums take time that the sensors need for averaging.
+        trigger["checksum"] = False
         try:
             self._receivers.configure(trigger=trigger)
         except espargos.EspargosHTTPStatusError as error:

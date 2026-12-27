@@ -73,8 +73,8 @@ class Sampling:
         # Doppler uses the distance between delivered windows. A sensor would
         # skip windows if more than 180 per second were requested.
         if self.short_windows:
-            # Batched profiles are half as large when they average at most
-            # 64 pulses. Four receivers can then send one every 1.64 ms.
+            # Batched profiles are half as large as other averages. Four
+            # receivers can then send one every 1.64 ms.
             return round(SHORT_WINDOW * self.rate) // SAMPLES
         offered = int(self.rate) // SAMPLES // self.accumulation_chunks
         stride = max(1, math.ceil(offered / 180))

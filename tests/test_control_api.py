@@ -31,6 +31,22 @@ class ControlResourcesTest(unittest.TestCase):
             },
         )
 
+    def test_checksum_setting_is_left_out_for_older_controllers(self):
+        from espargos.board import EspargosHTTPStatusError
+        from espargos.iq.mode import _set_iq_config
+
+        trigger = {"mode": "batched_accumulate", "profile_period_chunks": 256}
+        refusal = EspargosHTTPStatusError(400, "api/v6/iq/rx", "unknown field for trigger mode")
+        board = Mock()
+        board.iq.set_config.side_effect = [refusal, None]
+        _set_iq_config(board, {"adc_decimation": 1, "trigger": trigger | {"checksum": False}})
+        board.iq.set_config.assert_called_with({"adc_decimation": 1, "trigger": trigger})
+        # Every other refusal is passed on
+        for answers, settings in (([refusal] * 2, {"checksum": False, "alternate": True}), ([refusal], {"checksum": True}), ([EspargosHTTPStatusError(400, "", "invalid value")], {"checksum": False})):
+            board.iq.set_config.side_effect = answers
+            with self.subTest(settings=settings), self.assertRaises(EspargosHTTPStatusError):
+                _set_iq_config(board, {"trigger": trigger | settings})
+
     def test_wifi_gain_columns_round_trip_with_unordered_sensor_rows(self):
         values = [21, 30, 42, 13, 14, 25, 26, 27]
         self.control.get_json.return_value = {"sensors": [{"antid": i, "gain": {"rx_gain_value": values[i], "rx_gain_enable": True}} for i in reversed(range(8))]}

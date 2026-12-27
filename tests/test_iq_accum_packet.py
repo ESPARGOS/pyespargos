@@ -34,8 +34,8 @@ def make_packet(count=4, flags=0, dtype="<i4", window=4096, nominal=None):
         0x01234567,
         0x00010001,
     ]
-    body = b"IQA1" + struct.pack("<21I", *words) + interleaved
-    return body + struct.pack("<I", zlib.crc32(body))
+    header = b"IQA1" + struct.pack("<21I", *words)
+    return header + interleaved + struct.pack("<I", zlib.crc32(header if flags & 4 else header + interleaved))
 
 
 def test_accumulation_packet_decodes_exact_sums_and_normalized_iq():
@@ -69,6 +69,16 @@ def test_accumulation_packet_rejects_corrupt_crc():
         IQAccumPacket(data)
 
 
+@pytest.mark.parametrize("dtype, flags", [("<i2", 0x304), ("<i4", 4)])
+def test_checksum_can_cover_only_the_header(dtype, flags):
+    data = bytearray(make_packet(flags=flags, dtype=dtype))
+    data[-4 - 512 * np.dtype(dtype).itemsize] ^= 1  # first sample
+    assert IQAccumPacket(data).i_sum[0] == 1
+    data[8] ^= 1  # window index
+    with pytest.raises(ValueError, match="CRC"):
+        IQAccumPacket(data)
+
+
 @pytest.mark.parametrize("dtype, flags", [("<i2", 0x300), ("<i4", 0x200)])
 def test_batched_profiles(dtype, flags):
     data = make_packet(flags=flags, dtype=dtype)
@@ -81,3 +91,10 @@ def test_batched_profiles(dtype, flags):
     corrupt[-5] ^= 1
     with pytest.raises(ValueError, match="CRC"):
         IQAccumPacket(corrupt)
+
+
+def test_rounded_sums_are_scaled_back():
+    packet = IQAccumPacket(make_packet(count=2, flags=0x300 | 1 << 11 | 3 << 12, dtype="<i2", window=8192, nominal=512))
+    assert packet.is_batched and packet.is_alternating
+    np.testing.assert_array_equal(packet.i_sum, np.arange(256) * 16)
+    np.testing.assert_array_equal(packet.q_sum, np.arange(256) * -16)

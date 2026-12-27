@@ -5,7 +5,7 @@ and the transmitting sensors, and a sensor that switches between them at the
 same frequency keeps its calibration.
 """
 
-from espargos.board import EspargosAPIVersionError
+from espargos.board import EspargosAPIVersionError, EspargosHTTPStatusError
 from espargos.calibration import Sensor
 from espargos.configuration import ConfigurationUpdate, check_names, feed_of, identities, require_all_sensors, selected_paths
 from espargos.hardware.control_legacy import check_iq_rx_settings, iq_tx_settings
@@ -46,6 +46,17 @@ def _iq_config(ctx):
     if "iq" not in ctx.shared:
         ctx.shared["iq"] = iq_control.get_config(ctx.board)
     return ctx.shared["iq"]
+
+
+def _set_iq_config(board, settings):
+    try:
+        iq_control.set_config(board, settings)
+    except EspargosHTTPStatusError as error:
+        # Older controllers do not know the checksum setting and always protect the samples.
+        trigger = settings.get("trigger", {})
+        if trigger.get("checksum") is not False or error.status != 400 or "unknown field for trigger mode" not in (error.body or ""):
+            raise
+        iq_control.set_config(board, settings | {"trigger": {k: v for k, v in trigger.items() if k != "checksum"}})
 
 
 class _IQMode(Mode):
@@ -219,8 +230,8 @@ class IQRxMode(_IQMode):
             # needs no write unless a previous selection has to be cleared.
             previous = _iq_config(ctx).get("trigger", {})
             if trigger.get("mode") in ("accumulate", "batched_accumulate"):
-                for key in ("vector_period_chunks", "vector_offset_chunks", "alternate"):
-                    if trigger.get(key) == 0 and key not in previous:
+                for key, default in dict(vector_period_chunks=0, vector_offset_chunks=0, alternate=False, checksum=True).items():
+                    if trigger.get(key) == default and key not in previous:
                         settings["trigger"].pop(key)
             if receive_sample_rate(_iq_config(ctx) | settings) != receive_sample_rate(_iq_config(ctx)):
                 invalidated.update(identities(ctx))
@@ -230,7 +241,7 @@ class IQRxMode(_IQMode):
         settings.update(native)
         check_iq_rx_settings(ctx.board.api_version[0], settings)
         # The receivers are tuned before the sensors enter the mode.
-        return ConfigurationUpdate(before_modes=(lambda: iq_control.set_config(ctx.board, settings)) if settings else None, invalidated=invalidated)
+        return ConfigurationUpdate(before_modes=(lambda: _set_iq_config(ctx.board, settings)) if settings else None, invalidated=invalidated)
 
     def read(self, ctx):
         config = _iq_config(ctx)
