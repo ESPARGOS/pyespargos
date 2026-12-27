@@ -621,6 +621,74 @@ class PulseRadarTests(unittest.TestCase):
                 self.assertGreater(rd[r, d], 1e-8)
                 self.assertEqual(p.angles[ra[r].argmax()], 0)
 
+    def test_velocity_limit_hides_slow_echoes_and_keeps_faster_ones(self):
+        for history, gaps in [(305, False), (305, True), (174, False)]:
+
+            def picture(slow, limit):
+                """Echoes at 0, 0.3 and -0.45 m/s in one place, a weak one at 1.5 m/s in another."""
+                rng = np.random.default_rng(3)
+                p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, history=history, blank_samples=32, pulse_period_chunks=2, short_windows=True)
+                chirp = first_pulse(p)[:256]
+                for t in range(history):
+                    noise = rng.normal(size=(4, 256)) + 1j * rng.normal(size=(4, 256))
+                    if gaps and t % 9 == 4:
+                        continue
+                    still, slower, back, target = np.exp(4j * np.pi * p.frequency / radar.C * np.array([0, 0.3, -0.45, 1.5]) * t * p.dt)
+                    iq = slow * (still + slower + back) * np.roll(chirp, 80) + 0.03 * target * np.roll(chirp, 120)
+                    p.push(p.channels(iq + 0.1 * noise, 1), t * p.interval_chunks)
+                levels, _ = p.display_maps(p._window_maps(*p.capture_window(minimum_velocity=limit)))
+                return levels, abs(p.velocities[::-1])
+
+            with self.subTest(history=history, gaps=gaps):
+                near = slice(2 * 80 - 4, 2 * 80 + 5)
+                everything, speed = picture(30, 0)
+                self.assertGreater(everything[near, speed < 0.5].max(), 50)
+                # Without slow echoes, the limit only leaves a band empty. It
+                # must not count as quiet background, or noise looks stronger.
+                clean, _ = picture(0, 0)
+                limited, _ = picture(0, 0.5)
+                self.assertTrue(np.all(limited[:, speed <= 0.5] == -200))
+                self.assertAlmostEqual(np.median((limited - clean)[2 * 32 + 1 : 450, speed > 1]), 0, delta=0.1)
+                # Slow echoes disappear without a trace at faster velocities.
+                filtered, _ = picture(30, 0.5)
+                self.assertLess(filtered[near].max(), 13)
+                self.assertAlmostEqual(np.median((filtered - limited)[2 * 32 + 1 : 450, speed > 1]), 0, delta=0.2)
+                self.assertAlmostEqual(speed[filtered[2 * 120].argmax()], 1.5, delta=0.08)
+                self.assertAlmostEqual(filtered[2 * 120].max(), clean[2 * 120].max(), delta=0.5)
+
+    def test_velocity_limit_works_at_the_extremes(self):
+        for history in (8, 305):
+            p = PulseProcessor(SINGLE_BOARD, sample_rate=40e6, history=history, blank_samples=32, pulse_period_chunks=2, short_windows=history == 305)
+            weight = p.slow_window / p.slow_window.sum()
+            hidden = []
+            for limit in (0, 0.01, 0.5, 5):
+                measure, restore, energy = p._slow_motion(weight, limit)
+                np.testing.assert_allclose(measure @ restore, np.eye(len(measure)), atol=1e-5)
+                self.assertTrue(np.all(energy >= 0.01))
+                hidden.append(np.isinf(energy).sum())
+            self.assertEqual(hidden[0], 1)
+            self.assertEqual(hidden, sorted(hidden))
+            # A recording that goes missing changes the fit at the same limit.
+            weight[history // 2] = 0
+            _, restore, _ = p._slow_motion(weight / weight.sum(), 5)
+            self.assertFalse(restore[history // 2].any())
+            # Everything can be hidden, for example in a short scan.
+            power = np.zeros((len(p.ranges), p.doppler_bins))
+            self.assertLess(p.display_maps((power, power))[0].max(), 0)
+
+    def test_velocity_limit_applies_to_scans(self):
+        p = PulseProcessor(SINGLE_BOARD, history=40, blank_samples=30)
+        sweep = pulse.AzimuthSweep(p, 20)
+        sweep.start(0)
+        chirp = np.roll(first_pulse(p), 167)
+        for limit, seen in ((0, True), (1.5, False)):
+            for t in range((p.history + 2) * 8):
+                velocity = np.exp(4j * np.pi * p.frequency / radar.C * 0.8 * t * p.dt)
+                sample = t + (0 if seen else (p.history + 2) * 8)
+                sweep.push(sample * p.interval_chunks, p.channels(np.tile(velocity * chirp, (4, 1)), 1), True, True, limit)
+            visible = [m[2 * 167, abs(p.velocities[::-1]) < 1.5].max() > 0 for m in sweep.doppler]
+            self.assertEqual(any(visible), seen)
+
     def test_boresight_echo_after_compression(self):
         for rows, cols in [(2, 4), (4, 6), (4, 8)]:
             with self.subTest(rows=rows, cols=cols):
@@ -702,6 +770,17 @@ try:
     drain()
     assert app._requested_settings["display.zero_doppler_filter"]
     assert "Moving echoes only" in root.findChild(QtCore.QObject, "echoReadout").property("text")
+    speed = control("minimumVelocityInput")
+    assert speed.property("enabled") and speed.property("text") == "0 m/s"
+    QtCore.QMetaObject.invokeMethod(speed, "commit", QtCore.Q_ARG("QVariant", 0.5))
+    drain()
+    assert app._view == (True, True, 0.5) and speed.property("text") == "0.5 m/s"
+    assert "Echoes above 0.5 m/s only" in root.findChild(QtCore.QObject, "echoReadout").property("text")
+    click("zeroDopplerFilter")
+    drain()
+    assert not speed.property("enabled")
+    assert "Stationary echoes included" in root.findChild(QtCore.QObject, "echoReadout").property("text")
+    click("zeroDopplerFilter")
     assert app.commands.empty()
     for enabled in (False, True):
         for item, name in (("tx_blankingSwitch", "transmitter.blanking"), ("rx_blankingSwitch", "receiver.blanking")):

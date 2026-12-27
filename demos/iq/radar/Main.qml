@@ -10,6 +10,7 @@ Common.ESPARGOSApplication {
     height: 900
     receiverDrawerLabel: "⚙ Radar"
     property bool suppressStationary: true
+    property real minimumVelocity: 0
     property real floorDb: 12
     property real ceilingDb: 24
     property bool linearScale: true
@@ -38,6 +39,13 @@ Common.ESPARGOSApplication {
         property string configKey: "display.zero_doppler_filter"
         property string configProp: "value"
         property alias value: window.suppressStationary
+        Component.onCompleted: if (backend.pulse) settings.register(this)
+        onValueChanged: if (backend.pulse) settings.onControlChanged(this)
+    }
+    QtObject {
+        property string configKey: "display.minimum_velocity"
+        property string configProp: "value"
+        property alias value: window.minimumVelocity
         Component.onCompleted: if (backend.pulse) settings.register(this)
         onValueChanged: if (backend.pulse) settings.onControlChanged(this)
     }
@@ -447,6 +455,28 @@ Common.ESPARGOSApplication {
                 onToggled: window.suppressStationary = checked
             }
             Label {
+                visible: backend.pulse
+                enabled: window.suppressStationary
+                text: "Hide below"
+                Layout.preferredWidth: 105
+                Layout.maximumWidth: 105
+                wrapMode: Text.WordWrap
+            }
+            Common.NumberButton {
+                objectName: "minimumVelocityInput"
+                visible: backend.pulse
+                Layout.fillWidth: true
+                enabled: window.suppressStationary
+                title: "Hide movement below"
+                unit: "m/s"
+                minimum: 0
+                maximum: 5
+                decimals: 2
+                value: window.minimumVelocity
+                assignOnEdit: false
+                onEdited: number => window.minimumVelocity = number
+            }
+            Label {
                 text: "Max range (m)"
                 Layout.preferredWidth: 105
                 Layout.maximumWidth: 105
@@ -622,7 +652,7 @@ Common.ESPARGOSApplication {
             objectName: "echoReadout"
             text: window.echo ? window.echo.distance.toFixed(1) + " m · " + window.echo.angle + "° · "
                                 + window.echo.velocity.toFixed(2) + " m/s · " + window.echo.level.toFixed(1) + " dB above estimated noise"
-                  : backend.pulse ? backend.pulseDescription + " · Blind range: " + backend.blindRange.toFixed(1) + " m · " + (window.suppressStationary ? "Moving echoes only" : "Stationary echoes included")
+                  : backend.pulse ? backend.pulseDescription + " · Blind range: " + backend.blindRange.toFixed(1) + " m · " + (!window.suppressStationary ? "Stationary echoes included" : window.minimumVelocity > 0 ? "Echoes above " + Number(window.minimumVelocity.toFixed(2)) + " m/s only" : "Moving echoes only")
                                 : "Move toward or away from the array. Stationary returns are suppressed."
             color: "#bac6cc"
         }
