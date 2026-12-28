@@ -138,7 +138,16 @@ class PulseScan:
         x = np.array([[row[k][48:248] for row in pulses] for k in common])
         y = np.fft.fft(x - x.mean(axis=-1, keepdims=True), NFFT)
         cross = y * y[:, :1].conj()
-        return np.array([phase_delay(_average(cross[:, i])) for i in range(8)])
+        receivers = np.array([phase_delay(_average(cross[:, i])) for i in range(8)])
+        # The reference distribution traces are absent from antenna paths.
+        # Remove their relative propagation before the reciprocal TX fit
+        # and before computing RX weights, in firmware sensor order.
+        revision = self.board.revision
+        paths = np.asarray(revision.sensor_values_to_index_list(revision.calib_trace_delays))
+        relative = paths - paths[0]
+        receivers[:, 0] += 2 * np.pi * self.frequency * relative
+        receivers[:, 1] -= RATE * relative
+        return receivers
 
     def _links(self):
         links = np.zeros((8, 8, NFFT), complex)
@@ -152,8 +161,11 @@ class PulseScan:
                 for j, row in enumerate(self._interval()):
                     if i != j:
                         pulse = _average([(x - row[k + 1]) / 2 for k, x in row.items() if not k % 2 and k + 1 in row])
-                        # The reference chirp precedes the disturbance at samples 30–38.
-                        links[i, j] = np.fft.fft(pulse[4:30], NFFT)
+                        # Reject the initial transient and the disturbance at samples
+                        # 30–38. Keep the ADC time origin for the range matched filter.
+                        reference = np.zeros_like(pulse[:30])
+                        reference[4:] = pulse[4:30]
+                        links[i, j] = np.fft.fft(reference, NFFT)
         finally:
             self.pool.stop_transmission()
         return links

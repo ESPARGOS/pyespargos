@@ -116,6 +116,47 @@ def test_bad_calibration_prevents_scan(phase, delay):
     pool.start_transmission.assert_not_called()
 
 
+def test_reference_removes_board_trace_delays_in_sensor_order():
+    from espargos.iq.pulse_radar import PulseScan, RATE
+    from espargos.revisions import EspargosOne
+
+    board = Mock(revision=EspargosOne())
+    scan = PulseScan(Mock(boards=[board]), 2442000000)
+    captures = []
+    for i in range(8):
+        delay = board.revision.calib_trace_delays[board.revision.sensor_index_to_row_col(i)]
+        # A common broadband pulse with only the PCB propagation delay.
+        t = np.arange(256) - 145 - RATE * delay
+        pulse = np.sinc(0.8 * t) * np.exp(-2j * np.pi * scan.frequency * delay)
+        captures.append({k: pulse for k in range(4)})
+    with (
+        patch.object(scan, "_interval", return_value=captures),
+        patch("espargos.iq.pulse_radar.control.set_all_receivers"),
+        patch("espargos.iq.pulse_radar.control.set_reference"),
+    ):
+        phase, delay = scan._reference(15).T
+    np.testing.assert_allclose(np.exp(1j * phase), 1, atol=1e-4)
+    np.testing.assert_allclose(delay, 0, atol=1e-4)
+
+
+def test_link_filter_preserves_echo_delay():
+    from espargos.iq.pulse_radar import PulseScan
+
+    scan = PulseScan(Mock(boards=[Mock()]), 2442000000)
+    chirp = np.zeros(256, complex)
+    chirp[13:30] = np.exp(0.2j * np.arange(17) ** 2)
+    pulse = chirp.copy()
+    pulse[:4] = pulse[30:39] = 50
+    captures = {k: (-1) ** k * pulse for k in range(8)}
+    with patch.object(scan, "_interval", return_value=[captures] * 8):
+        pilot = scan._links()[0, 1]
+    np.testing.assert_allclose(np.fft.ifft(pilot)[:256], chirp, atol=1e-12)
+    echo = np.roll(chirp, 120)
+    for size in (256, NFFT):
+        compressed = np.fft.ifft(np.fft.fft(echo, size) * pilot[:: NFFT // size].conj())
+        assert np.argmax(abs(compressed)) == 120
+
+
 def test_link_error_stops_transmission():
     from espargos.iq.pulse_radar import PulseScan
 

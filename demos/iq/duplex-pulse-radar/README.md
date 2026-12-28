@@ -51,7 +51,9 @@ settling add time to each sweep.
 - Normal windows average 300 alternating pulses over 11.52 ms. **Short
   windows** groups eight 80-pulse profiles in each batch. Each profile
   spans 3.072 ms. At 2442 MHz the velocity limits are about ±2.7 m/s
-  and ±10 m/s respectively. Missing windows retain their time slots.
+  and ±10 m/s respectively. Select **Fast targets** and keep **All
+  velocities** enabled to see the full speed range. Missing windows
+  retain their time slots.
 - **Distances are approximate.** The range origin comes from a measured
   reference chirp. The default discard of 56 samples hides roughly the
   first 210 m on the display. Reducing it may expose nearby echoes as
