@@ -88,26 +88,39 @@ def _average(rows):
 class PulseScan:
     """One-board measurement session. Start with IQ RX, calibrate, then scan while synchronized."""
 
-    def __init__(self, pool, frequency_hz, gain=42):
+    def __init__(self, pool, frequency_hz, gain=42, *, rf_gain=(6, 5), feed="antenna_r", stop_event=None):
         if len(pool.boards) != 1:
             raise ValueError("PulseScan operates on one board")
         self.pool = pool
         self.board = pool.boards[0]
         self.frequency = frequency_hz
         self.gain = gain
+        self.rf_gain = rf_gain
+        self.feed = feed
+        self.stop_event = stop_event
         self.calibrated = False
-        self.messages = deque(maxlen=20000)
-        self.subscriptions = []
 
-    def _capture(self, seconds):
-        time.sleep(0.35)
-        self.messages.clear()
-        time.sleep(seconds)
-        return self.messages.copy()
+    def _wait(self, seconds):
+        if self.stop_event is None:
+            time.sleep(seconds)
+        elif self.stop_event.wait(seconds):
+            raise InterruptedError("Pulse scan stopped")
+
+    def _capture(self, seconds, packet_type=IQAccumPacket):
+        # A live radar can continue on the pool's measurement stream
+        # without retaining a second copy of every accumulated packet.
+        self._wait(0.35)
+        messages = deque(maxlen=20000)
+        subscription = self.board.subscribe(packet_type, lambda m: messages.append((m.sensor_index, m.payload)))
+        try:
+            self._wait(seconds)
+        finally:
+            self.board.unsubscribe(subscription)
+        return messages.copy()
 
     def _interval(self, seconds=0.6):
         pulses = [{} for _ in range(8)]
-        for antenna, packet in self._capture(seconds):
+        for antenna, packet in self._capture(seconds, IQChunkPacket):
             if isinstance(packet, IQChunkPacket):
                 pulses[antenna][packet.source_chunk_index // STEP] = packet.decode_iq()
         return pulses
@@ -134,6 +147,7 @@ class PulseScan:
                 # Starting a subset preserves other active transmitters.
                 # Mute first so only the selected sensor emits a chirp.
                 self.pool.stop_transmission()
+                self._wait(0)
                 self.pool.select(sensors=[i]).start_transmission(amplitude=0.05)
                 for j, row in enumerate(self._interval()):
                     if i != j:
@@ -151,10 +165,6 @@ class PulseScan:
             raise RuntimeError("Open the pool before scanning")
         try:
             _rpc(self.board, "iq/tx", {"muted": True})
-            for packet in (IQChunkPacket, IQAccumPacket):
-                self.subscriptions.append(
-                    self.board.subscribe(packet, lambda m: self.messages.append((m.sensor_index, m.payload)))
-                )
             self.pool.configure(
                 mode="iq_rx",
                 frequency_hz=self.frequency,
@@ -179,7 +189,7 @@ class PulseScan:
             if positions is None or not np.isfinite(positions).all():
                 raise ValueError("A scan requires an array layout with all eight antennas")
             self.positions = positions[0]
-            _rpc(self.board, "iq/tx", {"rf_gain": {"a": 6, "b": 5}})
+            _rpc(self.board, "iq/tx", {"rf_gain": {"a": self.rf_gain[0], "b": self.rf_gain[1]}})
             return self
         except BaseException:
             self.close()
@@ -190,9 +200,6 @@ class PulseScan:
         try:
             _rpc(self.board, "iq/tx", {"muted": True})
         finally:
-            for subscription in self.subscriptions:
-                self.board.unsubscribe(subscription)
-            self.subscriptions.clear()
             control.set_reference(self.board)
 
     def __exit__(self, *exc):
@@ -243,10 +250,20 @@ class PulseScan:
         rx = self._reference(self.gain)
         self.correction = np.exp(-1j * rx[:, :1] + 2j * np.pi * FREQ * rx[:, 1:])
         self.pool.configure(
-            mode="pulse_radar", feed="antenna_r", trigger={"mode": "accumulate", "interval_chunks": 1800, "offset_chunks": 0}
+            mode="pulse_radar", feed=self.feed, trigger={"mode": "accumulate", "interval_chunks": 1800, "offset_chunks": 0}
         )
         self.calibrated = True
         return np.degrees(residual[:, 0]), residual[:, 1]
+
+    def steer(self, azimuth_deg):
+        """Apply TX steering and return the corresponding receive weights."""
+        if not self.calibrated:
+            raise RuntimeError("Calibrate before scanning")
+        if not -90 <= azimuth_deg <= 90:
+            raise ValueError("Azimuth must lie between -90 and 90 degrees")
+        weights = Bartlett(Beamspace.from_angles(azimuth_deg)).weights(self.positions, self.frequency)
+        _rpc(self.board, "iq/tx", {"steering": {"phase_deg": np.degrees(np.angle(weights)).tolist(), "delay_samples": [0] * 8}})
+        return weights
 
     def measure(self, azimuth_deg, seconds=1, amplitude=0.1, *, blank_samples=56, remove_static=False):
         """Steer both paths and return one power profile per complete window.
@@ -259,12 +276,9 @@ class PulseScan:
             raise RuntimeError("Calibrate before scanning")
         if not 0 < seconds <= 10 or not 0 < amplitude <= 1:
             raise ValueError("Expected 0 < seconds <= 10 and 0 < amplitude <= 1")
-        if not -90 <= azimuth_deg <= 90:
-            raise ValueError("Azimuth must lie between -90 and 90 degrees")
         if type(blank_samples) is not int or not 0 <= blank_samples < 256:
             raise ValueError("Blank between 0 and 255 samples")
-        weights = Bartlett(Beamspace.from_angles(azimuth_deg)).weights(self.positions, self.frequency)
-        _rpc(self.board, "iq/tx", {"steering": {"phase_deg": np.degrees(np.angle(weights)).tolist(), "delay_samples": [0] * 8}})
+        weights = self.steer(azimuth_deg)
         try:
             self.pool.start_transmission(amplitude=amplitude)
             windows = complete_windows(self._capture(seconds))

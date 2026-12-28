@@ -120,6 +120,7 @@ class RadarProcessor:
     """Shared antenna grid and time axes for a coherent aperture."""
 
     pulse = False
+    sampling_type = Sampling
 
     @classmethod
     def sampling_for(cls, config):
@@ -129,7 +130,7 @@ class RadarProcessor:
         positions = np.asarray(positions).reshape(-1, 2)
         self.plot_config = (type(self), tuple(map(tuple, positions)), frequency, history, sample_rate, range_maximum, blank_samples, pulse_samples, pulse_period_chunks, listen_stop, short_windows)
         self.pulse_samples = pulse_samples
-        self.sampling = Sampling(sample_rate, self.pulse, listen_stop, short_windows)
+        self.sampling = self.sampling_type(sample_rate, self.pulse, listen_stop, short_windows)
         self.blank_samples = blank_samples
         self.blind_range = blank_samples * C / (2 * sample_rate)
         if self.blind_range >= self.sampling.display_range(range_maximum):
@@ -157,8 +158,7 @@ class RadarProcessor:
         # The cropped velocity view spans ±2 m/s in both radar demos.
         self.walking_bins = abs(self.velocities) <= 2
         self.offsets = np.fft.fftfreq(SAMPLES, 1 / sample_rate)
-        indices = np.arange(SAMPLES) * self.sampling.sample_step % self.tx_samples
-        self.pilots = np.stack([np.fft.fft(p.synthesize(samples=self.replay_samples)[indices]) for p in self.waveforms])
+        self.pilots = self._pilot_spectra()
         self._setup_filter()
         self.delay_matrix = np.exp(2j * np.pi * self.offsets[:, None] * (2 * self.ranges[None, :] / C)).astype(np.complex64)
         # Each TX uses only its own tones. Keep compact matrices ready for the
@@ -189,6 +189,10 @@ class RadarProcessor:
 
         self.range_weights = np.ones(SAMPLES)
         self.reset()
+
+    def _pilot_spectra(self):
+        indices = np.arange(SAMPLES) * self.sampling.sample_step % self.tx_samples
+        return np.stack([np.fft.fft(p.synthesize(samples=self.replay_samples)[indices]) for p in self.waveforms])
 
     def reset(self):
         self.frames = deque(maxlen=self.history)

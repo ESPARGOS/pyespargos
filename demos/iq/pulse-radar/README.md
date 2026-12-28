@@ -6,6 +6,9 @@
 
 ## All eight sensors
 
+For the live eight-sensor display, use [Duplex Pulse Radar](../duplex-pulse-radar/README.md).
+The original `main.py` in this directory still uses a split array.
+
 With matching development firmware, run the single-board scan from the repository root.
 Set `HOST` and `CARRIER_HZ` to your board address and authorized center frequency.
 This example transmits a 40 MHz sweep during calibration and measurement.

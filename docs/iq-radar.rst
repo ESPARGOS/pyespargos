@@ -35,7 +35,22 @@ between chirp transmission and reception within each pulse period. Use the
 separate **Pulse Radar** page to edit the waveform. The page never starts
 transmission. The REST settings are in :doc:`api/iq`.
 
-For an azimuth scan, open a pool with one board and pass the authorized
+For live range–Doppler and azimuth plots, select **Duplex Pulse Radar**
+in the launcher. The demo transmits during calibration and measurement.
+Use one board with transmit authorization for the entire sweep. From the
+repository root, a three-direction scan at 2442 MHz can be started with the following command.
+
+.. code-block:: sh
+
+   ./demos/iq/duplex-pulse-radar/main.py -s 192.168.1.2 -o scan.step=20 -o scan.limit=20
+
+Set **Azimuth** to fixed for a continuous boresight plot. **Short windows**
+reduces the interval between Doppler measurements from 11.52 ms to 3.072 ms.
+The host steers between dwells. Range is approximate and the default
+blanking hides the first 56 samples. Check the range offset against a known
+reflector. Normal exit mutes the board and leaves it in pulse radar mode.
+
+For an azimuth scan in Python, open a pool with one board and pass the authorized
 carrier in Hz to :class:`~espargos.iq.pulse_radar.PulseScan`. The board
 must have transmit authorization. Entering the context changes the IQ
 configuration and establishes a synchronized receive grid. Both calibration
@@ -68,7 +83,7 @@ mutes transmission. A new measurement needs fresh calibration after
 changing frequency, gain, timing or roles.
 
 .. autoclass:: espargos.iq.pulse_radar.PulseScan
-   :members: calibrate, measure
+   :members: calibrate, steer, measure
 
 Split-array operation
 ---------------------

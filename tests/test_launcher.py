@@ -123,7 +123,7 @@ def test_manifests():
         assert (demo.directory / "main.py").is_file() and (demo.directory / "icon.svg").is_file()
         assert demo.description.endswith(".") and len(demo.description) <= 105
     # Every demo that checks for transmit authorization or sends must say so.
-    assert {d.id for d in demos if d.transmits} == {"iq/mimo-radar", "iq/pulse-radar", "iq/transmit-beamforming"}
+    assert {d.id for d in demos if d.transmits} == {"iq/mimo-radar", "iq/pulse-radar", "iq/duplex-pulse-radar", "iq/transmit-beamforming"}
 
 
 def test_camera_demos_run_without_a_camera():

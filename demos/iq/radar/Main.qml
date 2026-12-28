@@ -5,7 +5,7 @@ import "../../common" as Common
 
 Common.ESPARGOSApplication {
     id: window
-    title: backend.pulse ? "Pulse compression radar" : "MIMO Radar"
+    title: backend.duplex ? "Duplex Pulse Radar" : backend.pulse ? "Pulse compression radar" : "MIMO Radar"
     width: 1500
     height: 900
     receiverDrawerLabel: "⚙ Radar"
@@ -113,8 +113,9 @@ Common.ESPARGOSApplication {
                 enabled: !backend.busy
                 onClicked: backend.command("run", backend.transmitting ? 0 : 1)
             }
-            Label { text: "TX calibration" }
+            Label { visible: !backend.duplex; text: "TX calibration" }
             ComboBox {
+                visible: !backend.duplex
                 objectName: "txCalibrationSelector"
                 Layout.fillWidth: true
                 model: ["Automatic", "Monitor", "Reciprocity"]
@@ -123,7 +124,7 @@ Common.ESPARGOSApplication {
                 property string configProp: "currentIndex"
                 function decode(value) { return ["auto", "monitor", "reciprocity"].indexOf(value) }
                 function encode(value) { return ["auto", "monitor", "reciprocity"][value] }
-                Component.onCompleted: settings.register(this)
+                Component.onCompleted: if (!backend.duplex) settings.register(this)
                 onActivated: settings.onControlChanged(this)
             }
             Label { text: "Frequency (MHz)" }
@@ -209,7 +210,7 @@ Common.ESPARGOSApplication {
             Label {
                 visible: backend.sweepStep > 0
                 Layout.columnSpan: 2
-                text: Math.round(sweepWindows.value * backend.windowSeconds * 1000) + " ms integration · " + (2 * backend.sweepLimit / Math.max(1, backend.sweepStep) + 1) + " angles in " + backend.sweepSeconds.toFixed(2) + " s"
+                text: Math.round(sweepWindows.value * backend.windowSeconds * 1000) + " ms integration · " + (2 * backend.sweepLimit / Math.max(1, backend.sweepStep) + 1) + " angles" + (backend.duplex ? " + steering time" : " in " + backend.sweepSeconds.toFixed(2) + " s")
             }
             Label { visible: !backend.sweepStep; text: "Integration time (s)" }
             Common.GainSlider {
@@ -229,9 +230,10 @@ Common.ESPARGOSApplication {
                 Component.onCompleted: settings.register(this)
                 onEdited: settings.onControlChanged(this)
             }
-            Label { text: "Automatic RX gain" }
+            Label { visible: !backend.duplex; text: "Automatic RX gain" }
             Switch {
                 id: automaticGain
+                visible: !backend.duplex
                 objectName: "automatic_gainSwitch"
                 Layout.alignment: Qt.AlignLeft
                 enabled: !backend.busy
@@ -240,14 +242,14 @@ Common.ESPARGOSApplication {
                 property string configProp: "checked"
                 function decode(mode) { return mode === "auto" }
                 function encode(automatic) { return automatic ? "auto" : "manual" }
-                Component.onCompleted: settings.register(this)
+                Component.onCompleted: if (!backend.duplex) settings.register(this)
                 onToggled: settings.onControlChanged(this)
             }
             Label { text: "RX gain" }
             Common.GainSlider {
                 objectName: "rx_gainInput"
                 Layout.fillWidth: true
-                enabled: !backend.busy && !automaticGain.checked
+                enabled: !backend.busy && (backend.duplex || !automaticGain.checked)
                 title: "RX gain"
                 from: 0
                 to: 76
@@ -287,11 +289,11 @@ Common.ESPARGOSApplication {
                 Component.onCompleted: if (backend.pulse) settings.register(this)
                 onEdited: settings.onControlChanged(this)
             }
-            Label { visible: backend.pulse; text: "TX pulse (RX samples)" }
+            Label { visible: backend.pulse && !backend.duplex; text: "TX pulse (RX samples)" }
             Common.GainSlider {
                 objectName: "pulseSamplesInput"
                 Layout.fillWidth: true
-                visible: backend.pulse
+                visible: backend.pulse && !backend.duplex
                 enabled: !backend.busy
                 title: "TX pulse length in RX samples"
                 from: 1
@@ -300,21 +302,21 @@ Common.ESPARGOSApplication {
                 stepSize: 1
                 property string configKey: "transmitter.pulse_samples"
                 property string configProp: "value"
-                Component.onCompleted: if (backend.pulse) settings.register(this)
+                Component.onCompleted: if (backend.pulse && !backend.duplex) settings.register(this)
                 onEdited: settings.onControlChanged(this)
             }
-            Label { visible: backend.pulse; text: "Pulse period" }
+            Label { visible: backend.pulse && !backend.duplex; text: "Pulse period" }
             ComboBox {
                 objectName: "pulsePeriodInput"
                 Layout.fillWidth: true
-                visible: backend.pulse
+                visible: backend.pulse && !backend.duplex
                 enabled: !backend.busy
                 model: ["256 RX samples", "512 RX samples", "1024 RX samples"]
                 property string configKey: "transmitter.pulse_period_chunks"
                 property string configProp: "currentIndex"
                 function decode(value) { return [1, 2, 4].indexOf(value) }
                 function encode(value) { return [1, 2, 4][value] }
-                Component.onCompleted: if (backend.pulse) settings.register(this)
+                Component.onCompleted: if (backend.pulse && !backend.duplex) settings.register(this)
                 onActivated: settings.onControlChanged(this)
             }
             Label { visible: backend.pulse; text: "Short windows" }
@@ -324,32 +326,32 @@ Common.ESPARGOSApplication {
                 enabled: !backend.busy
                 Accessible.name: "Short windows for fast targets"
                 ToolTip.visible: hovered
-                ToolTip.text: "Follow velocities up to ±19 m/s at the default frequency. Turn off for slow targets."
+                ToolTip.text: backend.duplex ? "Use batches of eight 3.072 ms windows for faster targets." : "Follow velocities up to ±19 m/s at the default frequency. Turn off for slow targets."
                 property string configKey: "processing.short_windows"
                 property string configProp: "checked"
                 Component.onCompleted: if (backend.pulse) settings.register(this)
                 onToggled: settings.onControlChanged(this)
             }
-            Label { visible: backend.pulse; text: "TX RF blanking" }
+            Label { visible: backend.pulse && !backend.duplex; text: "TX RF blanking" }
             Switch {
                 objectName: "tx_blankingSwitch"
-                visible: backend.pulse
+                visible: backend.pulse && !backend.duplex
                 enabled: !backend.busy
                 Accessible.name: "TX RF blanking"
                 property string configKey: "transmitter.blanking"
                 property string configProp: "checked"
-                Component.onCompleted: if (backend.pulse) settings.register(this)
+                Component.onCompleted: if (backend.pulse && !backend.duplex) settings.register(this)
                 onToggled: settings.onControlChanged(this)
             }
-            Label { visible: backend.pulse; text: "RX RF blanking" }
+            Label { visible: backend.pulse && !backend.duplex; text: "RX RF blanking" }
             Switch {
                 objectName: "rx_blankingSwitch"
-                visible: backend.pulse
+                visible: backend.pulse && !backend.duplex
                 enabled: !backend.busy
                 Accessible.name: "RX RF blanking"
                 property string configKey: "receiver.blanking"
                 property string configProp: "checked"
-                Component.onCompleted: if (backend.pulse) settings.register(this)
+                Component.onCompleted: if (backend.pulse && !backend.duplex) settings.register(this)
                 onToggled: settings.onControlChanged(this)
             }
             Label { visible: backend.pulse; text: "Discard RX samples" }
@@ -362,7 +364,7 @@ Common.ESPARGOSApplication {
                 from: -1
                 valueText: value < 0 ? "Auto" : Math.round(value).toString()
                 valueWidthSample: "Auto"
-                toolTipText: "Auto skips the pulse, receiver recovery and any switching before the next pulse. A manual count skips only the start of the capture."
+                toolTipText: backend.duplex ? "Auto discards the first 56 samples to suppress switching and leakage." : "Auto skips the pulse, receiver recovery and any switching before the next pulse. A manual count skips only the start of the capture."
                 to: 231
                 stepSize: 1
                 property string configKey: "receiver.blank_samples"
@@ -372,8 +374,9 @@ Common.ESPARGOSApplication {
                 Component.onCompleted: if (backend.pulse) settings.register(this)
                 onEdited: settings.onControlChanged(this)
             }
-            Label { text: "RX sample rate" }
+            Label { visible: !backend.duplex; text: "RX sample rate" }
             ComboBox {
+                visible: !backend.duplex
                 objectName: "sampleRateSelector"
                 Layout.fillWidth: true
                 model: backend.sampleRates
@@ -382,14 +385,14 @@ Common.ESPARGOSApplication {
                 property string configProp: "currentIndex"
                 function decode(value) { return backend.sampleRateValues.indexOf(value) }
                 function encode(value) { return backend.sampleRateValues[value] }
-                Component.onCompleted: settings.register(this)
+                Component.onCompleted: if (!backend.duplex) settings.register(this)
                 onActivated: settings.onControlChanged(this)
             }
-            Label { visible: backend.pulse; text: "RX analog filter" }
+            Label { visible: backend.pulse && !backend.duplex; text: "RX analog filter" }
             ComboBox {
                 objectName: "rxBandwidthInput"
                 Layout.fillWidth: true
-                visible: backend.pulse
+                visible: backend.pulse && !backend.duplex
                 enabled: !backend.busy
                 model: ["Auto", "Wide open", "13 MHz", "20 MHz", "30 MHz", "40 MHz"]
                 property string configKey: "receiver.bandwidth_hz"
@@ -397,11 +400,12 @@ Common.ESPARGOSApplication {
                 readonly property var widths: [null, 0, 13e6, 20e6, 30e6, 40e6]
                 function decode(value) { return widths.indexOf(value) }
                 function encode(value) { return widths[value] }
-                Component.onCompleted: if (backend.pulse) settings.register(this)
+                Component.onCompleted: if (backend.pulse && !backend.duplex) settings.register(this)
                 onActivated: settings.onControlChanged(this)
             }
-            Label { text: "TX antenna feed" }
+            Label { visible: !backend.duplex; text: "TX antenna feed" }
             ComboBox {
+                visible: !backend.duplex
                 objectName: "txFeedSelector"
                 Layout.fillWidth: true
                 model: ["Left", "Right"]
@@ -410,10 +414,10 @@ Common.ESPARGOSApplication {
                 property string configProp: "currentIndex"
                 function decode(value) { return ["antenna_l", "antenna_r"].indexOf(value) }
                 function encode(value) { return ["antenna_l", "antenna_r"][value] }
-                Component.onCompleted: settings.register(this)
+                Component.onCompleted: if (!backend.duplex) settings.register(this)
                 onActivated: settings.onControlChanged(this)
             }
-            Label { text: "RX antenna feed" }
+            Label { text: backend.duplex ? "Antenna feed" : "RX antenna feed" }
             ComboBox {
                 objectName: "rxFeedSelector"
                 Layout.fillWidth: true
@@ -502,7 +506,7 @@ Common.ESPARGOSApplication {
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: backend.pulse ? "Showing " + backend.blindRange.toFixed(1) + " to " + backend.rangeMaximum.toFixed(1) + " m."
+                text: backend.duplex ? "Approximate distances. Check the range offset against a known target." : backend.pulse ? "Showing " + backend.blindRange.toFixed(1) + " to " + backend.rangeMaximum.toFixed(1) + " m."
                     : "0 = automatic. Showing 0–" + backend.rangeMaximum.toFixed(1)
                     + " m. Limited to the unambiguous range ("
                     + backend.unambiguousRange.toFixed(1) + " m)."

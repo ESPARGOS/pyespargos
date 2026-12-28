@@ -1,0 +1,6 @@
+name: Duplex Pulse Radar
+description: All eight sensors send chirps and listen for echoes. Requires pulse radar firmware.
+group: Radar
+order: 16
+transmits: true
+max_boards: 1

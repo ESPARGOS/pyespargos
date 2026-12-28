@@ -178,6 +178,10 @@ class RadarApplication(ESPARGOSIQApplication):
     def pulse(self):
         return self.processor_type.pulse
 
+    @QtCore.pyqtProperty(bool, constant=True)
+    def duplex(self):
+        return False
+
     @classmethod
     def validate_config(cls, config):
         """Check settings that depend on each other."""
@@ -343,6 +347,8 @@ class RadarApplication(ESPARGOSIQApplication):
 
     @QtCore.pyqtProperty(str, notify=stateChanged)
     def pulseDescription(self):
+        if self.duplex:
+            return "Duplex · 8 TX/RX · 40 MHz sweep · approximate range"
         samples = self._settings.get("transmitter.pulse_samples", PULSE_SAMPLES)
         tx_samples = samples * self._sampling.sample_step
         if tx_samples < 3:
@@ -847,7 +853,12 @@ class RadarApplication(ESPARGOSIQApplication):
                     if maps_db is not None:
                         self.provider.update(maps_db)
                     if remaining:
-                        frame = self._next_frame(timeout=0)
+                        # A host-steered sweep discards queued windows
+                        # from the previous direction on each beam change.
+                        try:
+                            frame = self._next_frame(timeout=0)
+                        except queue.Empty:
+                            break
 
                 now = time.monotonic()
                 if pending_plot is not None and pending_plot.done():

@@ -21,7 +21,7 @@ QML = [path for folder in ("common", "ble", "iq", "wifi", "wifi_iq") for path in
 EXTRA = {
     "receiver.mac_address",  # the panel remembers the address of a filter that is switched off
 }
-RADARS = ("iq/mimo-radar", "iq/pulse-radar")  # one window for both
+RADARS = ("iq/mimo-radar", "iq/pulse-radar", "iq/duplex-pulse-radar")  # shared radar window
 MEMBERS = """
 import json, runpy, sys
 sys.path[:0] = [{root!r}, {folder!r}]
