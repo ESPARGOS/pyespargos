@@ -271,7 +271,7 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
-def wait_for(condition, seconds=15):
+def wait_for(condition, seconds=60):  # starting a demo can take long on a busy computer
     deadline = time.monotonic() + seconds
     while not condition():
         assert time.monotonic() < deadline, "timed out"
@@ -405,7 +405,7 @@ def test_firmware_is_updated_on_one_array_after_the_other(old_arrays, update_ser
     launcher.launch("wifi/camera")  # not now
     launcher.search()
     assert launcher.running == {} and not launcher.searching
-    wait_for(lambda: launcher.installing == {}, 30)
+    wait_for(lambda: launcher.installing == {})
     assert launcher.problems == []
     images = {path.split("/")[-1]: content for path, content in update_server.files.items()}
     sensors, web, controller = images["espargos-sensor-firmware.bin"], images["espargos-controller-assets.bin"], images["espargos-controller-firmware.bin"]
@@ -431,7 +431,7 @@ def test_the_same_firmware_can_be_installed_again(old_arrays, update_server):
     wait_for(lambda: launcher.firmware["state"] == "current")
     assert launcher.firmware["installable"] and launcher.firmware["obstacle"] == ""
     launcher.updateFirmware()
-    wait_for(lambda: launcher.installing == {}, 30)
+    wait_for(lambda: launcher.installing == {})
     assert launcher.problems == []
     for controller in controllers:
         assert len(controller.uploads) == 3
@@ -451,7 +451,7 @@ def test_a_new_build_of_the_same_version_is_an_update(old_arrays, update_server)
     wait_for(lambda: "sensors eb81894 rebuilt on 2026-12-19" in launcher.firmware["boards"][0]["text"])
     assert launcher.firmware["boards"][0]["text"] == "New: controller c7e7374 from 2026-12-19, sensors eb81894 rebuilt on 2026-12-19"
     launcher.updateFirmware()
-    wait_for(lambda: launcher.installing == {}, 30)
+    wait_for(lambda: launcher.installing == {})
     assert launcher.problems == [] and len(controller.uploads) == 3  # with the sensors
 
 
@@ -470,11 +470,11 @@ def test_a_newer_firmware_can_be_replaced_by_the_published_one(old_arrays, updat
     assert launcher.firmware["boards"][2]["text"] == "Newer than on espargos.net: controller c7e7374 from 2026-12-19"
     everything = ["application", "partition?partition=web", "controller"]
     launcher.updateFirmware()
-    wait_for(lambda: launcher.installing == {} and launcher.firmware["state"] == "newer", 30)
+    wait_for(lambda: launcher.installing == {} and launcher.firmware["state"] == "newer")
     assert names() == [everything, [], [], []]
 
     launcher.updateFirmware()
-    wait_for(lambda: launcher.installing == {} and launcher.firmware["state"] == "current", 30)
+    wait_for(lambda: launcher.installing == {} and launcher.firmware["state"] == "current")
     assert names() == [everything, everything, everything[1:], []]
     assert launcher.problems == [] and not any(controller.interrupted for controller in controllers)
 
@@ -484,14 +484,14 @@ def test_a_failed_firmware_update_can_be_repeated(old_arrays, update_server):
     first.refuse = {"/updates/controller": "Validation / Activation Error"}
     wait_for(lambda: [entry["state"] for entry in launcher.firmware["boards"]] == ["available"] * 2)
     launcher.updateFirmware()
-    wait_for(lambda: launcher.problems, 30)
+    wait_for(lambda: launcher.problems)
     assert launcher.problems == [("The update of array-0 failed", "Validation / Activation Error")] and launcher.installing == {}
     assert not second.uploads
     # The controller changes last, so this array still needs the update
     wait_for(lambda: [entry["state"] for entry in launcher.firmware["boards"]] == ["available"] * 2)
     first.refuse, first.uploads = {}, []
     launcher.updateFirmware()
-    wait_for(lambda: launcher.firmware["state"] == "current", 30)
+    wait_for(lambda: launcher.firmware["state"] == "current")
     assert [path.split("/")[-1] for path, _ in first.uploads] == ["partition?partition=web", "controller"]
     assert len(second.uploads) == 3 and len(launcher.problems) == 1
 

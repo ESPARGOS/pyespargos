@@ -49,7 +49,10 @@ class Window:
         self.hook, sys.excepthook = sys.excepthook, lambda kind, error, trace: self.errors.append("".join(traceback.format_exception(error)))
         self.engine = launcher_main.open_window(self.launcher)
         self.window = self.engine.rootObjects()[0]
-        self.resize(*size)
+        if self.launcher.kiosk and HAS_DISPLAY:  # The system chooses the size of a full screen, which takes a Mac a second
+            self.wait_for(lambda: self.window.size() == self.window.screen().size())
+        else:
+            self.resize(*size)
 
     def resize(self, *size):
         self.window.resize(*size)
@@ -61,7 +64,7 @@ class Window:
             self.app.processEvents()
             time.sleep(0.005)
 
-    def wait_for(self, condition, seconds=20):
+    def wait_for(self, condition, seconds=60):
         deadline = time.monotonic() + seconds
         while not condition():
             assert time.monotonic() < deadline, "timed out"
@@ -93,7 +96,10 @@ class Window:
     def click(self, target, x=0.5, y=0.5):
         self.settle()
         item = self.item(target) if isinstance(target, str) else target
-        point = item.mapToScene(QtCore.QPointF(item.width() * x, item.height() * y)).toPoint()
+        points = []
+        # On a Mac, the window can still be changing its size
+        self.wait_for(lambda: points.append(item.mapToScene(QtCore.QPointF(item.width() * x, item.height() * y)).toPoint()) or points[-4:] == points[-1:] * 4)
+        point = points[-1]
         assert self.window.contentItem().contains(QtCore.QPointF(point)), f"{target} is outside the window"
         QTest.mouseMove(self.window, point)
         self.pump(0.05)
@@ -103,9 +109,17 @@ class Window:
 
     def scroll_to(self, name):
         flickable, card = self.item("demoList"), next(item for item in self.items() if item.objectName() == name)
-        y = card.mapToItem(flickable, QtCore.QPointF(0, 0)).y() + flickable.property("contentY")
-        flickable.setProperty("contentY", max(0, min(y - 60, flickable.property("contentHeight") - flickable.height())))
-        self.pump(0.1)
+
+        def wanted():
+            y = card.mapToItem(flickable, QtCore.QPointF(0, 0)).y() + flickable.property("contentY")
+            return max(0, min(y - 60, flickable.property("contentHeight") - flickable.height()))
+
+        def there():
+            flickable.setProperty("contentY", wanted())
+            self.pump(0.1)
+            return abs(flickable.property("contentY") - wanted()) < 1  # otherwise, something has changed its size
+
+        self.wait_for(there)
         return card
 
     def row(self, name):
@@ -480,7 +494,7 @@ def test_a_real_demo_starts_and_its_error_is_shown(make_window, controllers, mon
     ui.click("demo:wifi/phases-by-antenna")
     assert "Antenna Phases" in started  # it can already be over
     # The simulated controller has no sensors, so the demo has to give up.
-    ui.wait_for(lambda: not ui.launcher.running, 50)
+    ui.wait_for(lambda: not ui.launcher.running)
     dialog = ui.window.findChild(QtCore.QObject, "errorDialog")
     ui.wait_for(lambda: dialog.property("visible"))
     assert dialog.property("title") == "Antenna Phases stopped unexpectedly"
@@ -854,7 +868,7 @@ def test_updating_the_firmware_of_two_arrays(make_window, controllers, update_se
     assert ui.window.isVisible() and dialog.property("opened")
     assert not any(ui.item(name).isEnabled() for name in ("installFirmware", "Close", "Check again", "updatePage:first"))
     proceed.set()
-    ui.wait_for(lambda: ui.launcher.installing == {} and ui.launcher.firmware["state"] == "current", 40)
+    ui.wait_for(lambda: ui.launcher.installing == {} and ui.launcher.firmware["state"] == "current")
     assert [len(array.uploads) for array in arrays] == [3, 3]
     ui.click("Close")
     assert ui.item("firmware").property("text") == "Firmware up to date"
@@ -867,7 +881,7 @@ def test_updating_the_firmware_of_two_arrays(make_window, controllers, update_se
     assert button.property("text") == "Install again" and button.isEnabled() and not button.property("highlighted")
     ui.click("installFirmware")
     ui.wait_for(lambda: ui.launcher.installing != {})
-    ui.wait_for(lambda: ui.launcher.installing == {} and ui.launcher.firmware["state"] == "current", 40)
+    ui.wait_for(lambda: ui.launcher.installing == {} and ui.launcher.firmware["state"] == "current")
     assert [len(array.uploads) for array in arrays] == [6, 6]
 
 
@@ -884,7 +898,7 @@ def test_going_back_to_the_published_firmware(make_window, controllers, update_s
     assert "may reset settings" in ui.item("firmwareText").property("text")
     assert ui.item("channel:array").property("text") == "Channel: stable"
     ui.click("installFirmware")
-    ui.wait_for(lambda: ui.launcher.installing == {} and ui.launcher.firmware["state"] == "current", 40)
+    ui.wait_for(lambda: ui.launcher.installing == {} and ui.launcher.firmware["state"] == "current")
     assert len(array.uploads) == 3 and ui.item("installFirmware").property("text") == "Install again"
 
 
@@ -911,5 +925,5 @@ def test_kiosk_updates_the_firmware(make_window, controllers, update_server):
     ui.wait_for(lambda: ui.item("firmware").property("text") == "Firmware update")
     ui.click("firmware")
     ui.click("installFirmware")
-    ui.wait_for(lambda: ui.launcher.installing == {} and ui.launcher.firmware["state"] == "current", 40)
+    ui.wait_for(lambda: ui.launcher.installing == {} and ui.launcher.firmware["state"] == "current")
     assert len(array.uploads) == 3 and ui.item("installFirmware").property("text") == "Install again"
