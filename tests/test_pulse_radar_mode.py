@@ -126,3 +126,31 @@ def test_link_error_stops_transmission():
             scan._links()
     pool.select.return_value.start_transmission.assert_called_once_with(amplitude=0.05)
     assert pool.stop_transmission.call_count == 2  # Before selecting a single sensor and on failure.
+
+
+def test_early_moving_echo_and_static_suppression():
+    from espargos.iq.pulse_radar import PulseScan
+
+    pool = Mock(boards=[Mock()])
+    scan = PulseScan(pool, 2442000000)
+    scan.calibrated = True
+    scan.positions = np.array([(x * 0.06, y * 0.06) for x in range(4) for y in range(2)])
+    scan.matched = np.ones(NFFT)
+    scan.correction = np.ones((8, NFFT))
+    windows = np.zeros((2, 8, 256), complex)
+    windows[:, :, 20] = np.array([1, -1])[:, None]
+    windows[:, :, 75] = 5
+    with (
+        patch.object(scan, "_capture"),
+        patch("espargos.iq.pulse_radar._rpc"),
+        patch("espargos.iq.pulse_radar.complete_windows", side_effect=lambda _: windows.copy()),
+    ):
+        static = scan.measure(0)
+        moving = scan.measure(0, blank_samples=0, remove_static=True)
+        with pytest.raises(ValueError):
+            scan.measure(0, blank_samples=256)
+    assert np.all(static.argmax(axis=1) == 75)
+    assert np.all(moving.argmax(axis=1) == 20)
+    np.testing.assert_allclose(moving[:, 20], 8**2)
+    np.testing.assert_allclose(moving[:, 75], 0, atol=1e-12)
+    assert pool.stop_transmission.call_count == 2

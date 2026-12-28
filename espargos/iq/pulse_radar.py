@@ -248,12 +248,21 @@ class PulseScan:
         self.calibrated = True
         return np.degrees(residual[:, 0]), residual[:, 1]
 
-    def measure(self, azimuth_deg, seconds=1, amplitude=0.1):
-        """Steer both paths. Return one matched-filter power profile per complete window."""
+    def measure(self, azimuth_deg, seconds=1, amplitude=0.1, *, blank_samples=56, remove_static=False):
+        """Steer both paths and return one power profile per complete window.
+
+        Zero the first ``blank_samples`` receiver samples before matching.
+        Set ``remove_static`` to subtract the dwell mean from each complex
+        channel. This suppresses both fixed leakage and stationary targets.
+        """
         if not self.calibrated:
             raise RuntimeError("Calibrate before scanning")
         if not 0 < seconds <= 10 or not 0 < amplitude <= 1:
             raise ValueError("Expected 0 < seconds <= 10 and 0 < amplitude <= 1")
+        if not -90 <= azimuth_deg <= 90:
+            raise ValueError("Azimuth must lie between -90 and 90 degrees")
+        if type(blank_samples) is not int or not 0 <= blank_samples < 256:
+            raise ValueError("Blank between 0 and 255 samples")
         weights = Bartlett(Beamspace.from_angles(azimuth_deg)).weights(self.positions, self.frequency)
         _rpc(self.board, "iq/tx", {"steering": {"phase_deg": np.degrees(np.angle(weights)).tolist(), "delay_samples": [0] * 8}})
         try:
@@ -264,6 +273,10 @@ class PulseScan:
         if not len(windows):
             raise RuntimeError("No complete eight-sensor windows. Check clock synchronization and pulse period.")
         # Discard switching transient and local leakage before correlating.
-        windows[:, :, :56] = 0
+        windows[:, :, :blank_samples] = 0
+        if remove_static:
+            if len(windows) < 2:
+                raise RuntimeError("Removing static echoes requires at least two complete windows")
+            windows -= windows.mean(axis=0)
         beam = (np.fft.fft(windows, NFFT) * self.correction * weights[:, None]).sum(axis=1)
         return abs(np.fft.ifft(beam * self.matched)[:, :256]) ** 2

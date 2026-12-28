@@ -21,7 +21,10 @@ windows and sums eight calibrated channels. It mutes on exit. Verify the
 mute state manually if the connection drops.
 
 `mean_power` has one row per angle and 256 matched-filter delay bins. The
-first 56 raw samples are blanked before filtering. The bins have an unknown
+first 56 raw samples are blanked before filtering by default. This can hide
+nearby targets. To inspect earlier moving echoes, try `--blank-samples 0
+--remove-static`. This subtracts the complex mean at each angle, including
+stationary targets. Variable leakage can remain. The bins have an unknown
 reference delay, so calibrate against a known target before converting them
 to distance. Check `window_count`, `residual_deg` and `residual_samples`
 alongside the power data. This scan does not estimate velocity.
