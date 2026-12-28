@@ -1,0 +1,47 @@
+name: Test on Apple Silicon
+
+# Not a part of "Build and test", because often no such Mac is free. GitHub then cancels the job after 15 minutes, and the run counts as failed.
+on:
+  workflow_run:
+    workflows: [Build and test]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  apple-silicon:
+    # This runs with the rights of this repository, so never with code from pull requests
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          name: launcher-macOS
+          path: bundles
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Install the app
+        timeout-minutes: 5
+        run: bash "$GITHUB_WORKSPACE/.github/app/install-macos.sh"
+      - name: Test the launcher and the demos
+        working-directory: ${{ runner.temp }}
+        run: bash "$GITHUB_WORKSPACE/.github/app/test.sh"
+      - name: Test with a real window
+        if: always() && env.BUNDLED_PYTHON
+        timeout-minutes: 10
+        working-directory: ${{ runner.temp }}
+        run: bash "$GITHUB_WORKSPACE/.github/app/test-window-macos.sh"
+      - name: Show what went wrong on the summary page
+        if: failure()
+        run: bash "$GITHUB_WORKSPACE/.github/app/show-logs.sh"

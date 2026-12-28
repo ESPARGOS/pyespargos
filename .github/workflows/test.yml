@@ -103,7 +103,7 @@ jobs:
           - {name: Linux, os: ubuntu-22.04, wheel: packages-ubuntu-latest}
           - {name: Linux-ARM, os: ubuntu-24.04-arm, wheel: packages-ubuntu-24.04-arm}  # Qt for ARM needs the glibc of 24.04
           - {name: Windows, os: windows-latest, wheel: packages-windows-latest}
-          # GitHub has too few Macs with Apple Silicon. This one builds the app for them, too, but only tests the one for Intel. See apple-silicon below.
+          # GitHub has too few Macs with Apple Silicon. This one builds the app for them, too, but only tests the one for Intel. See apple-silicon.yml.
           - {name: macOS, os: macos-15-intel, wheel: packages-macos-15-intel}
     runs-on: ${{ matrix.os }}
     env:
@@ -150,57 +150,23 @@ jobs:
           $launcher = Start-Process "$folder\ESPARGOS Launcher.exe" -ArgumentList '--help' -Wait -PassThru
           if ($launcher.ExitCode) { throw "The launcher failed with $($launcher.ExitCode)" }
           "BUNDLED_PYTHON=$folder\python\python.exe" >> $env:GITHUB_ENV
-      - &install-app
-        name: Install the app
+      - name: Install the app
         if: runner.os == 'macOS'
         shell: bash
         timeout-minutes: 5
-        run: |
-          exec > >(tee "$RUNNER_TEMP/install.log") 2>&1
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" bundles/*-${{ runner.arch == 'ARM64' && 'Apple-Silicon' || 'Intel' }}.dmg
-          cp -R "$RUNNER_TEMP/image/ESPARGOS Launcher.app" "$RUNNER_TEMP/image/Applications/"
-          hdiutil detach "$RUNNER_TEMP/image"
-          app="/Applications/ESPARGOS Launcher.app"
-          codesign --verify --strict --verbose "$app"
-          "$app/Contents/MacOS/ESPARGOS Launcher" --help
-          # Qt refuses the camera if something is missing in the app
-          "$app/Contents/MacOS/python" -c 'from PyQt6.QtCore import *; status = QCoreApplication([]).checkPermission(QCameraPermission()); print(status); assert status != Qt.PermissionStatus.Denied'
-          # The window has to stay open until the time is over
-          env -u QT_QPA_PLATFORM open "$app"
-          sleep 20
-          cat ~/Library/Logs/"ESPARGOS Launcher.log"
-          pkill -f "$app/Contents/MacOS/ESPARGOS Launcher"
-          echo "BUNDLED_PYTHON=$app/Contents/MacOS/python" >> "$GITHUB_ENV"
-      - &test-app
-        name: Test the launcher and the demos
+        run: bash "$GITHUB_WORKSPACE/.github/app/install-macos.sh"
+      - name: Test the launcher and the demos
         shell: bash
         working-directory: ${{ runner.temp }}
-        run: |
-          python -m pip install --target test-tools pytest pytest-xdist pytest-github-actions-annotate-failures
-          cp -r "$GITHUB_WORKSPACE/tests" installed-tests
-          demos=$("$BUNDLED_PYTHON" -c 'import pyespargos_demos; print(list(pyespargos_demos.__path__)[0])')
-          export PYTHONPATH=$(python -c 'import os, sys; print(os.pathsep.join(map(os.path.abspath, sys.argv[1:])))' "$demos" test-tools)
-          # To find updates
-          "$BUNDLED_PYTHON" -c 'from PyQt6.QtNetwork import QSslSocket; assert QSslSocket.supportsSsl()'
-          "$BUNDLED_PYTHON" -m pytest -q -p no:cacheprovider -n auto --dist worksteal installed-tests/test_launcher.py installed-tests/test_launcher_window.py
+        run: bash "$GITHUB_WORKSPACE/.github/app/test.sh"
       # The virtual graphics card of GitHub's Intel Macs sometimes hangs. Then, all pictures are empty, or the tests never end.
-      - &test-window
-        name: Test with a real window
+      - name: Test with a real window
         if: always() && runner.os == 'macOS' && env.BUNDLED_PYTHON
-        continue-on-error: ${{ runner.arch == 'X64' }}
+        continue-on-error: true
         timeout-minutes: 10
         shell: bash
         working-directory: ${{ runner.temp }}
-        run: |
-          demos=$("$BUNDLED_PYTHON" -c 'import pyespargos_demos; print(list(pyespargos_demos.__path__)[0])')
-          export PYTHONPATH="$demos:$PWD/test-tools"
-          # "Keyboard navigation" in the system settings: without it, Tab skips buttons in all apps
-          defaults write NSGlobalDomain AppleKeyboardUIMode -int 2
-          result=0
-          QT_QPA_PLATFORM=cocoa "$BUNDLED_PYTHON" -m pytest -q -rs -p no:cacheprovider installed-tests/test_launcher_window.py -k "${{ runner.arch == 'X64' && '3d_view or dragging' || '' }}" > window.log 2>&1 || result=$?
-          cat window.log
-          echo "::$([ $result = 0 ] && echo notice || echo warning) title=Tests with a real window::$(tail -n 8 window.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-          exit $result
+        run: bash "$GITHUB_WORKSPACE/.github/app/test-window-macos.sh"
       - name: Uninstall
         if: runner.os == 'Windows'
         run: |
@@ -208,35 +174,10 @@ jobs:
           Start-Process "$folder\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
           Start-Sleep 5
           if (Test-Path "$folder\python\python.exe") { throw "The uninstaller left files behind" }
-      - &show-logs
-        name: Show what went wrong on the summary page
+      - name: Show what went wrong on the summary page
         if: failure()
         shell: bash
-        run: |
-          for file in "$RUNNER_TEMP"/{build,install}.log ~/Library/Logs/"ESPARGOS Launcher.log"; do
-            if [ -s "$file" ]; then echo "::error title=$(basename "$file")::$(tail -n 25 "$file" | tr -d '\r' | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; fi
-          done
-
-  # Nothing waits for this job, because often no such Mac is free. GitHub then cancels it after 15 minutes.
-  apple-silicon:
-    needs: bundle
-    runs-on: macos-latest
-    continue-on-error: true
-    env:
-      QT_QPA_PLATFORM: offscreen
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - uses: actions/download-artifact@v8
-        with:
-          name: launcher-macOS
-          path: bundles
-      - *install-app
-      - *test-app
-      - *test-window
-      - *show-logs
+        run: bash "$GITHUB_WORKSPACE/.github/app/show-logs.sh"
 
   # https://espargos.net/pyespargos/, which the setup guide on espargos.net links to
   publish:
