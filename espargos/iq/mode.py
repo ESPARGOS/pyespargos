@@ -17,7 +17,7 @@ from .rx.stream import IQ_RX_STREAM_RATES, receive_sample_rate
 from .tx.control import _rpc, _wait
 from espargos.iq import control as iq_control
 
-__all__ = ["IQRxMode", "IQTxMode"]
+__all__ = ["IQRxMode", "IQTxMode", "PulseRadarMode"]
 
 _IQ_MODES = ("iq_rx", "iq_tx")
 _IQ_RX_SAMPLING = ("adc_source_sel", "bw_mhz", "second_chan", "loopback", "tx_tone_enable", "tx_tone0_step", "loopback_tx_gain", "loopback_rx_gain", "loopback_bb_gain")
@@ -401,3 +401,125 @@ class IQTxMode(_IQMode):
             if "blanking" in row:
                 result[a]["blanking"] = row["blanking"]
         return result
+
+
+class PulseRadarMode(Mode):
+    """One board-wide chirp schedule. IQ RX supplies the synchronized sample grid."""
+
+    name = "pulse_radar"
+    min_api = 6
+    transmits = True
+    waveform = ("start_hz", "stop_hz", "chirp_samples", "shape", "period_chunks", "schedule_offset_ns")
+
+    def open(self, pool):
+        from .rx.receiver import IQReceiver
+
+        return IQReceiver(pool)
+
+    def plan(self, ctx, options):
+        if len(ctx.sensors) != 8:
+            raise ValueError("Configure all eight pulse radar sensors together")
+        current = _rpc(ctx.board, "iq/pulse-radar")
+        waveform = {key: options.pop(key) for key in self.waveform if key in options}
+        pulse = current | waveform
+        period = pulse["period_chunks"]
+        if type(period) is not int or not 2 <= period <= 32:
+            raise ValueError("period_chunks must be an integer from 2 to 32")
+        for name, lo, hi in (("start_hz", -40000000, 40000000), ("stop_hz", -40000000, 40000000), ("chirp_samples", 4, 1024)):
+            if name in waveform and (type(waveform[name]) is not int or not lo <= waveform[name] <= hi):
+                raise ValueError(f"{name} must be an integer from {lo} to {hi}")
+        if "schedule_offset_ns" in waveform:
+            offsets = waveform["schedule_offset_ns"]
+            if not isinstance(offsets, (tuple, list)) or len(offsets) != 8 or any(type(n) is not int or n % 25 or not 0 <= n < 65535 * 25 for n in offsets):
+                raise ValueError("Provide eight nonnegative schedule offsets in 25 ns steps below 1638375 ns")
+        if pulse["shape"] not in ("linear", "nonlinear"):
+            raise ValueError("Unknown pulse shape")
+        if options.get("gain_mode", "manual") not in ("manual", "expert"):
+            raise ValueError("Pulse radar requires fixed gain")
+        if options.get("capture_path", "wifi") != "wifi" or options.get("sample_rate_hz", 40e6) not in (10e6, 20e6, 40e6, 80e6):
+            raise ValueError("Pulse radar requires WiFi capture at 10, 20, 40 or 80 MSa/s")
+        if "trigger" in options:
+            trigger = dict(options["trigger"])
+            mode = trigger.get("mode")
+            if mode in ("accumulate", "batched_accumulate"):
+                size, length = ("vector_chunks", "interval_chunks") if mode == "accumulate" else ("profile_length_chunks", "profile_period_chunks")
+                if trigger.get(size, 1) != 1 or trigger.get(length, 0) % (2 * period):
+                    raise ValueError("Use one chunk per vector and whole pulse pairs per window")
+                if trigger.get("offset_chunks", 0) % (2 * period):
+                    raise ValueError("The accumulation offset must start on a positive pulse")
+                trigger.update({size: 1}, vector_period_chunks=period, vector_offset_chunks=0, alternate=True)
+            elif mode != "interval":
+                raise ValueError("Pulse radar requires interval or accumulation capture")
+            options["trigger"] = trigger
+        rx = IQRxMode().plan(ctx, options)
+
+        def prepare():
+            if ctx.board.transmit_authorized:
+                _rpc(ctx.board, "iq/tx", {"muted": True})
+            # A different period may divide neither the previous window nor
+            # its replacement. Bridge the two schedules in interval mode.
+            if self.name in ctx.before and period != current["period_chunks"] and "trigger" in options:
+                _set_iq_config(ctx.board, {"trigger": {"mode": "interval"}})
+            if waveform:
+                _rpc(ctx.board, "iq/pulse-radar", waveform)
+            if rx.before_modes:
+                rx.before_modes()
+
+        return ConfigurationUpdate(before_modes=prepare, invalidated=rx.invalidated)
+
+    def read(self, ctx):
+        rows = IQRxMode().read(ctx)
+        waveform = _rpc(ctx.board, "iq/pulse-radar")
+        for row in rows.values():
+            row.update({key: waveform[key] for key in self.waveform})
+        return rows
+
+    def start_transmission(self, pool, sensors, *, amplitude):
+        if not 0 <= amplitude <= 1:
+            raise ValueError("Pulse amplitude must be between 0 and 1")
+        plans = []
+        for board in pool.boards:
+            ids = {s.index for s in sensors if s.host == board.host}
+            if not ids:
+                continue
+            if not board.transmit_authorized:
+                raise PermissionError(f"{board.host}: transmission is not authorized")
+            if set(board.applied_sensor_modes()) != {self.name}:
+                raise ValueError("Pulse radar requires all sensors in pulse_radar mode")
+            muted = _rpc(board, "iq/tx")["muted"]
+            changes = [{"antid": i, "amplitude": amplitude if i in ids else 0} for i in range(8) if muted or i in ids]
+            plans.append((board, changes))
+        try:
+            for board, changes in plans:
+                pool.mode_state(self).setdefault("transmitting", set()).add(board)
+                _rpc(board, "iq/tx", {"transmitters": changes, "muted": False})
+        except Exception:
+            self.close(pool)
+            raise
+
+    def stop_transmission(self, pool, sensors):
+        errors = []
+        for board in pool.boards:
+            ids = [s.index for s in sensors if s.host == board.host]
+            if not ids:
+                continue
+            try:
+                if len(ids) == 8:
+                    _rpc(board, "iq/tx", {"muted": True})
+                    pool.mode_state(self).get("transmitting", set()).discard(board)
+                else:
+                    _rpc(board, "iq/tx", {"transmitters": [{"antid": i, "amplitude": 0} for i in ids]})
+            except Exception as error:
+                errors.append(error)
+        if errors:
+            raise errors[0]
+
+    def close(self, pool):
+        errors = []
+        for board in pool.mode_state(self).get("transmitting", ()):
+            try:
+                _rpc(board, "iq/tx", {"muted": True})
+            except Exception as error:
+                errors.append(error)
+        if errors:
+            raise errors[0]

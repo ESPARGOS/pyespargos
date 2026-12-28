@@ -4,6 +4,30 @@
 > **Highly experimental.** The demo can miss targets or show false echoes.
 > Check range and velocity estimates against a known target before relying on them.
 
+## All eight sensors
+
+With matching development firmware, run the single-board scan from the repository root.
+Set `HOST` and `CARRIER_HZ` to your board address and authorized center frequency.
+This example transmits a 40 MHz sweep during calibration and measurement.
+
+```sh
+python3 demos/iq/pulse-radar/scan.py "$HOST" --frequency "$CARRIER_HZ" --transmit --angles -20 0 20 --output scan.npz
+```
+
+The example calibrates IQ RX, switches to `pulse_radar`, measures the reciprocal
+links and checks the applied correction. It stops before scanning if the residual
+exceeds 10 degrees or 0.25 receive samples. Each dwell discards incomplete
+windows and sums eight calibrated channels. It mutes on exit. Verify the
+mute state manually if the connection drops.
+
+`mean_power` has one row per angle and 256 matched-filter delay bins. The
+first 56 raw samples are blanked before filtering. The bins have an unknown
+reference delay, so calibrate against a known target before converting them
+to distance. Check `window_count`, `residual_deg` and `residual_samples`
+alongside the power data. This scan does not estimate velocity.
+
+## Split array
+
 Look straight ahead or sweep a sector in azimuth with one ESPARGOS One or a single coherent aperture kit. The bottom half of the panel transmits a repeating chirp and the top half receives.
 
 Only transmit where authorized for the full signal bandwidth and power. The default carrier is 2385 MHz. Enable transmission on each controller, then run from the repository root.

@@ -21,11 +21,57 @@ delay of a reflection gives the distance of the object, its change over
 time gives the speed, and the phase across the receiving sensors gives the
 direction.
 
-IQ radar combines :doc:`IQ transmission <iq-transmission>` and
+Split-array IQ radar combines :doc:`IQ transmission <iq-transmission>` and
 :doc:`IQ reception <iq-reception>` in mixed operation: some sensors run in
 ``iq_tx`` mode while others run in ``iq_rx`` mode. The transmitters send known
 waveforms, and the receivers capture their reflections. This uses the same
-TX and RX APIs described on those pages, with no separate radar mode.
+TX and RX APIs described on those pages.
+
+All eight sensors in pulse radar mode
+-------------------------------------
+
+With matching development firmware, one board can switch all eight sensors
+between chirp transmission and reception within each pulse period. Use the
+separate **Pulse Radar** page to edit the waveform. The page never starts
+transmission. The REST settings are in :doc:`api/iq`.
+
+For an azimuth scan, open a pool with one board and pass the authorized
+carrier in Hz to :class:`~espargos.iq.pulse_radar.PulseScan`. The board
+must have transmit authorization. Entering the context changes the IQ
+configuration and establishes a synchronized receive grid. Both calibration
+and measurement transmit. Exiting mutes the board and leaves it in radar mode.
+
+.. code-block:: python
+
+   from espargos import Pool
+   from espargos.iq.pulse_radar import PulseScan
+
+   def scan(host, carrier_hz):
+       with Pool(host) as pool, PulseScan(pool, carrier_hz) as radar:
+           phase_deg, delay_samples = radar.calibrate()
+           return {angle: radar.measure(angle).mean(axis=0) for angle in (-20, 0, 20)}
+
+The scan uses a 40 MHz nonlinear sweep, 48 transmit samples at 80 MSa/s
+and 256 receive samples at 40 MSa/s. One period covers six receive chunks.
+The sensors add alternate pulses with opposite signs to reject carrier
+leakage. Each 1800-chunk window spans 11.52 ms and covers 300 pulses.
+At shorter periods the firmware schedules only some pulse pairs to meet
+the memory read deadline. Check both the actual and nominal counts. Discard any partial or deadline-aborted
+record even when the counts match. A complete window can still contain
+timing errors on individual pulses. Validate direction and range against
+a known target before interpreting the profiles.
+
+For direct access, establish the grid with ``pool.calibrate()`` in
+``iq_rx`` mode before selecting ``pool.configure(mode="pulse_radar", ...)``.
+Subscribe through ``pool.pulse_radar.measurements["accumulate"]``. Configuration
+mutes transmission. A new measurement needs fresh calibration after
+changing frequency, gain, timing or roles.
+
+.. autoclass:: espargos.iq.pulse_radar.PulseScan
+   :members: calibrate, measure
+
+Split-array operation
+---------------------
 
 Each sensor is half-duplex. It can transmit or receive, but not both at once. Separate sensors
 can transmit and receive at the same time, on one board or across several

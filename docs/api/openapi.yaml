@@ -953,6 +953,43 @@ paths:
               schema: {type: string}
         '400':
           description: Invalid request fields or payload.
+  /api/v6/iq/pulse-radar:
+    get:
+      tags: [Raw IQ]
+      summary: Read the chirp, pulse period and bank timing
+      operationId: getPulseRadar
+      responses:
+        '200':
+          description: Timing on the current IQ capture clock.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PulseRadar'}
+    post:
+      tags: [Raw IQ]
+      summary: Update the waveform shared by pulse radar sensors
+      operationId: postPulseRadar
+      description: >
+        Configure IQ RX with fixed gain and calibrate the sample grid first.
+        Select pulse_radar through roles/sensors. Each period contains one chirp
+        and 256 received samples. Accumulation windows must contain whole
+        pairs of alternating pulses. Changes to this resource do not select
+        sensor roles or enable transmission.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PulseRadar'}
+            example: {start_hz: -20000000, stop_hz: 20000000, chirp_samples: 48, period_chunks: 6, shape: nonlinear}
+      responses:
+        '200':
+          description: Updated waveform and timing.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PulseRadar'}
+        '400':
+          description: Invalid waveform, offset, or incompatible active IQ settings.
+        '500':
+          description: The controller could not apply the schedule.
   /api/v6/iq/tx:
     get:
       tags:
@@ -1562,10 +1599,10 @@ components:
     RolesSensorsRequest:
       type: object
       properties:
-        mode: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]}
+        mode: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble, pulse_radar]}
         modes:
           type: array
-          items: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]}
+          items: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble, pulse_radar]}
           minItems: 8
           maxItems: 8
         sensors:
@@ -1578,7 +1615,7 @@ components:
                 minimum: 0
                 maximum: 7
                 description: Antenna ID on this board (0 to 7).
-              mode: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]}
+              mode: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble, pulse_radar]}
             required:
             - antid
             - mode
@@ -2092,6 +2129,25 @@ components:
         blank_ns: {type: integer, minimum: 25, multipleOf: 25}
         active_ns: {type: integer, minimum: 25, multipleOf: 25}
         offset_ns: {type: integer, minimum: 0, multipleOf: 25, default: 0}
+    PulseRadar:
+      type: object
+      properties:
+        start_hz: {type: integer, minimum: -40000000, maximum: 40000000, description: Start offset from carrier in Hz.}
+        stop_hz: {type: integer, minimum: -40000000, maximum: 40000000, description: End offset from carrier in Hz.}
+        chirp_samples: {type: integer, minimum: 4, maximum: 1024}
+        shape: {type: string, enum: [linear, nonlinear]}
+        period_chunks: {type: integer, minimum: 2, maximum: 32, description: Pulse period in 256-sample receive chunks.}
+        schedule_offset_ns:
+          type: array
+          minItems: 8
+          maxItems: 8
+          items: {type: integer, minimum: 0, maximum: 1638350, multipleOf: 25}
+        chirp_sample_rate_hz: {type: integer, readOnly: true, enum: [80000000]}
+        sensor_mask: {type: integer, readOnly: true}
+        possible: {type: boolean, readOnly: true}
+        period_ns: {type: integer, readOnly: true}
+        pulses_per_bank: {type: integer, readOnly: true}
+        chirp_delay_ns: {type: number, readOnly: true, description: Chirp start relative to the first recorded sample.}
     IqRx:
       type: object
       properties:
@@ -2155,14 +2211,14 @@ components:
       properties:
         mode:
           type: string
-          enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]
+          enum: [wifi, wifi_iq, iq_rx, iq_tx, ble, pulse_radar]
           deprecated: true
           description: Deprecated. Assign sensor roles with roles/sensors.
         modes:
           deprecated: true
           description: Deprecated. Assign sensor roles with roles/sensors.
           type: array
-          items: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]}
+          items: {type: string, enum: [wifi, wifi_iq, iq_rx, iq_tx, ble, pulse_radar]}
           minItems: 8
           maxItems: 8
         sensors:
@@ -2183,7 +2239,7 @@ components:
               input: {type: string, enum: [left, right, reference, isolation]}
               mode:
                 type: string
-                enum: [wifi, wifi_iq, iq_rx, iq_tx, ble]
+                enum: [wifi, wifi_iq, iq_rx, iq_tx, ble, pulse_radar]
                 deprecated: true
                 description: Deprecated. Assign sensor roles with roles/sensors.
             required:

@@ -734,6 +734,11 @@ class Pool(SensorSelection):
         """The :class:`IQTransmitter <espargos.iq.tx.transmitter.IQTransmitter>` of sensors in ``iq_tx`` mode. Creating it leaves transmission muted."""
         return self.get_endpoint("iq_tx")
 
+    @property
+    def pulse_radar(self):
+        """IQ receiver for the alternating transmit and receive pulse schedule."""
+        return self.get_endpoint("pulse_radar")
+
     def _calibrate_sample_origins(self, timeout=5.0):
         """Move retained corrections to the clock ticks on which capture and replay now start.
 

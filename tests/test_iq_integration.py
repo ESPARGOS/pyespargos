@@ -21,7 +21,7 @@ class NativeIQIntegrationTests(unittest.TestCase):
                     "-I",
                     "-c",
                     "import sys; sys.path.insert(0, sys.argv[1]); import espargos; "
-                    "assert [m.name for m in espargos.registered_modes()] == ['iq_rx', 'iq_tx', 'wifi', 'ble', 'wifi_iq']; "
+                    "assert [m.name for m in espargos.registered_modes()] == ['iq_rx', 'iq_tx', 'wifi', 'ble', 'wifi_iq', 'pulse_radar']; "
                     "assert espargos.IQReceiver and espargos.IQBacklog and espargos.IQSignalCluster and espargos.IQAccumPacket; "
                     "assert 'espargos_iqsampling' not in sys.modules; "
                     "assert not any(name.startswith('PyQt6') for name in sys.modules)",

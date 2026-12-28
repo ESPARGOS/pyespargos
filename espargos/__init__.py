@@ -85,7 +85,7 @@ from .beamforming import DirectionEstimator, BeamformingHistory, DirectionEstima
 
 from .modes import Mode, CalibrationContext, register_mode, registered_modes, get_mode
 from .reference import Reference
-from .iq.mode import IQRxMode, IQTxMode
+from .iq.mode import IQRxMode, IQTxMode, PulseRadarMode
 from .wifi.mode import WiFiMode
 from .wifi.iq.mode import WiFiIQMode
 from .ble.mode import BLEMode
@@ -95,7 +95,7 @@ from .wifi.iq.calibration_procedures import WiFiIQReference
 from .ble.calibration_procedures import BLEReference
 
 # Registration order is calibration order: IQ first (it re-locks its sensors), then the packet modes.
-for _mode in (IQRxMode(), IQTxMode(), WiFiMode(), BLEMode(), WiFiIQMode()):
+for _mode in (IQRxMode(), IQTxMode(), WiFiMode(), BLEMode(), WiFiIQMode(), PulseRadarMode()):
     register_mode(_mode)
 
 # The supported developer API. Other names in this module (wire constants and packet

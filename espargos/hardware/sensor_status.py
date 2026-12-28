@@ -161,7 +161,7 @@ def steering_state(report):
 
 
 def mode_name(mode):
-    return {0: "wifi", 1: "iq_rx", 2: "iq_tx", 3: "ble", 4: "wifi_iq", 255: "transitioning"}.get(mode)
+    return {0: "wifi", 1: "iq_rx", 2: "iq_tx", 3: "ble", 4: "wifi_iq", 5: "pulse_radar", 255: "transitioning"}.get(mode)
 
 
 class ReportClock:

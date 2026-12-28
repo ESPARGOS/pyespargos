@@ -269,3 +269,16 @@ def test_mode_subscriptions_follow_reports_and_keep_previews_separate():
             assert by_mode[c.trigger_mode] == [c]
     finally:
         receiver._close()
+
+
+def test_late_bank_is_unusable_even_when_all_counts_and_hashes_match():
+    from espargos.iq.rx.packet import IQ_ACCUM_FLAG_DEADLINE_ABORT
+
+    cluster = IQAccumCluster(_packet(0), [_Revision()])
+    for sensor_index in range(8):
+        for lane in range(2):
+            packet = _packet(lane, sensor_index, count=64)
+            packet.flags = IQ_ACCUM_FLAG_DEADLINE_ABORT if sensor_index == 3 else 0
+            cluster.add_message(0, _message(sensor_index, packet))
+    assert cluster.complete
+    assert not cluster.coverage_consistent

@@ -109,6 +109,7 @@ class IQAccumCluster(SensorCluster):
                 np.array_equal(self._sections[slot], iq, equal_nan=True)
                 and self._counts[slot] == int(payload.accumulated_chunks)
                 and self._coverage_hashes[slot] == int(payload.coverage_hash)
+                and self._flags[slot] == int(payload.flags)
                 and self._deadline_aborts[slot] == int(payload.deadline_aborts)
             ):
                 return False
@@ -195,6 +196,10 @@ class IQAccumCluster(SensorCluster):
         if not self.expected_sensors_present:
             return False
         expected = getattr(self, "expected", self.completion)
+        # A late SRAM read can return zeros while still contributing to
+        # both the scheduled count and the coverage hash.
+        if np.any(self._flags[expected] & iq_packet.IQ_ACCUM_FLAG_DEADLINE_ABORT):
+            return False
         flat_counts = self._counts[expected]
         # Empty profiles can arrive from every receiver with matching
         # hashes, but dividing by a zero count leaves the IQ undefined.
